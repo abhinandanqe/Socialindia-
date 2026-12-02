@@ -196,6 +196,7 @@ fun UploadScreen(
     val monetizationSettings by com.example.repository.MonetizationRepository.observeMonetizationSettings()
         .collectAsStateWithLifecycle(initialValue = com.example.model.MonetizationSettings())
     var selectedAudience by remember { mutableStateOf("Everyone can view this post") }
+    var hideLikesCount by remember { mutableStateOf(false) }
     var descriptionValue by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
     val description = descriptionValue.text
     val coroutineScope = rememberCoroutineScope()
@@ -977,16 +978,36 @@ fun UploadScreen(
 
                 // 3. Audience Selector (Interactive)
                 PostOptionRow(
-                    icon = if (selectedAudience.startsWith("Everyone")) Icons.Default.Public else if (selectedAudience.startsWith("Followers")) Icons.Default.Group else Icons.Default.Lock,
+                    icon = when {
+                        selectedAudience.startsWith("Everyone") -> Icons.Default.Public
+                        selectedAudience.contains("Close Friends") -> Icons.Default.Stars
+                        selectedAudience.startsWith("Followers") -> Icons.Default.Group
+                        else -> Icons.Default.Lock
+                    },
                     title = "Audience: $selectedAudience"
                 ) {
                     com.example.utils.SoundManager.playClickSound()
                     selectedAudience = when (selectedAudience) {
                         "Everyone can view this post" -> "Followers Only"
-                        "Followers Only" -> "Only Me (Private)"
+                        "Followers Only" -> "Close Friends ★"
+                        "Close Friends ★" -> "Only Me (Private)"
                         else -> "Everyone can view this post"
                     }
                     android.widget.Toast.makeText(context, "Visibility set to: $selectedAudience", android.widget.Toast.LENGTH_SHORT).show()
+                }
+
+                // 3b. Hide Like Count Toggle (Instagram Parity)
+                PostOptionRow(
+                    icon = if (hideLikesCount) Icons.Default.VisibilityOff else Icons.Default.FavoriteBorder,
+                    title = if (hideLikesCount) "Like Count: Hidden on this post" else "Like Count: Visible to everyone"
+                ) {
+                    com.example.utils.SoundManager.playClickSound()
+                    hideLikesCount = !hideLikesCount
+                    android.widget.Toast.makeText(
+                        context,
+                        if (hideLikesCount) "Like count will be hidden" else "Like count will be shown",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
                 }
 
                 // 4. Cloud Storage
@@ -1495,9 +1516,10 @@ fun UploadScreen(
                                 com.example.utils.MediaDimensionHelper.getImageDimensions(context, firstUri).let { Triple(it.width, it.height, it.aspectRatio) }
                             }
 
+                            val isCloseFriendsOnly = selectedAudience.contains("Close Friends", ignoreCase = true)
                             val visibilityMode = when {
                                 selectedAudience.contains("Private", ignoreCase = true) || selectedAudience.contains("Only Me", ignoreCase = true) -> "PRIVATE"
-                                selectedAudience.contains("Followers", ignoreCase = true) -> "FOLLOWERS_ONLY"
+                                isCloseFriendsOnly || selectedAudience.contains("Followers", ignoreCase = true) -> "FOLLOWERS_ONLY"
                                 else -> "PUBLIC"
                             }
 
@@ -1545,13 +1567,16 @@ fun UploadScreen(
                                 accessType = if (effectivePaid) "INDIVIDUAL_PAID" else if (effectiveSubscribersOnly) "SUBSCRIBERS_ONLY" else "PUBLIC",
                                 visibility = visibilityMode,
                                 teaserCaption = if (effectivePaid) exclusiveTeaserCaption.trim() else "",
-                                customCoverUri = customCoverUri
+                                customCoverUri = customCoverUri,
+                                hideLikes = hideLikesCount,
+                                closeFriendsOnly = isCloseFriendsOnly
                             )
 
                             com.example.utils.SoundManager.playClickSound()
                             selectedMediaUris = emptyList()
                             exclusiveTeaserCaption = ""
                             customCoverUri = null
+                            hideLikesCount = false
                             isReadyToPost = false
                             onNavigateToHome()
                         },

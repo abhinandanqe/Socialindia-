@@ -30,6 +30,7 @@ import androidx.compose.material3.Tab
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.Modifier
 import com.example.ui.UserLiveAvatar
@@ -142,22 +143,43 @@ fun InboxScreen(
     
     val scope = rememberCoroutineScope()
     var currentUserId by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        com.example.utils.InstagramFeaturesManager.ensureInitialized(context)
+    }
+    val lockedChatKeys by com.example.utils.InstagramFeaturesManager.lockedChatKeysFlow.collectAsState()
+    val isQuietModeOn by com.example.utils.InstagramFeaturesManager.quietModeEnabledFlow.collectAsState()
+
+    fun openChatSafely(u: com.example.model.User) {
+        com.example.utils.SoundManager.playClickSound()
+        val uid = currentUserId.ifBlank { RepositoryManager.getCurrentUserId() }
+        if (com.example.utils.InstagramFeaturesManager.isChatLocked(context, uid, u.id)) {
+            com.example.utils.InstagramFeaturesManager.promptChatUnlock(
+                context = context,
+                title = "Unlock @${u.username}",
+                onUnlocked = { selectedChatUser = u }
+            )
+        } else {
+            selectedChatUser = u
+        }
+    }
 
     LaunchedEffect(initialTargetUserId, allUsers.size) {
         if (!initialTargetUserId.isNullOrEmpty()) {
             val user = allUsers.find { it.id == initialTargetUserId }
             if (user != null) {
-                selectedChatUser = user
+                openChatSafely(user)
             } else {
                 RepositoryManager.firestore.collection("users").document(initialTargetUserId)
                     .get()
                     .addOnSuccessListener { doc ->
                         if (doc.exists()) {
-                            selectedChatUser = com.example.model.User(
-                                id = doc.id,
-                                username = doc.getString("username") ?: "User",
-                                avatarUrl = doc.getString("profilePicUrl") ?: "https://api.dicebear.com/7.x/avataaars/png?seed=${doc.id}",
-                                isVerified = doc.getBoolean("isVerified") ?: false
+                            openChatSafely(
+                                com.example.model.User(
+                                    id = doc.id,
+                                    username = doc.getString("username") ?: "User",
+                                    avatarUrl = doc.getString("profilePicUrl") ?: "https://api.dicebear.com/7.x/avataaars/png?seed=${doc.id}",
+                                    isVerified = doc.getBoolean("isVerified") ?: false
+                                )
                             )
                         }
                     }
@@ -205,6 +227,38 @@ fun InboxScreen(
         ) {
         var selectedFilterPill by remember { mutableStateOf("All") }
         val unreadCount = remember(notifications) { notifications.count { !it.isRead } }
+
+        AnimatedVisibility(visible = isQuietModeOn && com.example.utils.InstagramFeaturesManager.isQuietModeActiveNow(context)) {
+            Surface(
+                color = Color(0xFF1F1638),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "🌙 Quiet Mode Active • Notifications muted",
+                        color = Color(0xFFD8B4FE),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Turn Off",
+                        color = Color(0xFFFF4D8D),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable {
+                            com.example.utils.InstagramFeaturesManager.setQuietModeEnabled(context, false)
+                        }
+                    )
+                }
+            }
+        }
 
         // Instagram Direct Top Bar: Back arrow, username dropdown, Call History, New Message icon
         Row(
@@ -773,17 +827,19 @@ fun InboxScreen(
                         }
                     } else if (pagedChatUsers.isNotEmpty()) {
                         items(pagedChatUsers, key = { it.id }, contentType = { "chat_user_row" }) { u ->
+                            val isRowLocked = remember(lockedChatKeys, currentUserId, u.id) {
+                                lockedChatKeys.contains(com.example.utils.InstagramFeaturesManager.chatPairKey(currentUserId, u.id))
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { com.example.utils.SoundManager.playClickSound(); selectedChatUser = u }
+                                    .clickable { openChatSafely(u) }
                                     .padding(vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box {
                                     UserLiveAvatar(userId = u.id, avatarUrl = u.avatarUrl, size = 56.dp, onClick = {
-                                        com.example.utils.SoundManager.playClickSound()
-                                        selectedChatUser = u
+                                        openChatSafely(u)
                                     })
                                     Box(
                                         modifier = Modifier
@@ -836,7 +892,15 @@ fun InboxScreen(
                                             if (kotlin.math.abs(u.id.hashCode()) % 2 == 0) "🎬 Watching Reels" else "🎵 Listening to Kesariya"
                                         } else ""
                                     }
-                                    if (liveStatusPill.isNotEmpty()) {
+                                    if (isRowLocked) {
+                                        Text(
+                                            text = "🔒 Locked Chat • Tap to unlock",
+                                            color = Color(0xFF34D399),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1
+                                        )
+                                    } else if (liveStatusPill.isNotEmpty()) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Surface(
                                                 shape = RoundedCornerShape(8.dp),
@@ -862,7 +926,7 @@ fun InboxScreen(
                                     }
                                 }
                                 IconButton(
-                                    onClick = { com.example.utils.SoundManager.playClickSound(); selectedChatUser = u },
+                                    onClick = { openChatSafely(u) },
                                     modifier = Modifier.size(38.dp)
                                 ) {
                                     Icon(
@@ -891,14 +955,13 @@ fun InboxScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { com.example.utils.SoundManager.playClickSound(); selectedChatUser = u }
+                                    .clickable { openChatSafely(u) }
                                     .padding(vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box {
                                     UserLiveAvatar(userId = u.id, avatarUrl = u.avatarUrl, size = 56.dp, onClick = {
-                                        com.example.utils.SoundManager.playClickSound()
-                                        selectedChatUser = u
+                                        openChatSafely(u)
                                     })
                                     if (u.status == "online") {
                                         Box(
@@ -948,7 +1011,7 @@ fun InboxScreen(
                                     )
                                 }
                                 IconButton(
-                                    onClick = { com.example.utils.SoundManager.playClickSound(); selectedChatUser = u },
+                                    onClick = { openChatSafely(u) },
                                     modifier = Modifier.size(38.dp)
                                 ) {
                                     Icon(

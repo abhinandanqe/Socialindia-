@@ -112,8 +112,16 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             if (showSplash) {
                 com.example.ui.SplashScreen(onSplashFinished = { showSplash = false })
             } else {
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    com.example.utils.InstagramFeaturesManager.ensureInitialized(this@MainActivity)
+                    while (true) {
+                        kotlinx.coroutines.delay(15_000L)
+                        com.example.utils.InstagramFeaturesManager.onSessionTick(this@MainActivity, 15L)
+                    }
+                }
                 ShortsApp()
                 com.example.ui.ExclusiveRealtimeUnlockNotificationHost()
+                com.example.ui.BreakReminderOverlayDialog()
             }
         }
       }

@@ -142,7 +142,10 @@ data class WatchPartyChatMessage(
 data class ChatUpgradePrefs(
     val themeId: String = "default",
     val vanishModeEnabled: Boolean = false,
-    val voiceFilterId: String = "original"
+    val voiceFilterId: String = "original",
+    val pinnedMessageId: String = "",
+    val pinnedMessageText: String = "",
+    val pinnedSenderName: String = ""
 )
 
 @Immutable

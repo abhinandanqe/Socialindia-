@@ -1134,7 +1134,10 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                         onKycClick = { navController.safeNavigate("identity_verification") },
                         onAiHubClick = { navController.safeNavigate("ai_hub") },
                         onNavigateToReferrals = { navController.safeNavigate("referrals") },
-                        onNavigateToDrafts = { navController.safeNavigate("drafts") }
+                        onNavigateToDrafts = { navController.safeNavigate("drafts") },
+                        onOpenReel = { reelId ->
+                            if (reelId.isNotBlank()) navController.safeNavigate("post_detail/$reelId")
+                        }
                     )
                 }
 

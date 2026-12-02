@@ -1422,7 +1422,10 @@ object ProCreatorSuiteRepository {
                 ChatUpgradePrefs(
                     themeId = doc.getString("themeId") ?: "default",
                     vanishModeEnabled = doc.getBoolean("vanishModeEnabled") ?: false,
-                    voiceFilterId = doc.getString("voiceFilterId") ?: "original"
+                    voiceFilterId = doc.getString("voiceFilterId") ?: "original",
+                    pinnedMessageId = doc.getString("pinnedMessageId") ?: "",
+                    pinnedMessageText = doc.getString("pinnedMessageText") ?: "",
+                    pinnedSenderName = doc.getString("pinnedSenderName") ?: ""
                 )
             )
         }
@@ -1434,7 +1437,10 @@ object ProCreatorSuiteRepository {
         uid2: String,
         themeId: String? = null,
         vanishModeEnabled: Boolean? = null,
-        voiceFilterId: String? = null
+        voiceFilterId: String? = null,
+        pinnedMessageId: String? = null,
+        pinnedMessageText: String? = null,
+        pinnedSenderName: String? = null
     ) = withContext(Dispatchers.IO) {
         if (uid1.isBlank() || uid2.isBlank()) return@withContext
         try {
@@ -1443,6 +1449,9 @@ object ProCreatorSuiteRepository {
             if (themeId != null) data["themeId"] = themeId
             if (vanishModeEnabled != null) data["vanishModeEnabled"] = vanishModeEnabled
             if (voiceFilterId != null) data["voiceFilterId"] = voiceFilterId
+            if (pinnedMessageId != null) data["pinnedMessageId"] = pinnedMessageId
+            if (pinnedMessageText != null) data["pinnedMessageText"] = pinnedMessageText
+            if (pinnedSenderName != null) data["pinnedSenderName"] = pinnedSenderName
             db.collection("chat_preferences").document(key).set(data, SetOptions.merge()).await()
         } catch (e: CancellationException) {
             throw e

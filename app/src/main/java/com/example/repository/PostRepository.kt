@@ -48,7 +48,9 @@ class PostRepository {
         visibility: String = "PUBLIC",
         isVideoOverride: Boolean? = null,
         blurredThumbnailUrl: String = "",
-        teaserCaption: String = ""
+        teaserCaption: String = "",
+        hideLikes: Boolean = false,
+        closeFriendsOnly: Boolean = false
     ): Boolean {
         var savedToFirestore = false
         return try {
@@ -195,7 +197,9 @@ class PostRepository {
                 "addYoursPromptText" to addYoursPromptText,
                 "videoWidth" to videoWidth,
                 "videoHeight" to videoHeight,
-                "aspectRatio" to aspectRatio
+                "aspectRatio" to aspectRatio,
+                "hideLikes" to hideLikes,
+                "closeFriendsOnly" to closeFriendsOnly
             )
             db.collection("posts").document(postId).set(post).await()
             savedToFirestore = true
@@ -1093,6 +1097,17 @@ class PostRepository {
             }
         } catch (e: Exception) {
             android.util.Log.e("PostRepository", "Error removing collaborator", e)
+        }
+    }
+
+    suspend fun toggleHideLikes(postId: String, hideLikes: Boolean): Boolean = withContext(Dispatchers.IO) {
+        if (postId.isBlank()) return@withContext false
+        try {
+            db.collection("posts").document(postId).update("hideLikes", hideLikes).await()
+            true
+        } catch (e: Exception) {
+            android.util.Log.e("PostRepository", "Error toggling hideLikes", e)
+            false
         }
     }
 }

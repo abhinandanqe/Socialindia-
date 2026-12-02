@@ -64,7 +64,9 @@ private data class UploadRequest(
     val accessType: String,
     val visibility: String,
     val teaserCaption: String,
-    val customCoverUri: Uri?
+    val customCoverUri: Uri?,
+    val hideLikes: Boolean = false,
+    val closeFriendsOnly: Boolean = false
 )
 
 object GlobalUploadManager {
@@ -132,7 +134,9 @@ object GlobalUploadManager {
         accessType: String = "PUBLIC",
         visibility: String = "PUBLIC",
         teaserCaption: String = "",
-        customCoverUri: Uri? = null
+        customCoverUri: Uri? = null,
+        hideLikes: Boolean = false,
+        closeFriendsOnly: Boolean = false
     ) {
         if (mediaUris.isEmpty()) return
         val existingStatus = _currentUpload.value?.status
@@ -168,7 +172,9 @@ object GlobalUploadManager {
             accessType = accessType,
             visibility = visibility,
             teaserCaption = safeTeaserCaption,
-            customCoverUri = customCoverUri
+            customCoverUri = customCoverUri,
+            hideLikes = hideLikes,
+            closeFriendsOnly = closeFriendsOnly
         )
         lastUploadRequest = request
 
@@ -420,7 +426,9 @@ object GlobalUploadManager {
                     visibility = visibility,
                     isVideoOverride = isVideo,
                     blurredThumbnailUrl = blurredPreviewUrl,
-                    teaserCaption = safeTeaserCaption
+                    teaserCaption = safeTeaserCaption,
+                    hideLikes = hideLikes,
+                    closeFriendsOnly = closeFriendsOnly
                 )
 
                 if (!createdOk) {
@@ -493,7 +501,9 @@ object GlobalUploadManager {
             accessType = req.accessType,
             visibility = req.visibility,
             teaserCaption = req.teaserCaption,
-            customCoverUri = req.customCoverUri
+            customCoverUri = req.customCoverUri,
+            hideLikes = req.hideLikes,
+            closeFriendsOnly = req.closeFriendsOnly
         )
     }
 

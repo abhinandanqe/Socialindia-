@@ -1438,6 +1438,19 @@ fun VideoPlayerItem(
 
     val isReelsAllowed by com.example.utils.GlobalMediaSessionManager.isReelsPlaybackAllowed.collectAsStateWithLifecycle()
 
+    LaunchedEffect(isVisible, video.id) {
+        if (isVisible && video.id.isNotBlank()) {
+            com.example.utils.InstagramFeaturesManager.recordWatchedReel(
+                context = context,
+                id = video.id,
+                caption = video.description.ifBlank { video.caption },
+                creatorName = video.user.username,
+                thumbnailUrl = video.thumbnailUrl,
+                videoUrl = video.videoUrl
+            )
+        }
+    }
+
     LaunchedEffect(currentSpeed, isLongPress2x, exoPlayer) {
         val speed = if (isLongPress2x) 2.0f else currentSpeed
         exoPlayer?.setPlaybackSpeed(speed)

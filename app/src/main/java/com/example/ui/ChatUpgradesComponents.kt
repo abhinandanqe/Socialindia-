@@ -190,9 +190,12 @@ fun ChatThemeAndVoiceUpgradesSheet(
     currentThemeId: String,
     vanishModeEnabled: Boolean,
     currentVoiceFilterId: String,
+    isChatLocked: Boolean = false,
     onSelectTheme: (String) -> Unit,
     onToggleVanishMode: (Boolean) -> Unit,
     onSelectVoiceFilter: (String) -> Unit,
+    onToggleChatLock: (Boolean) -> Unit = {},
+    onOpenSharedMedia: () -> Unit = {},
     onStartWatchParty: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -242,6 +245,42 @@ fun ChatThemeAndVoiceUpgradesSheet(
                             fontSize = 13.sp
                         )
                         Text("Disappearing messages", color = Color(0xFFB4B4CC), fontSize = 10.sp)
+                    }
+                }
+            }
+
+            // Per-Chat Biometric Lock + Shared Media Row
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    onClick = { onToggleChatLock(!isChatLocked) },
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (isChatLocked) Color(0xFF132E24) else Color(0xFF1A1A28),
+                    border = BorderStroke(1.dp, if (isChatLocked) Color(0xFF34D399) else Color.White.copy(alpha = 0.1f)),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = if (isChatLocked) "🔒 Chat Lock: ON" else "🔓 Chat Lock: OFF",
+                            color = if (isChatLocked) Color(0xFF34D399) else Color.White,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp
+                        )
+                        Text("Fingerprint / Face lock", color = Color(0xFFB4B4CC), fontSize = 10.sp)
+                    }
+                }
+                Surface(
+                    onClick = {
+                        onDismiss()
+                        onOpenSharedMedia()
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF161E34),
+                    border = BorderStroke(1.dp, Color(0xFF60A5FA).copy(alpha = 0.45f)),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text("🖼️ Shared Media", color = Color(0xFF60A5FA), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                        Text("Photos, videos & links", color = Color(0xFFB4B4CC), fontSize = 10.sp)
                     }
                 }
             }

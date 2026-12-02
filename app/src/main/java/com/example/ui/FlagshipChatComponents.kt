@@ -251,6 +251,28 @@ fun FlagshipChatWindow(
     }
     var showChatStudioSheet by remember { mutableStateOf(false) }
     var showFullWatchPartyDialog by remember { mutableStateOf(false) }
+    var showInChatSearch by remember { mutableStateOf(false) }
+    var inChatSearchQuery by remember { mutableStateOf("") }
+    var showSharedMediaSheet by remember { mutableStateOf(false) }
+    var forwardingMessage by remember { mutableStateOf<MessageEntity?>(null) }
+
+    LaunchedEffect(Unit) {
+        com.example.utils.InstagramFeaturesManager.ensureInitialized(context)
+    }
+    val lockedChatKeys by com.example.utils.InstagramFeaturesManager.lockedChatKeysFlow.collectAsState()
+    val isChatLocked = remember(lockedChatKeys, currentUserId, otherUser.id) {
+        lockedChatKeys.contains(com.example.utils.InstagramFeaturesManager.chatPairKey(currentUserId, otherUser.id))
+    }
+
+    val displayedMessages = remember(messages, inChatSearchQuery, showInChatSearch) {
+        if (!showInChatSearch || inChatSearchQuery.isBlank()) messages
+        else {
+            val q = inChatSearchQuery.trim()
+            messages.filter {
+                !it.isDeleted && ChatUpgradeCatalog.stripSystemTags(it.message).contains(q, ignoreCase = true)
+            }
+        }
+    }
     val activeChatTheme = remember(chatUpgradePrefs.themeId) {
         ChatUpgradeCatalog.resolveTheme(chatUpgradePrefs.themeId)
     }
@@ -452,6 +474,16 @@ fun FlagshipChatWindow(
                         )
                     }
                 }
+                IconButton(onClick = {
+                    showInChatSearch = !showInChatSearch
+                    if (!showInChatSearch) inChatSearchQuery = ""
+                }) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search in Chat",
+                        tint = if (showInChatSearch) activeChatTheme.accent else if (isVanishModeActive || activeChatTheme.id != "default") Color.White else MaterialTheme.colorScheme.onSurface
+                    )
+                }
                 IconButton(onClick = { showChatStudioSheet = true }) {
                     Icon(
                         imageVector = if (isVanishModeActive) Icons.Default.VisibilityOff else Icons.Default.AutoFixHigh,
@@ -473,11 +505,114 @@ fun FlagshipChatWindow(
             )
         )
 
+        // In-Chat Search Bar
+        AnimatedVisibility(visible = showInChatSearch) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = inChatSearchQuery,
+                        onValueChange = { inChatSearchQuery = it },
+                        placeholder = { Text("Search messages...", fontSize = 13.sp) },
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = {
+                            if (inChatSearchQuery.isNotEmpty()) {
+                                IconButton(onClick = { inChatSearchQuery = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (inChatSearchQuery.isNotBlank()) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${displayedMessages.size} found",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+        }
+
+        // Pinned Message Banner
+        AnimatedVisibility(visible = chatUpgradePrefs.pinnedMessageId.isNotBlank() && chatUpgradePrefs.pinnedMessageText.isNotBlank()) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        val targetIdx = displayedMessages.indexOfFirst { it.id == chatUpgradePrefs.pinnedMessageId }
+                        if (targetIdx >= 0) {
+                            scope.launch { listState.animateScrollToItem(targetIdx) }
+                        }
+                    }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PushPin,
+                        contentDescription = "Pinned",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Pinned • ${chatUpgradePrefs.pinnedSenderName.ifBlank { "Message" }}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = chatUpgradePrefs.pinnedMessageText,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            scope.launch {
+                                com.example.repository.ProCreatorSuiteRepository.updateChatUpgradePrefs(
+                                    uid1 = currentUserId,
+                                    uid2 = otherUser.id,
+                                    pinnedMessageId = "",
+                                    pinnedMessageText = "",
+                                    pinnedSenderName = ""
+                                )
+                            }
+                        },
+                        modifier = Modifier.size(26.dp)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Unpin", modifier = Modifier.size(15.dp))
+                    }
+                }
+            }
+        }
+
         if (showChatStudioSheet) {
             ChatThemeAndVoiceUpgradesSheet(
                 currentThemeId = chatUpgradePrefs.themeId,
                 vanishModeEnabled = isVanishModeActive,
                 currentVoiceFilterId = chatUpgradePrefs.voiceFilterId,
+                isChatLocked = isChatLocked,
                 onSelectTheme = { newTheme ->
                     scope.launch {
                         com.example.repository.ProCreatorSuiteRepository.updateChatUpgradePrefs(
@@ -510,8 +645,34 @@ fun FlagshipChatWindow(
                     }
                     Toast.makeText(context, "Voice filter set: ${ChatUpgradeCatalog.resolveVoiceFilter(filterId).name}", Toast.LENGTH_SHORT).show()
                 },
+                onToggleChatLock = { lock ->
+                    com.example.utils.InstagramFeaturesManager.setChatLocked(context, currentUserId, otherUser.id, lock)
+                    Toast.makeText(
+                        context,
+                        if (lock) "Chat locked with Biometric" else "Chat unlocked",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onOpenSharedMedia = { showSharedMediaSheet = true },
                 onStartWatchParty = { showFullWatchPartyDialog = true },
                 onDismiss = { showChatStudioSheet = false }
+            )
+        }
+
+        if (showSharedMediaSheet) {
+            ChatSharedMediaGallerySheet(
+                messages = messages,
+                onPhotoClick = { url -> fullScreenPhotoUrl = url },
+                onVideoClick = { url -> fullScreenVideoUrl = url },
+                onDismiss = { showSharedMediaSheet = false }
+            )
+        }
+
+        forwardingMessage?.let { msgToForward ->
+            ChatForwardMessageDialog(
+                currentUserId = currentUserId,
+                messageToForward = msgToForward,
+                onDismiss = { forwardingMessage = null }
             )
         }
 
@@ -602,7 +763,7 @@ fun FlagshipChatWindow(
             contentPadding = PaddingValues(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            itemsIndexed(messages, key = { index, m -> "msg_${m.id}_$index" }) { _, message ->
+            itemsIndexed(displayedMessages, key = { index, m -> "msg_${m.id}_$index" }) { _, message ->
                 val isMine = message.senderId == currentUserId
                 FlagshipMessageBubble(
                     message = message,
@@ -638,6 +799,24 @@ fun FlagshipChatWindow(
                         scope.launch {
                             RepositoryManager.socialRepository.deleteChatMessage(message.id, forEveryone, currentUserId)
                         }
+                    },
+                    onPin = {
+                        scope.launch {
+                            val cleanPreview = ChatUpgradeCatalog.stripSystemTags(message.message)
+                                .ifBlank { message.mediaType?.uppercase() ?: "Media" }
+                            val senderLabel = if (isMine) "You" else otherUser.username
+                            com.example.repository.ProCreatorSuiteRepository.updateChatUpgradePrefs(
+                                uid1 = currentUserId,
+                                uid2 = otherUser.id,
+                                pinnedMessageId = message.id,
+                                pinnedMessageText = cleanPreview,
+                                pinnedSenderName = senderLabel
+                            )
+                            Toast.makeText(context, "Message pinned", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onForward = {
+                        forwardingMessage = message
                     }
                 )
             }
@@ -1247,6 +1426,8 @@ fun FlagshipMessageBubble(
     onReaction: (String) -> Unit,
     onEdit: (String) -> Unit = {},
     onDelete: (Boolean) -> Unit = {},
+    onPin: () -> Unit = {},
+    onForward: () -> Unit = {},
     currentUserId: String = ""
 ) {
     val context = LocalContext.current
@@ -1350,6 +1531,34 @@ fun FlagshipMessageBubble(
                             }
                         }
                         if (!message.isDeleted) {
+                            IconButton(
+                                onClick = {
+                                    showReactionMenu = false
+                                    onPin()
+                                },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.PushPin,
+                                    contentDescription = "Pin",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    showReactionMenu = false
+                                    onForward()
+                                },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Share,
+                                    contentDescription = "Forward",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
                             IconButton(
                                 onClick = {
                                     showReactionMenu = false

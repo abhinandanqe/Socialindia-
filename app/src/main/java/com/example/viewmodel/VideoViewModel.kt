@@ -377,7 +377,9 @@ class VideoViewModel : ViewModel() {
                                 )
                             
                             // Step 1: Instant emission to eliminate UI freeze
-                            val fastVideoList = posts.map { post ->
+                            val fastVideoList = posts
+                                .filter { !it.closeFriendsOnly || it.userId == currentUserId || (userCache[it.userId]?.closeFriends?.contains(currentUserId) == true) }
+                                .map { post ->
                                 val uId = if (post.userId.isNullOrEmpty()) "unknown" else post.userId
                                 val currentUserRealtime = com.example.model.RepositoryManager.currentUserState.value
                                 val activeAcc = com.example.auth.MultiAccountManager.activeAccount.value
@@ -459,7 +461,9 @@ class VideoViewModel : ViewModel() {
                                         addYoursPromptTitle = post.addYoursPromptTitle,
                                         videoWidth = post.videoWidth,
                                         videoHeight = post.videoHeight,
-                                        aspectRatio = post.aspectRatio
+                                        aspectRatio = post.aspectRatio,
+                                        hideLikes = post.hideLikes,
+                                        closeFriendsOnly = post.closeFriendsOnly
                                     )
                             }
                             // Step 1: Instant real-time emission so changes reflect in result-time immediately
@@ -517,12 +521,14 @@ class VideoViewModel : ViewModel() {
                                                         vStatus == com.example.model.VerificationStatus.VERIFIED_ACTIVE
                                                     )
                                                     val badge = userDoc.getString("verificationBadgeUrl") ?: ""
+                                                    val cfList = (userDoc.get("closeFriends") as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
                                                     userCache[uid] = User(
                                                         id = uid,
                                                         username = uname,
                                                         avatarUrl = avatar,
                                                         isVerified = verif,
-                                                        verificationBadgeUrl = badge
+                                                        verificationBadgeUrl = badge,
+                                                        closeFriends = cfList
                                                     )
                                                 }
                                             } catch (e: CancellationException) {
@@ -536,7 +542,9 @@ class VideoViewModel : ViewModel() {
                             val currentUserRealtime = com.example.model.RepositoryManager.currentUserState.value
                             val activeAcc = com.example.auth.MultiAccountManager.activeAccount.value
 
-                            val videoList = posts.map { post ->
+                            val videoList = posts
+                                .filter { !it.closeFriendsOnly || it.userId == currentUserId || (userCache[it.userId]?.closeFriends?.contains(currentUserId) == true) }
+                                .map { post ->
                                 val reposterId = post.repostedByUserIds.firstOrNull { it == currentUserId || followingSet.contains(it) }
                                 val isReposted = reposterId != null
                                 var repostThought: String? = null
@@ -648,7 +656,9 @@ class VideoViewModel : ViewModel() {
                                     addYoursPromptTitle = post.addYoursPromptTitle,
                                     videoWidth = post.videoWidth,
                                     videoHeight = post.videoHeight,
-                                    aspectRatio = post.aspectRatio
+                                    aspectRatio = post.aspectRatio,
+                                    hideLikes = post.hideLikes,
+                                    closeFriendsOnly = post.closeFriendsOnly
                                 )
                             }
 
@@ -833,7 +843,9 @@ class VideoViewModel : ViewModel() {
                             timestamp = p.timestamp?.time ?: 0L,
                             videoWidth = p.videoWidth,
                             videoHeight = p.videoHeight,
-                            aspectRatio = p.aspectRatio
+                            aspectRatio = p.aspectRatio,
+                            hideLikes = p.hideLikes,
+                            closeFriendsOnly = p.closeFriendsOnly
                         )
                         val existing = _videos.value.filter { it.id != newVideo.id }
                         _videos.value = listOf(newVideo) + existing

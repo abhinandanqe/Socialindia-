@@ -64,7 +64,8 @@ fun SettingsScreen(
     onNavigateToAdminSecurity: () -> Unit = {},
     onAiHubClick: () -> Unit = {},
     onNavigateToReferrals: () -> Unit = {},
-    onNavigateToDrafts: () -> Unit = {}
+    onNavigateToDrafts: () -> Unit = {},
+    onOpenReel: (String) -> Unit = {}
 ) {
     val isDarkTheme by ThemePreference.isDarkTheme.collectAsStateWithLifecycle()
     val bgColor = MaterialTheme.colorScheme.background
@@ -114,6 +115,8 @@ fun SettingsScreen(
     var showAboutDialog by remember { mutableStateOf(false) }
     var showPrivacyPolicyDialog by remember { mutableStateOf(false) }
     var showTermsDialog by remember { mutableStateOf(false) }
+    var showQuietTimeDialog by remember { mutableStateOf(false) }
+    var showWatchHistorySheet by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var isDeletingAccount by remember { mutableStateOf(false) }
 
@@ -355,6 +358,8 @@ SettingsGroupTitle("Creator & Monetization")
 SettingsActionRow(icon = Icons.Outlined.CardGiftcard, title = "Refer & Earn Coins", subtitle = "Invite friends & unlock milestone rewards", onClick = onNavigateToReferrals)
 SettingsActionRow(icon = Icons.Outlined.Category, title = "Creator Category", subtitle = "Set your profile category", onClick = { showCategoryDialog = true })
             SettingsActionRow(icon = Icons.Outlined.BookmarkBorder, title = "Saved", subtitle = "Your saved posts and collections", onClick = onNavigateToSaved)
+            SettingsActionRow(icon = Icons.Outlined.History, title = "Watch History", subtitle = "Reels you recently watched", onClick = { showWatchHistorySheet = true })
+            SettingsActionRow(icon = Icons.Outlined.Bedtime, title = "Time Spent & Quiet Mode", subtitle = "Daily usage, break reminder & focus hours", onClick = { showQuietTimeDialog = true })
             SettingsActionRow(icon = Icons.Outlined.Archive, title = "Archive & Recently Deleted", subtitle = "Archived stories, posts & highlights", onClick = onNavigateToArchive)
             SettingsActionRow(icon = Icons.Outlined.Drafts, title = "Drafts Studio", subtitle = "Edit, publish or schedule saved drafts", onClick = onNavigateToDrafts)
             SettingsActionRow(icon = Icons.Outlined.Schedule, title = "Scheduled Content", subtitle = "Posts and reels to publish later", onClick = onNavigateToScheduled)
@@ -476,6 +481,17 @@ SettingsActionRow(icon = Icons.Outlined.Category, title = "Creator Category", su
                 text = { Text("Update your creator category in Edit Profile.") },
                 confirmButton = { TextButton(onClick = { showCategoryDialog = false; onNavigateToEditProfile() }) { Text("Go") } },
                 dismissButton = { TextButton(onClick = { showCategoryDialog = false }) { Text("Cancel") } }
+            )
+        }
+
+        if (showQuietTimeDialog) {
+            QuietModeAndTimeSpentDialog(onDismiss = { showQuietTimeDialog = false })
+        }
+
+        if (showWatchHistorySheet) {
+            ReelsWatchHistorySheet(
+                onOpenReel = { reelId -> onOpenReel(reelId) },
+                onDismiss = { showWatchHistorySheet = false }
             )
         }
         

@@ -63,7 +63,9 @@ data class FirebasePost(
     val visibility: String = "PUBLIC",
     val createdAtMillis: Long = 0L,
     val likedByUserIds: List<String> = emptyList(),
-    val likes: Map<String, Boolean> = emptyMap()
+    val likes: Map<String, Boolean> = emptyMap(),
+    val hideLikes: Boolean = false,
+    val closeFriendsOnly: Boolean = false
 )
 
 @Stable

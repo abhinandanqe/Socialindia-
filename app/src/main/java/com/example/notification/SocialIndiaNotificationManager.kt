@@ -240,6 +240,9 @@ object SocialIndiaNotificationManager {
         if (!SocialIndiaNotificationPreferences.isCategoryEnabled(context, categoryKey)) {
             return
         }
+        if (channelId != CHANNEL_SECURITY_V2 && com.example.utils.InstagramFeaturesManager.isQuietModeActiveNow(context)) {
+            return
+        }
 
         scope.launch {
             try {

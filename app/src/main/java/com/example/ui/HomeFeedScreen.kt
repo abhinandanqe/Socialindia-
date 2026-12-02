@@ -1659,6 +1659,22 @@ fun HomeVideoPostItem(
                                 modifier = androidx.compose.ui.Modifier.size(14.dp)
                             )
                         }
+                        if (video.closeFriendsOnly) {
+                            androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.width(6.dp))
+                            androidx.compose.material3.Surface(
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                                color = Color(0xFF00C853).copy(alpha = 0.16f),
+                                border = androidx.compose.foundation.BorderStroke(0.8.dp, Color(0xFF00C853))
+                            ) {
+                                androidx.compose.material3.Text(
+                                    text = "★ Close Friends",
+                                    color = Color(0xFF00C853),
+                                    fontSize = 10.sp,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                    modifier = androidx.compose.ui.Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                )
+                            }
+                        }
                         val collabDisplayList = remember(video.collaborators, isAcceptedLocally) {
                             val names = video.collaborators.map { it.username }.toMutableList()
                             if (isAcceptedLocally && video.collaborators.none { it.id == currentUid }) {
@@ -3071,6 +3087,7 @@ fun HomeVideoPostItem(
                         onLike()
                     },
                     likesCount = realTimeLikesCount,
+                    showCount = !video.hideLikes,
                     iconSize = 24.dp,
                     unlikedColor = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
                     countStyle = androidx.compose.ui.text.TextStyle(
@@ -3567,6 +3584,44 @@ fun HomeMoreOptionsBottomSheet(
 
             // Action list items
             if (isOwner) {
+                // Owner actions: Hide/Unhide likes, Edit caption, Delete
+                var localHideLikes by androidx.compose.runtime.remember(video.id, video.hideLikes) {
+                    androidx.compose.runtime.mutableStateOf(video.hideLikes)
+                }
+                val scopeOwner = androidx.compose.runtime.rememberCoroutineScope()
+                androidx.compose.foundation.layout.Row(
+                    modifier = androidx.compose.ui.Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val nextHide = !localHideLikes
+                            localHideLikes = nextHide
+                            video.hideLikes = nextHide
+                            scopeOwner.launch {
+                                com.example.model.RepositoryManager.postRepository.toggleHideLikes(video.id, nextHide)
+                            }
+                            android.widget.Toast.makeText(
+                                context,
+                                if (nextHide) "Like count hidden" else "Like count visible",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                            onDismiss()
+                        }
+                        .padding(14.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    androidx.compose.material3.Icon(
+                        imageVector = if (localHideLikes) androidx.compose.material.icons.Icons.Outlined.FavoriteBorder else androidx.compose.material.icons.Icons.Outlined.VisibilityOff,
+                        contentDescription = "Hide Like Count",
+                        tint = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
+                    )
+                    androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.width(16.dp))
+                    androidx.compose.material3.Text(
+                        text = if (localHideLikes) "Unhide like count" else "Hide like count",
+                        fontSize = 15.sp,
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
                 // Owner actions: Edit caption, Delete
                 androidx.compose.foundation.layout.Row(
                     modifier = androidx.compose.ui.Modifier

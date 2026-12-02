@@ -174,7 +174,9 @@ data class Video(
     var teaserCaption: String = "",
     var hasVaultMedia: Boolean = false,
     var unlockCount: Int = 0,
-    var exclusiveRevenue: Double = 0.0
+    var exclusiveRevenue: Double = 0.0,
+    var hideLikes: Boolean = false,
+    var closeFriendsOnly: Boolean = false
 ) {
     val isExclusiveLockedEligible: Boolean
         get() = (isExclusiveContent || isPaidPost) && (postUnlockPrice > 0.0 || premiumPrice > 0.0)

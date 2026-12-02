@@ -118,6 +118,13 @@ fun ModernCommentBottomSheet(
         }
     }
     val typingUsers by RepositoryManager.socialRepository.getCommentTypingUsers(videoId, currentUserId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val privacyControls by remember(currentUserId) {
+        if (currentUserId.isNotEmpty() && currentUserId != "anonymous_user") {
+            com.example.repository.FlagshipFeaturesRepository.listenPrivacyControls(currentUserId)
+        } else {
+            kotlinx.coroutines.flow.flowOf(com.example.model.PrivacyControlsData())
+        }
+    }.collectAsStateWithLifecycle(initialValue = com.example.model.PrivacyControlsData())
 
     var commentText by remember { mutableStateOf("") }
     var replyingToComment by remember { mutableStateOf<Comment?>(null) }
@@ -209,9 +216,17 @@ fun ModernCommentBottomSheet(
     var commentToDelete by remember { mutableStateOf<Comment?>(null) }
     var commentToReport by remember { mutableStateOf<Comment?>(null) }
 
+    val visibleComments = remember(commentsList, privacyControls.customBlockedWords, currentUserId) {
+        val blocked = privacyControls.customBlockedWords.map { it.trim().lowercase() }.filter { it.isNotBlank() }
+        if (blocked.isEmpty()) commentsList
+        else commentsList.filter { c ->
+            c.userId == currentUserId || blocked.none { word -> c.text.contains(word, ignoreCase = true) }
+        }
+    }
+
     // Top-level comments and grouped nested replies
-    val topLevelComments = remember(commentsList, sortOrder) {
-        val filtered = commentsList.filter { it.parentCommentId.isNullOrEmpty() }
+    val topLevelComments = remember(visibleComments, sortOrder) {
+        val filtered = visibleComments.filter { it.parentCommentId.isNullOrEmpty() }
         if (sortOrder == "Top") {
             filtered.sortedWith(
                 compareByDescending<Comment> { it.isPinned }
@@ -226,12 +241,12 @@ fun ModernCommentBottomSheet(
         }
     }
 
-    val repliesMap = remember(commentsList) {
-        commentsList.filter { !it.parentCommentId.isNullOrEmpty() }
+    val repliesMap = remember(visibleComments) {
+        visibleComments.filter { !it.parentCommentId.isNullOrEmpty() }
             .groupBy { it.parentCommentId.orEmpty() }
     }
 
-    val totalCommentCount = remember(commentsList) { commentsList.size }
+    val totalCommentCount = remember(visibleComments) { visibleComments.size }
 
     // Quick emoji bar list
     val quickEmojis = listOf("❤️", "🙌", "🔥", "👏", "😢", "😍", "😮", "😂", "💯", "✨")
