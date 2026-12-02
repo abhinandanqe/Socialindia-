@@ -1,4 +1,5 @@
 package com.example.ui
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
