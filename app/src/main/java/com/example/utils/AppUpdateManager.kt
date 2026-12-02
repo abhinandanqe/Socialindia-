@@ -229,12 +229,18 @@ object AppUpdateManager {
         }
     }
 
+    private const val FALLBACK_GITHUB_REPO = "abhinandanqe/Socialindia-"
+
     fun getDefaultGitHubRepo(): String {
         return try {
             val raw = BuildConfig.GITHUB_UPDATE_REPO.trim()
-            if (raw.isBlank() || raw.startsWith("YOUR_", ignoreCase = true)) "" else normalizeGitHubRepo(raw)
+            if (raw.isBlank() || raw.startsWith("YOUR_", ignoreCase = true)) {
+                FALLBACK_GITHUB_REPO
+            } else {
+                normalizeGitHubRepo(raw).ifBlank { FALLBACK_GITHUB_REPO }
+            }
         } catch (_: Throwable) {
-            ""
+            FALLBACK_GITHUB_REPO
         }
     }
 
@@ -1148,21 +1154,70 @@ object AppUpdateManager {
     }
 
     /**
+     * Checks whether the APK for [versionCode] has already been pre-downloaded & validated on disk.
+     */
+    fun getCachedReadyApk(context: Context, versionCode: Int): File? {
+        return try {
+            val baseDir = context.getExternalFilesDir("updates") ?: File(context.cacheDir, "updates")
+            val candidate = File(baseDir, "SocialIndia_update_v$versionCode.apk")
+            if (!candidate.exists() || candidate.length() < 1_000_000L) return null
+            val headerBytes = ByteArray(2)
+            candidate.inputStream().use { it.read(headerBytes) }
+            if (headerBytes[0] != 'P'.code.toByte() || headerBytes[1] != 'K'.code.toByte()) return null
+            val meta = inspectApkFile(context, candidate)
+            if (meta != null && meta.isCompatiblePackage && meta.versionCode >= versionCode) candidate else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
      * Launches the official Android system Package Installer for the downloaded APK file.
      * Preserves all user data, accounts, chats, posts, photos, and videos by performing a standard upgrade install.
      */
     fun launchOfficialPackageInstaller(context: Context, apkFile: File): Boolean {
         return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    android.widget.Toast.makeText(
+                        context,
+                        "Enable 'Allow from this source' once for automatic updates",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+                val permIntent = Intent(
+                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(permIntent)
+                return true
+            }
+
             val authority = "${context.packageName}.fileprovider"
             val apkUri: Uri = FileProvider.getUriForFile(context, authority, apkFile)
 
-            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            @Suppress("DEPRECATION")
+            val installIntent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
                 setDataAndType(apkUri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+                putExtra(Intent.EXTRA_RETURN_RESULT, true)
             }
-            context.startActivity(installIntent)
-            true
+            try {
+                context.startActivity(installIntent)
+                true
+            } catch (_: Exception) {
+                val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(apkUri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(viewIntent)
+                true
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to launch PackageInstaller via ACTION_VIEW", e)
             false

@@ -235,6 +235,15 @@ fun StoryCreatorDialog(
     var isDarkEnvironment by remember { mutableStateOf(false) }
 
     val activity = context as? Activity
+
+    // Immediately pause background Home/Reels video & audio whenever StoryCreatorDialog is open
+    DisposableEffect(Unit) {
+        com.example.utils.GlobalMediaSessionManager.requestFocus(
+            com.example.utils.MediaSource.STORY,
+            context
+        )
+        onDispose {}
+    }
     fun setScreenBrightness(brightness: Float) {
         try {
             activity?.window?.let { window ->

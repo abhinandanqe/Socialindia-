@@ -68,31 +68,21 @@ fun UpdateDialog(
     var downloadedApkFile by remember { mutableStateOf<File?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // Verify installed version whenever user returns to app (e.g. from Android Package Installer)
-    DisposableEffect(lifecycleOwner, updateInfo.versionCode) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                scope.launch {
-                    val isNowUpdated = AppUpdateManager.syncUserUpdateStatusOnLaunch(context, updateInfo)
-                    if (isNowUpdated) {
-                        stage = ApkPopupStage.VERIFIED_INSTALLED
-                        onUpdateVerifiedInstalled()
-                    }
-                }
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
-
     fun startApkDownload() {
         stage = ApkPopupStage.DOWNLOADING
         errorMessage = null
         progressPercent = 0
         downloadedMb = 0.0
         scope.launch {
+            val cached = AppUpdateManager.getCachedReadyApk(context, updateInfo.versionCode)
+            if (cached != null) {
+                downloadedApkFile = cached
+                progressPercent = 100
+                stage = ApkPopupStage.READY_TO_INSTALL
+                AppUpdateManager.updateUserDownloadStatus(context, updateInfo, "INSTALLING")
+                AppUpdateManager.launchOfficialPackageInstaller(context, cached)
+                return@launch
+            }
             val result = AppUpdateManager.downloadApkWithProgress(
                 context = context,
                 updateInfo = updateInfo,
@@ -111,18 +101,7 @@ fun UpdateDialog(
                     AppUpdateManager.updateUserDownloadStatus(context, updateInfo, "INSTALLING")
                     val launched = AppUpdateManager.launchOfficialPackageInstaller(context, apkFile)
                     if (!launched) {
-                        // Fallback to opening direct download URL in system browser/installer if FileProvider intent fails
-                        try {
-                            val browserIntent = Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse(AppUpdateManager.resolveApkDownloadUrl(updateInfo.url))
-                            ).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            context.startActivity(browserIntent)
-                        } catch (e: Exception) {
-                            Toast.makeText(context, "Unable to open installer: ${e.message}", Toast.LENGTH_LONG).show()
-                        }
+                        Toast.makeText(context, "Update downloaded! Tap INSTALL UPDATE below.", Toast.LENGTH_LONG).show()
                     }
                 },
                 onFailure = { err ->
@@ -130,6 +109,46 @@ fun UpdateDialog(
                     stage = ApkPopupStage.FAILED
                 }
             )
+        }
+    }
+
+    // Automatically start downloading inside the app as soon as update dialog appears
+    LaunchedEffect(updateInfo.versionCode) {
+        val cached = AppUpdateManager.getCachedReadyApk(context, updateInfo.versionCode)
+        if (cached != null) {
+            downloadedApkFile = cached
+            progressPercent = 100
+            stage = ApkPopupStage.READY_TO_INSTALL
+            AppUpdateManager.updateUserDownloadStatus(context, updateInfo, "INSTALLING")
+            AppUpdateManager.launchOfficialPackageInstaller(context, cached)
+        } else if (stage == ApkPopupStage.IDLE) {
+            startApkDownload()
+        }
+    }
+
+    // Verify installed version or resume installer whenever user returns to app (e.g. after granting unknown sources or finishing install)
+    DisposableEffect(lifecycleOwner, updateInfo.versionCode) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                scope.launch {
+                    val isNowUpdated = AppUpdateManager.syncUserUpdateStatusOnLaunch(context, updateInfo)
+                    if (isNowUpdated) {
+                        stage = ApkPopupStage.VERIFIED_INSTALLED
+                        onUpdateVerifiedInstalled()
+                    } else if (stage == ApkPopupStage.READY_TO_INSTALL &&
+                        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+                        context.packageManager.canRequestPackageInstalls()
+                    ) {
+                        downloadedApkFile?.takeIf { it.exists() }?.let { file ->
+                            AppUpdateManager.launchOfficialPackageInstaller(context, file)
+                        }
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 

@@ -90,6 +90,9 @@ jobs:
           echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
           echo "Resolved v${VNAME} (versionCode=${VCODE})"
 
+      - name: Run App Crash Audit & Unit Tests
+        run: gradle :app:testDebugUnitTest --stacktrace
+
       - name: Build Debug APK
         run: gradle :app:assembleDebug --stacktrace
 
@@ -146,6 +149,10 @@ jobs:
               json.dump(manifest, f, indent=2)
           PY
 
+          APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "release-output/${APK_NAME}"
+          fi
           file "release-output/${APK_NAME}"
           ls -lh release-output/
 

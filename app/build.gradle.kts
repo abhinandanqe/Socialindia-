@@ -21,8 +21,8 @@ android {
     applicationId = "com.socialindia"
     minSdk = 26
     targetSdk = 35
-    versionCode = 106
-    versionName = "10.6.0"
+    versionCode = 107
+    versionName = "10.7.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -42,6 +42,7 @@ android {
       keyPassword = "android"
       enableV1Signing = true
       enableV2Signing = true
+      enableV3Signing = true
     }
   }
 

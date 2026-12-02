@@ -250,6 +250,21 @@ fun VideoFeedScreen(
             )
         }
     }
+
+    // Pause Reels immediately whenever Story Creator, Reel-to-Story Editor, or Story Viewer opens
+    LaunchedEffect(showCreateStoryDialog, selectedVideoForStoryEditor, selectedStoryGroup) {
+        if (showCreateStoryDialog || selectedVideoForStoryEditor != null || selectedStoryGroup != null) {
+            com.example.utils.GlobalMediaSessionManager.requestFocus(
+                com.example.utils.MediaSource.STORY,
+                context
+            )
+        } else {
+            com.example.utils.GlobalMediaSessionManager.requestFocus(
+                com.example.utils.MediaSource.REELS,
+                context
+            )
+        }
+    }
     
     var currentUsername by remember { mutableStateOf("") }
     var userAvatar by remember { mutableStateOf("") }
@@ -559,7 +574,14 @@ fun VideoFeedScreen(
             ) { page ->
                 if (page < videos.size) {
                     val video = videos[page]
-                    val isVisible = pagerState.currentPage == page && selectedStoryGroup == null && selectedCreatorProfile == null && activeChatUser == null && !showCreateStoryDialog
+                    val isVisible = pagerState.currentPage == page &&
+                        selectedStoryGroup == null &&
+                        selectedCreatorProfile == null &&
+                        activeChatUser == null &&
+                        !showCreateStoryDialog &&
+                        selectedVideoForStoryEditor == null &&
+                        selectedVideoForComments == null &&
+                        selectedMusicForVideos == null
                     val isPrewarm = kotlin.math.abs(pagerState.currentPage - page) <= 1
 
                     Box(
@@ -637,7 +659,14 @@ fun VideoFeedScreen(
                             },
                             onRemixClick = onCameraClick,
                             onVideoEnded = {
-                                val isModalOpen = selectedStoryGroup != null || selectedCreatorProfile != null || activeChatUser != null || selectedVideoForShare != null || selectedVideoForComments != null
+                                val isModalOpen = selectedStoryGroup != null ||
+                                    selectedCreatorProfile != null ||
+                                    activeChatUser != null ||
+                                    selectedVideoForShare != null ||
+                                    selectedVideoForComments != null ||
+                                    selectedVideoForStoryEditor != null ||
+                                    showCreateStoryDialog ||
+                                    selectedMusicForVideos != null
                                 if (autoScrollEnabled && !isModalOpen && pagerState.currentPage < videos.size - 1 && !pagerState.isScrollInProgress) {
                                     scope.launch {
                                         kotlinx.coroutines.delay(200)

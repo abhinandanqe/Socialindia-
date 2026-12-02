@@ -278,7 +278,24 @@ fun ShortsApp() {
         } ?: com.example.utils.AppUpdateManager.getDefaultGitHubRepo()
     }
     val isGitHubAutoSyncEnabled = latestUpdateConfig?.githubAutoSyncEnabled ?: true
+    val updateLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var updateCheckTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(updateLifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                updateCheckTick++
+            }
+        }
+        updateLifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { updateLifecycleOwner.lifecycle.removeObserver(obs) }
+    }
     LaunchedEffect(effectiveGitHubRepo, isGitHubAutoSyncEnabled) {
+        while (isGitHubAutoSyncEnabled && effectiveGitHubRepo.isNotBlank()) {
+            updateCheckTick++
+            kotlinx.coroutines.delay(15 * 60 * 1000L)
+        }
+    }
+    LaunchedEffect(effectiveGitHubRepo, isGitHubAutoSyncEnabled, updateCheckTick) {
         if (isGitHubAutoSyncEnabled && effectiveGitHubRepo.isNotBlank()) {
             val res = com.example.utils.AppUpdateManager.fetchLatestGitHubRelease(
                 repoInput = effectiveGitHubRepo,
