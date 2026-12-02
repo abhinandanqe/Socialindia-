@@ -284,6 +284,7 @@ fun UploadScreen(
     val all3DLenses by com.example.ui.filters.Snapchat3DFilterStore.allLensesFlow.collectAsStateWithLifecycle()
     var selected3DLens by remember { mutableStateOf(com.example.ui.filters.BUILTIN_3D_LENSES.first()) }
     var show3DLensDrawer by remember { mutableStateOf(true) }
+    var showEffectsDiscoverySheet by remember { mutableStateOf(false) }
     var showCreate3DLensDialog by remember { mutableStateOf(false) }
     var trackedFaces3D by remember { mutableStateOf<List<com.example.ui.filters.NormalizedFace3D>>(emptyList()) }
     val faceAnalysisExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
@@ -1896,7 +1897,7 @@ fun UploadScreen(
                             isGridOn = !isGridOn
                         },
                         onToggleFilters = {
-                            show3DLensDrawer = !show3DLensDrawer
+                            showEffectsDiscoverySheet = true
                         },
                         onToggleBeauty = {
                             isBeautyOn = !isBeautyOn
@@ -1948,12 +1949,47 @@ fun UploadScreen(
                         }
                     }
                     AnimatedVisibility(visible = show3DLensDrawer && captureMode != "Live" && captureMode != "Audio Room") {
-                        com.example.ui.filters.Snapchat3DFilterBar(
-                            lenses = all3DLenses,
-                            selectedLens = selected3DLens,
-                            onSelectLens = { selected3DLens = it },
-                            onOpenCreator = { showCreate3DLensDialog = true }
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            com.example.ui.filters.Snapchat3DFilterBar(
+                                lenses = all3DLenses,
+                                selectedLens = selected3DLens,
+                                onSelectLens = { selected3DLens = it },
+                                onOpenCreator = { showCreate3DLensDialog = true }
+                            )
+                            // Bottom Instagram-style active effect pill bar (open 3-col gallery or reset)
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = Color.Black.copy(alpha = 0.62f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                                modifier = Modifier
+                                    .padding(bottom = 6.dp)
+                                    .clickable { showEffectsDiscoverySheet = true }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(Icons.Default.BookmarkBorder, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                    Text(
+                                        text = if (selected3DLens.id == "none") "Browse Effects" else "${selected3DLens.emoji} ${selected3DLens.name}",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (selected3DLens.id != "none") {
+                                        Icon(
+                                            Icons.Default.Cancel,
+                                            contentDescription = "Clear filter",
+                                            tint = Color.White.copy(alpha = 0.75f),
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .clickable { selected3DLens = com.example.ui.filters.BUILTIN_3D_LENSES.first() }
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     FlagshipCameraModeSelector(
                         currentMode = captureMode,
@@ -2201,6 +2237,15 @@ fun UploadScreen(
                 selectedMusicName = track.name
                 selectedMusicUri = track.previewUrl?.let { android.net.Uri.parse(it) }
             }
+        )
+    }
+    if (showEffectsDiscoverySheet) {
+        com.example.ui.filters.InstagramEffectsDiscoverySheet(
+            lenses = all3DLenses,
+            selectedLens = selected3DLens,
+            onSelectLens = { selected3DLens = it },
+            onOpenCreator = { showCreate3DLensDialog = true },
+            onDismiss = { showEffectsDiscoverySheet = false }
         )
     }
     if (showCreate3DLensDialog) {

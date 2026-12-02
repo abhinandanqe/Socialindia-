@@ -30,6 +30,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -157,7 +161,13 @@ val BUILTIN_3D_LENSES: List<Snapchat3DLensPreset> = listOf(
     Snapchat3DLensPreset("holi_festival", "Holi 3D", "🎨", 0xFFFF6D00, Face3DMaskType.HOLI_AURA, Particle3DFxType.FESTIVAL_CONFETTI, "delhi_gold", 0.4f, 0.6f),
     Snapchat3DLensPreset("fire_gaze", "Fire Eyes", "🔥", 0xFFFF3D00, Face3DMaskType.FIRE_EYES, Particle3DFxType.NEON_RAIN, "reyes", 0.2f, 0.7f),
     Snapchat3DLensPreset("holo_cyber", "Holo Matrix", "💠", 0xFF7C4DFF, Face3DMaskType.CYBER_ANIME_MASK, Particle3DFxType.NEON_RAIN, "clarendon", 0.3f, 0.65f),
-    Snapchat3DLensPreset("royal_fest", "Festive 3D", "🪩", 0xFFFFAB00, Face3DMaskType.MAHARAJ_PAGDI, Particle3DFxType.FESTIVAL_CONFETTI, "juno", 0.4f, 0.5f)
+    Snapchat3DLensPreset("royal_fest", "Festive 3D", "🪩", 0xFFFFAB00, Face3DMaskType.MAHARAJ_PAGDI, Particle3DFxType.FESTIVAL_CONFETTI, "juno", 0.4f, 0.5f),
+    Snapchat3DLensPreset("cpm35_film", "CPM35", "🎞️", 0xFFFFCC80, Face3DMaskType.NONE, Particle3DFxType.NONE, "crema", 0.35f, 0.25f),
+    Snapchat3DLensPreset("bw_noir", "Black & White", "🖤", 0xFFE0E0E0, Face3DMaskType.NONE, Particle3DFxType.NONE, "moon", 0.25f, 0.3f),
+    Snapchat3DLensPreset("bright_pop", "Bright", "☀️", 0xFFFFF59D, Face3DMaskType.NONE, Particle3DFxType.GOLD_SPARKLES, "lark", 0.55f, 0.35f),
+    Snapchat3DLensPreset("bad_signal", "Bad Signal", "⚡", 0xFF536DFE, Face3DMaskType.NONE, Particle3DFxType.CYBER_SCANLINES, "clarendon", 0.1f, 0.7f),
+    Snapchat3DLensPreset("dark_blur", "DARK BLUR", "🌑", 0xFF78909C, Face3DMaskType.NONE, Particle3DFxType.NONE, "gingham", 0.45f, 0.85f),
+    Snapchat3DLensPreset("real_glitch", "Real Glitch", "🌩️", 0xFF00E5FF, Face3DMaskType.CYBER_ANIME_MASK, Particle3DFxType.RGB_PRISM_GLOW, "ludwig", 0.2f, 0.75f)
 )
 
 /**
@@ -438,7 +448,6 @@ fun Snapchat3DFilterOverlay(
         }
     }
 }
-
 private fun DrawScope.draw3DParticles(
     fx: Particle3DFxType,
     w: Float,
@@ -505,7 +514,6 @@ private fun DrawScope.draw3DParticles(
         }
     }
 }
-
 private fun DrawScope.drawTracked3DFaceMask(
     mask: Face3DMaskType,
     face: NormalizedFace3D,
@@ -747,6 +755,180 @@ fun Snapchat3DFilterBar(
     }
 }
 
+/**
+ * Instagram-style 3-column "Select an effect" discovery bottom sheet with category tabs
+ * (All, Trending, Appearance, 3D AR, Saved) + "+ Create Unlimited 3D".
+ */
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun InstagramEffectsDiscoverySheet(
+    lenses: List<Snapchat3DLensPreset>,
+    selectedLens: Snapchat3DLensPreset,
+    onSelectLens: (Snapchat3DLensPreset) -> Unit,
+    onOpenCreator: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedCategory by remember { mutableStateOf("All") }
+    var searchQuery by remember { mutableStateOf("") }
+    var showSearchField by remember { mutableStateOf(false) }
+
+    val filteredLenses = remember(lenses, selectedCategory, searchQuery) {
+        val byCat = when (selectedCategory) {
+            "Trending" -> lenses.filter { it.maskType != Face3DMaskType.NONE || it.particleFx != Particle3DFxType.NONE }
+            "Appearance" -> lenses.filter { it.beautySmooth >= 0.45f || it.maskType == Face3DMaskType.NONE }
+            "3D AR" -> lenses.filter { it.maskType != Face3DMaskType.NONE }
+            "Saved" -> lenses.filter { it.isCustom || it.id == "cpm35_film" || it.id == "beauty_3d" }
+            else -> lenses
+        }
+        val q = searchQuery.trim()
+        if (q.isBlank()) byCat else byCat.filter { it.name.contains(q, ignoreCase = true) }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF14161A),
+        dragHandle = { BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.28f)) }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 380.dp, max = 560.dp)
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Select an effect",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { showSearchField = !showSearchField }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.Search, contentDescription = "Search effects", tint = Color.White)
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenCreator()
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Create 3D", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            if (showSearchField) {
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search effects & 3D lenses...", fontSize = 13.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            val categories = listOf("All", "Trending", "Appearance", "3D AR", "Saved")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                categories.forEach { cat ->
+                    val active = selectedCategory == cat
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .clickable { selectedCategory = cat }
+                            .padding(vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = cat.uppercase(),
+                            color = if (active) Color.White else Color.White.copy(alpha = 0.55f),
+                            fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            fontSize = 12.sp
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(28.dp)
+                                .height(2.dp)
+                                .background(if (active) Color.White else Color.Transparent)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                gridItems(filteredLenses, key = { it.id }) { lens ->
+                    val isSel = lens.id == selectedLens.id
+                    val accent = Color(lens.accentColorHex)
+                    Surface(
+                        onClick = {
+                            onSelectLens(lens)
+                            onDismiss()
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF1F222A),
+                        border = BorderStroke(if (isSel) 2.dp else 0.8.dp, if (isSel) Color(0xFF0095F6) else Color.White.copy(alpha = 0.08f)),
+                        modifier = Modifier.height(114.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.radialGradient(
+                                            listOf(accent.copy(alpha = 0.45f), Color(0xFF121318))
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(lens.emoji, fontSize = 25.sp)
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = lens.name,
+                                color = Color.White,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun CreateUnlimited3DFilterDialog(
     onCreate: (Snapchat3DLensPreset) -> Unit,
@@ -869,7 +1051,6 @@ fun CreateUnlimited3DFilterDialog(
         }
     }
 }
-
 /**
  * Bakes any Snapchat 3D AR Lens (Color LUT + Beauty Aura + static ML Kit face-tracked 3D prop + particles)
  * directly onto a JPEG file on Dispatchers.IO.

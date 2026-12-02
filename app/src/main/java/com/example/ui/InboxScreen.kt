@@ -652,7 +652,21 @@ fun InboxScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Category Filter Pills ("All", "Primary" with blue dot, "General", "Requests", plus "Channels", "Groups", "Alerts", "Public")
+                // Category Filter Pills ("All", "Primary" with blue dot & real live count, "General", "Requests", plus "Channels", "Groups", "Alerts", "Public")
+                val chatUsers = remember(allUsers, activeChatUserIds, currentUserId, inputUserIdChat) {
+                    val base = allUsers.filter { activeChatUserIds.contains(it.id) && it.id != currentUserId }
+                    val q = inputUserIdChat.trim()
+                    if (q.isBlank()) base else base.filter {
+                        it.username.contains(q, ignoreCase = true) || it.displayName.contains(q, ignoreCase = true)
+                    }
+                }
+                val suggestedUsers = remember(allUsers, activeChatUserIds, currentUserId, inputUserIdChat) {
+                    val base = allUsers.filter { !activeChatUserIds.contains(it.id) && it.id != currentUserId }
+                    val q = inputUserIdChat.trim()
+                    if (q.isBlank()) base else base.filter {
+                        it.username.contains(q, ignoreCase = true) || it.displayName.contains(q, ignoreCase = true)
+                    }
+                }
                 val filterPills = listOf("All", "Primary", "General", "Requests", "Channels", "Groups", "Alerts", "Public")
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -661,6 +675,11 @@ fun InboxScreen(
                 ) {
                     items(filterPills) { pill ->
                         val isSelected = selectedFilterPill == pill
+                        val displayPillText = when (pill) {
+                            "All" -> if (chatUsers.isNotEmpty()) "All ${chatUsers.size}" else "All"
+                            "Primary" -> if (chatUsers.isNotEmpty()) "Primary ${chatUsers.size}" else "Primary"
+                            else -> pill
+                        }
                         Surface(
                             shape = RoundedCornerShape(18.dp),
                             color = if (isSelected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
@@ -689,7 +708,7 @@ fun InboxScreen(
                                     Spacer(modifier = Modifier.width(6.dp))
                                 }
                                 Text(
-                                    text = pill,
+                                    text = displayPillText,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (isSelected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onBackground
@@ -718,12 +737,6 @@ fun InboxScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                val chatUsers = remember(allUsers, activeChatUserIds, currentUserId) {
-                    allUsers.filter { activeChatUserIds.contains(it.id) && it.id != currentUserId }
-                }
-                val suggestedUsers = remember(allUsers, activeChatUserIds, currentUserId) {
-                    allUsers.filter { !activeChatUserIds.contains(it.id) && it.id != currentUserId }
-                }
                 val filteredChatUsers = remember(selectedFilterPill, chatUsers, suggestedUsers) {
                     when (selectedFilterPill) {
                         "Primary" -> chatUsers

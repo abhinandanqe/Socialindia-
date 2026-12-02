@@ -1,12 +1,12 @@
 {
-  "versionCode": 102,
-  "versionName": "10.2.0",
+  "versionCode": 103,
+  "versionName": "10.3.0",
   "releaseDate": "2026-12-02",
   "mandatory": false,
   "popupEnabled": true,
-  "fileSizeMb": 66.71,
-  "apkAssetName": "SocialIndia-v10.2.0-code102.apk",
+  "fileSizeMb": 77.11,
+  "apkAssetName": "SocialIndia-v10.3.0-code103.apk",
   "githubRepo": "abhinandanqe/Socialindia-",
-  "updateMessage": "Social India v10.2.0 is now available! Update automatically to get the latest features.",
-  "notes": "\u2022 Social India v10.2.0 (Build 102) official APK update\n\u2022 Performance, Reels playback & stability improvements\n\u2022 Bug fixes and security updates"
+  "updateMessage": "Social India v10.3.0 is now available! Update automatically to get the latest features.",
+  "notes": "\u2022 Social India v10.3.0 (Build 103) official APK update\n\u2022 Performance, Reels playback & stability improvements\n\u2022 Bug fixes and security updates"
 }

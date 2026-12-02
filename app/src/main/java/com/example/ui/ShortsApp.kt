@@ -319,6 +319,25 @@ fun ShortsApp() {
     val isAccountSuspended by com.example.security.AccountSuspensionManager.isSuspended.collectAsStateWithLifecycle()
 
     val currentUserRealtime by com.example.model.RepositoryManager.currentUserState.collectAsStateWithLifecycle()
+    var hasUnreadDmDot by remember { mutableStateOf(false) }
+    val activeUidForBadge = currentUserRealtime?.id?.takeIf { it.isNotBlank() } ?: com.example.model.RepositoryManager.getCurrentUserId()
+    DisposableEffect(activeUidForBadge) {
+        var chatsReg: com.google.firebase.firestore.ListenerRegistration? = null
+        if (activeUidForBadge.isNotBlank()) {
+            try {
+                chatsReg = com.example.model.RepositoryManager.firestore.collection("users").document(activeUidForBadge)
+                    .collection("chats")
+                    .addSnapshotListener { snap, _ ->
+                        if (snap != null) {
+                            hasUnreadDmDot = snap.documents.any { ((it.get("unreadCount") as? Number)?.toLong() ?: 0L) > 0L }
+                        }
+                    }
+            } catch (_: Exception) {}
+        } else {
+            hasUnreadDmDot = false
+        }
+        onDispose { chatsReg?.remove() }
+    }
     LaunchedEffect(effectiveUpdateConfig, currentUserRealtime?.id, switchKey) {
         installedVersionCode = com.example.utils.AppUpdateManager.getInstalledVersionCode(appContext)
         com.example.utils.AppUpdateManager.syncUserUpdateStatusOnLaunch(appContext, effectiveUpdateConfig)
@@ -590,6 +609,7 @@ fun ShortsApp() {
                 BottomNavigationBar(
                     currentRoute = currentRoute,
                     userAvatarUrl = userAvatarUrl,
+                    hasUnreadMessages = hasUnreadDmDot,
                     onNavigate = { route ->
                         val protectedRoutes = listOf("upload", "inbox", "profile")
                         if (route in protectedRoutes && com.example.model.RepositoryManager.getCurrentUserId().isEmpty()) {
@@ -2315,6 +2335,7 @@ fun FloatingHeartsContainer(modifier: Modifier = Modifier) {
 fun BottomNavigationBar(
     currentRoute: String?,
     userAvatarUrl: String,
+    hasUnreadMessages: Boolean = false,
     onNavigate: (String) -> Unit,
     onOpenAccountSwitcher: () -> Unit = {}
 ) {
@@ -2382,7 +2403,7 @@ fun BottomNavigationBar(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-                // 1. Home
+                // 1. Home (tap on Home / double-tap = refresh & randomize Feed)
                 var lastHomeClickTime by remember { mutableStateOf(0L) }
                 IosNavIcon(
                     icon = if (currentRoute == "home") Icons.Filled.Home else Icons.Outlined.Home,
@@ -2394,9 +2415,11 @@ fun BottomNavigationBar(
                         val now = System.currentTimeMillis()
                         if (currentRoute == "home") {
                             GlobalState.homeFeedRefreshTrigger.value = now
+                            GlobalState.feedRandomShuffleTrigger.value = now
                         } else {
                             if (now - lastHomeClickTime < 500L) {
                                 GlobalState.homeFeedRefreshTrigger.value = now
+                                GlobalState.feedRandomShuffleTrigger.value = now
                             }
                             lastHomeClickTime = now
                             onNavigate("home")
@@ -2404,7 +2427,39 @@ fun BottomNavigationBar(
                     }
                 )
 
-                // 2. Discover / Search
+                // 2. Reels (tap while on Reels OR double-tap from anywhere = play random Reel!)
+                var lastReelsClickTime by remember { mutableStateOf(0L) }
+                IosNavIcon(
+                    icon = if (currentRoute == "reels") Icons.Filled.SmartDisplay else Icons.Outlined.SmartDisplay,
+                    contentDescription = "Reels",
+                    isSelected = currentRoute == "reels",
+                    contentColor = contentColor,
+                    inactiveColor = inactiveColor,
+                    onClick = {
+                        val now = System.currentTimeMillis()
+                        val isDoubleTap = (now - lastReelsClickTime) < 480L
+                        lastReelsClickTime = now
+                        if (currentRoute == "reels" || isDoubleTap) {
+                            GlobalState.reelsRandomShuffleTrigger.value = now
+                        }
+                        if (currentRoute != "reels") {
+                            onNavigate("reels")
+                        }
+                    }
+                )
+
+                // 3. Messages / Share (Center Instagram Paper-Plane tab with unread red dot)
+                IosNavIcon(
+                    icon = com.example.ui.MessengerIcon,
+                    contentDescription = "Messages",
+                    isSelected = currentRoute?.startsWith("inbox") == true,
+                    contentColor = contentColor,
+                    inactiveColor = inactiveColor,
+                    showRedDot = hasUnreadMessages,
+                    onClick = { onNavigate("inbox/messages") }
+                )
+
+                // 4. Discover / Search
                 IosNavIcon(
                     icon = if (currentRoute == "discover") Icons.Default.Search else Icons.Outlined.Search,
                     contentDescription = "Discover",
@@ -2412,25 +2467,6 @@ fun BottomNavigationBar(
                     contentColor = contentColor,
                     inactiveColor = inactiveColor,
                     onClick = { onNavigate("discover") }
-                )
-
-                // 3. Upload / Create (iOS Instagram squircle AddBox icon)
-                IosCreateNavButton(
-                    isSelected = currentRoute == "upload",
-                    contentColor = contentColor,
-                    inactiveColor = inactiveColor,
-                    isDark = isDark,
-                    onClick = { onNavigate("upload") }
-                )
-
-                // 4. Reels (iOS Instagram Video clapper / SmartDisplay)
-                IosNavIcon(
-                    icon = if (currentRoute == "reels") Icons.Filled.SmartDisplay else Icons.Outlined.SmartDisplay,
-                    contentDescription = "Reels",
-                    isSelected = currentRoute == "reels",
-                    contentColor = contentColor,
-                    inactiveColor = inactiveColor,
-                    onClick = { onNavigate("reels") }
                 )
 
                 // 5. Profile with Instagram Selection Pop Bounce & Gradient Ring
@@ -2616,6 +2652,7 @@ fun RowScope.IosNavIcon(
     isSelected: Boolean,
     contentColor: Color,
     inactiveColor: Color,
+    showRedDot: Boolean = false,
     onClick: () -> Unit
 ) {
     val reducedMotion = com.example.ui.motion.rememberReducedMotionEnabled()
@@ -2647,17 +2684,28 @@ fun RowScope.IosNavIcon(
             },
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (isSelected) contentColor else inactiveColor,
-            modifier = Modifier
-                .graphicsLayer {
-                    scaleX = bounceScale.value
-                    scaleY = bounceScale.value
-                }
-                .size(26.dp)
-        )
+        Box(contentAlignment = Alignment.TopEnd) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (isSelected) contentColor else inactiveColor,
+                modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = bounceScale.value
+                        scaleY = bounceScale.value
+                    }
+                    .size(26.dp)
+            )
+            if (showRedDot) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = 3.dp, y = (-2).dp)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFFF3040))
+                )
+            }
+        }
     }
 }
 

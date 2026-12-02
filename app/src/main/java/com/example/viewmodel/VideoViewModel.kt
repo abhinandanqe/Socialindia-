@@ -36,6 +36,8 @@ class VideoViewModel : ViewModel() {
     private val _hiddenCreatorIds = MutableStateFlow<Set<String>>(emptySet())
     val hiddenCreatorIds: StateFlow<Set<String>> = _hiddenCreatorIds
 
+    private val _shuffleSeed = MutableStateFlow(0L)
+
     private data class FeedFilterState(
         val videos: List<Video>,
         val feedType: FeedType,
@@ -48,8 +50,9 @@ class VideoViewModel : ViewModel() {
             FeedFilterState(vids, fType, following, followers)
         },
         _notInterestedVideoIds,
-        _hiddenCreatorIds
-    ) { baseState, notInterested, hiddenCreators ->
+        _hiddenCreatorIds,
+        _shuffleSeed
+    ) { baseState, notInterested, hiddenCreators, shuffleSeed ->
         val currentUserId = com.example.model.RepositoryManager.getCurrentUserId()
         val filtered = baseState.videos.filter {
             !notInterested.contains(it.id) && !hiddenCreators.contains(it.userId)
@@ -61,8 +64,12 @@ class VideoViewModel : ViewModel() {
                 val friendIds = baseState.following + baseState.followers + if (currentUserId.isNotEmpty()) setOf(currentUserId) else emptySet()
                 filtered.filter { friendIds.contains(it.userId) || it.isReposted }
             }
+        }.distinctBy { it.id }
+        if (shuffleSeed > 0L && result.size > 1) {
+            result.shuffled(kotlin.random.Random(shuffleSeed))
+        } else {
+            result
         }
-        result.distinctBy { it.id }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _isLoading = MutableStateFlow(true)
@@ -218,7 +225,16 @@ class VideoViewModel : ViewModel() {
         }
     }
 
-    fun refreshVideos() {
+    fun shuffleFeedRandomly() {
+        _shuffleSeed.value = System.currentTimeMillis() xor kotlin.random.Random.nextLong()
+    }
+
+    fun refreshVideos(randomize: Boolean = false) {
+        if (randomize) {
+            _shuffleSeed.value = System.currentTimeMillis() xor kotlin.random.Random.nextLong()
+        } else {
+            _shuffleSeed.value = 0L
+        }
         _isRefreshing.value = true
         setupFollowingObserver()
         fetchVideos()

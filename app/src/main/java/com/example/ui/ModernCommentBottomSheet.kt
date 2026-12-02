@@ -132,6 +132,33 @@ fun ModernCommentBottomSheet(
     var selectedSticker by remember { mutableStateOf<com.example.model.StickerItem?>(null) }
     var showGifPicker by remember { mutableStateOf(false) }
     var showEmojiPicker by remember { mutableStateOf(false) }
+    var showCreatePollDialog by remember { mutableStateOf(false) }
+    var activePollQuestion by remember(videoId) { mutableStateOf("") }
+    var activePollOpt0 by remember(videoId) { mutableStateOf("") }
+    var activePollOpt1 by remember(videoId) { mutableStateOf("") }
+    var activePollVotes0 by remember(videoId) { mutableStateOf<List<String>>(emptyList()) }
+    var activePollVotes1 by remember(videoId) { mutableStateOf<List<String>>(emptyList()) }
+    var activePollEndsAt by remember(videoId) { mutableStateOf(0L) }
+
+    DisposableEffect(videoId) {
+        val reg = try {
+            RepositoryManager.firestore.collection("posts").document(videoId)
+                .collection("comment_polls").document("active")
+                .addSnapshotListener { snap, _ ->
+                    if (snap != null && snap.exists()) {
+                        activePollQuestion = snap.getString("question") ?: ""
+                        activePollOpt0 = snap.getString("opt0") ?: "Yes"
+                        activePollOpt1 = snap.getString("opt1") ?: "No"
+                        activePollVotes0 = (snap.get("votes0") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                        activePollVotes1 = (snap.get("votes1") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                        activePollEndsAt = snap.getLong("endsAt") ?: 0L
+                    } else {
+                        activePollQuestion = ""
+                    }
+                }
+        } catch (_: Exception) { null }
+        onDispose { reg?.remove() }
+    }
 
     val commentVoiceRecorder = remember { com.example.utils.VoiceRecorderHelper(context) }
     val isRecordingAudioComment by commentVoiceRecorder.isRecording.collectAsStateWithLifecycle()
@@ -307,6 +334,24 @@ fun ModernCommentBottomSheet(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Quick Poll Chip (Instagram Comment Poll)
+                    Surface(
+                        color = Color.White.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .clickable { showCreatePollDialog = true }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Icon(Icons.Default.Poll, contentDescription = "Add Poll", tint = Color(0xFF0095F6), modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Poll", color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+
                     // Sort Chip (Top / Newest)
                     Surface(
                         color = Color.White.copy(alpha = 0.08f),
@@ -440,7 +485,7 @@ fun ModernCommentBottomSheet(
                             }
                         }
                     }
-                } else if (topLevelComments.isEmpty()) {
+                } else if (topLevelComments.isEmpty() && activePollOpt0.isBlank()) {
                     // Instagram-style clean empty state
                     Column(
                         modifier = Modifier
@@ -515,6 +560,111 @@ fun ModernCommentBottomSheet(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
+                        if (activePollOpt0.isNotBlank() && activePollOpt1.isNotBlank()) {
+                            item(key = "comment_active_poll") {
+                                val totalVotes = (activePollVotes0.size + activePollVotes1.size).coerceAtLeast(0)
+                                val p0 = if (totalVotes > 0) activePollVotes0.size.toFloat() / totalVotes else 0f
+                                val p1 = if (totalVotes > 0) activePollVotes1.size.toFloat() / totalVotes else 0f
+                                val myVote = when {
+                                    activePollVotes0.contains(currentUserId) -> 0
+                                    activePollVotes1.contains(currentUserId) -> 1
+                                    else -> -1
+                                }
+                                fun castVote(choice: Int) {
+                                    if (currentUserId.isBlank()) return
+                                    val pollRef = RepositoryManager.firestore.collection("posts").document(videoId)
+                                        .collection("comment_polls").document("active")
+                                    scope.launch(Dispatchers.IO) {
+                                        try {
+                                            RepositoryManager.firestore.runTransaction { tx ->
+                                                val snap = tx.get(pollRef)
+                                                val v0 = (snap.get("votes0") as? List<*>)?.filterIsInstance<String>()?.toMutableSet() ?: mutableSetOf()
+                                                val v1 = (snap.get("votes1") as? List<*>)?.filterIsInstance<String>()?.toMutableSet() ?: mutableSetOf()
+                                                v0.remove(currentUserId)
+                                                v1.remove(currentUserId)
+                                                if (choice == 0) v0.add(currentUserId) else if (choice == 1) v1.add(currentUserId)
+                                                tx.update(pollRef, mapOf("votes0" to v0.toList(), "votes1" to v1.toList()))
+                                            }.await()
+                                        } catch (_: Exception) {}
+                                    }
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (activePollQuestion.isNotBlank()) {
+                                        Text(activePollQuestion, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                                    }
+                                    listOf(Triple(0, activePollOpt0, p0), Triple(1, activePollOpt1, p1)).forEach { (idx, label, frac) ->
+                                        val isChosen = myVote == idx
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(42.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(Color(0xFF23252A))
+                                                .clickable { castVote(idx) }
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxHeight()
+                                                    .fillMaxWidth(if (totalVotes > 0) frac.coerceAtLeast(0.06f) else 0f)
+                                                    .background(if (isChosen) Color.White else Color.White.copy(alpha = 0.85f))
+                                            )
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(horizontal = 14.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = label,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 13.5.sp,
+                                                    color = if (totalVotes > 0 && frac >= 0.35f) Color.Black else Color.White
+                                                )
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    if (isChosen && currentUserAvatar.isNotBlank()) {
+                                                        AsyncImage(
+                                                            model = currentUserAvatar,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp).clip(CircleShape),
+                                                            contentScale = ContentScale.Crop
+                                                        )
+                                                    }
+                                                    if (totalVotes > 0) {
+                                                        Text(
+                                                            text = "${(frac * 100).toInt()}%",
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontSize = 13.sp,
+                                                            color = if (frac >= 0.92f) Color.Black else Color.White
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "$totalVotes responses",
+                                            fontSize = 12.sp,
+                                            color = Color.White.copy(alpha = 0.55f)
+                                        )
+                                        if (myVote != -1) {
+                                            Text(
+                                                text = "Remove vote",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color.White.copy(alpha = 0.85f),
+                                                modifier = Modifier.clickable { castVote(-1) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         itemsIndexed(
                             items = pagedTopLevelComments,
                             key = { index, comment -> "${comment.id}_$index" },
@@ -1084,6 +1234,74 @@ fun ModernCommentBottomSheet(
     }
 
     // --- GIF & STICKER PICKER BOTTOM SHEET ---
+    if (showCreatePollDialog) {
+        var pollQuestionInput by remember { mutableStateOf("") }
+        var pollOpt0Input by remember { mutableStateOf("Yes") }
+        var pollOpt1Input by remember { mutableStateOf("No") }
+        AlertDialog(
+            onDismissRequest = { showCreatePollDialog = false },
+            title = { Text("Create Comment Poll 📊", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = pollQuestionInput,
+                        onValueChange = { pollQuestionInput = it },
+                        placeholder = { Text("Ask a question (optional)...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = pollOpt0Input,
+                        onValueChange = { pollOpt0Input = it },
+                        label = { Text("Option 1") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = pollOpt1Input,
+                        onValueChange = { pollOpt1Input = it },
+                        label = { Text("Option 2") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val o0 = pollOpt0Input.trim().ifBlank { "Yes" }
+                        val o1 = pollOpt1Input.trim().ifBlank { "No" }
+                        val q = pollQuestionInput.trim()
+                        showCreatePollDialog = false
+                        scope.launch(Dispatchers.IO) {
+                            try {
+                                RepositoryManager.firestore.collection("posts").document(videoId)
+                                    .collection("comment_polls").document("active")
+                                    .set(
+                                        mapOf(
+                                            "question" to q,
+                                            "opt0" to o0,
+                                            "opt1" to o1,
+                                            "votes0" to emptyList<String>(),
+                                            "votes1" to emptyList<String>(),
+                                            "creatorUid" to currentUserId,
+                                            "createdAt" to System.currentTimeMillis(),
+                                            "endsAt" to (System.currentTimeMillis() + 2L * 86_400_000L)
+                                        )
+                                    ).await()
+                            } catch (_: Exception) {}
+                        }
+                    }
+                ) {
+                    Text("Post Poll", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreatePollDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
     if (showGifPicker) {
         GifPickerBottomSheet(
             onDismissRequest = { showGifPicker = false },

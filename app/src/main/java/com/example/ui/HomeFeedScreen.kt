@@ -243,6 +243,17 @@ fun HomeFeedScreen(
     }
 
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
+    val homeRefreshTrigger by com.example.ui.GlobalState.homeFeedRefreshTrigger.collectAsStateWithLifecycle()
+    val feedShuffleTrigger by com.example.ui.GlobalState.feedRandomShuffleTrigger.collectAsStateWithLifecycle()
+    LaunchedEffect(homeRefreshTrigger, feedShuffleTrigger) {
+        if (homeRefreshTrigger > 0L || feedShuffleTrigger > 0L) {
+            try {
+                listState.animateScrollToItem(0)
+            } catch (_: Exception) {}
+            viewModel.refreshVideos(randomize = true)
+            storyViewModel.refreshStories()
+        }
+    }
     var unreadNotificationsCount by remember { mutableStateOf(0) }
     var unreadMessagesCount by remember { mutableStateOf(0) }
     DisposableEffect(currentUserId) {
@@ -453,7 +464,7 @@ fun HomeFeedScreen(
             PullToRefreshBox(
                 isRefreshing = isRefreshing,
                 onRefresh = {
-                    viewModel.refreshVideos()
+                    viewModel.refreshVideos(randomize = true)
                     storyViewModel.refreshStories()
                     com.example.utils.GlobalMediaSessionManager.requestFocus(
                         com.example.utils.MediaSource.HOME_FEED,
@@ -1146,7 +1157,7 @@ fun HomeFeedScreen(
                                 },
                                 onClick = {
                                     showFeedSwitcherMenu = false
-                                    viewModel.refreshVideos()
+                                    viewModel.refreshVideos(randomize = true)
                                 }
                             )
                             DropdownMenuItem(

@@ -168,7 +168,33 @@ fun VideoFeedScreen(
                         pagerState.animateScrollToPage(0)
                     } catch (_: Exception) {}
                 }
-                viewModel.refreshVideos()
+                viewModel.refreshVideos(randomize = true)
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        GlobalState.reelsRandomShuffleTrigger.collect { triggerTime ->
+            if (triggerTime > 0L) {
+                viewModel.shuffleFeedRandomly()
+                if (videos.isNotEmpty()) {
+                    try {
+                        pagerState.scrollToPage(0)
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+    }
+
+    // Proactive next-2 Reels prefetch for instant zero-lag swipes across all devices
+    LaunchedEffect(pagerState.currentPage, videos) {
+        if (videos.isNotEmpty() && pagerState.currentPage in videos.indices) {
+            val nextUrls = videos.drop(pagerState.currentPage + 1)
+                .filter { !it.isMediaAnImage && it.videoUrl.isNotBlank() && !it.isExclusiveContent && !it.isPaidPost }
+                .take(2)
+                .map { it.videoUrl }
+            if (nextUrls.isNotEmpty()) {
+                com.example.utils.VideoCacheManager.prefetchNextVideos(context, nextUrls, maxCount = 2)
             }
         }
     }
@@ -483,7 +509,12 @@ fun VideoFeedScreen(
         }
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(
             isRefreshing = isRefreshing,
-            onRefresh = { viewModel.refreshVideos() },
+            onRefresh = {
+                viewModel.refreshVideos(randomize = true)
+                scope.launch {
+                    try { pagerState.scrollToPage(0) } catch (_: Exception) {}
+                }
+            },
             modifier = Modifier.fillMaxSize()
         ) {
             val showCommentsForPager = selectedVideoForComments != null

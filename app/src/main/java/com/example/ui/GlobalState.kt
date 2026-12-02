@@ -16,6 +16,8 @@ object GlobalState {
     var preselectedMusicTrack = mutableStateOf<com.example.api.ITunesTrack?>(null)
     val isPostingStory = MutableStateFlow(false)
     val homeFeedRefreshTrigger = MutableStateFlow(0L)
+    val reelsRandomShuffleTrigger = MutableStateFlow(0L)
+    val feedRandomShuffleTrigger = MutableStateFlow(0L)
     val showAccountSwitcher = MutableStateFlow(false)
     var pendingTemplateToOpen = mutableStateOf<com.example.ui.templates.ContentTemplate?>(null)
     var pendingTemplateSourcePostId = mutableStateOf<String?>(null)
