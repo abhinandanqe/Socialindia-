@@ -14,7 +14,7 @@ on:
           - 'false'
           - 'true'
       release_notes:
-        description: 'Custom What'\''s New release notes for users'
+        description: "Custom What's New release notes for users"
         required: false
         default: ''
         type: string
