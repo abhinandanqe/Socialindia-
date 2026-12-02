@@ -821,7 +821,7 @@ fun ProfileScreen(
                             ProfileTabItem(0, Icons.Default.GridOn, "Posts"),
                             ProfileTabItem(1, Icons.Default.Movie, "Reels"),
                             ProfileTabItem(5, Icons.Default.Repeat, "Reposts"),
-                            ProfileTabItem(2, Icons.Default.AccountBox, "Tagged")
+                            ProfileTabItem(2, Icons.Default.AccountBox, "Mentions")
                         )
                     }
 
