@@ -147,7 +147,22 @@ class ProfileViewModel : ViewModel() {
                 
                 userProfileListener?.remove()
                 try {
-                    userProfileListener = RepositoryManager.firestore.collection("users").document(targetId)
+                    val usersCol = RepositoryManager.firestore.collection("users")
+                    // Resolve username-based route ("@username" or "username") -> actual UID if needed
+                    var resolvedTargetId = targetId
+                    val initialDoc = try { usersCol.document(targetId).get().await() } catch (_: Exception) { null }
+                    if (initialDoc == null || !initialDoc.exists()) {
+                        val cleanName = targetId.removePrefix("@").trim()
+                        val byUsername = try {
+                            usersCol.whereEqualTo("username", cleanName).limit(1).get().await().documents.firstOrNull()
+                                ?: usersCol.whereEqualTo("username", cleanName.lowercase()).limit(1).get().await().documents.firstOrNull()
+                        } catch (_: Exception) { null }
+                        if (byUsername != null && byUsername.exists()) {
+                            resolvedTargetId = byUsername.id
+                        }
+                    }
+
+                    userProfileListener = usersCol.document(resolvedTargetId)
                         .addSnapshotListener { doc, err ->
                             if (err != null) {
                                 if (_profileUser.value == null) {
@@ -158,10 +173,37 @@ class ProfileViewModel : ViewModel() {
                                 return@addSnapshotListener
                             }
                             if (doc == null || !doc.exists()) {
-                                _profileUser.value = null
-                                _userNotFound.value = true
-                                _isLoadingProfile.value = false
-                                _isRefreshing.value = false
+                                // Fallback: build minimal profile from real posts if user doc hasn't been created yet
+                                viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                    val postFallback = try {
+                                        RepositoryManager.firestore.collection("posts")
+                                            .whereEqualTo("userId", resolvedTargetId)
+                                            .limit(1)
+                                            .get()
+                                            .await()
+                                            .documents
+                                            .firstOrNull()
+                                    } catch (_: Exception) { null }
+                                    if (postFallback != null) {
+                                        val fallbackUser = User(
+                                            id = resolvedTargetId,
+                                            username = (postFallback.getString("username") ?: "User").ifBlank { "User" },
+                                            avatarUrl = postFallback.getString("userAvatarUrl")
+                                                ?: postFallback.getString("avatarUrl")
+                                                ?: postFallback.getString("profilePicUrl")
+                                                ?: "",
+                                            isVerified = postFallback.getBoolean("isUserVerified") ?: false
+                                        )
+                                        _userNotFound.value = false
+                                        _profileError.value = null
+                                        _profileUser.value = fallbackUser
+                                    } else {
+                                        _profileUser.value = null
+                                        _userNotFound.value = true
+                                    }
+                                    _isLoadingProfile.value = false
+                                    _isRefreshing.value = false
+                                }
                                 return@addSnapshotListener
                             }
                             try {
@@ -190,20 +232,24 @@ class ProfileViewModel : ViewModel() {
                                     vStatus == "approved" ||
                                     vStatus == com.example.model.VerificationStatus.VERIFIED_ACTIVE
                                 )
+                                val followersFromArray = (doc.get("followers") as? List<*>)?.size ?: 0
+                                val followingFromArray = (doc.get("following") as? List<*>)?.size ?: 0
+                                val resolvedFollowers = maxOf(longVal("followerCount").toInt(), followersFromArray)
+                                val resolvedFollowing = maxOf(longVal("followingCount").toInt(), followingFromArray)
                                 val user = User(
                                     id = doc.id,
-                                    username = str("username"),
+                                    username = str("username").ifEmpty { str("displayName").ifEmpty { "User_${doc.id.take(5)}" } },
                                     displayName = str("displayName").ifEmpty { str("fullName") },
                                     bio = str("bio"),
-                                    avatarUrl = str("avatarUrl").ifEmpty { str("profilePicUrl").ifEmpty { str("avatar_url") } },
+                                    avatarUrl = str("avatarUrl").ifEmpty { str("profilePicUrl").ifEmpty { str("avatar_url").ifEmpty { str("photoUrl") } } },
                                     isVerified = isUserVerified,
                                     verificationStatus = vStatus,
                                     verificationBadgeUrl = str("verificationBadgeUrl"),
                                     verificationType = str("verificationType"),
                                     verificationExpiryTimestamp = longVal("verificationExpiryTimestamp"),
                                     verificationSuspended = vSuspended,
-                                    followerCount = longVal("followerCount").toInt(),
-                                    followingCount = longVal("followingCount").toInt(),
+                                    followerCount = resolvedFollowers,
+                                    followingCount = resolvedFollowing,
                                     coins = longVal("coins"),
                                     earnings = doubleVal("earnings"),
                                     walletBalance = doubleVal("walletBalance"),
@@ -214,10 +260,10 @@ class ProfileViewModel : ViewModel() {
                                 _userNotFound.value = false
                                 _profileError.value = null
                                 _profileUser.value = user
-                                com.example.ui.GlobalState.cacheProfileUser(targetId, user)
+                                com.example.ui.GlobalState.cacheProfileUser(resolvedTargetId, user)
                                 _isLoadingProfile.value = false
                             } catch (e: Exception) {
-                                android.util.Log.e("ProfileViewModel", "Safe profile snapshot parse failed for $targetId", e)
+                                android.util.Log.e("ProfileViewModel", "Safe profile snapshot parse failed for $resolvedTargetId", e)
                             }
                         }
                 } catch (e: Exception) {

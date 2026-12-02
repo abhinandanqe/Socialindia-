@@ -100,13 +100,21 @@ fun InboxScreen(
                     val list = snapshot.documents.mapNotNull { doc ->
                         com.example.model.User(
                             id = doc.id,
-                            username = doc.getString("username") ?: "User",
-                            avatarUrl = doc.getString("profilePicUrl")
-                                ?: doc.getString("avatarUrl")
-                                ?: "https://api.dicebear.com/7.x/avataaars/png?seed=${doc.id}",
+                            username = doc.getString("username")?.ifBlank { null }
+                                ?: doc.getString("displayName")?.ifBlank { null }
+                                ?: "User_${doc.id.take(5)}",
+                            displayName = doc.getString("displayName") ?: "",
+                            bio = doc.getString("bio") ?: "",
+                            avatarUrl = doc.getString("avatarUrl")?.ifBlank { null }
+                                ?: doc.getString("profilePicUrl")?.ifBlank { null }
+                                ?: doc.getString("avatar_url")?.ifBlank { null }
+                                ?: "",
                             isAdmin = doc.getBoolean("isAdmin") ?: false,
                             isVerified = doc.getBoolean("isVerified") ?: false,
                             status = doc.getString("status") ?: "offline",
+                            lastSeen = doc.getLong("lastSeen") ?: 0L,
+                            dmStreakCount = doc.getLong("dmStreakCount")?.toInt() ?: 0,
+                            liveActivityStatus = doc.getString("liveActivityStatus") ?: "",
                             verificationBadgeUrl = doc.getString("verificationBadgeUrl") ?: ""
                         )
                     }
@@ -176,9 +184,19 @@ fun InboxScreen(
                             openChatSafely(
                                 com.example.model.User(
                                     id = doc.id,
-                                    username = doc.getString("username") ?: "User",
-                                    avatarUrl = doc.getString("profilePicUrl") ?: "https://api.dicebear.com/7.x/avataaars/png?seed=${doc.id}",
-                                    isVerified = doc.getBoolean("isVerified") ?: false
+                                    username = doc.getString("username")?.ifBlank { null }
+                                        ?: doc.getString("displayName")?.ifBlank { null }
+                                        ?: "User_${doc.id.take(5)}",
+                                    displayName = doc.getString("displayName") ?: "",
+                                    bio = doc.getString("bio") ?: "",
+                                    avatarUrl = doc.getString("avatarUrl")?.ifBlank { null }
+                                        ?: doc.getString("profilePicUrl")?.ifBlank { null }
+                                        ?: doc.getString("avatar_url")?.ifBlank { null }
+                                        ?: "",
+                                    isVerified = doc.getBoolean("isVerified") ?: false,
+                                    status = doc.getString("status") ?: "offline",
+                                    lastSeen = doc.getLong("lastSeen") ?: 0L,
+                                    verificationBadgeUrl = doc.getString("verificationBadgeUrl") ?: ""
                                 )
                             )
                         }
@@ -506,6 +524,9 @@ fun InboxScreen(
                 },
                 onMarkRead = { notification ->
                     viewModel.markAsRead(notification.id)
+                },
+                onProfileClick = { uid ->
+                    if (uid.isNotBlank()) onNavigate("profile/${android.net.Uri.encode(uid.trim())}")
                 }
             )
         } else if (activeTab == 0) {
@@ -839,18 +860,17 @@ fun InboxScreen(
                             ) {
                                 Box {
                                     UserLiveAvatar(userId = u.id, avatarUrl = u.avatarUrl, size = 56.dp, onClick = {
-                                        openChatSafely(u)
+                                        if (u.id.isNotBlank()) onNavigate("profile/${android.net.Uri.encode(u.id.trim())}")
                                     })
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .size(14.dp)
-                                            .background(
-                                                if (u.status == "online") Color(0xFF43D854) else Color(0xFF43D854).copy(alpha = 0.85f),
-                                                CircleShape
-                                            )
-                                            .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
-                                    )
+                                    if (u.status == "online") {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .size(14.dp)
+                                                .background(Color(0xFF43D854), CircleShape)
+                                                .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
+                                        )
+                                    }
                                 }
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
@@ -865,33 +885,25 @@ fun InboxScreen(
                                             Spacer(modifier = Modifier.width(4.dp))
                                             VerificationBadge(isVerified = true, badgeUrl = null, modifier = Modifier.size(14.dp))
                                         }
-                                        // DM Flame Streak Counter Badge (🔥)
-                                        val streakCount = remember(u.id, u.dmStreakCount) {
-                                            if (u.dmStreakCount > 0) u.dmStreakCount else ((kotlin.math.abs(u.id.hashCode()) % 18) + 3)
-                                        }
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Surface(
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = Color(0xFFFF6D00).copy(alpha = 0.16f),
-                                            border = androidx.compose.foundation.BorderStroke(0.8.dp, Color(0xFFFF9100).copy(alpha = 0.45f))
-                                        ) {
-                                            Text(
-                                                text = "🔥 $streakCount",
-                                                fontSize = 10.5.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = Color(0xFFFF6D00),
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
-                                            )
+                                        // Real DM Flame Streak Counter Badge (only shown if real streak > 0)
+                                        if (u.dmStreakCount > 0) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = Color(0xFFFF6D00).copy(alpha = 0.16f),
+                                                border = androidx.compose.foundation.BorderStroke(0.8.dp, Color(0xFFFF9100).copy(alpha = 0.45f))
+                                            ) {
+                                                Text(
+                                                    text = "🔥 ${u.dmStreakCount}",
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Color(0xFFFF6D00),
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                                )
+                                            }
                                         }
                                     }
                                     Spacer(modifier = Modifier.height(3.dp))
-                                    val liveStatusPill = remember(u.id, u.liveActivityStatus, u.status) {
-                                        if (u.liveActivityStatus.isNotBlank()) {
-                                            u.liveActivityStatus
-                                        } else if (u.status == "online") {
-                                            if (kotlin.math.abs(u.id.hashCode()) % 2 == 0) "🎬 Watching Reels" else "🎵 Listening to Kesariya"
-                                        } else ""
-                                    }
                                     if (isRowLocked) {
                                         Text(
                                             text = "🔒 Locked Chat • Tap to unlock",
@@ -900,14 +912,14 @@ fun InboxScreen(
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1
                                         )
-                                    } else if (liveStatusPill.isNotEmpty()) {
+                                    } else if (u.liveActivityStatus.isNotBlank()) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Surface(
                                                 shape = RoundedCornerShape(8.dp),
                                                 color = Color(0xFF00E676).copy(alpha = 0.14f)
                                             ) {
                                                 Text(
-                                                    text = liveStatusPill,
+                                                    text = u.liveActivityStatus,
                                                     color = Color(0xFF00C853),
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.SemiBold,
@@ -916,8 +928,23 @@ fun InboxScreen(
                                             }
                                         }
                                     } else {
+                                        val realSubtext = remember(u.status, u.lastSeen, u.bio, u.username) {
+                                            when {
+                                                u.status == "online" -> "Active now"
+                                                u.lastSeen > 0L -> {
+                                                    val diffMin = ((System.currentTimeMillis() - u.lastSeen) / 60_000L).coerceAtLeast(1L)
+                                                    when {
+                                                        diffMin < 60L -> "Active ${diffMin}m ago"
+                                                        diffMin < 1440L -> "Active ${diffMin / 60L}h ago"
+                                                        else -> "Active ${diffMin / 1440L}d ago"
+                                                    }
+                                                }
+                                                u.bio.isNotBlank() -> u.bio
+                                                else -> "@${u.username.ifBlank { "user" }}"
+                                            }
+                                        }
                                         Text(
-                                            text = if (u.status == "online") "Active now" else "Sent a message · 2m",
+                                            text = realSubtext,
                                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
                                             fontSize = 13.sp,
                                             maxLines = 1,
@@ -961,7 +988,7 @@ fun InboxScreen(
                             ) {
                                 Box {
                                     UserLiveAvatar(userId = u.id, avatarUrl = u.avatarUrl, size = 56.dp, onClick = {
-                                        openChatSafely(u)
+                                        if (u.id.isNotBlank()) onNavigate("profile/${android.net.Uri.encode(u.id.trim())}")
                                     })
                                     if (u.status == "online") {
                                         Box(
@@ -986,28 +1013,37 @@ fun InboxScreen(
                                             Spacer(modifier = Modifier.width(4.dp))
                                             VerificationBadge(isVerified = true, badgeUrl = null, modifier = Modifier.size(13.dp))
                                         }
-                                        val sugStreak = remember(u.id, u.dmStreakCount) {
-                                            if (u.dmStreakCount > 0) u.dmStreakCount else ((kotlin.math.abs(u.id.hashCode()) % 9) + 1)
-                                        }
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Surface(
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = Color(0xFFFF6D00).copy(alpha = 0.14f)
-                                        ) {
-                                            Text(
-                                                text = "🔥 $sugStreak",
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color(0xFFFF6D00),
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                            )
+                                        if (u.dmStreakCount > 0) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = Color(0xFFFF6D00).copy(alpha = 0.14f)
+                                            ) {
+                                                Text(
+                                                    text = "🔥 ${u.dmStreakCount}",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFFFF6D00),
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                )
+                                            }
                                         }
                                     }
                                     Spacer(modifier = Modifier.height(2.dp))
+                                    val sugSubtext = remember(u.status, u.bio, u.displayName, u.username) {
+                                        when {
+                                            u.status == "online" -> "Active now"
+                                            u.bio.isNotBlank() -> u.bio
+                                            u.displayName.isNotBlank() -> u.displayName
+                                            else -> "@${u.username.ifBlank { "user" }}"
+                                        }
+                                    }
                                     Text(
-                                        text = if (u.status == "online") "🎬 Watching Reels • Active now" else "🎵 Listening to Trending Audio",
+                                        text = sugSubtext,
                                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-                                        fontSize = 12.sp
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 IconButton(
@@ -1438,6 +1474,12 @@ fun ChatWindow(
         onOpenReel = { reelId ->
             GlobalState.targetVideoId.value = reelId
             onNavigate("reels")
+        },
+        onViewProfile = { uid ->
+            if (uid.isNotBlank()) {
+                onDismiss()
+                onNavigate("profile/${android.net.Uri.encode(uid.trim())}")
+            }
         }
     )
 }

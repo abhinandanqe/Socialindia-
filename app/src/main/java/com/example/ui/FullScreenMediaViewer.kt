@@ -545,14 +545,29 @@ fun MediaSendPreviewDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        com.example.ui.filters.Snapchat3DFilterStore.ensureLoaded(context)
+    }
+    val all3DLenses by com.example.ui.filters.Snapchat3DFilterStore.allLensesFlow.collectAsState()
     var caption by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf(DM_PHOTO_FILTERS.first()) }
+    var selected3DLens by remember { mutableStateOf(com.example.ui.filters.BUILTIN_3D_LENSES.first()) }
+    var use3DMode by remember { mutableStateOf(false) }
+    var showCreate3DDialog by remember { mutableStateOf(false) }
     var showFilterTray by remember { mutableStateOf(!isVideo) }
     var isBakingFilter by remember { mutableStateOf(false) }
 
-    val activeColorFilter = remember(selectedFilter, isVideo) {
-        if (isVideo || selectedFilter.id == "normal") null
-        else ColorFilter.colorMatrix(buildCombinedComposeColorMatrix(selectedFilter, ColorAdjustments()))
+    val activePresetForColor = remember(selectedFilter, selected3DLens, use3DMode, isVideo) {
+        if (isVideo) DM_PHOTO_FILTERS.first()
+        else if (use3DMode && selected3DLens.id != "none") {
+            com.example.ui.filters.Snapchat3DFilterStore.resolveColorPreset(selected3DLens.colorPresetId)
+        } else {
+            selectedFilter
+        }
+    }
+    val activeColorFilter = remember(activePresetForColor, isVideo) {
+        if (isVideo || activePresetForColor.id == "normal") null
+        else ColorFilter.colorMatrix(buildCombinedComposeColorMatrix(activePresetForColor, ColorAdjustments()))
     }
 
     Dialog(
@@ -568,7 +583,7 @@ fun MediaSendPreviewDialog(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(bottom = if (!isVideo && showFilterTray) 174.dp else 80.dp)
+                    .padding(bottom = if (!isVideo && showFilterTray) 208.dp else 80.dp)
             ) {
                 SubcomposeAsyncImage(
                     model = mediaUri,
@@ -582,11 +597,17 @@ fun MediaSendPreviewDialog(
                         }
                     }
                 )
-                if (!isVideo && selectedFilter.tintAlpha > 0f) {
+                if (!isVideo && use3DMode && selected3DLens.id != "none") {
+                    com.example.ui.filters.Snapchat3DFilterOverlay(
+                        lens = selected3DLens,
+                        faces = emptyList(),
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (!isVideo && activePresetForColor.tintAlpha > 0f) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(selectedFilter.tintColor.copy(alpha = selectedFilter.tintAlpha))
+                            .background(activePresetForColor.tintColor.copy(alpha = activePresetForColor.tintAlpha))
                     )
                 }
             }
@@ -651,7 +672,8 @@ fun MediaSendPreviewDialog(
                             Icon(Icons.Default.AutoFixHigh, contentDescription = "Photo Filters", tint = Color.White, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = if (selectedFilter.id == "normal") "Filters" else selectedFilter.name,
+                                text = if (use3DMode && selected3DLens.id != "none") "${selected3DLens.emoji} ${selected3DLens.name}"
+                                else if (selectedFilter.id == "normal") "Filters" else selectedFilter.name,
                                 color = Color.White,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
@@ -672,68 +694,96 @@ fun MediaSendPreviewDialog(
                     .navigationBarsPadding()
             ) {
                 AnimatedVisibility(visible = !isVideo && showFilterTray) {
-                    LazyRow(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color.Black.copy(alpha = 0.55f))
-                            .padding(vertical = 8.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            .background(Color.Black.copy(alpha = 0.62f))
+                            .padding(top = 6.dp)
                     ) {
-                        items(DM_PHOTO_FILTERS, key = { it.id }) { preset ->
-                            val isSelected = selectedFilter.id == preset.id
-                            val thumbFilter = remember(preset.id) {
-                                if (preset.id == "normal") null
-                                else ColorFilter.colorMatrix(buildCombinedComposeColorMatrix(preset, ColorAdjustments()))
-                            }
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = !use3DMode,
+                                onClick = { use3DMode = false },
+                                label = { Text("🎨 Color Filters", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            )
+                            FilterChip(
+                                selected = use3DMode,
+                                onClick = { use3DMode = true },
+                                label = { Text("🪄 3D Lenses (Unlimited)", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            )
+                        }
+                        if (use3DMode) {
+                            com.example.ui.filters.Snapchat3DFilterBar(
+                                lenses = all3DLenses,
+                                selectedLens = selected3DLens,
+                                onSelectLens = { selected3DLens = it },
+                                onOpenCreator = { showCreate3DDialog = true }
+                            )
+                        } else {
+                            LazyRow(
                                 modifier = Modifier
-                                    .width(64.dp)
-                                    .clickable { selectedFilter = preset }
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(56.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFF1E1E1E))
-                                        .then(
-                                            if (isSelected) Modifier.clip(RoundedCornerShape(12.dp))
-                                            else Modifier
-                                        )
-                                ) {
-                                    AsyncImage(
-                                        model = mediaUri,
-                                        contentDescription = preset.name,
-                                        colorFilter = thumbFilter,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                    if (preset.tintAlpha > 0f) {
+                                items(DM_PHOTO_FILTERS, key = { it.id }) { preset ->
+                                    val isSelected = selectedFilter.id == preset.id
+                                    val thumbFilter = remember(preset.id) {
+                                        if (preset.id == "normal") null
+                                        else ColorFilter.colorMatrix(buildCombinedComposeColorMatrix(preset, ColorAdjustments()))
+                                    }
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .width(64.dp)
+                                            .clickable { selectedFilter = preset }
+                                    ) {
                                         Box(
                                             modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(preset.tintColor.copy(alpha = preset.tintAlpha))
+                                                .size(56.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(Color(0xFF1E1E1E))
+                                        ) {
+                                            AsyncImage(
+                                                model = mediaUri,
+                                                contentDescription = preset.name,
+                                                colorFilter = thumbFilter,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            if (preset.tintAlpha > 0f) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(preset.tintColor.copy(alpha = preset.tintAlpha))
+                                                )
+                                            }
+                                            if (isSelected) {
+                                                Surface(
+                                                    color = Color.Transparent,
+                                                    border = BorderStroke(2.dp, Color(0xFF0095F6)),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    modifier = Modifier.fillMaxSize()
+                                                ) {}
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = preset.name,
+                                            color = if (isSelected) Color(0xFF4FC3F7) else Color.White.copy(alpha = 0.85f),
+                                            fontSize = 10.5.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    if (isSelected) {
-                                        Surface(
-                                            color = Color.Transparent,
-                                            border = BorderStroke(2.dp, Color(0xFF0095F6)),
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.fillMaxSize()
-                                        ) {}
-                                    }
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = preset.name,
-                                    color = if (isSelected) Color(0xFF4FC3F7) else Color.White.copy(alpha = 0.85f),
-                                    fontSize = 10.5.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
                     }
@@ -769,13 +819,19 @@ fun MediaSendPreviewDialog(
                         onClick = {
                             if (isBakingFilter) return@FloatingActionButton
                             val trimmed = caption.trim()
-                            if (isVideo || selectedFilter.id == "normal") {
+                            val has3D = use3DMode && selected3DLens.id != "none"
+                            val hasColor = !use3DMode && selectedFilter.id != "normal"
+                            if (isVideo || (!has3D && !hasColor)) {
                                 if (onSendFiltered != null) onSendFiltered(mediaUri, trimmed)
                                 else onSend(trimmed)
                             } else {
                                 isBakingFilter = true
                                 scope.launch {
-                                    val filteredUri = bakeDmPhotoFilterToCache(context, mediaUri, selectedFilter)
+                                    val filteredUri = if (has3D) {
+                                        com.example.ui.filters.bakeSnapchat3DFilterToCache(context, mediaUri, selected3DLens)
+                                    } else {
+                                        bakeDmPhotoFilterToCache(context, mediaUri, selectedFilter)
+                                    }
                                     isBakingFilter = false
                                     if (filteredUri == mediaUri) {
                                         Toast.makeText(context, "Could not apply filter, sending original", Toast.LENGTH_SHORT).show()
@@ -805,6 +861,17 @@ fun MediaSendPreviewDialog(
                         }
                     }
                 }
+            }
+            if (showCreate3DDialog) {
+                com.example.ui.filters.CreateUnlimited3DFilterDialog(
+                    onCreate = { newLens ->
+                        com.example.ui.filters.Snapchat3DFilterStore.saveCustomLens(context, newLens)
+                        selected3DLens = newLens
+                        use3DMode = true
+                        showCreate3DDialog = false
+                    },
+                    onDismiss = { showCreate3DDialog = false }
+                )
             }
         }
     }

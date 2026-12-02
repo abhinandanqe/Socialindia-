@@ -8,6 +8,11 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.Uri
@@ -263,21 +268,32 @@ object SocialIndiaNotificationManager {
 
                 val builder = NotificationCompat.Builder(context, channelId)
                     .setSmallIcon(R.drawable.ic_notification)
+                    .setColor(0xFFEE1D52.toInt())
+                    .setGroup("SOCIAL_INDIA_ACTIVITY")
                     .setAutoCancel(true)
                     .setContentIntent(pendingIntent)
 
                 val showPreview = SocialIndiaNotificationPreferences.isMessagePreviewEnabled(context)
+                val actorAvatarBitmap = if (notification.actorPhoto.isNotBlank()) {
+                    downloadBitmap(notification.actorPhoto)?.let { toCircularBitmap(it) }
+                } else null
+                if (actorAvatarBitmap != null) {
+                    builder.setLargeIcon(actorAvatarBitmap)
+                }
 
-                // High-fidelity messaging style for chat notifications
+                // High-fidelity Instagram-style messaging notifications
                 if (notification.type == "message") {
                     val userPerson = Person.Builder()
                         .setName("You")
                         .build()
 
-                    val peerPerson = Person.Builder()
+                    val peerPersonBuilder = Person.Builder()
                         .setName(notification.actorDisplayName.ifEmpty { notification.actorUsername })
                         .setKey(notification.actorUid)
-                        .build()
+                    if (actorAvatarBitmap != null) {
+                        peerPersonBuilder.setIcon(IconCompat.createWithBitmap(actorAvatarBitmap))
+                    }
+                    val peerPerson = peerPersonBuilder.build()
 
                     val messageBody = if (showPreview) notification.text.ifEmpty { "Sent you a message" } else "New message"
 
@@ -354,15 +370,18 @@ object SocialIndiaNotificationManager {
                         builder.addAction(R.drawable.ic_notification, "Watch Live", pendingIntent)
                     }
 
-                    // Optional media thumbnail
+                    // Optional media thumbnail (Instagram-style post preview on right + expandable)
                     if (!notification.mediaUrl.isNullOrEmpty()) {
                         try {
                             val bitmap = downloadBitmap(notification.mediaUrl)
                             if (bitmap != null) {
-                                builder.setLargeIcon(bitmap)
+                                if (actorAvatarBitmap == null) {
+                                    builder.setLargeIcon(bitmap)
+                                }
                                 builder.setStyle(
                                     NotificationCompat.BigPictureStyle()
                                         .bigPicture(bitmap)
+                                        .bigLargeIcon(actorAvatarBitmap)
                                         .setBigContentTitle(title)
                                         .setSummaryText(body)
                                 )
@@ -393,5 +412,22 @@ object SocialIndiaNotificationManager {
         } catch (e: Exception) {
             null
         }
+    }
+
+    private fun toCircularBitmap(source: Bitmap): Bitmap {
+        val size = minOf(source.width, source.height).coerceAtLeast(1)
+        val xOffset = (source.width - size) / 2
+        val yOffset = (source.height - size) / 2
+        val squared = Bitmap.createBitmap(source, xOffset, yOffset, size, size)
+        val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rect = Rect(0, 0, size, size)
+        canvas.drawARGB(0, 0, 0, 0)
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+        canvas.drawBitmap(squared, rect, rect, paint)
+        if (squared != source) squared.recycle()
+        return output
     }
 }

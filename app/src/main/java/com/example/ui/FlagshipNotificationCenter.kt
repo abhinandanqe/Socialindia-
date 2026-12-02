@@ -28,11 +28,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -43,7 +47,8 @@ fun FlagshipNotificationCenter(
     notifications: List<Notification>,
     onNotificationClick: (Notification) -> Unit,
     onDeleteNotification: ((Notification) -> Unit)? = null,
-    onMarkRead: ((Notification) -> Unit)? = null
+    onMarkRead: ((Notification) -> Unit)? = null,
+    onProfileClick: ((String) -> Unit)? = null
 ) {
     var selectedTab by remember { mutableStateOf("All") }
     val tabs = listOf("All", "Likes", "Comments", "Follows", "Mentions", "Collabs")
@@ -228,6 +233,7 @@ fun FlagshipNotificationCenter(
                 cal.timeInMillis
             }
             val yesterdayMillis = todayMillis - 86_400_000L
+            val weekMillis = todayMillis - (7L * 86_400_000L)
 
             val todayItems = remember(pagedNotifications, todayMillis) {
                 pagedNotifications.filter { it.timestampMillis >= todayMillis }
@@ -235,8 +241,11 @@ fun FlagshipNotificationCenter(
             val yesterdayItems = remember(pagedNotifications, todayMillis, yesterdayMillis) {
                 pagedNotifications.filter { it.timestampMillis in yesterdayMillis until todayMillis }
             }
-            val earlierItems = remember(pagedNotifications, yesterdayMillis) {
-                pagedNotifications.filter { it.timestampMillis < yesterdayMillis }
+            val thisWeekItems = remember(pagedNotifications, yesterdayMillis, weekMillis) {
+                pagedNotifications.filter { it.timestampMillis in weekMillis until yesterdayMillis }
+            }
+            val earlierItems = remember(pagedNotifications, weekMillis) {
+                pagedNotifications.filter { it.timestampMillis < weekMillis }
             }
 
             LazyColumn(
@@ -257,7 +266,10 @@ fun FlagshipNotificationCenter(
                             notification = notification,
                             onClick = { onNotificationClick(notification) },
                             onDelete = { onDeleteNotification?.invoke(notification) },
-                            onMarkRead = { onMarkRead?.invoke(notification) }
+                            onMarkRead = { onMarkRead?.invoke(notification) },
+                            onProfileClick = { uid ->
+                                if (onProfileClick != null) onProfileClick(uid) else onNotificationClick(notification)
+                            }
                         )
                     }
                 }
@@ -275,7 +287,31 @@ fun FlagshipNotificationCenter(
                             notification = notification,
                             onClick = { onNotificationClick(notification) },
                             onDelete = { onDeleteNotification?.invoke(notification) },
-                            onMarkRead = { onMarkRead?.invoke(notification) }
+                            onMarkRead = { onMarkRead?.invoke(notification) },
+                            onProfileClick = { uid ->
+                                if (onProfileClick != null) onProfileClick(uid) else onNotificationClick(notification)
+                            }
+                        )
+                    }
+                }
+
+                if (thisWeekItems.isNotEmpty()) {
+                    item(key = "section_week", contentType = "notif_header") {
+                        NotificationSectionHeader("This Week")
+                    }
+                    itemsIndexed(
+                        items = thisWeekItems,
+                        key = { index, n -> "week_${n.id}_$index" },
+                        contentType = { _, _ -> "notif_row" }
+                    ) { _, notification ->
+                        FlagshipNotificationItem(
+                            notification = notification,
+                            onClick = { onNotificationClick(notification) },
+                            onDelete = { onDeleteNotification?.invoke(notification) },
+                            onMarkRead = { onMarkRead?.invoke(notification) },
+                            onProfileClick = { uid ->
+                                if (onProfileClick != null) onProfileClick(uid) else onNotificationClick(notification)
+                            }
                         )
                     }
                 }
@@ -293,7 +329,10 @@ fun FlagshipNotificationCenter(
                             notification = notification,
                             onClick = { onNotificationClick(notification) },
                             onDelete = { onDeleteNotification?.invoke(notification) },
-                            onMarkRead = { onMarkRead?.invoke(notification) }
+                            onMarkRead = { onMarkRead?.invoke(notification) },
+                            onProfileClick = { uid ->
+                                if (onProfileClick != null) onProfileClick(uid) else onNotificationClick(notification)
+                            }
                         )
                     }
                 }
@@ -321,7 +360,8 @@ fun FlagshipNotificationItem(
     notification: Notification,
     onClick: () -> Unit,
     onDelete: (() -> Unit)? = null,
-    onMarkRead: (() -> Unit)? = null
+    onMarkRead: (() -> Unit)? = null,
+    onProfileClick: ((String) -> Unit)? = null
 ) {
     var isDismissed by remember { mutableStateOf(false) }
     val dismissState = rememberSwipeToDismissBoxState(
@@ -374,68 +414,86 @@ fun FlagshipNotificationItem(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Profile Avatar with Icon Badge
-                Box(modifier = Modifier.size(52.dp)) {
+                // Instagram-style Profile Avatar (tapping opens Profile directly) with Type Badge
+                Box(
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clickable(enabled = notification.userId.isNotBlank()) {
+                            onProfileClick?.invoke(notification.userId)
+                        }
+                ) {
                     AsyncImage(
                         model = notification.avatarUrl.ifEmpty { "https://api.dicebear.com/7.x/avataaars/png?seed=${notification.userId}" },
                         contentDescription = "Avatar",
                         modifier = Modifier
                             .size(44.dp)
                             .clip(CircleShape)
+                            .border(
+                                width = 1.6.dp,
+                                brush = Brush.linearGradient(listOf(Color(0xFFF58529), Color(0xFFDD2A7B), Color(0xFF8134AF))),
+                                shape = CircleShape
+                            )
+                            .padding(2.dp)
+                            .clip(CircleShape)
                             .align(Alignment.TopStart),
                         contentScale = ContentScale.Crop
                     )
-                    // Type Icon Badge
                     val iconData = getNotificationIcon(notification.type)
                     Box(
                         modifier = Modifier
-                            .size(20.dp)
+                            .size(19.dp)
                             .clip(CircleShape)
                             .background(iconData.color)
                             .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape)
                             .align(Alignment.BottomEnd),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(iconData.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                        Icon(iconData.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.5.dp))
                     }
                 }
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = notification.username,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = notification.time.ifEmpty { "Just now" },
-                            fontSize = 11.sp,
-                            color = Color.Gray
-                        )
-                        if (!notification.isRead) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
+                // Instagram-style inline rich typography: bold username + action + short timestamp
+                val actionText = remember(notification) { getNotificationText(notification) }
+                val shortTime = notification.time.ifEmpty { "now" }
+                val primaryTextColor = MaterialTheme.colorScheme.onBackground
+                val annotatedBody = remember(notification.username, actionText, shortTime, primaryTextColor) {
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = primaryTextColor)) {
+                            append(notification.username.ifBlank { "User" })
+                        }
+                        append(" ")
+                        withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = primaryTextColor.copy(alpha = 0.9f))) {
+                            append(actionText)
+                        }
+                        append(" ")
+                        withStyle(SpanStyle(fontWeight = FontWeight.Medium, color = Color.Gray, fontSize = 11.5.sp)) {
+                            append(shortTime)
                         }
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
+                }
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = getNotificationText(notification),
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        text = annotatedBody,
+                        fontSize = 13.5.sp,
+                        lineHeight = 18.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                    if (!notification.isRead) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF0095F6))
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -457,16 +515,16 @@ fun FlagshipNotificationItem(
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isFollowing) Color.LightGray.copy(alpha = 0.3f) else MaterialTheme.colorScheme.primary,
+                                containerColor = if (isFollowing) MaterialTheme.colorScheme.surfaceVariant else Color(0xFF0095F6),
                                 contentColor = if (isFollowing) MaterialTheme.colorScheme.onBackground else Color.White
                             ),
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            modifier = Modifier.height(30.dp)
+                            modifier = Modifier.height(31.dp)
                         ) {
                             Text(
                                 text = if (isFollowing) "Following" else "Follow Back",
-                                fontSize = 11.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }

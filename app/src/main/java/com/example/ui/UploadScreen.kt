@@ -277,6 +277,29 @@ fun UploadScreen(
     var isBeautyOn by remember { mutableStateOf(false) }
     var activeCamera by remember { mutableStateOf<androidx.camera.core.Camera?>(null) }
 
+    LaunchedEffect(Unit) {
+        com.example.ui.filters.Snapchat3DFilterStore.ensureLoaded(context)
+    }
+    val all3DLenses by com.example.ui.filters.Snapchat3DFilterStore.allLensesFlow.collectAsStateWithLifecycle()
+    var selected3DLens by remember { mutableStateOf(com.example.ui.filters.BUILTIN_3D_LENSES.first()) }
+    var show3DLensDrawer by remember { mutableStateOf(true) }
+    var showCreate3DLensDialog by remember { mutableStateOf(false) }
+    var trackedFaces3D by remember { mutableStateOf<List<com.example.ui.filters.NormalizedFace3D>>(emptyList()) }
+    val faceAnalysisExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
+    val currentLensFacing by rememberUpdatedState(lensFacing)
+    val face3DAnalyzer = remember {
+        com.example.ui.filters.Face3DAnalyzer(
+            isFrontCamera = { currentLensFacing == CameraSelector.LENS_FACING_FRONT },
+            onFacesDetected = { detected -> trackedFaces3D = detected }
+        )
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            face3DAnalyzer.close()
+            faceAnalysisExecutor.shutdown()
+        }
+    }
+
     var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     var isVideoCaptureSupported by remember { mutableStateOf(false) }
     val imageCapture = remember { ImageCapture.Builder().build() }
@@ -1689,6 +1712,11 @@ fun UploadScreen(
                                 }
 
                                 cameraProvider.unbindAll()
+                                val imageAnalysis = androidx.camera.core.ImageAnalysis.Builder()
+                                    .setBackpressureStrategy(androidx.camera.core.ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                    .build().also {
+                                        it.setAnalyzer(faceAnalysisExecutor, face3DAnalyzer)
+                                    }
                                 val cam = if (needsVideoCapture && supportedQualities.isNotEmpty()) {
                                     val recorder = Recorder.Builder()
                                         .setQualitySelector(
@@ -1705,46 +1733,73 @@ fun UploadScreen(
                                             targetSelector,
                                             preview,
                                             newVideoCapture,
-                                            imageCapture
+                                            imageCapture,
+                                            imageAnalysis
                                         )
                                         videoCapture = newVideoCapture
                                         isVideoCaptureSupported = true
                                         bound
-                                    } catch (comboEx: IllegalArgumentException) {
-                                        android.util.Log.w("Camera", "Preview+Video+Image combo unsupported, trying Preview+Video: ${comboEx.message}")
+                                    } catch (_: Throwable) {
                                         try {
                                             cameraProvider.unbindAll()
                                             val bound = cameraProvider.bindToLifecycle(
                                                 lifecycleOwner,
                                                 targetSelector,
                                                 preview,
-                                                newVideoCapture
+                                                newVideoCapture,
+                                                imageCapture
                                             )
                                             videoCapture = newVideoCapture
                                             isVideoCaptureSupported = true
                                             bound
-                                        } catch (videoEx: Exception) {
-                                            android.util.Log.w("Camera", "VideoCapture unsupported on this camera, falling back to Preview+Image: ${videoEx.message}")
-                                            videoCapture = null
-                                            isVideoCaptureSupported = false
-                                            cameraProvider.unbindAll()
-                                            cameraProvider.bindToLifecycle(
-                                                lifecycleOwner,
-                                                targetSelector,
-                                                preview,
-                                                imageCapture
-                                            )
+                                        } catch (comboEx: IllegalArgumentException) {
+                                            android.util.Log.w("Camera", "Preview+Video+Image combo unsupported, trying Preview+Video: ${comboEx.message}")
+                                            try {
+                                                cameraProvider.unbindAll()
+                                                val bound = cameraProvider.bindToLifecycle(
+                                                    lifecycleOwner,
+                                                    targetSelector,
+                                                    preview,
+                                                    newVideoCapture
+                                                )
+                                                videoCapture = newVideoCapture
+                                                isVideoCaptureSupported = true
+                                                bound
+                                            } catch (videoEx: Exception) {
+                                                android.util.Log.w("Camera", "VideoCapture unsupported on this camera, falling back to Preview+Image: ${videoEx.message}")
+                                                videoCapture = null
+                                                isVideoCaptureSupported = false
+                                                cameraProvider.unbindAll()
+                                                cameraProvider.bindToLifecycle(
+                                                    lifecycleOwner,
+                                                    targetSelector,
+                                                    preview,
+                                                    imageCapture,
+                                                    imageAnalysis
+                                                )
+                                            }
                                         }
                                     }
                                 } else {
                                     videoCapture = null
                                     isVideoCaptureSupported = false
-                                    cameraProvider.bindToLifecycle(
-                                        lifecycleOwner,
-                                        targetSelector,
-                                        preview,
-                                        imageCapture
-                                    )
+                                    try {
+                                        cameraProvider.bindToLifecycle(
+                                            lifecycleOwner,
+                                            targetSelector,
+                                            preview,
+                                            imageCapture,
+                                            imageAnalysis
+                                        )
+                                    } catch (_: Throwable) {
+                                        cameraProvider.unbindAll()
+                                        cameraProvider.bindToLifecycle(
+                                            lifecycleOwner,
+                                            targetSelector,
+                                            preview,
+                                            imageCapture
+                                        )
+                                    }
                                 }
                                 activeCamera = cam
                                 if (isFlashOn && cam.cameraInfo.hasFlashUnit()) {
@@ -1772,6 +1827,20 @@ fun UploadScreen(
                     factory = { previewView },
                     modifier = Modifier.fillMaxSize()
                 )
+
+                // Live Snapchat-style 3D AR Face & Particle Lens Overlay
+                val effectiveCameraLens = if (isBeautyOn && selected3DLens.id == "none") {
+                    com.example.ui.filters.BUILTIN_3D_LENSES[1]
+                } else {
+                    selected3DLens
+                }
+                if (effectiveCameraLens.id != "none") {
+                    com.example.ui.filters.Snapchat3DFilterOverlay(
+                        lens = effectiveCameraLens,
+                        faces = trackedFaces3D,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
 
                 // Rule-of-Thirds Grid Overlay
                 if (isGridOn) {
@@ -1826,7 +1895,7 @@ fun UploadScreen(
                             isGridOn = !isGridOn
                         },
                         onToggleFilters = {
-                            Toast.makeText(context, "Color Filter Enhanced", Toast.LENGTH_SHORT).show()
+                            show3DLensDrawer = !show3DLensDrawer
                         },
                         onToggleBeauty = {
                             isBeautyOn = !isBeautyOn
@@ -1876,6 +1945,14 @@ fun UploadScreen(
                                 )
                             }
                         }
+                    }
+                    AnimatedVisibility(visible = show3DLensDrawer && captureMode != "Live" && captureMode != "Audio Room") {
+                        com.example.ui.filters.Snapchat3DFilterBar(
+                            lenses = all3DLenses,
+                            selectedLens = selected3DLens,
+                            onSelectLens = { selected3DLens = it },
+                            onOpenCreator = { showCreate3DLensDialog = true }
+                        )
                     }
                     FlagshipCameraModeSelector(
                         currentMode = captureMode,
@@ -1980,7 +2057,18 @@ fun UploadScreen(
                                                 android.util.Log.e("Camera", "Photo capture failed: ${exc.message}", exc)
                                             }
                                             override fun onImageSaved(output: androidx.camera.core.ImageCapture.OutputFileResults) {
-                                                selectedMediaUris = listOf(android.net.Uri.fromFile(photoFile))
+                                                val rawUri = android.net.Uri.fromFile(photoFile)
+                                                val activeLens = if (isBeautyOn && selected3DLens.id == "none") {
+                                                    com.example.ui.filters.BUILTIN_3D_LENSES[1]
+                                                } else selected3DLens
+                                                if (activeLens.id != "none") {
+                                                    coroutineScope.launch {
+                                                        val bakedUri = com.example.ui.filters.bakeSnapchat3DFilterToCache(context, rawUri, activeLens)
+                                                        selectedMediaUris = listOf(bakedUri)
+                                                    }
+                                                } else {
+                                                    selectedMediaUris = listOf(rawUri)
+                                                }
                                                 if (selectedMusicName == null) {
                                                     val pickedSong = TRENDING_BACKGROUND_SONGS.random()
                                                     selectedMusicName = pickedSong
@@ -2112,6 +2200,16 @@ fun UploadScreen(
                 selectedMusicName = track.name
                 selectedMusicUri = track.previewUrl?.let { android.net.Uri.parse(it) }
             }
+        )
+    }
+    if (showCreate3DLensDialog) {
+        com.example.ui.filters.CreateUnlimited3DFilterDialog(
+            onCreate = { newLens ->
+                com.example.ui.filters.Snapchat3DFilterStore.saveCustomLens(context, newLens)
+                selected3DLens = newLens
+                showCreate3DLensDialog = false
+            },
+            onDismiss = { showCreate3DLensDialog = false }
         )
     }
 }

@@ -38,7 +38,8 @@ import kotlinx.coroutines.tasks.await
 fun DirectChatScreenWrapper(
     targetUserId: String,
     onBack: () -> Unit,
-    onNavigateToHome: () -> Unit
+    onNavigateToHome: () -> Unit,
+    onNavigateToProfile: ((String) -> Unit)? = null
 ) {
     BackHandler(onBack = onBack)
 
@@ -68,12 +69,20 @@ fun DirectChatScreenWrapper(
             targetUser = if (doc.exists()) {
                 User(
                     id = doc.id,
-                    username = doc.getString("username") ?: "User",
-                    avatarUrl = doc.getString("profilePicUrl") ?: doc.getString("avatar_url") ?: "",
-                    isVerified = doc.getBoolean("isVerified") ?: false
+                    username = doc.getString("username")?.ifBlank { null } ?: doc.getString("displayName") ?: "User",
+                    displayName = doc.getString("displayName") ?: "",
+                    bio = doc.getString("bio") ?: "",
+                    avatarUrl = doc.getString("avatarUrl")?.ifBlank { null }
+                        ?: doc.getString("profilePicUrl")?.ifBlank { null }
+                        ?: doc.getString("avatar_url")
+                        ?: "",
+                    isVerified = doc.getBoolean("isVerified") ?: false,
+                    verificationBadgeUrl = doc.getString("verificationBadgeUrl") ?: "",
+                    status = doc.getString("status") ?: "offline",
+                    lastSeen = doc.getLong("lastSeen") ?: 0L
                 )
             } else {
-                User(id = targetUserId, username = "Unknown", avatarUrl = "")
+                User(id = targetUserId, username = "User_${targetUserId.take(5)}", avatarUrl = "")
             }
         } catch (e: CancellationException) {
             throw e
@@ -92,7 +101,12 @@ fun DirectChatScreenWrapper(
                 otherUser = loadedTargetUser,
                 videos = videos,
                 onDismiss = onBack,
-                onNavigateToHome = onNavigateToHome
+                onNavigateToHome = onNavigateToHome,
+                onNavigate = { route ->
+                    if (route.startsWith("profile/")) {
+                        onNavigateToProfile?.invoke(route.removePrefix("profile/"))
+                    }
+                }
             )
         }
         errorMessage != null -> {

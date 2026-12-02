@@ -68,11 +68,35 @@ fun FlagshipChatWindow(
     onSendMessage: (text: String, mediaType: String?, mediaUrl: String?, videoDuration: Int, replyToId: String?, replyToText: String?, thumbnailUrl: String?) -> Unit,
     onDismiss: () -> Unit,
     onCallClick: (Boolean) -> Unit,
-    onOpenReel: (String) -> Unit = {}
+    onOpenReel: (String) -> Unit = {},
+    onViewProfile: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val mediaRepo = remember { MediaRepository(context) }
+    var resolvedOtherUser by remember(otherUser) { mutableStateOf(otherUser) }
+    LaunchedEffect(otherUser.id) {
+        if (otherUser.id.isNotBlank() && (otherUser.bio.isBlank() || otherUser.avatarUrl.isBlank() || otherUser.username == "User")) {
+            RepositoryManager.firestore.collection("users").document(otherUser.id).get()
+                .addOnSuccessListener { doc ->
+                    if (doc.exists()) {
+                        resolvedOtherUser = otherUser.copy(
+                            username = doc.getString("username")?.ifBlank { null } ?: otherUser.username,
+                            displayName = doc.getString("displayName")?.ifBlank { null } ?: otherUser.displayName,
+                            bio = doc.getString("bio")?.ifBlank { null } ?: otherUser.bio,
+                            avatarUrl = doc.getString("avatarUrl")?.ifBlank { null }
+                                ?: doc.getString("profilePicUrl")?.ifBlank { null }
+                                ?: doc.getString("avatar_url")?.ifBlank { null }
+                                ?: otherUser.avatarUrl,
+                            isVerified = doc.getBoolean("isVerified") ?: otherUser.isVerified,
+                            verificationBadgeUrl = doc.getString("verificationBadgeUrl") ?: otherUser.verificationBadgeUrl,
+                            status = doc.getString("status") ?: otherUser.status,
+                            lastSeen = doc.getLong("lastSeen") ?: otherUser.lastSeen
+                        )
+                    }
+                }
+        }
+    }
 
     BackHandler(onBack = onDismiss)
 
@@ -340,7 +364,7 @@ fun FlagshipChatWindow(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         AsyncImage(
-                            model = otherUser.avatarUrl.ifEmpty { "https://api.dicebear.com/7.x/avataaars/png?seed=${otherUser.id}" },
+                            model = resolvedOtherUser.avatarUrl.ifEmpty { "https://api.dicebear.com/7.x/avataaars/png?seed=${resolvedOtherUser.id}" },
                             contentDescription = "Avatar",
                             modifier = Modifier.size(46.dp).clip(CircleShape),
                             contentScale = ContentScale.Crop
@@ -348,24 +372,35 @@ fun FlagshipChatWindow(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(otherUser.username, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                if (otherUser.isVerified || otherUser.verificationStatus == "approved" || otherUser.verificationStatus == com.example.model.VerificationStatus.VERIFIED_ACTIVE) {
+                                Text(resolvedOtherUser.username, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                if (resolvedOtherUser.isVerified || resolvedOtherUser.verificationStatus == "approved" || resolvedOtherUser.verificationStatus == com.example.model.VerificationStatus.VERIFIED_ACTIVE) {
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    VerificationBadge(user = otherUser, modifier = Modifier.size(15.dp), showDialogOnClick = false)
+                                    VerificationBadge(user = resolvedOtherUser, modifier = Modifier.size(15.dp), showDialogOnClick = false)
                                 }
                             }
                             Text(
-                                text = if (otherUser.status == "online") "Active now" else "Active recently",
+                                text = if (resolvedOtherUser.status == "online") "Active now" else "Offline",
                                 fontSize = 12.sp,
-                                color = if (otherUser.status == "online") Color(0xFF4CAF50) else Color.Gray
+                                color = if (resolvedOtherUser.status == "online") Color(0xFF4CAF50) else Color.Gray
                             )
                         }
                     }
                 },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (otherUser.bio.isNotBlank()) {
-                            Text(otherUser.bio, fontSize = 13.5.sp)
+                        if (resolvedOtherUser.bio.isNotBlank()) {
+                            Text(resolvedOtherUser.bio, fontSize = 13.5.sp)
+                        }
+                        Button(
+                            onClick = {
+                                showChatUserInfoDialog = false
+                                onViewProfile(resolvedOtherUser.id)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("View Profile", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             OutlinedButton(
@@ -406,14 +441,14 @@ fun FlagshipChatWindow(
                 ) {
                     Box {
                         AsyncImage(
-                            model = otherUser.avatarUrl.ifEmpty { "https://api.dicebear.com/7.x/avataaars/png?seed=${otherUser.id}" },
+                            model = resolvedOtherUser.avatarUrl.ifEmpty { "https://api.dicebear.com/7.x/avataaars/png?seed=${resolvedOtherUser.id}" },
                             contentDescription = "Avatar",
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape),
                             contentScale = ContentScale.Crop
                         )
-                        if (otherUser.status == "online") {
+                        if (resolvedOtherUser.status == "online") {
                             Box(
                                 modifier = Modifier
                                     .size(12.dp)
@@ -428,25 +463,28 @@ fun FlagshipChatWindow(
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = otherUser.username,
+                                text = resolvedOtherUser.username,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 color = if (isVanishModeActive) Color.White else MaterialTheme.colorScheme.onSurface
                             )
-                            if (otherUser.isVerified || otherUser.verificationStatus == "approved" || otherUser.verificationStatus == com.example.model.VerificationStatus.VERIFIED_ACTIVE) {
+                            if (resolvedOtherUser.isVerified || resolvedOtherUser.verificationStatus == "approved" || resolvedOtherUser.verificationStatus == com.example.model.VerificationStatus.VERIFIED_ACTIVE) {
                                 Spacer(modifier = Modifier.width(4.dp))
                                 VerificationBadge(
-                                    user = otherUser,
+                                    user = resolvedOtherUser,
                                     modifier = Modifier.size(15.dp),
                                     showDialogOnClick = true
                                 )
                             }
                         }
                         Text(
-                            text = if (isVanishModeActive) "Vanish Mode • Disappearing messages" else if (isOtherUserTyping) "typing..." else if (otherUser.status == "online") "Active now" else "Active recently",
-                            color = if (isVanishModeActive) Color(0xFFB388FF) else if (isOtherUserTyping) MaterialTheme.colorScheme.primary else if (otherUser.status == "online") Color(0xFF4CAF50) else Color.Gray,
+                            text = if (isVanishModeActive) "Vanish Mode • Disappearing messages"
+                            else if (isOtherUserTyping) "typing..."
+                            else if (resolvedOtherUser.status == "online") "Active now"
+                            else "Tap for profile",
+                            color = if (isVanishModeActive) Color(0xFFB388FF) else if (isOtherUserTyping) MaterialTheme.colorScheme.primary else if (resolvedOtherUser.status == "online") Color(0xFF4CAF50) else Color.Gray,
                             fontSize = 12.sp,
                             fontWeight = if (isOtherUserTyping || isVanishModeActive) FontWeight.Bold else FontWeight.Normal
                         )
@@ -811,8 +849,9 @@ fun FlagshipChatWindow(
                     message = message,
                     isMine = isMine,
                     currentUserId = currentUserId,
-                    otherUser = otherUser,
+                    otherUser = resolvedOtherUser,
                     filteredReason = filteredReason,
+                    onPeerAvatarClick = { onViewProfile(resolvedOtherUser.id) },
                     onPhotoClick = { url ->
                         fullScreenPhotoUrl = url
                         fullScreenPhotoSubtitle = formatTime(message.timestamp)
@@ -1474,6 +1513,7 @@ fun FlagshipMessageBubble(
     onPin: () -> Unit = {},
     onForward: () -> Unit = {},
     filteredReason: String? = null,
+    onPeerAvatarClick: () -> Unit = {},
     currentUserId: String = ""
 ) {
     val context = LocalContext.current
@@ -1512,7 +1552,8 @@ fun FlagshipMessageBubble(
                 contentDescription = "Avatar",
                 modifier = Modifier
                     .size(28.dp)
-                    .clip(CircleShape),
+                    .clip(CircleShape)
+                    .clickable { onPeerAvatarClick() },
                 contentScale = ContentScale.Crop
             )
             Spacer(modifier = Modifier.width(8.dp))

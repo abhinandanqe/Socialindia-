@@ -241,8 +241,8 @@ data class ContentInsightsData(
     val reposts: Int = 0,
     val watchTimeSeconds: Long = 0L,
     val avgWatchTimeSeconds: Double = 0.0,
-    val followerReachPercent: Int = 68,
-    val nonFollowerReachPercent: Int = 32
+    val followerReachPercent: Int = 0,
+    val nonFollowerReachPercent: Int = 0
 )
 
 @Serializable

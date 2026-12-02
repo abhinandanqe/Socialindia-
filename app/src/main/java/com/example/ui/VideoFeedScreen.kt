@@ -544,8 +544,16 @@ fun VideoFeedScreen(
                                     com.example.model.RepositoryManager.socialRepository.toggleVideoLike(video.id, currentUserId)
                                 }
                             },
-                            onAvatarClick = { selectedCreatorProfile = video.user },
-                            onUserMentionClick = { user -> selectedCreatorProfile = user },
+                            onAvatarClick = {
+                                val targetUid = video.userId.ifBlank { video.user.id }
+                                if (targetUid.isNotBlank()) onNavigateToProfile(android.net.Uri.encode(targetUid.trim()))
+                                else selectedCreatorProfile = video.user
+                            },
+                            onUserMentionClick = { user ->
+                                val targetUid = user.id.ifBlank { user.username }
+                                if (targetUid.isNotBlank()) onNavigateToProfile(android.net.Uri.encode(targetUid.trim()))
+                                else selectedCreatorProfile = user
+                            },
                             onShareClick = { selectedVideoForShare = video },
                             onShowLikesList = { selectedVideoForLikes = video },
                             onRepostClick = {
@@ -917,6 +925,10 @@ fun VideoFeedScreen(
             onMessageClick = { chatUser ->
                 selectedCreatorProfile = null
                 activeChatUser = chatUser
+            },
+            onViewFullProfile = { uid ->
+                selectedCreatorProfile = null
+                if (uid.isNotBlank()) onNavigateToProfile(android.net.Uri.encode(uid.trim()))
             }
         )
     }
@@ -929,7 +941,13 @@ fun VideoFeedScreen(
             otherUser = chatUser,
             videos = videos,
             onDismiss = { activeChatUser = null },
-            onNavigateToHome = { activeChatUser = null }
+            onNavigateToHome = { activeChatUser = null },
+            onNavigate = { route ->
+                activeChatUser = null
+                if (route.startsWith("profile/")) {
+                    onNavigateToProfile(route.removePrefix("profile/"))
+                }
+            }
         )
     }
 
@@ -998,18 +1016,7 @@ fun VideoFeedScreen(
             currentUserId = currentUserId,
             onProfileClick = { userId ->
                 selectedVideoForComments = null
-                // Since we need a User object for the overlay, we fetch or mock it
-                scope.launch {
-                   try {
-                       val doc = RepositoryManager.firestore.collection("users").document(userId).get().await()
-                       selectedCreatorProfile = User(
-                           id = doc.id,
-                           username = doc.getString("username") ?: "User",
-                           avatarUrl = doc.getString("profilePicUrl") ?: doc.getString("avatarUrl") ?: "",
-                           isVerified = doc.getBoolean("isVerified") ?: false
-                       )
-                   } catch(e: Exception) {}
-                }
+                if (userId.isNotBlank()) onNavigateToProfile(android.net.Uri.encode(userId.trim()))
             }
         )
     }
@@ -1020,17 +1027,7 @@ fun VideoFeedScreen(
             onDismiss = { selectedVideoForLikes = null },
             onNavigateToProfile = { userId ->
                 selectedVideoForLikes = null
-                scope.launch {
-                    try {
-                        val doc = RepositoryManager.firestore.collection("users").document(userId).get().await()
-                        selectedCreatorProfile = User(
-                            id = doc.id,
-                            username = doc.getString("username") ?: "User",
-                            avatarUrl = doc.getString("profilePicUrl") ?: doc.getString("avatarUrl") ?: "",
-                            isVerified = doc.getBoolean("isVerified") ?: false
-                        )
-                    } catch(e: Exception) {}
-                }
+                if (userId.isNotBlank()) onNavigateToProfile(android.net.Uri.encode(userId.trim()))
             }
         )
     }
@@ -2588,23 +2585,21 @@ fun TopNavigation(
                         )
                     )
                 )
-                Spacer(modifier = Modifier.width(6.dp))
-                Box(contentAlignment = Alignment.CenterStart) {
-                    val avatarsToShow = if (miniFriendAvatars.isNotEmpty()) miniFriendAvatars else listOf(
-                        "https://api.dicebear.com/7.x/avataaars/png?seed=friend1",
-                        "https://api.dicebear.com/7.x/avataaars/png?seed=friend2"
-                    )
-                    avatarsToShow.take(3).forEachIndexed { idx, avatarUrl ->
-                        AsyncImage(
-                            model = avatarUrl,
-                            contentDescription = "Friend Avatar",
-                            modifier = Modifier
-                                .padding(start = (idx * 11).dp)
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .border(1.2.dp, Color.White, CircleShape),
-                            contentScale = ContentScale.Crop
-                        )
+                if (miniFriendAvatars.isNotEmpty()) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        miniFriendAvatars.take(3).forEachIndexed { idx, avatarUrl ->
+                            AsyncImage(
+                                model = avatarUrl,
+                                contentDescription = "Friend Avatar",
+                                modifier = Modifier
+                                    .padding(start = (idx * 11).dp)
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .border(1.2.dp, Color.White, CircleShape),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
                     }
                 }
             }
@@ -5179,7 +5174,8 @@ fun CreatorProfileOverlay(
     videos: List<Video>,
     onDismiss: () -> Unit,
     onPlayVideo: (Video) -> Unit,
-    onMessageClick: (User) -> Unit
+    onMessageClick: (User) -> Unit,
+    onViewFullProfile: ((String) -> Unit)? = null
 ) {
     val creatorVideos = remember(user, videos) {
         videos.filter { it.userId == user.id || it.user.username == user.username }
@@ -5412,16 +5408,29 @@ fun CreatorProfileOverlay(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        if (onViewFullProfile != null && user.id.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = { com.example.utils.SoundManager.playClickSound(); onViewFullProfile(user.id) },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text("View Full Profile", color = Color(0xFF00F0FF), fontWeight = FontWeight.Bold)
+                            }
+                        }
 
-                        // Bio
-                        Text(
-                            text = "Always ready for any promotion business! For collaborations contact us at mail@tiktok.com. TikTok Creator Partnership Partner.",
-                            color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f),
-                            fontSize = 13.sp,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Real user Bio (no hardcoded fake bio)
+                        if (user.bio.isNotBlank()) {
+                            Text(
+                                text = user.bio,
+                                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f),
+                                fontSize = 13.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
                     }
                 }
 
