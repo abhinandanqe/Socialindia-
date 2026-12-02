@@ -523,7 +523,7 @@ fun ModernShareBottomSheet(
                             ) {
                                 Box(modifier = Modifier.size(72.dp)) {
                                     AsyncImage(
-                                        model = user.profileImageUrl.ifBlank {
+                                        model = user.avatarUrl.ifBlank {
                                             "https://ui-avatars.com/api/?name=${user.username}&background=random"
                                         },
                                         contentDescription = user.username,
@@ -549,7 +549,7 @@ fun ModernShareBottomSheet(
                                         ) {
                                             Icon(Icons.Default.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(14.dp))
                                         }
-                                    } else {
+                                    } else if (user.status.equals("online", ignoreCase = true) || user.isLive) {
                                         Box(
                                             modifier = Modifier
                                                 .align(Alignment.BottomEnd)
