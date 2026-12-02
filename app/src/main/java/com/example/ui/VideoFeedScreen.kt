@@ -250,21 +250,6 @@ fun VideoFeedScreen(
             )
         }
     }
-
-    // Pause Reels immediately whenever Story Creator, Reel-to-Story Editor, or Story Viewer opens
-    LaunchedEffect(showCreateStoryDialog, selectedVideoForStoryEditor, selectedStoryGroup) {
-        if (showCreateStoryDialog || selectedVideoForStoryEditor != null || selectedStoryGroup != null) {
-            com.example.utils.GlobalMediaSessionManager.requestFocus(
-                com.example.utils.MediaSource.STORY,
-                context
-            )
-        } else {
-            com.example.utils.GlobalMediaSessionManager.requestFocus(
-                com.example.utils.MediaSource.REELS,
-                context
-            )
-        }
-    }
     
     var currentUsername by remember { mutableStateOf("") }
     var userAvatar by remember { mutableStateOf("") }
@@ -372,6 +357,21 @@ fun VideoFeedScreen(
     var selectedMentionUserId by remember { mutableStateOf<String?>(null) }
     var selectedMentionUsername by remember { mutableStateOf<String?>(null) }
     var isStoryReback by remember { mutableStateOf(false) }
+
+    // Pause Reels immediately whenever Story Creator, Reel-to-Story Editor, or Story Viewer opens
+    LaunchedEffect(showCreateStoryDialog, selectedVideoForStoryEditor, selectedStoryGroup) {
+        if (showCreateStoryDialog || selectedVideoForStoryEditor != null || selectedStoryGroup != null) {
+            com.example.utils.GlobalMediaSessionManager.requestFocus(
+                com.example.utils.MediaSource.STORY,
+                context
+            )
+        } else {
+            com.example.utils.GlobalMediaSessionManager.requestFocus(
+                com.example.utils.MediaSource.REELS,
+                context
+            )
+        }
+    }
 
     val followingListState = remember(currentUserId) {
         if (currentUserId.isNotEmpty()) {
