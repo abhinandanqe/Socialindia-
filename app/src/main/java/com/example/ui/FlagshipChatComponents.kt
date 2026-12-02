@@ -1115,137 +1115,177 @@ fun FlagshipChatWindow(
                 }
             }
 
-            Row(
+            // 1:1 Instagram DM Bottom Pill Composer (Image 9: Blue Camera Circle | Message... | Mic | Gallery | Sticker | +)
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 8.dp, vertical = 8.dp)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
                     .navigationBarsPadding()
-                    .imePadding(),
-                verticalAlignment = Alignment.CenterVertically
+                    .imePadding()
             ) {
-                // Attachment Button
-                IconButton(
-                    onClick = { showAttachSheet = true },
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AddCircle,
-                        contentDescription = "Attach Media",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-
-                // Camera Quick Button
-                IconButton(
-                    onClick = {
-                        try {
-                            cameraPhotoLauncher.launch(null)
-                        } catch (e: Exception) {
-                            Toast.makeText(context, "Camera unavailable", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.PhotoCamera,
-                        contentDescription = "Camera",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-
-                // Sticker & GIF Picker Button
-                IconButton(
-                    onClick = { showSocialMediaPicker = true },
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SentimentSatisfiedAlt,
-                        contentDescription = "Stickers & GIFs",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-
-                // Message Input Field
-                OutlinedTextField(
-                    value = messageText,
-                    onValueChange = { messageText = it },
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 4.dp),
-                    placeholder = { Text("Message...", color = Color.Gray, fontSize = 15.sp) },
-                    shape = RoundedCornerShape(24.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color.Transparent,
-                        unfocusedBorderColor = Color.Transparent,
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                    ),
-                    maxLines = 4
-                )
-
-                // Send or Mic Button with Gift Box Wrap option
-                if (messageText.isNotBlank()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = { showGiftBoxWrapDialog = true },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Text("🎁", fontSize = 20.sp)
-                        }
-                        IconButton(
-                            onClick = {
-                                val text = com.example.security.InputGuard.sanitizeChatMessage(messageText)
-                                if (text.isNotBlank() && com.example.security.InputGuard.allowAction("dm_send:${otherUser.id}", 300L)) {
-                                    val rep = replyingToMessage
-                                    replyingToMessage = null
-                                    messageText = ""
-                                    val outbound = if (isVanishModeActive) "[VANISH] $text" else text
-                                    onSendMessage(
-                                        outbound,
-                                        null,
-                                        null,
-                                        0,
-                                        rep?.id,
-                                        rep?.message?.ifEmpty { rep.mediaType },
-                                        null
-                                    )
+                        .fillMaxWidth()
+                        .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Blue Circular Camera Button (Left)
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF4A5DF9))
+                            .clickable {
+                                try {
+                                    cameraPhotoLauncher.launch(null)
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "Camera unavailable", Toast.LENGTH_SHORT).show()
                                 }
                             },
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "Send",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                } else {
-                    IconButton(
-                        onClick = {
-                            val hasAudioPerm = androidx.core.content.ContextCompat.checkSelfPermission(
-                                context,
-                                android.Manifest.permission.RECORD_AUDIO
-                            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                            if (hasAudioPerm) {
-                                voiceRecorder.startRecording()
-                            } else {
-                                recordAudioPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
-                            }
-                        },
-                        modifier = Modifier.size(40.dp)
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Mic,
-                            contentDescription = "Record Voice Note",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
+                            imageVector = Icons.Default.PhotoCamera,
+                            contentDescription = "Camera",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
                         )
+                    }
+
+                    // Clean Borderless Input Field
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (messageText.isEmpty()) {
+                            Text(
+                                text = "Message...",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                fontSize = 15.sp
+                            )
+                        }
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = messageText,
+                            onValueChange = { messageText = it },
+                            textStyle = androidx.compose.ui.text.TextStyle(
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 15.sp
+                            ),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(0xFF4A5DF9)),
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    if (messageText.isNotBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { showGiftBoxWrapDialog = true },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Text("🎁", fontSize = 18.sp)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = Color(0xFF4A5DF9),
+                                modifier = Modifier
+                                    .padding(end = 2.dp)
+                                    .clickable {
+                                        val text = com.example.security.InputGuard.sanitizeChatMessage(messageText)
+                                        if (text.isNotBlank() && com.example.security.InputGuard.allowAction("dm_send:${otherUser.id}", 300L)) {
+                                            val rep = replyingToMessage
+                                            replyingToMessage = null
+                                            messageText = ""
+                                            val outbound = if (isVanishModeActive) "[VANISH] $text" else text
+                                            onSendMessage(
+                                                outbound,
+                                                null,
+                                                null,
+                                                0,
+                                                rep?.id,
+                                                rep?.message?.ifEmpty { rep.mediaType },
+                                                null
+                                            )
+                                        }
+                                    }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = "Send",
+                                    tint = Color.White,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp).size(18.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        // Mic, Gallery, Sticker, + (Right side inside pill - Image 9)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    val hasAudioPerm = androidx.core.content.ContextCompat.checkSelfPermission(
+                                        context,
+                                        android.Manifest.permission.RECORD_AUDIO
+                                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                    if (hasAudioPerm) {
+                                        voiceRecorder.startRecording()
+                                    } else {
+                                        recordAudioPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                                    }
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Mic,
+                                    contentDescription = "Voice",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Image,
+                                    contentDescription = "Gallery",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { showSocialMediaPicker = true },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SentimentSatisfiedAlt,
+                                    contentDescription = "Stickers & GIFs",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { showAttachSheet = true },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AddCircleOutline,
+                                    contentDescription = "More Tools",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1778,29 +1818,80 @@ fun FlagshipMessageBubble(
                         }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .pointerInput(Unit) {
-                                detectTapGestures(
-                                    onLongPress = { showReactionMenu = !showReactionMenu }
-                                )
-                            }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        InstagramSharedMediaBubble(
-                            postId = extractedPostId,
-                            mediaUrl = message.mediaUrl,
-                            thumbnailUrl = message.thumbnailUrl,
-                            mediaType = message.mediaType ?: "video",
-                            messageCaption = message.message,
-                            isMine = isMine,
-                            onMediaClick = { pId, mUrl, isVid ->
-                                if (pId.isNotEmpty()) {
-                                    onReelClick(pId)
-                                } else if (mUrl.isNotEmpty()) {
-                                    if (isVid) onVideoClick(mUrl) else onPhotoClick(mUrl)
+                        Box(
+                            modifier = Modifier
+                                .pointerInput(Unit) {
+                                    detectTapGestures(
+                                        onLongPress = { showReactionMenu = !showReactionMenu }
+                                    )
+                                }
+                        ) {
+                            InstagramSharedMediaBubble(
+                                postId = extractedPostId,
+                                mediaUrl = message.mediaUrl,
+                                thumbnailUrl = message.thumbnailUrl,
+                                mediaType = message.mediaType ?: "video",
+                                messageCaption = message.message,
+                                isMine = isMine,
+                                onMediaClick = { pId, mUrl, isVid ->
+                                    if (pId.isNotEmpty()) {
+                                        onReelClick(pId)
+                                    } else if (mUrl.isNotEmpty()) {
+                                        if (isVid) onVideoClick(mUrl) else onPhotoClick(mUrl)
+                                    }
+                                }
+                            )
+                        }
+
+                        // Floating Side Action Circles (Forward + Remix/Cut — Image 9 Style)
+                        if (!isMine) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF262629))
+                                        .clickable {
+                                            val targetId = extractedPostId ?: ""
+                                            if (targetId.isNotEmpty()) onReelClick(targetId)
+                                            else onReaction("🔥")
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Send,
+                                        contentDescription = "Forward",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF262629))
+                                        .clickable {
+                                            val targetId = extractedPostId ?: ""
+                                            if (targetId.isNotEmpty()) onReelClick(targetId)
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ContentCut,
+                                        contentDescription = "Remix",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
                             }
-                        )
+                        }
                     }
                 } else {
                     Box(

@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -710,13 +711,13 @@ fun StoryCreatorDialog(
                         )
                     }
 
-                    // Action Icons Row
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Flash / Night Light Toggle (in Camera Mode)
-                        if (!isEditorMode) {
+                    // Right-side Controls: Horizontal icons in Camera mode (Img 14), Labeled Vertical Rail in Editor mode (Img 13)
+                    if (!isEditorMode) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Flash / Night Light Toggle (in Camera Mode)
                             IconButton(
                                 onClick = {
                                     SoundManager.playClickSound()
@@ -800,120 +801,113 @@ fun StoryCreatorDialog(
                                 Icon(Icons.Default.ColorLens, contentDescription = "Canvas Color", tint = Color.White)
                             }
                         }
-
-                        // Music Picker Button
-                        IconButton(
-                            onClick = {
-                                SoundManager.playClickSound()
-                                showMusicPicker = true
-                            },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .background(Color.Black.copy(alpha = 0.4f), CircleShape)
+                    } else {
+                        // Instagram Story Editor Labeled Vertical Tool Rail (Image 13)
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(top = 4.dp)
                         ) {
-                            Icon(
-                                Icons.Default.MusicNote,
-                                contentDescription = "Music",
-                                tint = if (selectedMusicTrack != null) Color(0xFFEE1D52) else Color.White
+                            @Composable
+                            fun LabeledStoryTool(
+                                label: String,
+                                icon: androidx.compose.ui.graphics.vector.ImageVector,
+                                tint: Color = Color.White,
+                                containerColor: Color = Color.Black.copy(alpha = 0.48f),
+                                onClick: () -> Unit
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.clickable(onClick = onClick)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(containerColor),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
+                                    }
+                                }
+                            }
+
+                            LabeledStoryTool(
+                                label = "Text",
+                                icon = Icons.Default.TextFields,
+                                onClick = {
+                                    SoundManager.playClickSound()
+                                    editingTextItem = null
+                                    isEditingText = true
+                                }
                             )
-                        }
-
-                        // Text Tool (Aa)
-                        IconButton(
-                            onClick = {
-                                SoundManager.playClickSound()
-                                editingTextItem = null
-                                isEditingText = true
-                            },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .background(Color.Black.copy(alpha = 0.4f), CircleShape)
-                        ) {
-                            Icon(Icons.Default.TextFields, contentDescription = "Add Text", tint = Color.White)
-                        }
-
-                        // Stickers & GIFs Tool
-                        IconButton(
-                            onClick = {
-                                SoundManager.playClickSound()
-                                showStickerSheet = true
-                            },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .background(Color.Black.copy(alpha = 0.4f), CircleShape)
-                        ) {
-                            Icon(Icons.Default.Mood, contentDescription = "Stickers", tint = Color.White)
-                        }
-
-                        // Draw Tool (Pen)
-                        IconButton(
-                            onClick = {
-                                SoundManager.playClickSound()
-                                isDrawingMode = true
-                            },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .background(Color.Black.copy(alpha = 0.4f), CircleShape)
-                        ) {
-                            Icon(Icons.Default.Brush, contentDescription = "Draw", tint = Color.White)
-                        }
-
-                        // Filters Tool
-                        IconButton(
-                            onClick = {
-                                SoundManager.playClickSound()
-                                showFiltersCarousel = !showFiltersCarousel
-                            },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .background(Color.Black.copy(alpha = 0.4f), CircleShape)
-                        ) {
-                            Icon(
-                                Icons.Default.AutoAwesome,
-                                contentDescription = "Filters",
-                                tint = if (activeFilterIndex > 0) Color(0xFFFFC107) else Color.White
+                            LabeledStoryTool(
+                                label = "Stickers",
+                                icon = Icons.Default.Mood,
+                                onClick = {
+                                    SoundManager.playClickSound()
+                                    showStickerSheet = true
+                                }
                             )
-                        }
-
-                        // Exclusive Pay-to-Unlock Story Toggle Button
-                        IconButton(
-                            onClick = {
-                                SoundManager.playClickSound()
-                                showExclusiveStoryConfig = true
-                            },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .background(
-                                    if (isExclusiveStory) Color(0xFFFFC107) else Color.Black.copy(alpha = 0.45f),
-                                    CircleShape
-                                )
-                                .border(
-                                    1.dp,
-                                    if (isExclusiveStory) Color(0xFFFFE082) else Color.White.copy(alpha = 0.25f),
-                                    CircleShape
-                                )
-                        ) {
-                            Icon(
-                                Icons.Default.Lock,
-                                contentDescription = "Exclusive Story",
-                                tint = if (isExclusiveStory) Color.Black else Color(0xFFFFD54F),
-                                modifier = Modifier.size(20.dp)
+                            LabeledStoryTool(
+                                label = "Music",
+                                icon = Icons.Default.MusicNote,
+                                tint = if (selectedMusicTrack != null) Color(0xFFEE1D52) else Color.White,
+                                onClick = {
+                                    SoundManager.playClickSound()
+                                    showMusicPicker = true
+                                }
                             )
-                        }
-
-                        // Save to Device Button
-                        if (isEditorMode) {
-                            IconButton(
+                            LabeledStoryTool(
+                                label = "Mention",
+                                icon = Icons.Default.AlternateEmail,
+                                onClick = {
+                                    SoundManager.playClickSound()
+                                    showMentionBuilder = true
+                                }
+                            )
+                            LabeledStoryTool(
+                                label = "Effects",
+                                icon = Icons.Default.AutoAwesome,
+                                tint = if (activeFilterIndex > 0) Color(0xFFFFC107) else Color.White,
+                                onClick = {
+                                    SoundManager.playClickSound()
+                                    showFiltersCarousel = !showFiltersCarousel
+                                }
+                            )
+                            LabeledStoryTool(
+                                label = "Draw",
+                                icon = Icons.Default.Brush,
+                                onClick = {
+                                    SoundManager.playClickSound()
+                                    isDrawingMode = true
+                                }
+                            )
+                            LabeledStoryTool(
+                                label = "Save",
+                                icon = Icons.Default.Download,
                                 onClick = {
                                     SoundManager.playClickSound()
                                     Toast.makeText(context, "Story saved to device!", Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .background(Color.Black.copy(alpha = 0.4f), CircleShape)
-                            ) {
-                                Icon(Icons.Default.Download, contentDescription = "Save", tint = Color.White)
-                            }
+                                }
+                            )
+                            LabeledStoryTool(
+                                label = "Exclusive",
+                                icon = Icons.Default.Lock,
+                                tint = if (isExclusiveStory) Color.Black else Color(0xFFFFD54F),
+                                containerColor = if (isExclusiveStory) Color(0xFFFFC107) else Color.Black.copy(alpha = 0.48f),
+                                onClick = {
+                                    SoundManager.playClickSound()
+                                    showExclusiveStoryConfig = true
+                                }
+                            )
                         }
                     }
                 }
@@ -1055,71 +1049,119 @@ fun StoryCreatorDialog(
                         }
                     }
                 } else {
-                    // MEDIA READY BOTTOM BAR: Your Story + Close Friends
-                    Row(
+                    // MEDIA READY BOTTOM BAR: Add a caption... + Your Story + Close Friends + Blue Arrow FAB (Image 13)
+                    Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .padding(bottom = 20.dp, start = 16.dp, end = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(bottom = 16.dp, start = 14.dp, end = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // "Your Story" Button (Public / Followers)
-                        Button(
-                            onClick = { publishStory(isCloseFriends = false) },
-                            enabled = !isPublishingStory,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.White),
-                            shape = RoundedCornerShape(26.dp),
+                        // Caption shortcut pill (Image 13)
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = Color.Black.copy(alpha = 0.55f),
+                            border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.16f)),
                             modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp)
-                                .testTag("publish_your_story_button"),
-                            contentPadding = PaddingValues(horizontal = 14.dp)
+                                .fillMaxWidth()
+                                .clickable {
+                                    editingTextItem = null
+                                    isEditingText = true
+                                }
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Image(
-                                    painter = rememberAsyncImagePainter(model = "https://api.dicebear.com/7.x/avataaars/png?seed=${RepositoryManager.getCurrentUserId()}"),
-                                    contentDescription = "My Avatar",
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .clip(CircleShape),
-                                    contentScale = ContentScale.Crop
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Your Story", color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
-                            }
+                            Text(
+                                text = textElements.firstOrNull()?.text?.takeIf { it.isNotBlank() } ?: "Add a caption...",
+                                color = Color.White.copy(alpha = 0.78f),
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
+                            )
                         }
 
-                        // "Close Friends" Button (Vibrant Green Pill with Star)
-                        Button(
-                            onClick = { publishStory(isCloseFriends = true) },
-                            enabled = !isPublishingStory,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
-                            shape = RoundedCornerShape(26.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp)
-                                .testTag("publish_close_friends_button"),
-                            contentPadding = PaddingValues(horizontal = 14.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
+                            val myAvatarUrl = RepositoryManager.currentUserAvatar.ifBlank {
+                                "https://ui-avatars.com/api/?name=${RepositoryManager.currentUsername.ifBlank { "User" }}&background=random"
+                            }
+
+                            // "Your Story" Dark Pill with real avatar (Image 13)
+                            Button(
+                                onClick = { publishStory(isCloseFriends = false) },
+                                enabled = !isPublishingStory,
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF262629)),
+                                shape = RoundedCornerShape(26.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("publish_your_story_button"),
+                                contentPadding = PaddingValues(horizontal = 10.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .background(Color.White.copy(alpha = 0.25f), CircleShape),
-                                    contentAlignment = Alignment.Center
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
                                 ) {
-                                    Icon(Icons.Default.Star, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                    Image(
+                                        painter = rememberAsyncImagePainter(model = myAvatarUrl),
+                                        contentDescription = "My Avatar",
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(CircleShape),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Your story", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Close Friends", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                            }
+
+                            // "Close Friends" Dark Pill with Green Star Circle (Image 13)
+                            Button(
+                                onClick = { publishStory(isCloseFriends = true) },
+                                enabled = !isPublishingStory,
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF262629)),
+                                shape = RoundedCornerShape(26.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("publish_close_friends_button"),
+                                contentPadding = PaddingValues(horizontal = 10.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .background(Color(0xFF10B981), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Default.Star, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Close Friends", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+                                }
+                            }
+
+                            // Vibrant Royal Blue Next/Send Circle FAB (Image 13)
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFF4A5DF9),
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clickable(enabled = !isPublishingStory) { publishStory(isCloseFriends = false) }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                        contentDescription = "Share Story",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             }
                         }
                     }

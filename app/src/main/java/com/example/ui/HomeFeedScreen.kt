@@ -1007,7 +1007,27 @@ fun HomeFeedScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // App Logo / Title with Quick Switcher & Refresh
+                    // Left: Minimal "+" Create Icon (1:1 Instagram Top Bar - Image 3)
+                    IconButton(
+                        onClick = {
+                            if (!RepositoryManager.isRealUserLoggedIn()) {
+                                android.widget.Toast.makeText(context, "Please log in to create a post or reel", android.widget.Toast.LENGTH_SHORT).show()
+                                onNavigate("auth")
+                            } else {
+                                onNavigate("upload")
+                            }
+                        },
+                        modifier = Modifier.size(36.dp).bounceClick()
+                    ) {
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = "Create",
+                            tint = contentTextColor,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+
+                    // Center: Brand Logo / Title with Quick Switcher & Refresh (Social India ⌄)
                     var showFeedSwitcherMenu by remember { mutableStateOf(false) }
                     Box {
                         Row(
@@ -1196,6 +1216,42 @@ fun HomeFeedScreen(
                                     onNavigate("discover_people")
                                 }
                             )
+                            DropdownMenuItem(
+                                text = { 
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(19.dp))
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text(
+                                            "AI Studio & Hub",
+                                            fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
+                                            fontWeight = FontWeight.Normal,
+                                            fontSize = 14.sp
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    showFeedSwitcherMenu = false
+                                    onNavigate("ai_hub")
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { 
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = Color(0xFFFFB300), modifier = Modifier.size(19.dp))
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text(
+                                            "Creator Leaderboard",
+                                            fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
+                                            fontWeight = FontWeight.Normal,
+                                            fontSize = 14.sp
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    showFeedSwitcherMenu = false
+                                    onNavigate("leaderboard")
+                                }
+                            )
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                             val isLiteActive = com.example.utils.NetworkMonitor.isLiteModeActive()
                             DropdownMenuItem(
@@ -1242,51 +1298,10 @@ fun HomeFeedScreen(
                         }
                     }
 
-                    // Uniform 22.dp Thin-Stroke Action Icons (Leaderboard, AI Sparkle, Plus/Create, Heart, Messenger)
+                    // Right: Minimal Heart Activity Icon with Unread Badge (1:1 Instagram Top Bar - Image 3)
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(
-                            onClick = { onNavigate("leaderboard") },
-                            modifier = Modifier.size(36.dp).bounceClick()
-                        ) {
-                            Icon(
-                                Icons.Default.EmojiEvents,
-                                contentDescription = "Leaderboard",
-                                tint = Color(0xFFFFB300),
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = { onNavigate("ai_hub") },
-                            modifier = Modifier.size(36.dp).bounceClick()
-                        ) {
-                            Icon(
-                                Icons.Outlined.AutoAwesome,
-                                contentDescription = "AI Hub",
-                                tint = contentTextColor,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                if (!RepositoryManager.isRealUserLoggedIn()) {
-                                    android.widget.Toast.makeText(context, "Please log in to create a post or reel", android.widget.Toast.LENGTH_SHORT).show()
-                                    onNavigate("auth")
-                                } else {
-                                    onNavigate("upload")
-                                }
-                            },
-                            modifier = Modifier.size(36.dp).bounceClick()
-                        ) {
-                            Icon(
-                                Icons.Outlined.AddBox,
-                                contentDescription = "Create",
-                                tint = contentTextColor,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
                         IconButton(
                             onClick = { onNavigate("inbox/notifications") },
                             modifier = Modifier.size(36.dp).bounceClick()
@@ -1296,29 +1311,10 @@ fun HomeFeedScreen(
                                     Icons.Outlined.FavoriteBorder,
                                     contentDescription = "Activity",
                                     tint = contentTextColor,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(24.dp)
                                 )
                                 com.example.ui.motion.AnimatedBadgePop(
                                     count = unreadNotificationsCount,
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .offset(x = 6.dp, y = (-5).dp)
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = { onNavigate("inbox/messages") },
-                            modifier = Modifier.size(36.dp).bounceClick()
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    com.example.ui.MessengerIcon,
-                                    contentDescription = "Messages",
-                                    tint = contentTextColor,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                com.example.ui.motion.AnimatedBadgePop(
-                                    count = unreadMessagesCount,
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
                                         .offset(x = 6.dp, y = (-5).dp)
@@ -1734,7 +1730,7 @@ fun HomeVideoPostItem(
                 modifier = androidx.compose.ui.Modifier.size(32.dp).bounceClick()
             ) {
                 androidx.compose.material3.Icon(
-                    androidx.compose.material.icons.Icons.Default.MoreVert,
+                    androidx.compose.material.icons.Icons.Default.DragHandle,
                     contentDescription = "More Options",
                     tint = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
                     modifier = androidx.compose.ui.Modifier.size(20.dp)
@@ -3233,42 +3229,9 @@ fun HomeVideoPostItem(
 
             androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.weight(1f))
 
-            // 4.5 Animated Super Tip / Gift Creator Pill (Direct Creator Earning on Posts)
+            // Gift & Tip dialog state (kept clean; action row matches 1:1 Instagram layout)
             var showPostGiftSheet by remember(video.id) { mutableStateOf(false) }
             var postGiftBurst by remember(video.id) { mutableStateOf<ContentGiftBurstEvent?>(null) }
-            if (video.userId.isNotEmpty() && video.userId != currentUid) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFFFFB300).copy(alpha = 0.16f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFFB300).copy(alpha = 0.6f)),
-                    modifier = Modifier
-                        .padding(end = 10.dp)
-                        .bounceClick()
-                        .clickable {
-                            triggerCrispMicroHaptic(context, strong = true)
-                            showPostGiftSheet = true
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CardGiftcard,
-                            contentDescription = "Tip Creator",
-                            tint = Color(0xFFFF8F00),
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = "Tip",
-                            color = Color(0xFFFF8F00),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                }
-            }
 
             if (showPostGiftSheet) {
                 CreatorGiftBottomSheet(

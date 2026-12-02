@@ -817,27 +817,12 @@ fun ProfileScreen(
                     }
 
                     val tabs = remember(isCurrentUser) {
-                        if (isCurrentUser) {
-                            listOf(
-                                ProfileTabItem(0, Icons.Default.GridOn, "Posts"),
-                                ProfileTabItem(1, Icons.Default.Movie, "Reels"),
-                                ProfileTabItem(8, Icons.Default.LockOpen, "Unlocked"),
-                                ProfileTabItem(2, Icons.Default.AlternateEmail, "Mentions"),
-                                ProfileTabItem(3, Icons.Default.Group, "Collabs"),
-                                ProfileTabItem(4, Icons.Default.FavoriteBorder, "Liked"),
-                                ProfileTabItem(5, Icons.Default.Repeat, "Reposts"),
-                                ProfileTabItem(6, Icons.Default.ReportProblem, "Reported"),
-                                ProfileTabItem(7, Icons.Default.Science, "Trials")
-                            )
-                        } else {
-                            listOf(
-                                ProfileTabItem(0, Icons.Default.GridOn, "Posts"),
-                                ProfileTabItem(1, Icons.Default.Movie, "Reels"),
-                                ProfileTabItem(2, Icons.Default.AlternateEmail, "Mentions"),
-                                ProfileTabItem(3, Icons.Default.Group, "Collabs"),
-                                ProfileTabItem(5, Icons.Default.Repeat, "Reposts")
-                            )
-                        }
+                        listOf(
+                            ProfileTabItem(0, Icons.Default.GridOn, "Posts"),
+                            ProfileTabItem(1, Icons.Default.Movie, "Reels"),
+                            ProfileTabItem(5, Icons.Default.Repeat, "Reposts"),
+                            ProfileTabItem(2, Icons.Default.AccountBox, "Tagged")
+                        )
                     }
 
                     val activeTabId = tabs.getOrNull(selectedTabIndex.coerceIn(0, tabs.lastIndex))?.id ?: 0
@@ -1629,17 +1614,28 @@ fun ProfileScreen(
                                         ) {
                                             Column {
                                                 Text(
-                                                    text = "Professional dashboard",
+                                                    text = "Your dashboard",
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 13.5.sp,
                                                     color = profilePrimaryText
                                                 )
                                                 val totalReach = userPosts.sumOf { it.viewsCount }
-                                                Text(
-                                                    text = "${com.example.utils.NumberFormatUtils.formatCount(totalReach)} accounts reached in the last 30 days",
-                                                    fontSize = 11.5.sp,
-                                                    color = profileSecondaryText
-                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "↗",
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFF10B981)
+                                                    )
+                                                    Text(
+                                                        text = "${com.example.utils.NumberFormatUtils.formatCount(totalReach)} views in the last 30 days.",
+                                                        fontSize = 11.5.sp,
+                                                        color = profileSecondaryText
+                                                    )
+                                                }
                                             }
                                             Icon(
                                                 imageVector = if (showCreatorInsightsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.ChevronRight,

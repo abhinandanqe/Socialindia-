@@ -13,6 +13,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -307,47 +310,70 @@ fun ModernShareBottomSheet(
                 }
             }
 
-            // 3. Search Bar
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = {
-                    Text(
-                        "Search friends or groups...",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Search",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(
-                                imageVector = Icons.Default.Clear,
-                                contentDescription = "Clear",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-                ),
+            // 3. Search Bar + Circular New Group Button (Instagram Image 6 Style)
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-            )
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = {
+                        Text(
+                            "Search",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(
+                                    imageVector = Icons.Default.Clear,
+                                    contentDescription = "Clear",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clickable { showCreateGroupDialog = true }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.GroupAdd,
+                            contentDescription = "New Group",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
 
             // 4. Selected Chips Tray (If any user or group is selected)
             AnimatedVisibility(
@@ -439,67 +465,227 @@ fun ModernShareBottomSheet(
                 }
             }
 
-            // 5. Quick Share Actions Carousel (Add to Story, Create Group, Copy Link, System Share, WhatsApp)
-            if (totalSelectedCount == 0 && searchQuery.isEmpty()) {
+            // 5. 3-Column Instagram Share Grid (Friends & Stacked Groups together - Image 6 Style)
+            Box(modifier = Modifier.weight(1f)) {
+                if (displayedUsers.isEmpty() && displayedGroups.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Default.PersonSearch,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                modifier = Modifier.size(48.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = if (searchQuery.isNotBlank()) "No people or groups matching \"$searchQuery\"" else "No friends or groups found yet",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            FilledTonalButton(
+                                onClick = { showCreateGroupDialog = true },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Create a Group")
+                            }
+                        }
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        // Friends in 3-column grid
+                        gridItems(displayedUsers, key = { "u_${it.id}" }) { user ->
+                            val isSelected = selectedUsers.any { it.id == user.id }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        if (isSelected) selectedUsers.removeAll { it.id == user.id }
+                                        else selectedUsers.add(user)
+                                    }
+                                    .padding(vertical = 4.dp, horizontal = 4.dp)
+                            ) {
+                                Box(modifier = Modifier.size(72.dp)) {
+                                    AsyncImage(
+                                        model = user.profileImageUrl.ifBlank {
+                                            "https://ui-avatars.com/api/?name=${user.username}&background=random"
+                                        },
+                                        contentDescription = user.username,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(CircleShape)
+                                            .border(
+                                                width = if (isSelected) 2.5.dp else 1.dp,
+                                                color = if (isSelected) Color(0xFF4A5DF9) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                                                shape = CircleShape
+                                            )
+                                    )
+                                    if (isSelected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF4A5DF9))
+                                                .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Default.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(14.dp))
+                                        }
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .size(15.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF22C55E))
+                                                .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Text(
+                                        text = user.displayName.ifBlank { user.username },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        lineHeight = 15.sp
+                                    )
+                                }
+                            }
+                        }
+
+                        // Groups in 3-column grid (Overlapping dual circle avatars like Image 6)
+                        gridItems(displayedGroups, key = { "g_${it.id}" }) { group ->
+                            val isSelected = selectedGroups.any { it.id == group.id }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        if (isSelected) selectedGroups.removeAll { it.id == group.id }
+                                        else selectedGroups.add(group)
+                                    }
+                                    .padding(vertical = 4.dp, horizontal = 4.dp)
+                            ) {
+                                Box(modifier = Modifier.size(72.dp)) {
+                                    if (group.avatarUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = group.avatarUrl,
+                                            contentDescription = group.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(CircleShape)
+                                                .border(
+                                                    width = if (isSelected) 2.5.dp else 1.dp,
+                                                    color = if (isSelected) Color(0xFF4A5DF9) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                                                    shape = CircleShape
+                                                )
+                                        )
+                                    } else {
+                                        // Stacked overlapping avatars for groups (Image 6 style)
+                                        Box(modifier = Modifier.fillMaxSize()) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(46.dp)
+                                                    .align(Alignment.TopStart)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xFF334155))
+                                                    .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(Icons.Default.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .align(Alignment.BottomEnd)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xFF475569))
+                                                    .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(Icons.Default.Group, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                                            }
+                                        }
+                                    }
+                                    if (isSelected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF4A5DF9))
+                                                .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Default.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(14.dp))
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = group.name,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    lineHeight = 15.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 6. Pinned Bottom Horizontal Quick Action Bar (Image 6: Add to story | Mahi AI | Share | Copy link | WhatsApp | Repost | Save)
+            if (totalSelectedCount == 0) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                    thickness = 0.6.dp
+                )
                 LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                    contentPadding = PaddingValues(horizontal = 20.dp)
+                        .navigationBarsPadding()
+                        .padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp)
                 ) {
-                    // Action 0: Repost
-                    item {
-                        QuickActionCircularButton(
-                            icon = Icons.Default.Repeat,
-                            label = "Repost",
-                            brush = Brush.linearGradient(listOf(Color(0xFF00C6FF), Color(0xFF0072FF))),
-                            onClick = {
-                                if (payload.isExclusiveContent && !payload.isUnlocked) {
-                                    Toast.makeText(context, "Unlock this exclusive content first to repost", Toast.LENGTH_SHORT).show()
-                                    onDismiss()
-                                    return@QuickActionCircularButton
-                                }
-                                scope.launch {
-                                    val success = com.example.repository.FlagshipFeaturesRepository.repost(currentUserId, payload.contentId)
-                                    if (success) {
-                                        Toast.makeText(context, "Reposted to your profile!", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        Toast.makeText(context, "Removed repost", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                                onDismiss()
-                            }
-                        )
-                    }
-
-                    // Action 0.5: Save to Collection
-                    item {
-                        QuickActionCircularButton(
-                            icon = Icons.Default.BookmarkBorder,
-                            label = "Save",
-                            brush = Brush.linearGradient(listOf(Color(0xFFFFD200), Color(0xFFF7971E))),
-                            onClick = {
-                                scope.launch {
-                                    val isSaved = com.example.repository.FlagshipFeaturesRepository.toggleSavePost(currentUserId, payload.contentId)
-                                    if (isSaved) {
-                                        Toast.makeText(context, "Saved to your collection!", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        Toast.makeText(context, "Removed from saved", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                                onDismiss()
-                            }
-                        )
-                    }
-
-                    // Action 1: Add to Story (Universal Story Sharing — blocked until exclusive content is unlocked)
                     if (com.example.manager.SocialIndiaShareManager.canShareToStory(payload)) {
                         item {
                             QuickActionCircularButton(
                                 icon = Icons.Default.AddCircleOutline,
-                                label = "Add to Story",
-                                brush = Brush.linearGradient(listOf(Color(0xFFFF8533), Color(0xFFFF2A6D), Color(0xFF9B51E0))),
+                                label = "Add to story",
+                                brush = Brush.linearGradient(listOf(Color(0xFF2B2D31), Color(0xFF2B2D31))),
                                 onClick = {
                                     if (payload.isExclusiveContent && !payload.isUnlocked) {
                                         Toast.makeText(context, "Unlock this exclusive content before adding to your story", Toast.LENGTH_SHORT).show()
@@ -512,45 +698,25 @@ fun ModernShareBottomSheet(
                             )
                         }
                     }
-
-                    // Action 2: Create Group
                     item {
                         QuickActionCircularButton(
-                            icon = Icons.Default.GroupAdd,
-                            label = "Create Group",
-                            brush = Brush.linearGradient(listOf(Color(0xFF4A90E2), Color(0xFF0056C6))),
-                            onClick = {
-                                showCreateGroupDialog = true
-                            }
-                        )
-                    }
-
-                    // Action 3: Copy Link
-                    item {
-                        QuickActionCircularButton(
-                            icon = Icons.Default.Link,
-                            label = "Copy Link",
-                            brush = Brush.linearGradient(listOf(Color(0xFF10B981), Color(0xFF059669))),
+                            icon = Icons.Default.AutoAwesome,
+                            label = "Mahi AI",
+                            brush = Brush.linearGradient(listOf(Color(0xFF0064E0), Color(0xFF0082FB))),
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 val link = payload.canonicalUrl.ifBlank { "https://socialindia.app/post/${payload.contentId}" }
-                                val clip = ClipData.newPlainText("Social India Link", link)
-                                clipboard?.setPrimaryClip(clip)
-                                Toast.makeText(context, "Link copied to clipboard!", Toast.LENGTH_SHORT).show()
-
-                                // Increment share count
-                                recordShareCount(payload.contentId)
+                                clipboard?.setPrimaryClip(ClipData.newPlainText("Social India Post", link))
+                                Toast.makeText(context, "Link copied — ask Mahi AI for captions & insights!", Toast.LENGTH_SHORT).show()
                                 onDismiss()
                             }
                         )
                     }
-
-                    // Action 4: Native System Share / More
                     item {
                         QuickActionCircularButton(
                             icon = Icons.Default.Share,
-                            label = "Share via...",
-                            brush = Brush.linearGradient(listOf(Color(0xFF6B7280), Color(0xFF374151))),
+                            label = "Share",
+                            brush = Brush.linearGradient(listOf(Color(0xFF2B2D31), Color(0xFF2B2D31))),
                             onClick = {
                                 try {
                                     val link = payload.canonicalUrl.ifBlank { "https://socialindia.app/post/${payload.contentId}" }
@@ -563,39 +729,48 @@ fun ModernShareBottomSheet(
                                         putExtra(Intent.EXTRA_TEXT, textToShare)
                                         type = "text/plain"
                                     }
-                                    val shareIntent = Intent.createChooser(sendIntent, "Share via")
-                                    context.startActivity(shareIntent)
+                                    context.startActivity(Intent.createChooser(sendIntent, "Share via"))
                                 } catch (_: Exception) {
                                     Toast.makeText(context, "No app available to share", Toast.LENGTH_SHORT).show()
                                 }
-
                                 recordShareCount(payload.contentId)
                                 onDismiss()
                             }
                         )
                     }
-
-                    // Action 5: WhatsApp Direct
+                    item {
+                        QuickActionCircularButton(
+                            icon = Icons.Default.Link,
+                            label = "Copy link",
+                            brush = Brush.linearGradient(listOf(Color(0xFF2B2D31), Color(0xFF2B2D31))),
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                val link = payload.canonicalUrl.ifBlank { "https://socialindia.app/post/${payload.contentId}" }
+                                clipboard?.setPrimaryClip(ClipData.newPlainText("Social India Link", link))
+                                Toast.makeText(context, "Link copied to clipboard!", Toast.LENGTH_SHORT).show()
+                                recordShareCount(payload.contentId)
+                                onDismiss()
+                            }
+                        )
+                    }
                     item {
                         QuickActionCircularButton(
                             icon = Icons.Default.Chat,
                             label = "WhatsApp",
-                            brush = Brush.linearGradient(listOf(Color(0xFF25D366), Color(0xFF128C7E))),
+                            brush = Brush.linearGradient(listOf(Color(0xFF25D366), Color(0xFF1DB954))),
                             onClick = {
                                 val link = payload.canonicalUrl.ifBlank { "https://socialindia.app/post/${payload.contentId}" }
-                                val textToShare = "Check this out on Social India: $link"
                                 val sendIntent = Intent().apply {
                                     action = Intent.ACTION_SEND
-                                    putExtra(Intent.EXTRA_TEXT, textToShare)
+                                    putExtra(Intent.EXTRA_TEXT, "Check this out on Social India: $link")
                                     type = "text/plain"
                                     setPackage("com.whatsapp")
                                 }
                                 try {
                                     context.startActivity(sendIntent)
-                                } catch (e: Exception) {
+                                } catch (_: Exception) {
                                     try {
-                                        val fallback = Intent.createChooser(sendIntent.apply { setPackage(null) }, "Share via")
-                                        context.startActivity(fallback)
+                                        context.startActivity(Intent.createChooser(sendIntent.apply { setPackage(null) }, "Share via"))
                                     } catch (_: Exception) {
                                         Toast.makeText(context, "No app available to share", Toast.LENGTH_SHORT).show()
                                     }
@@ -605,150 +780,46 @@ fun ModernShareBottomSheet(
                             }
                         )
                     }
-                }
-
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                    thickness = 0.8.dp,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                )
-            }
-
-            // 6. Tabs: Friends / Direct Messages vs Groups
-            TabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.primary,
-                divider = {},
-                modifier = Modifier.padding(horizontal = 16.dp)
-            ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = {
-                        Text(
-                            "Friends (${displayedUsers.size})",
-                            fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Medium
-                        )
-                    }
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = {
-                        Text(
-                            "Groups (${displayedGroups.size})",
-                            fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Medium
-                        )
-                    }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // 7. Tab Content: List of Users or Groups
-            Box(modifier = Modifier.weight(1f)) {
-                if (selectedTab == 0) {
-                    // Friends List
-                    if (displayedUsers.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(
-                                    imageVector = Icons.Default.PersonSearch,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                                    modifier = Modifier.size(48.dp)
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = if (searchQuery.isNotBlank()) "No people found matching \"$searchQuery\"" else "No friends found yet",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            items(displayedUsers, key = { it.id }) { user ->
-                                val isSelected = selectedUsers.any { it.id == user.id }
-                                UserShareRow(
-                                    user = user,
-                                    isSelected = isSelected,
-                                    onToggle = {
-                                        if (isSelected) {
-                                            selectedUsers.removeAll { it.id == user.id }
-                                        } else {
-                                            selectedUsers.add(user)
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    // Groups List
-                    if (displayedGroups.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(
-                                    imageVector = Icons.Default.Groups,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                                    modifier = Modifier.size(48.dp)
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = if (searchQuery.isNotBlank()) "No groups matching \"$searchQuery\"" else "No groups yet",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(14.dp))
-                                FilledTonalButton(
-                                    onClick = { showCreateGroupDialog = true },
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Create a Group")
+                    item {
+                        QuickActionCircularButton(
+                            icon = Icons.Default.Repeat,
+                            label = "Repost",
+                            brush = Brush.linearGradient(listOf(Color(0xFF2B2D31), Color(0xFF2B2D31))),
+                            onClick = {
+                                if (payload.isExclusiveContent && !payload.isUnlocked) {
+                                    Toast.makeText(context, "Unlock this exclusive content first to repost", Toast.LENGTH_SHORT).show()
+                                    onDismiss()
+                                    return@QuickActionCircularButton
                                 }
+                                scope.launch {
+                                    val success = com.example.repository.FlagshipFeaturesRepository.repost(currentUserId, payload.contentId)
+                                    Toast.makeText(
+                                        context,
+                                        if (success) "Reposted to your profile!" else "Removed repost",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                onDismiss()
                             }
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            items(displayedGroups, key = { it.id }) { group ->
-                                val isSelected = selectedGroups.any { it.id == group.id }
-                                GroupShareRow(
-                                    group = group,
-                                    isSelected = isSelected,
-                                    onToggle = {
-                                        if (isSelected) {
-                                            selectedGroups.removeAll { it.id == group.id }
-                                        } else {
-                                            selectedGroups.add(group)
-                                        }
-                                    }
-                                )
+                        )
+                    }
+                    item {
+                        QuickActionCircularButton(
+                            icon = Icons.Default.BookmarkBorder,
+                            label = "Save",
+                            brush = Brush.linearGradient(listOf(Color(0xFF2B2D31), Color(0xFF2B2D31))),
+                            onClick = {
+                                scope.launch {
+                                    val isSaved = com.example.repository.FlagshipFeaturesRepository.toggleSavePost(currentUserId, payload.contentId)
+                                    Toast.makeText(
+                                        context,
+                                        if (isSaved) "Saved to your collection!" else "Removed from saved",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                onDismiss()
                             }
-                        }
+                        )
                     }
                 }
             }
