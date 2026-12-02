@@ -442,13 +442,19 @@ fun PostDetailScreen(
             ?: targetVideo.thumbnailUrl.takeIf { it.isNotEmpty() })
             ?.let { android.net.Uri.parse(it) }
 
+        val resolvedThumb = cachedVault?.thumbnailUrl?.takeIf { it.isNotEmpty() }
+            ?: targetVideo.thumbnailUrl.takeIf { it.isNotEmpty() }
+            ?: com.example.utils.MediaResolver.resolveVideoPosterUrl(targetVideo.videoUrl, "")
+
         StoryCreatorDialog(
             onDismiss = { storyVideoToShare = null },
             repostedPostId = targetVideo.id,
             isReback = true,
             mentionedUserId = targetVideo.user.id,
             mentionedUsername = targetVideo.user.username,
-            initialMediaUri = targetMediaUri
+            initialMediaUri = targetMediaUri,
+            repostThumbnailUrl = resolvedThumb,
+            initialMediaIsVideo = !targetVideo.isMediaAnImage
         )
     }
 

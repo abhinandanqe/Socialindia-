@@ -63,19 +63,32 @@ fun StoryInteractiveCanvas(
     onEditTextElement: (StoryTextElement) -> Unit,
     onDeleteTextElement: (String) -> Unit,
     onDeleteStickerElement: (String) -> Unit,
+    fallbackThumbnailUrl: String? = null,
+    defaultFramedCard: Boolean = false,
+    repostCreatorUsername: String? = null,
+    isExclusivePreview: Boolean = false,
+    exclusivePriceLabel: String = "",
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var isDraggingAnyElement by remember { mutableStateOf(false) }
     var trashHovered by remember { mutableStateOf(false) }
 
-    // Video player if media is video
+    // Video player if media is video (TextureView compatible inside Dialog for smooth rounded preview)
+    var hasRenderedFirstFrame by remember(mediaUri, isVideo) { mutableStateOf(false) }
     val videoPlayer = remember(mediaUri, isVideo) {
         if (isVideo && mediaUri != null) {
             try {
+                val resolvedUrl = com.example.utils.MediaResolver.resolveVideoUrl(mediaUri.toString())
+                    .ifBlank { mediaUri.toString() }
                 ExoPlayerUtils.createExoPlayer(context).apply {
                     repeatMode = Player.REPEAT_MODE_ALL
-                    setMediaItem(MediaItem.fromUri(mediaUri))
+                    addListener(object : Player.Listener {
+                        override fun onRenderedFirstFrame() {
+                            hasRenderedFirstFrame = true
+                        }
+                    })
+                    setMediaItem(MediaItem.fromUri(Uri.parse(resolvedUrl)))
                     prepare()
                     playWhenReady = true
                 }
@@ -96,7 +109,7 @@ fun StoryInteractiveCanvas(
     var mediaRotation by remember(mediaUri) { mutableFloatStateOf(0f) }
     var mediaOffsetX by remember(mediaUri) { mutableFloatStateOf(0f) }
     var mediaOffsetY by remember(mediaUri) { mutableFloatStateOf(0f) }
-    var isFramedMode by remember(mediaUri) { mutableStateOf(false) }
+    var isFramedMode by remember(mediaUri, defaultFramedCard) { mutableStateOf(defaultFramedCard) }
 
     Box(
         modifier = modifier
@@ -116,51 +129,118 @@ fun StoryInteractiveCanvas(
     ) {
         // Base Media or Canvas Gradient
         if (mediaUri != null) {
+            val posterModel: Any? = remember(mediaUri, fallbackThumbnailUrl, isVideo) {
+                val thumb = fallbackThumbnailUrl?.takeIf { it.isNotBlank() }
+                if (thumb != null) thumb
+                else if (isVideo) com.example.utils.MediaResolver.resolveVideoPosterUrl(mediaUri.toString(), "").takeIf { it.isNotBlank() }
+                else mediaUri
+            }
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .then(
+                        if (isFramedMode) {
+                            Modifier
+                                .align(Alignment.Center)
+                                .fillMaxWidth(0.76f)
+                                .aspectRatio(9f / 16f)
+                        } else {
+                            Modifier.fillMaxSize()
+                        }
+                    )
                     .graphicsLayer {
-                        scaleX = mediaScale * (if (isFramedMode) 0.80f else 1f)
-                        scaleY = mediaScale * (if (isFramedMode) 0.80f else 1f)
+                        scaleX = mediaScale
+                        scaleY = mediaScale
                         rotationZ = mediaRotation
                         translationX = mediaOffsetX
                         translationY = mediaOffsetY
                     }
-                    .clip(if (isFramedMode) RoundedCornerShape(24.dp) else RoundedCornerShape(0.dp))
+                    .shadow(if (isFramedMode) 18.dp else 0.dp, if (isFramedMode) RoundedCornerShape(22.dp) else RoundedCornerShape(0.dp))
+                    .clip(if (isFramedMode) RoundedCornerShape(22.dp) else RoundedCornerShape(0.dp))
+                    .background(Color(0xFF141418))
                     .then(
-                        if (isFramedMode) Modifier.border(2.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(24.dp))
+                        if (isFramedMode) Modifier.border(1.2.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(22.dp))
                         else Modifier
                     )
             ) {
-                if (isVideo && videoPlayer != null) {
-                    AndroidView(
-                        factory = { ctx ->
-                            PlayerView(ctx).apply {
-                                useController = false
-                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                player = videoPlayer
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
+                // Poster / Image layer underneath (guarantees instant visible preview even while video buffers)
+                if (posterModel != null) {
                     AsyncImage(
-                        model = mediaUri,
-                        contentDescription = "Story Media",
+                        model = posterModel,
+                        contentDescription = "Story Preview",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
+
+                // Native TextureView video renderer (clips inside RoundedCornerShape & works seamlessly inside Dialog)
+                if (isVideo && videoPlayer != null) {
+                    AndroidView(
+                        factory = { ctx ->
+                            android.view.TextureView(ctx).apply {
+                                surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                                    override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                                        videoPlayer.setVideoTextureView(this@apply)
+                                    }
+                                    override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {}
+                                    override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                                        videoPlayer.clearVideoTextureView(this@apply)
+                                        return true
+                                    }
+                                    override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+                                }
+                                if (isAvailable) {
+                                    videoPlayer.setVideoTextureView(this)
+                                }
+                            }
+                        },
+                        update = { tv ->
+                            if (tv.isAvailable) {
+                                videoPlayer.setVideoTextureView(tv)
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                // Instagram-style Shared Reel/Post Attribution inside Framed Card
+                if (isFramedMode && !repostCreatorUsername.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)))
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isVideo) Icons.Default.Movie else Icons.Default.Photo,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "@$repostCreatorUsername",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
 
-            // Quick Framed vs Full-Screen / Reset Gesture Pill
+            // Quick Framed vs Full-Screen Pill placed cleanly at TopCenter (zero collision with bottom caption bar)
             Row(
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 14.dp, bottom = 92.dp)
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 12.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
+                    .background(Color.Black.copy(alpha = 0.58f))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
                     .clickable {
                         isFramedMode = !isFramedMode
                         mediaScale = 1f
@@ -168,7 +248,7 @@ fun StoryInteractiveCanvas(
                         mediaOffsetX = 0f
                         mediaOffsetY = 0f
                     }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -177,11 +257,11 @@ fun StoryInteractiveCanvas(
                     tint = Color.White,
                     modifier = Modifier.size(14.dp)
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = if (isFramedMode) "Full Screen" else "Framed Card",
                     color = Color.White,
-                    fontSize = 11.sp,
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -192,6 +272,33 @@ fun StoryInteractiveCanvas(
                     .fillMaxSize()
                     .background(canvasGradient)
             )
+        }
+
+        // Exclusive Preview Indicator Banner at TopCenter below frame toggle
+        if (isExclusivePreview) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color(0xFFFFC107),
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = if (mediaUri != null) 48.dp else 14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(Icons.Default.Lock, contentDescription = null, tint = Color.Black, modifier = Modifier.size(13.dp))
+                    Text(
+                        text = "Exclusive • ₹${exclusivePriceLabel.ifBlank { "29" }}",
+                        color = Color.Black,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
         }
 
         // Active Color Filter Tint Overlay

@@ -295,7 +295,7 @@ fun ModernCommentBottomSheet(
                     .background(Color.White.copy(alpha = 0.25f))
             )
         },
-        modifier = Modifier.fillMaxHeight(0.92f)
+        modifier = Modifier.fillMaxHeight(0.74f)
     ) {
         Column(
             modifier = Modifier
@@ -303,6 +303,39 @@ fun ModernCommentBottomSheet(
                 .navigationBarsPadding()
                 .imePadding()
         ) {
+            // Instagram Search Prompt Row above Comments (Image 5)
+            val suggestedTopic = remember(video.description) {
+                video.description.trim()
+                    .split(" ")
+                    .filter { it.length > 2 && !it.startsWith("#") }
+                    .take(3)
+                    .joinToString(" ")
+                    .ifBlank { "trending reels aesthetic" }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = "Search",
+                    tint = Color(0xFF60A5FA),
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Search · $suggestedTopic",
+                    color = Color(0xFF60A5FA),
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
             // --- HEADER ---
             Row(
                 modifier = Modifier

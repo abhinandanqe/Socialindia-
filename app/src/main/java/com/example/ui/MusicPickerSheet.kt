@@ -290,8 +290,8 @@ fun MusicPickerSheet(
                             selectedCategoryIndex = index
                         },
                         shape = RoundedCornerShape(10.dp),
-                        color = if (isSelected) Color(0xFF1DB954) else Color(0xFF2A2A2A),
-                        border = if (!isSelected) BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)) else null,
+                        color = if (isSelected) Color.White else Color(0xFF262628),
+                        border = null,
                         modifier = Modifier.height(34.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
@@ -299,7 +299,7 @@ fun MusicPickerSheet(
                                 text = categoryTitle,
                                 color = if (isSelected) Color.Black else Color.White,
                                 fontSize = 13.sp,
-                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                             )
                         }
                     }

@@ -667,84 +667,9 @@ fun VideoFeedScreen(
                     onCameraClick = onCameraClick,
                     onNavigate = onNavigateToInbox,
                     onMonetizationClick = onNavigateToMonetization,
+                    onTemplatesClick = onNavigateToTemplates,
                     isEarnVisible = isEarnVisible
                 )
-                // Hot Video Templates discovery promo strip on Reels page for new & existing users
-                Surface(
-                    onClick = {
-                        com.example.utils.SoundManager.playClickSound()
-                        onNavigateToTemplates()
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color.Black.copy(alpha = 0.52f),
-                    border = BorderStroke(
-                        1.dp,
-                        Brush.horizontalGradient(listOf(Color(0xFFEE1D52), Color(0xFFFF9933)))
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 2.dp)
-                        .testTag("reels_hot_templates_banner")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.linearGradient(listOf(Color(0xFFEE1D52), Color(0xFFFF9933)))
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.AutoAwesomeMosaic,
-                                    contentDescription = "Hot Video Templates",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "🔥 Hot Video Templates",
-                                    color = Color.White,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = "Beat-sync reels • Create viral videos in 1 tap",
-                                    color = Color.White.copy(alpha = 0.78f),
-                                    fontSize = 10.5.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = Color(0xFFEE1D52)
-                        ) {
-                            Text(
-                                text = "Try Now",
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
-                        }
-                    }
-                }
             }
         }
 
@@ -1077,8 +1002,15 @@ fun VideoFeedScreen(
     selectedVideoForStoryEditor?.let { video ->
         val cachedVault = com.example.repository.ExclusiveContentRepository.getCachedVaultMedia(video.id)
         val resolvedStoryUriStr = cachedVault?.mediaUrl?.ifBlank { video.videoUrl } ?: video.videoUrl
+        val resolvedThumbStr = cachedVault?.thumbnailUrl?.ifBlank { video.thumbnailUrl }
+            ?: video.thumbnailUrl.ifBlank {
+                com.example.utils.MediaResolver.resolveVideoPosterUrl(resolvedStoryUriStr, "")
+            }
         StoryCreatorDialog(
             initialMediaUri = resolvedStoryUriStr.takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it) },
+            repostVideoUrl = resolvedStoryUriStr.takeIf { it.isNotBlank() && !video.isMediaAnImage },
+            repostThumbnailUrl = resolvedThumbStr,
+            initialMediaIsVideo = !video.isMediaAnImage,
             isReback = true,
             mentionedUserId = video.user.id,
             mentionedUsername = video.user.username,
@@ -2206,135 +2138,7 @@ fun VideoPlayerItem(
         }
 
         // Floating Reel Playback Speed (0.3x - 3x), Auto-Captions (CC), & Remix/Duet Pill (Auto-hides after first swipe)
-        androidx.compose.animation.AnimatedVisibility(
-            visible = showTopControls && !isFullScreen && !isExclusiveReelLocked,
-            enter = androidx.compose.animation.fadeIn(tween(200)) + androidx.compose.animation.slideInVertically(initialOffsetY = { -it }),
-            exit = androidx.compose.animation.fadeOut(tween(180)) + androidx.compose.animation.slideOutVertically(targetOffsetY = { -it }),
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(top = 98.dp, start = 14.dp)
-        ) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Speed pill (0.3x to 3x)
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color.Black.copy(alpha = 0.38f),
-                        modifier = Modifier
-                            .bounceClick()
-                            .clickable { showReelSpeedMenu = !showReelSpeedMenu }
-                    ) {
-                        Text(
-                            text = "${if (currentSpeed % 1f == 0f) currentSpeed.toInt().toString() else currentSpeed.toString()}x",
-                            color = if (currentSpeed != 1f) Color(0xFF00E5FF) else Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-
-                    // Auto-Captions (CC) toggle pill
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (captionsEnabled) Color.White.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.38f),
-                        modifier = Modifier
-                            .bounceClick()
-                            .clickable { com.example.utils.ReelsPreferencesManager.toggleCaptions() }
-                    ) {
-                        Text(
-                            text = "CC",
-                            color = if (captionsEnabled) Color(0xFF00E5FF) else Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-
-                    // Remix / Duet Layout toggle pill
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isRemixDuetSplitActive) Color(0xFF0095F6).copy(alpha = 0.75f) else Color.Black.copy(alpha = 0.38f),
-                        modifier = Modifier
-                            .bounceClick()
-                            .clickable { isRemixDuetSplitActive = !isRemixDuetSplitActive }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Icon(Icons.Default.ViewSidebar, contentDescription = "Duet", tint = Color.White, modifier = Modifier.size(12.dp))
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text("Duet", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-
-                    // 1-Tap Floating Picture-in-Picture (PiP) Mini-Player pill
-                    if (!isImage && video.videoUrl.isNotBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color.Black.copy(alpha = 0.38f),
-                            modifier = Modifier
-                                .bounceClick()
-                                .clickable {
-                                    exoPlayer?.pause()
-                                    GlobalPipController.startVideoPip(
-                                        id = video.id,
-                                        title = video.description.ifBlank { "Reel Video" },
-                                        authorName = video.user.username.ifBlank { "Creator" },
-                                        videoUrl = com.example.utils.MediaResolver.resolveVideoUrl(video.videoUrl),
-                                        thumbnailUrl = video.thumbnailUrl
-                                    )
-                                }
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Icon(Icons.Default.PictureInPictureAlt, contentDescription = "PiP Mini-Player", tint = Color(0xFF00E5FF), modifier = Modifier.size(12.dp))
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text("PiP", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-
-                androidx.compose.animation.AnimatedVisibility(visible = showReelSpeedMenu) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.Black.copy(alpha = 0.78f))
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(0.3f, 0.5f, 1.0f, 1.5f, 2.0f, 3.0f).forEach { spd ->
-                            val isSelected = currentSpeed == spd
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (isSelected) Color(0xFF0095F6) else Color.White.copy(alpha = 0.12f),
-                                modifier = Modifier.clickable {
-                                    com.example.utils.ReelsPreferencesManager.setPlaybackSpeed(spd)
-                                    exoPlayer?.setPlaybackSpeed(spd)
-                                    showReelSpeedMenu = false
-                                }
-                            ) {
-                                Text(
-                                    text = "${if (spd % 1f == 0f) spd.toInt().toString() else spd.toString()}x",
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        // Clean Instagram Reels Viewport (no floating clutter pills over video - Speed/CC/Duet accessible via = menu)
 
         // Captions Overlay Box
         if (captionsEnabled && video.description.isNotBlank() && !isFullScreen && !isExclusiveReelLocked) {
@@ -2403,6 +2207,7 @@ fun TopNavigation(
     onCameraClick: () -> Unit = {},
     onNavigate: (String) -> Unit = {},
     onMonetizationClick: () -> Unit = {},
+    onTemplatesClick: () -> Unit = {},
     isEarnVisible: Boolean = true
 ) {
     val context = LocalContext.current
@@ -2579,6 +2384,25 @@ fun TopNavigation(
                             showReelsDropdown = false
                             viewModel.setFeedType(VideoViewModel.FeedType.FOR_YOU)
                             android.widget.Toast.makeText(context, "📍 Apna District / Local Trends Activated!", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.AutoAwesomeMosaic,
+                                    contentDescription = null,
+                                    tint = Color(0xFFEE1D52),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text("Video Templates", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            }
+                        },
+                        onClick = {
+                            com.example.utils.SoundManager.playClickSound()
+                            showReelsDropdown = false
+                            onTemplatesClick()
                         }
                     )
                 }
@@ -3738,106 +3562,16 @@ fun VideoOverlay(
                 )
             }
             
-            // 5.5 Super Gift / Tip Creator Button (Direct Creator Earning on Reels)
-            if (video.userId != currentUserId && video.userId.isNotEmpty()) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .bounceClick()
-                        .clickable {
-                            triggerCrispMicroHaptic(context, strong = true)
-                            if (!isRealUser) {
-                                Toast.makeText(context, "Please login first to gift creators!", Toast.LENGTH_SHORT).show()
-                            } else {
-                                showReelGiftSheet = true
-                            }
-                        }
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(Color(0xFFFF2A6D), Color(0xFFFFB300))
-                                )
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CardGiftcard,
-                            contentDescription = "Send Gift",
-                            tint = Color.White,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Gift",
-                        color = Color(0xFFFFD700),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
-            }
-
-            // 5b. Reels Duet / Remix Studio Button
-            var showReelRemixSheet by remember { mutableStateOf(false) }
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .bounceClick()
-                    .clickable {
-                        triggerCrispMicroHaptic(context, strong = false)
-                        if (isExclusiveLocked) {
-                            Toast.makeText(context, "Unlock this exclusive reel first to remix", Toast.LENGTH_SHORT).show()
-                            onUnlockExclusiveClick()
-                        } else {
-                            showReelRemixSheet = true
-                        }
-                    }
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.42f))
-                        .border(1.dp, Color(0xFF00F0FF).copy(alpha = 0.7f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Compare,
-                        contentDescription = "Remix Duet",
-                        tint = Color(0xFF00F0FF),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Remix",
-                    color = Color.White,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            // 6. 3-dots menu
+            // 6. Minimal 2-line Instagram Options menu (= DragHandle) — Image 2
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.bounceClick().clickable { showMoreOptionsDialog = true }
             ) {
                 Icon(
-                    imageVector = Icons.Default.MoreHoriz,
+                    imageVector = Icons.Default.DragHandle,
                     contentDescription = "More options",
                     tint = Color.White,
                     modifier = Modifier.size(28.dp)
-                )
-            }
-
-            if (showReelRemixSheet) {
-                ReelsRemixAndDuetSheet(
-                    originalVideo = video,
-                    onDismiss = { showReelRemixSheet = false }
                 )
             }
         }
@@ -4676,7 +4410,7 @@ fun CommentBottomSheet(
                 ) {
                     Box(modifier = Modifier.size(36.dp).clip(CircleShape).background(Color.Gray)) {
                         AsyncImage(
-                            model = currentUserAvatar.takeIf { it.isNotEmpty() } ?: "https://api.dicebear.com/7.x/avataaars/png?seed=$currentUserId",
+                            model = currentUserAvatar.takeIf { it.isNotEmpty() } ?: "https://ui-avatars.com/api/?name=${RepositoryManager.currentUsername.ifBlank { "User" }}&background=random",
                             contentDescription = "My Avatar",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -4689,7 +4423,7 @@ fun CommentBottomSheet(
                         value = commentText,
                         onValueChange = { commentText = it },
                         modifier = Modifier.weight(1f),
-                        placeholder = { Text(if (replyingToComment != null) "Reply to @${replyingToComment?.username}..." else "What do you think of this?", color = Color.Gray, fontSize = 14.sp) },
+                        placeholder = { Text(if (replyingToComment != null) "Reply to @${replyingToComment?.username}..." else "Add a comment...", color = Color.Gray, fontSize = 14.sp) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White,

@@ -95,6 +95,8 @@ fun StoryCreatorDialog(
     initialMediaUri: Uri? = null,
     repostVideoUrl: String? = null,
     repostedPostId: String? = null,
+    initialMediaIsVideo: Boolean? = null,
+    repostThumbnailUrl: String? = null,
     storyViewModel: StoryViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -108,7 +110,20 @@ fun StoryCreatorDialog(
     // Media State
     val initialUri = initialMediaUri ?: repostVideoUrl?.let { Uri.parse(it) }
     var selectedMediaUri by remember { mutableStateOf<Uri?>(initialUri) }
-    var isVideo by remember { mutableStateOf(repostVideoUrl != null || (initialUri != null && initialUri.toString().contains("video"))) }
+    var isVideo by remember {
+        mutableStateOf(
+            initialMediaIsVideo
+                ?: (repostVideoUrl != null)
+                || (initialUri != null && (
+                    initialUri.toString().contains("video", ignoreCase = true) ||
+                    initialUri.toString().endsWith(".mp4", ignoreCase = true) ||
+                    initialUri.toString().contains(".mp4?", ignoreCase = true) ||
+                    initialUri.toString().endsWith(".mov", ignoreCase = true) ||
+                    initialUri.toString().contains(".m3u8", ignoreCase = true) ||
+                    initialUri.toString().endsWith(".webm", ignoreCase = true)
+                ))
+        )
+    }
 
     // Canvas Background Gradient (when no media)
     val gradientPresets = remember {
@@ -501,6 +516,7 @@ fun StoryCreatorDialog(
             isExclusiveContent = effectiveExclusiveStory,
             exclusivePrice = parsedExPrice,
             teaserCaption = if (effectiveExclusiveStory) exclusiveStoryTeaser.trim() else "",
+            previewThumbnailUrl = repostThumbnailUrl.orEmpty(),
             appContext = context.applicationContext,
             onSuccess = {
                 isPublishingStory = false
@@ -522,6 +538,7 @@ fun StoryCreatorDialog(
         onDismissRequest = { if (!isPublishingStory) onDismiss() },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
             dismissOnBackPress = !isPublishingStory
         )
     ) {
@@ -671,6 +688,11 @@ fun StoryCreatorDialog(
                     onDeleteStickerElement = { id ->
                         stickerElements = stickerElements.filter { it.id != id }
                     },
+                    fallbackThumbnailUrl = repostThumbnailUrl,
+                    defaultFramedCard = isReback || repostedPostId != null,
+                    repostCreatorUsername = mentionedUsername,
+                    isExclusivePreview = isExclusiveStory,
+                    exclusivePriceLabel = exclusiveStoryPriceText,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -683,7 +705,7 @@ fun StoryCreatorDialog(
                         .statusBarsPadding()
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = if (isEditorMode) Alignment.Top else Alignment.CenterVertically
                 ) {
                     // Close / Retake Button
                     IconButton(
@@ -966,6 +988,52 @@ fun StoryCreatorDialog(
                 }
             }
 
+            // Left Vertical Story Mode Rail in Camera Mode (Image 14: Create Aa, Timer/Loop, Effects, Save)
+            if (!isEditorMode && !isDrawingMode && !isEditingText) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    IconButton(
+                        onClick = {
+                            SoundManager.playClickSound()
+                            isGradientStoryMode = true
+                        },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .background(Color.Black.copy(alpha = 0.42f), CircleShape)
+                    ) {
+                        Text("Aa", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                    }
+                    IconButton(
+                        onClick = {
+                            SoundManager.playClickSound()
+                            timerSetting = if (timerSetting == 0) 3 else 0
+                            Toast.makeText(context, if (timerSetting > 0) "Timer ${timerSetting}s Ready" else "Hands-Free Off", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .background(Color.Black.copy(alpha = 0.42f), CircleShape)
+                    ) {
+                        Icon(Icons.Default.AllInclusive, contentDescription = "Loop / Hands-Free", tint = if (timerSetting > 0) Color(0xFF10B981) else Color.White, modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(
+                        onClick = {
+                            SoundManager.playClickSound()
+                            showFiltersCarousel = !showFiltersCarousel
+                        },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .background(Color.Black.copy(alpha = 0.42f), CircleShape)
+                    ) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = "Effects", tint = if (activeFilterIndex > 0) Color(0xFFFFC107) else Color.White, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+
             // Bottom Controls Area
             if (!isDrawingMode && !isEditingText) {
                 if (!isEditorMode) {
@@ -1049,19 +1117,46 @@ fun StoryCreatorDialog(
                         }
                     }
                 } else {
-                    // MEDIA READY BOTTOM BAR: Add a caption... + Your Story + Close Friends + Blue Arrow FAB (Image 13)
+                    // MEDIA READY BOTTOM BAR: Exclusive Tag + Add a caption... + Your Story + Close Friends + Blue Arrow FAB (Image 13)
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .padding(bottom = 16.dp, start = 14.dp, end = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .imePadding()
+                            .padding(bottom = 14.dp, start = 14.dp, end = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        // Active Exclusive Story Pill Indicator inside Column (never overlaps caption pill)
+                        if (isExclusiveStory) {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = Color(0xFFFFC107),
+                                shadowElevation = 4.dp,
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .clickable { showExclusiveStoryConfig = true }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Default.Lock, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                                    Text(
+                                        text = "Exclusive Story • ₹${exclusiveStoryPriceText.ifBlank { "29" }} (Tap to edit)",
+                                        color = Color.Black,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+
                         // Caption shortcut pill (Image 13)
                         Surface(
                             shape = RoundedCornerShape(22.dp),
-                            color = Color.Black.copy(alpha = 0.55f),
+                            color = Color.Black.copy(alpha = 0.58f),
                             border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.16f)),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1072,10 +1167,10 @@ fun StoryCreatorDialog(
                         ) {
                             Text(
                                 text = textElements.firstOrNull()?.text?.takeIf { it.isNotBlank() } ?: "Add a caption...",
-                                color = Color.White.copy(alpha = 0.78f),
+                                color = Color.White.copy(alpha = 0.8f),
                                 fontSize = 14.sp,
                                 maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                             )
                         }
 
@@ -1093,10 +1188,10 @@ fun StoryCreatorDialog(
                                 onClick = { publishStory(isCloseFriends = false) },
                                 enabled = !isPublishingStory,
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF262629)),
-                                shape = RoundedCornerShape(26.dp),
+                                shape = RoundedCornerShape(24.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .height(46.dp)
                                     .testTag("publish_your_story_button"),
                                 contentPadding = PaddingValues(horizontal = 10.dp)
                             ) {
@@ -1108,7 +1203,7 @@ fun StoryCreatorDialog(
                                         painter = rememberAsyncImagePainter(model = myAvatarUrl),
                                         contentDescription = "My Avatar",
                                         modifier = Modifier
-                                            .size(24.dp)
+                                            .size(22.dp)
                                             .clip(CircleShape),
                                         contentScale = ContentScale.Crop
                                     )
@@ -1122,10 +1217,10 @@ fun StoryCreatorDialog(
                                 onClick = { publishStory(isCloseFriends = true) },
                                 enabled = !isPublishingStory,
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF262629)),
-                                shape = RoundedCornerShape(26.dp),
+                                shape = RoundedCornerShape(24.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .height(46.dp)
                                     .testTag("publish_close_friends_button"),
                                 contentPadding = PaddingValues(horizontal = 10.dp)
                             ) {
@@ -1135,11 +1230,11 @@ fun StoryCreatorDialog(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(22.dp)
+                                            .size(20.dp)
                                             .background(Color(0xFF10B981), CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Default.Star, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                                        Icon(Icons.Default.Star, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
                                     }
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Close Friends", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
@@ -1151,7 +1246,7 @@ fun StoryCreatorDialog(
                                 shape = CircleShape,
                                 color = Color(0xFF4A5DF9),
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(46.dp)
                                     .clickable(enabled = !isPublishingStory) { publishStory(isCloseFriends = false) }
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -1159,7 +1254,7 @@ fun StoryCreatorDialog(
                                         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                                         contentDescription = "Share Story",
                                         tint = Color.White,
-                                        modifier = Modifier.size(22.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
@@ -1176,7 +1271,7 @@ fun StoryCreatorDialog(
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
                                 .padding(horizontal = 16.dp)
-                                .padding(bottom = if (isExclusiveStory) 128.dp else 84.dp)
+                                .padding(bottom = if (isExclusiveStory) 168.dp else 130.dp)
                                 .fillMaxWidth()
                                 .testTag("story_upload_error_banner")
                         ) {
@@ -1195,34 +1290,6 @@ fun StoryCreatorDialog(
                                 TextButton(onClick = { publishStory(isCloseFriends = false) }) {
                                     Text("Retry", color = Color(0xFFFCA5A5), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                 }
-                            }
-                        }
-                    }
-
-                    // Active Exclusive Story Pill Indicator above bottom bar
-                    if (isExclusiveStory) {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = Color(0xFFFFC107),
-                            shadowElevation = 6.dp,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .navigationBarsPadding()
-                                .padding(bottom = 82.dp)
-                                .clickable { showExclusiveStoryConfig = true }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(Icons.Default.Lock, contentDescription = null, tint = Color.Black, modifier = Modifier.size(15.dp))
-                                Text(
-                                    text = "Exclusive Story • ₹${exclusiveStoryPriceText.ifBlank { "29" }} (Tap to edit)",
-                                    color = Color.Black,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 12.sp
-                                )
                             }
                         }
                     }

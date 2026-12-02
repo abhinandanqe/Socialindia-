@@ -228,6 +228,10 @@ fun HomeFeedScreen(
             ?: targetVideo?.thumbnailUrl?.takeIf { it.isNotEmpty() })
             ?.let { android.net.Uri.parse(it) }
 
+        val resolvedThumb = (targetVaultMedia?.thumbnailUrl?.takeIf { it.isNotEmpty() }
+            ?: targetVideo?.thumbnailUrl?.takeIf { it.isNotEmpty() }
+            ?: targetVideo?.videoUrl?.let { com.example.utils.MediaResolver.resolveVideoPosterUrl(it, "") })
+
         StoryCreatorDialog(
             onDismiss = { 
                 showCreateStoryDialog = false
@@ -238,7 +242,9 @@ fun HomeFeedScreen(
             isReback = targetVideo != null,
             mentionedUserId = targetVideo?.user?.id,
             mentionedUsername = targetVideo?.user?.username,
-            initialMediaUri = targetMediaUri
+            initialMediaUri = targetMediaUri,
+            repostThumbnailUrl = resolvedThumb,
+            initialMediaIsVideo = targetVideo?.let { !it.isMediaAnImage }
         )
     }
 

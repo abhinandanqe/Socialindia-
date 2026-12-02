@@ -306,6 +306,7 @@ class StoryViewModel : ViewModel() {
         isExclusiveContent: Boolean = false,
         exclusivePrice: Double = 0.0,
         teaserCaption: String = "",
+        previewThumbnailUrl: String = "",
         appContext: android.content.Context? = null,
         onSuccess: () -> Unit = {},
         onError: (String) -> Unit = {}
@@ -315,7 +316,10 @@ class StoryViewModel : ViewModel() {
             try {
                 _isUploading.value = true
                 _uploadProgress.value = 0.05f
-                val currentUserId = RepositoryManager.getCurrentUserId()
+                val authUid = try {
+                    com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+                } catch (_: Exception) { null }
+                val currentUserId = authUid?.takeIf { it.isNotBlank() } ?: RepositoryManager.getCurrentUserId()
                 if (currentUserId.isEmpty() || currentUserId == "anonymous_user") {
                     throw Exception("Please sign in to share a story")
                 }
@@ -334,12 +338,13 @@ class StoryViewModel : ViewModel() {
                     ?: ""
 
                 // Instant optimistic story in stories bar while upload runs
-                val localPreviewUrl = mediaUri?.toString().orEmpty()
+                val cleanPreviewThumb = previewThumbnailUrl.trim()
+                val localPreviewUrl = cleanPreviewThumb.ifBlank { mediaUri?.toString().orEmpty() }
                 val optimisticStory = StoryUiModel(
                     id = storyId,
                     username = authorUsername,
                     avatarUrl = authorAvatar,
-                    imageUrl = if (isExclusivePaid) localPreviewUrl else localPreviewUrl,
+                    imageUrl = localPreviewUrl,
                     textOverlay = if (isExclusivePaid) teaserCaption.ifBlank { textOverlay } else textOverlay,
                     timeAgo = "Just now",
                     mentionedUserId = mentionedUserId,
@@ -377,7 +382,10 @@ class StoryViewModel : ViewModel() {
                     isVideoStr = resolvedMime.startsWith("video/", ignoreCase = true) ||
                         uriStr.contains("video", ignoreCase = true) ||
                         uriStr.endsWith(".mp4", ignoreCase = true) ||
-                        isReback
+                        uriStr.contains(".mp4?", ignoreCase = true) ||
+                        uriStr.endsWith(".mov", ignoreCase = true) ||
+                        uriStr.endsWith(".webm", ignoreCase = true) ||
+                        uriStr.contains(".m3u8", ignoreCase = true)
 
                     if (uriStr.startsWith("http")) {
                         finalMediaUrl = uriStr
@@ -397,7 +405,7 @@ class StoryViewModel : ViewModel() {
                         finalMediaUrl += "#video.mp4"
                     }
 
-                    // Generate separate blurred preview for exclusive stories
+                    // Generate separate blurred preview for exclusive stories (works for both local & remote media)
                     if (isExclusivePaid && appContext != null && !uriStr.startsWith("http")) {
                         try {
                             val blurFile = com.example.utils.ExclusiveMediaHelper.generateBlurredPreviewFile(
@@ -423,30 +431,63 @@ class StoryViewModel : ViewModel() {
                         }
                     }
                     if (isExclusivePaid && blurredPreviewUrl.isBlank()) {
-                        blurredPreviewUrl = com.example.utils.MediaResolver.resolveVideoPosterUrl(finalMediaUrl, "")
+                        blurredPreviewUrl = cleanPreviewThumb
+                            .ifBlank { com.example.utils.MediaResolver.resolveVideoPosterUrl(finalMediaUrl, "") }
                             .ifBlank { if (!isVideoStr) finalMediaUrl else "" }
                     }
-                } else if (textOverlay.isBlank() && stickersJson.isBlank()) {
+                    if (isExclusivePaid && blurredPreviewUrl.isBlank() && appContext != null) {
+                        try {
+                            val fallbackFile = com.example.utils.ExclusiveMediaHelper.generateBlurredPreviewFile(
+                                context = appContext,
+                                mediaUri = mediaUri,
+                                isVideo = isVideoStr
+                            )
+                            if (fallbackFile != null && fallbackFile.exists()) {
+                                blurredPreviewUrl = RepositoryManager.mediaRepository.uploadMedia(Uri.fromFile(fallbackFile)) ?: ""
+                                try { fallbackFile.delete() } catch (_: Exception) {}
+                            }
+                        } catch (_: Exception) {}
+                    }
+                    if (isExclusivePaid && blurredPreviewUrl.isBlank()) {
+                        blurredPreviewUrl = finalMediaUrl
+                    }
+                } else if (textOverlay.isBlank() && teaserCaption.isBlank() && stickersJson.length <= 2) {
                     throw Exception("Please capture or pick a photo/video, or add text first.")
+                }
+
+                // Ensure Exclusive text/gradient stories also get a guaranteed preview image URL
+                if (isExclusivePaid && blurredPreviewUrl.isBlank() && appContext != null) {
+                    try {
+                        val gradientFallbackFile = com.example.utils.ExclusiveMediaHelper.generateBlurredPreviewFile(
+                            context = appContext,
+                            mediaUri = Uri.EMPTY,
+                            isVideo = false
+                        )
+                        if (gradientFallbackFile != null && gradientFallbackFile.exists()) {
+                            blurredPreviewUrl = RepositoryManager.mediaRepository.uploadMedia(Uri.fromFile(gradientFallbackFile)) ?: ""
+                            try { gradientFallbackFile.delete() } catch (_: Exception) {}
+                        }
+                    } catch (_: Exception) {}
                 }
 
                 _uploadProgress.value = 0.88f
                 if (isExclusivePaid) {
+                    val safeVaultMedia = finalMediaUrl.ifBlank { blurredPreviewUrl }
                     val vaultSaved = com.example.repository.ExclusiveContentRepository.saveVaultMedia(
                         contentId = storyId,
                         creatorId = currentUserId,
                         contentType = "STORY",
-                        mediaUrl = finalMediaUrl,
-                        postUrls = if (finalMediaUrl.isNotBlank()) listOf(finalMediaUrl) else emptyList(),
-                        thumbnailUrl = blurredPreviewUrl
+                        mediaUrl = safeVaultMedia,
+                        postUrls = if (safeVaultMedia.isNotBlank()) listOf(safeVaultMedia) else emptyList(),
+                        thumbnailUrl = blurredPreviewUrl.ifBlank { safeVaultMedia }
                     )
                     if (!vaultSaved) {
-                        throw Exception("Could not secure exclusive story media. Please try again.")
+                        throw Exception("Could not secure exclusive story media. Please check sign-in & connection.")
                     }
                 }
 
                 _uploadProgress.value = 0.93f
-                val publicStoryUrl = if (isExclusivePaid) blurredPreviewUrl else finalMediaUrl
+                val publicStoryUrl = if (isExclusivePaid) blurredPreviewUrl.ifBlank { finalMediaUrl } else finalMediaUrl
                 val storyMap = hashMapOf(
                     "id" to storyId,
                     "userId" to currentUserId,

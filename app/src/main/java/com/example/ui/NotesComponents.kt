@@ -1523,16 +1523,22 @@ fun MyNoteOptionsDialog(
             onDismiss()
         },
         title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Your Active Note", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text(
-                    formatNoteExpiryRemaining(note.expiresAt),
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                Text("Note shared", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Spacer(modifier = Modifier.height(8.dp))
+                val myNoteAvatar = com.example.model.RepositoryManager.currentUserAvatar.ifBlank {
+                    "https://ui-avatars.com/api/?name=${note.username.ifBlank { "User" }}&background=random"
+                }
+                AsyncImage(
+                    model = myNoteAvatar,
+                    contentDescription = "Your Avatar",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
                 )
             }
         },
@@ -1714,7 +1720,7 @@ fun MyNoteOptionsDialog(
                                             .padding(vertical = 4.dp, horizontal = 2.dp)
                                     ) {
                                         AsyncImage(
-                                            model = viewerUser?.avatarUrl?.ifEmpty { null } ?: "https://api.dicebear.com/7.x/avataaars/png?seed=$viewerId",
+                                            model = viewerUser?.avatarUrl?.ifEmpty { null } ?: "https://ui-avatars.com/api/?name=${viewerUser?.username ?: "U"}&background=random",
                                             contentDescription = null,
                                             modifier = Modifier.size(30.dp).clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), CircleShape),
                                             contentScale = ContentScale.Crop
@@ -1758,22 +1764,38 @@ fun MyNoteOptionsDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                GlobalAudioPreviewManager.stop()
-                onEdit()
-            }) {
-                Text("Leave a new note")
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "Shared with friends · ${formatNoteExpiryRemaining(note.expiresAt)}",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Button(
+                    onClick = {
+                        GlobalAudioPreviewManager.stop()
+                        onEdit()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4A5DF9)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                ) {
+                    Text("Leave a new note", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                }
+                TextButton(
+                    onClick = { showConfirmDelete = true },
+                    colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF60A5FA))
+                ) {
+                    Text("Delete note", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                }
             }
         },
-        dismissButton = {
-            TextButton(
-                onClick = {
-                    showConfirmDelete = true
-                },
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-            ) {
-                Text("Delete note")
-            }
-        }
+        dismissButton = {}
     )
 }
