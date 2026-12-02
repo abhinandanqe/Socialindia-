@@ -1,16 +1,27 @@
 package com.example.ui
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,11 +35,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -39,9 +52,20 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
+import com.example.ui.editor.ColorAdjustments
+import com.example.ui.editor.EDITOR_FILTER_PRESETS
+import com.example.ui.editor.EditorFilterPreset
+import com.example.ui.editor.buildCombinedAndroidColorMatrix
+import com.example.ui.editor.buildCombinedComposeColorMatrix
 import com.example.utils.ExoPlayerUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Full-screen Photo Viewer with pinch-to-zoom, pan, double-tap zoom, and top metadata bar.
@@ -402,18 +426,134 @@ fun FullScreenVideoViewer(
     }
 }
 
+private val DM_BEAUTY_FILTER = EditorFilterPreset(
+    id = "beauty_glow",
+    name = "Beauty ✨",
+    brightnessDelta = 0.05f,
+    contrastMul = 0.94f,
+    saturationMul = 1.08f,
+    warmthDelta = 0.14f,
+    fadeDelta = 0.14f,
+    tintColor = Color(0xFFFFD1DC),
+    tintAlpha = 0.07f
+)
+
+private val DM_PHOTO_FILTERS: List<EditorFilterPreset> by lazy {
+    buildList {
+        add(EDITOR_FILTER_PRESETS.first())
+        add(DM_BEAUTY_FILTER)
+        addAll(EDITOR_FILTER_PRESETS.drop(1))
+    }
+}
+
+/**
+ * Bakes the selected Instagram-style photo filter onto a JPEG file in app cache so the
+ * sent photo preserves exact filter visuals when viewed by the recipient.
+ */
+private suspend fun bakeDmPhotoFilterToCache(
+    context: Context,
+    sourceUri: Uri,
+    filter: EditorFilterPreset
+): Uri = withContext(Dispatchers.IO) {
+    if (filter.id == "normal") return@withContext sourceUri
+    try {
+        val maxDim = 1440
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(sourceUri)?.use {
+            BitmapFactory.decodeStream(it, null, bounds)
+        }
+        var sampleSize = 1
+        while ((bounds.outWidth / sampleSize) > maxDim * 2 || (bounds.outHeight / sampleSize) > maxDim * 2) {
+            sampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val decoded = context.contentResolver.openInputStream(sourceUri)?.use {
+            BitmapFactory.decodeStream(it, null, opts)
+        } ?: return@withContext sourceUri
+
+        val orientation = try {
+            context.contentResolver.openInputStream(sourceUri)?.use { stream ->
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
+        } catch (_: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+
+        val oriented = when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> Matrix().apply { postRotate(90f) }
+            ExifInterface.ORIENTATION_ROTATE_180 -> Matrix().apply { postRotate(180f) }
+            ExifInterface.ORIENTATION_ROTATE_270 -> Matrix().apply { postRotate(270f) }
+            else -> null
+        }?.let { m ->
+            Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, m, true).also {
+                if (it != decoded) decoded.recycle()
+            }
+        } ?: decoded
+
+        val scale = minOf(1f, maxDim.toFloat() / maxOf(oriented.width, oriented.height))
+        val outW = (oriented.width * scale).roundToInt().coerceAtLeast(1)
+        val outH = (oriented.height * scale).roundToInt().coerceAtLeast(1)
+
+        val output = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val drawMatrix = Matrix().apply { postScale(scale, scale) }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = ColorMatrixColorFilter(
+                buildCombinedAndroidColorMatrix(filter, ColorAdjustments())
+            )
+        }
+        canvas.drawBitmap(oriented, drawMatrix, paint)
+        oriented.recycle()
+
+        if (filter.tintAlpha > 0f) {
+            val tintPaint = Paint().apply {
+                color = android.graphics.Color.argb(
+                    (filter.tintAlpha * 255).roundToInt().coerceIn(0, 255),
+                    (filter.tintColor.red * 255).roundToInt(),
+                    (filter.tintColor.green * 255).roundToInt(),
+                    (filter.tintColor.blue * 255).roundToInt()
+                )
+            }
+            canvas.drawRect(0f, 0f, outW.toFloat(), outH.toFloat(), tintPaint)
+        }
+
+        val outFile = File(context.cacheDir, "dm_filtered_${System.currentTimeMillis()}.jpg")
+        FileOutputStream(outFile).use { out ->
+            output.compress(Bitmap.CompressFormat.JPEG, 92, out)
+        }
+        output.recycle()
+        Uri.fromFile(outFile)
+    } catch (_: Exception) {
+        sourceUri
+    }
+}
+
 /**
  * Preview dialog shown before sending a photo or video.
- * Allows user to review the media, enter an optional caption, and send.
+ * Allows user to review the media, apply Instagram-style photo filters, enter an optional caption, and send.
  */
 @Composable
 fun MediaSendPreviewDialog(
     mediaUri: Uri,
     isVideo: Boolean,
     onSend: (caption: String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onSendFiltered: ((filteredUri: Uri, caption: String) -> Unit)? = null
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var caption by remember { mutableStateOf("") }
+    var selectedFilter by remember { mutableStateOf(DM_PHOTO_FILTERS.first()) }
+    var showFilterTray by remember { mutableStateOf(!isVideo) }
+    var isBakingFilter by remember { mutableStateOf(false) }
+
+    val activeColorFilter = remember(selectedFilter, isVideo) {
+        if (isVideo || selectedFilter.id == "normal") null
+        else ColorFilter.colorMatrix(buildCombinedComposeColorMatrix(selectedFilter, ColorAdjustments()))
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -425,19 +565,31 @@ fun MediaSendPreviewDialog(
                 .background(Color.Black)
         ) {
             // Media Preview
-            SubcomposeAsyncImage(
-                model = mediaUri,
-                contentDescription = "Selected Media Preview",
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(bottom = 80.dp),
-                contentScale = ContentScale.Fit,
-                loading = {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = Color.White)
+                    .padding(bottom = if (!isVideo && showFilterTray) 174.dp else 80.dp)
+            ) {
+                SubcomposeAsyncImage(
+                    model = mediaUri,
+                    contentDescription = "Selected Media Preview",
+                    colorFilter = activeColorFilter,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit,
+                    loading = {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = Color.White)
+                        }
                     }
+                )
+                if (!isVideo && selectedFilter.tintAlpha > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(selectedFilter.tintColor.copy(alpha = selectedFilter.tintAlpha))
+                    )
                 }
-            )
+            }
 
             // Video indicator overlay
             if (isVideo) {
@@ -485,49 +637,173 @@ fun MediaSendPreviewDialog(
                     fontSize = 17.sp
                 )
 
-                Spacer(modifier = Modifier.size(40.dp))
+                if (!isVideo) {
+                    Surface(
+                        onClick = { showFilterTray = !showFilterTray },
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (selectedFilter.id != "normal" || showFilterTray) Color(0xFF0095F6).copy(alpha = 0.9f) else Color.Black.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.AutoFixHigh, contentDescription = "Photo Filters", tint = Color.White, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (selectedFilter.id == "normal") "Filters" else selectedFilter.name,
+                                color = Color.White,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                } else {
+                    Spacer(modifier = Modifier.size(40.dp))
+                }
             }
 
-            // Bottom Caption & Send Bar
-            Row(
+            // Bottom Controls (Filter Strip + Caption & Send Bar)
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(12.dp)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(Color(0xFF1E1E1E).copy(alpha = 0.95f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
             ) {
-                TextField(
-                    value = caption,
-                    onValueChange = { caption = it },
-                    placeholder = { Text("Add a caption...", color = Color.Gray, fontSize = 15.sp) },
-                    modifier = Modifier.weight(1f),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
-                    ),
-                    maxLines = 3
-                )
+                AnimatedVisibility(visible = !isVideo && showFilterTray) {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .padding(vertical = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(DM_PHOTO_FILTERS, key = { it.id }) { preset ->
+                            val isSelected = selectedFilter.id == preset.id
+                            val thumbFilter = remember(preset.id) {
+                                if (preset.id == "normal") null
+                                else ColorFilter.colorMatrix(buildCombinedComposeColorMatrix(preset, ColorAdjustments()))
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .width(64.dp)
+                                    .clickable { selectedFilter = preset }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF1E1E1E))
+                                        .then(
+                                            if (isSelected) Modifier.clip(RoundedCornerShape(12.dp))
+                                            else Modifier
+                                        )
+                                ) {
+                                    AsyncImage(
+                                        model = mediaUri,
+                                        contentDescription = preset.name,
+                                        colorFilter = thumbFilter,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    if (preset.tintAlpha > 0f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(preset.tintColor.copy(alpha = preset.tintAlpha))
+                                        )
+                                    }
+                                    if (isSelected) {
+                                        Surface(
+                                            color = Color.Transparent,
+                                            border = BorderStroke(2.dp, Color(0xFF0095F6)),
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.fillMaxSize()
+                                        ) {}
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = preset.name,
+                                    color = if (isSelected) Color(0xFF4FC3F7) else Color.White.copy(alpha = 0.85f),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
 
-                FloatingActionButton(
-                    onClick = { onSend(caption.trim()) },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(46.dp),
-                    shape = CircleShape
+                // Bottom Caption & Send Bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(Color(0xFF1E1E1E).copy(alpha = 0.95f))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Send",
-                        modifier = Modifier.size(20.dp)
+                    TextField(
+                        value = caption,
+                        onValueChange = { caption = it },
+                        placeholder = { Text("Add a caption...", color = Color.Gray, fontSize = 15.sp) },
+                        modifier = Modifier.weight(1f),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        ),
+                        maxLines = 3
                     )
+
+                    FloatingActionButton(
+                        onClick = {
+                            if (isBakingFilter) return@FloatingActionButton
+                            val trimmed = caption.trim()
+                            if (isVideo || selectedFilter.id == "normal") {
+                                if (onSendFiltered != null) onSendFiltered(mediaUri, trimmed)
+                                else onSend(trimmed)
+                            } else {
+                                isBakingFilter = true
+                                scope.launch {
+                                    val filteredUri = bakeDmPhotoFilterToCache(context, mediaUri, selectedFilter)
+                                    isBakingFilter = false
+                                    if (filteredUri == mediaUri) {
+                                        Toast.makeText(context, "Could not apply filter, sending original", Toast.LENGTH_SHORT).show()
+                                    }
+                                    if (onSendFiltered != null) onSendFiltered(filteredUri, trimmed)
+                                    else onSend(trimmed)
+                                }
+                            }
+                        },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(46.dp),
+                        shape = CircleShape
+                    ) {
+                        if (isBakingFilter) {
+                            CircularProgressIndicator(
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = "Send",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

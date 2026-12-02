@@ -4,19 +4,30 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -196,9 +207,15 @@ fun ChatThemeAndVoiceUpgradesSheet(
     onSelectVoiceFilter: (String) -> Unit,
     onToggleChatLock: (Boolean) -> Unit = {},
     onOpenSharedMedia: () -> Unit = {},
+    wordFilterEnabled: Boolean = true,
+    customBlockedWords: List<String> = emptyList(),
+    onToggleWordFilter: (Boolean) -> Unit = {},
+    onAddBlockedWord: (String) -> Unit = {},
+    onRemoveBlockedWord: (String) -> Unit = {},
     onStartWatchParty: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var blockedWordInput by remember { mutableStateOf("") }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF12121D),
@@ -207,6 +224,7 @@ fun ChatThemeAndVoiceUpgradesSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -362,7 +380,162 @@ fun ChatThemeAndVoiceUpgradesSheet(
                 }
             }
 
+            // Chat Message Word & Abuse Filter
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFF171826),
+                border = BorderStroke(
+                    1.dp,
+                    if (wordFilterEnabled) Color(0xFF34D399).copy(alpha = 0.4f) else Color.White.copy(alpha = 0.1f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                Icons.Default.Security,
+                                contentDescription = null,
+                                tint = if (wordFilterEnabled) Color(0xFF34D399) else Color(0xFF9A9AB2),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text("Hidden Words & Abuse Filter", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(
+                                    text = if (wordFilterEnabled) "Hiding abusive, spam & ${customBlockedWords.size} custom words"
+                                    else "DM word filtering paused",
+                                    color = Color(0xFF9A9AB2),
+                                    fontSize = 10.5.sp
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = wordFilterEnabled,
+                            onCheckedChange = onToggleWordFilter
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = blockedWordInput,
+                            onValueChange = { blockedWordInput = it },
+                            placeholder = { Text("Block word in chats...", color = Color(0xFF8C8CA3), fontSize = 12.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                focusedBorderColor = Color(0xFF34D399),
+                                unfocusedBorderColor = Color.White.copy(alpha = 0.16f)
+                            )
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                val cleaned = blockedWordInput.trim().lowercase()
+                                if (cleaned.isNotEmpty()) {
+                                    onAddBlockedWord(cleaned)
+                                    blockedWordInput = ""
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Add", modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Add", fontSize = 12.sp)
+                        }
+                    }
+
+                    if (customBlockedWords.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            customBlockedWords.forEach { word ->
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color(0xFF232538),
+                                    modifier = Modifier.clickable { onRemoveBlockedWord(word) }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(word, color = Color.White, fontSize = 11.5.sp)
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Icon(Icons.Default.Close, contentDescription = "Remove", tint = Color(0xFF9A9AB2), modifier = Modifier.size(13.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(6.dp))
+        }
+    }
+}
+
+/**
+ * Shared collapsed placeholder shown in DM & Group chats when a message triggers
+ * the Hidden Words / Abuse Filter. Users can tap to temporarily reveal it.
+ */
+@Composable
+fun FilteredChatMessagePlaceholder(
+    reason: String,
+    onRevealClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+        modifier = Modifier
+            .padding(vertical = 2.dp)
+            .clickable { onRevealClick() }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.Security,
+                contentDescription = "Filtered message",
+                tint = Color(0xFF34D399),
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "Hidden message • $reason",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Default.Visibility,
+                contentDescription = "Tap to view",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(14.dp)
+            )
+            Spacer(modifier = Modifier.width(3.dp))
+            Text(
+                text = "View",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
     }
 }

@@ -263,13 +263,28 @@ fun FlagshipChatWindow(
     val isChatLocked = remember(lockedChatKeys, currentUserId, otherUser.id) {
         lockedChatKeys.contains(com.example.utils.InstagramFeaturesManager.chatPairKey(currentUserId, otherUser.id))
     }
+    val chatWordFilterEnabled by com.example.utils.InstagramFeaturesManager.chatWordFilterEnabledFlow.collectAsState()
+    val privacyControls by remember(currentUserId) {
+        if (currentUserId.isNotBlank()) com.example.repository.FlagshipFeaturesRepository.listenPrivacyControls(currentUserId)
+        else kotlinx.coroutines.flow.flowOf(com.example.model.PrivacyControlsData())
+    }.collectAsState(initial = com.example.model.PrivacyControlsData())
+    val effectiveWordFilterActive = chatWordFilterEnabled && (privacyControls.filterOffensiveComments || privacyControls.customBlockedWords.isNotEmpty())
 
-    val displayedMessages = remember(messages, inChatSearchQuery, showInChatSearch) {
+    val displayedMessages = remember(messages, inChatSearchQuery, showInChatSearch, effectiveWordFilterActive, privacyControls.customBlockedWords, currentUserId) {
         if (!showInChatSearch || inChatSearchQuery.isBlank()) messages
         else {
             val q = inChatSearchQuery.trim()
-            messages.filter {
-                !it.isDeleted && ChatUpgradeCatalog.stripSystemTags(it.message).contains(q, ignoreCase = true)
+            messages.filter { msg ->
+                val isFiltered = msg.senderId != currentUserId &&
+                    effectiveWordFilterActive &&
+                    com.example.utils.InstagramFeaturesManager.matchFilteredChatMessage(
+                        rawText = msg.message,
+                        customBlockedWords = privacyControls.customBlockedWords,
+                        includeBuiltInAbuse = privacyControls.filterOffensiveComments
+                    ) != null
+                !msg.isDeleted &&
+                    !isFiltered &&
+                    ChatUpgradeCatalog.stripSystemTags(msg.message).contains(q, ignoreCase = true)
             }
         }
     }
@@ -654,6 +669,25 @@ fun FlagshipChatWindow(
                     ).show()
                 },
                 onOpenSharedMedia = { showSharedMediaSheet = true },
+                wordFilterEnabled = chatWordFilterEnabled,
+                customBlockedWords = privacyControls.customBlockedWords,
+                onToggleWordFilter = { enabled ->
+                    com.example.utils.InstagramFeaturesManager.setChatWordFilterEnabled(context, enabled)
+                },
+                onAddBlockedWord = { word ->
+                    if (currentUserId.isNotBlank()) {
+                        scope.launch {
+                            com.example.repository.FlagshipFeaturesRepository.addBlockedWord(currentUserId, word)
+                        }
+                    }
+                },
+                onRemoveBlockedWord = { word ->
+                    if (currentUserId.isNotBlank()) {
+                        scope.launch {
+                            com.example.repository.FlagshipFeaturesRepository.removeBlockedWord(currentUserId, word)
+                        }
+                    }
+                },
                 onStartWatchParty = { showFullWatchPartyDialog = true },
                 onDismiss = { showChatStudioSheet = false }
             )
@@ -765,11 +799,20 @@ fun FlagshipChatWindow(
         ) {
             itemsIndexed(displayedMessages, key = { index, m -> "msg_${m.id}_$index" }) { _, message ->
                 val isMine = message.senderId == currentUserId
+                val filteredReason = remember(message.id, message.message, isMine, effectiveWordFilterActive, privacyControls.customBlockedWords) {
+                    if (isMine || message.isDeleted || !effectiveWordFilterActive) null
+                    else com.example.utils.InstagramFeaturesManager.matchFilteredChatMessage(
+                        rawText = message.message,
+                        customBlockedWords = privacyControls.customBlockedWords,
+                        includeBuiltInAbuse = privacyControls.filterOffensiveComments
+                    )
+                }
                 FlagshipMessageBubble(
                     message = message,
                     isMine = isMine,
                     currentUserId = currentUserId,
                     otherUser = otherUser,
+                    filteredReason = filteredReason,
                     onPhotoClick = { url ->
                         fullScreenPhotoUrl = url
                         fullScreenPhotoSubtitle = formatTime(message.timestamp)
@@ -1369,26 +1412,28 @@ fun FlagshipChatWindow(
         )
     }
 
-    // Media Preview Dialog (Send with optional caption)
+    // Media Preview Dialog (with Instagram Photo Filters + optional caption)
     previewMediaUri?.let { uri ->
+        val dispatchUpload: (Uri, String) -> Unit = { finalUri, caption ->
+            val rep = replyingToMessage
+            replyingToMessage = null
+            val finalCaption = if (disappearingMediaMode != "Keep in Chat") "[$disappearingMediaMode] $caption".trim() else caption
+            val pending = PendingUpload(
+                id = "pending_${UUID.randomUUID().toString().take(8)}",
+                uri = finalUri,
+                isVideo = previewIsVideo,
+                caption = finalCaption,
+                replyToId = rep?.id,
+                replyToText = rep?.message?.ifEmpty { rep.mediaType }
+            )
+            previewMediaUri = null
+            startUpload(pending)
+        }
         MediaSendPreviewDialog(
             mediaUri = uri,
             isVideo = previewIsVideo,
-            onSend = { caption ->
-                val rep = replyingToMessage
-                replyingToMessage = null
-                val finalCaption = if (disappearingMediaMode != "Keep in Chat") "[$disappearingMediaMode] $caption".trim() else caption
-                val pending = PendingUpload(
-                    id = "pending_${UUID.randomUUID().toString().take(8)}",
-                    uri = uri,
-                    isVideo = previewIsVideo,
-                    caption = finalCaption,
-                    replyToId = rep?.id,
-                    replyToText = rep?.message?.ifEmpty { rep.mediaType }
-                )
-                previewMediaUri = null
-                startUpload(pending)
-            },
+            onSend = { caption -> dispatchUpload(uri, caption) },
+            onSendFiltered = { finalUri, caption -> dispatchUpload(finalUri, caption) },
             onDismiss = { previewMediaUri = null }
         )
     }
@@ -1428,6 +1473,7 @@ fun FlagshipMessageBubble(
     onDelete: (Boolean) -> Unit = {},
     onPin: () -> Unit = {},
     onForward: () -> Unit = {},
+    filteredReason: String? = null,
     currentUserId: String = ""
 ) {
     val context = LocalContext.current
@@ -1437,6 +1483,7 @@ fun FlagshipMessageBubble(
     var showDeleteDialog by remember { mutableStateOf(false) }
     var editedText by remember(message.message) { mutableStateOf(message.message) }
     var swipeOffsetX by remember { mutableFloatStateOf(0f) }
+    var revealFilteredMessage by remember(message.id) { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
@@ -1609,7 +1656,7 @@ fun FlagshipMessageBubble(
                 }
             }
 
-            // Deleted Message check or Main Message Content Box
+            // Deleted Message check or Filtered Word check or Main Message Content Box
             if (message.isDeleted) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -1635,6 +1682,11 @@ fun FlagshipMessageBubble(
                         )
                     }
                 }
+            } else if (filteredReason != null && !revealFilteredMessage) {
+                FilteredChatMessagePlaceholder(
+                    reason = filteredReason,
+                    onRevealClick = { revealFilteredMessage = true }
+                )
             } else if (message.mediaType == "gift_box") {
                 Box(
                     modifier = Modifier.pointerInput(Unit) {

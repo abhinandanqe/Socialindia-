@@ -100,6 +100,16 @@ fun GroupChatScreen(
         GroupChatRepository.listenTypingStatus(group.id, currentUserId)
     }.collectAsState(initial = emptyList())
 
+    LaunchedEffect(Unit) {
+        com.example.utils.InstagramFeaturesManager.ensureInitialized(context)
+    }
+    val chatWordFilterEnabled by com.example.utils.InstagramFeaturesManager.chatWordFilterEnabledFlow.collectAsState()
+    val privacyControls by remember(currentUserId) {
+        if (currentUserId.isNotBlank()) com.example.repository.FlagshipFeaturesRepository.listenPrivacyControls(currentUserId)
+        else kotlinx.coroutines.flow.flowOf(PrivacyControlsData())
+    }.collectAsState(initial = PrivacyControlsData())
+    val effectiveWordFilterActive = chatWordFilterEnabled && (privacyControls.filterOffensiveComments || privacyControls.customBlockedWords.isNotEmpty())
+
     // UI state
     var inputText by remember { mutableStateOf("") }
     var isUploadingMedia by remember { mutableStateOf(false) }
@@ -463,10 +473,19 @@ fun GroupChatScreen(
                     } else {
                         // Standard user message bubble
                         val isMine = msg.senderId == currentUserId
+                        val filteredReason = remember(msg.id, msg.message, isMine, effectiveWordFilterActive, privacyControls.customBlockedWords) {
+                            if (isMine || !effectiveWordFilterActive) null
+                            else com.example.utils.InstagramFeaturesManager.matchFilteredChatMessage(
+                                rawText = msg.message,
+                                customBlockedWords = privacyControls.customBlockedWords,
+                                includeBuiltInAbuse = privacyControls.filterOffensiveComments
+                            )
+                        }
                         GroupMessageBubble(
                             message = msg,
                             isMine = isMine,
                             currentUserId = currentUserId,
+                            filteredReason = filteredReason,
                             onMemberClick = {
                                 val user = allUsers.firstOrNull { it.id == msg.senderId } ?: User(
                                     id = msg.senderId,
@@ -961,25 +980,27 @@ fun GroupChatScreen(
             }
         )
     }
-    // Media Send Preview Dialog (with Caption)
+    // Media Send Preview Dialog (with Instagram Photo Filters + Caption)
     previewMediaUri?.let { uri ->
+        val dispatchGroupUpload: (Uri, String) -> Unit = { finalUri, caption ->
+            val rep = replyingToMessage
+            replyingToMessage = null
+            val pending = PendingUpload(
+                id = "grp_up_${UUID.randomUUID().toString().take(8)}",
+                uri = finalUri,
+                isVideo = previewIsVideo,
+                caption = caption,
+                replyToId = rep?.id,
+                replyToText = rep?.message?.ifEmpty { rep.type }
+            )
+            previewMediaUri = null
+            startGroupUpload(pending)
+        }
         MediaSendPreviewDialog(
             mediaUri = uri,
             isVideo = previewIsVideo,
-            onSend = { caption ->
-                val rep = replyingToMessage
-                replyingToMessage = null
-                val pending = PendingUpload(
-                    id = "grp_up_${UUID.randomUUID().toString().take(8)}",
-                    uri = uri,
-                    isVideo = previewIsVideo,
-                    caption = caption,
-                    replyToId = rep?.id,
-                    replyToText = rep?.message?.ifEmpty { rep.type }
-                )
-                previewMediaUri = null
-                startGroupUpload(pending)
-            },
+            onSend = { caption -> dispatchGroupUpload(uri, caption) },
+            onSendFiltered = { finalUri, caption -> dispatchGroupUpload(finalUri, caption) },
             onDismiss = { previewMediaUri = null }
         )
     }
@@ -1015,10 +1036,12 @@ fun GroupMessageBubble(
     onPhotoClick: (String) -> Unit,
     onVideoClick: (String) -> Unit,
     onReply: () -> Unit,
-    onReaction: (String) -> Unit
+    onReaction: (String) -> Unit,
+    filteredReason: String? = null
 ) {
     var isPlayingVoice by remember { mutableStateOf(false) }
     var showReactionMenu by remember { mutableStateOf(false) }
+    var revealFilteredMessage by remember(message.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     Row(
@@ -1103,7 +1126,12 @@ fun GroupMessageBubble(
                     message.message.contains("reels://") ||
                     message.message.contains("post://")
 
-            if (isSharedMedia) {
+            if (filteredReason != null && !revealFilteredMessage) {
+                FilteredChatMessagePlaceholder(
+                    reason = filteredReason,
+                    onRevealClick = { revealFilteredMessage = true }
+                )
+            } else if (isSharedMedia) {
                 val extractedPostId = run {
                     val msg = message.message
                     when {

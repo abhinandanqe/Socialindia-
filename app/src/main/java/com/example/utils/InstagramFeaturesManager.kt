@@ -42,7 +42,15 @@ object InstagramFeaturesManager {
     private const val KEY_BREAK_LIMIT_MIN = "break_limit_min"
     private const val KEY_BREAK_SHOWN_DATE = "break_shown_date"
     private const val KEY_WATCH_HISTORY = "reels_watch_history"
+    private const val KEY_CHAT_WORD_FILTER_ENABLED = "chat_word_filter_enabled"
     private const val MAX_WATCH_HISTORY = 50
+
+    private val BUILT_IN_ABUSE_TERMS = listOf(
+        "fuck", "fucking", "motherfucker", "bitch", "asshole", "bastard", "slut", "whore",
+        "chutiya", "chutiye", "madarchod", "behenchod", "bhenchod", "bhosdike", "bsdk",
+        "harami", "haramkhor", "kamina", "kamine", "randi", "gandu", "laude", "lodu",
+        "mc", "bc", "free bitcoin", "claim prize now", "win cash urgent", "hack account"
+    )
 
     private val _lockedChatKeysFlow = MutableStateFlow<Set<String>>(emptySet())
     val lockedChatKeysFlow: StateFlow<Set<String>> = _lockedChatKeysFlow.asStateFlow()
@@ -67,6 +75,9 @@ object InstagramFeaturesManager {
 
     private val _watchHistoryFlow = MutableStateFlow<List<WatchHistoryEntry>>(emptyList())
     val watchHistoryFlow: StateFlow<List<WatchHistoryEntry>> = _watchHistoryFlow.asStateFlow()
+
+    private val _chatWordFilterEnabledFlow = MutableStateFlow(true)
+    val chatWordFilterEnabledFlow: StateFlow<Boolean> = _chatWordFilterEnabledFlow.asStateFlow()
 
     @Volatile
     private var initialized = false
@@ -100,6 +111,7 @@ object InstagramFeaturesManager {
             }
 
             _watchHistoryFlow.value = loadWatchHistoryFromPrefs(p.getString(KEY_WATCH_HISTORY, null))
+            _chatWordFilterEnabledFlow.value = p.getBoolean(KEY_CHAT_WORD_FILTER_ENABLED, true)
             initialized = true
         }
     }
@@ -215,6 +227,53 @@ object InstagramFeaturesManager {
 
     fun dismissBreakReminder() {
         _showBreakReminderFlow.value = false
+    }
+
+    // --- CHAT MESSAGE WORD & ABUSE FILTER ---
+    fun setChatWordFilterEnabled(context: Context, enabled: Boolean) {
+        ensureInitialized(context)
+        _chatWordFilterEnabledFlow.value = enabled
+        prefs(context).edit().putBoolean(KEY_CHAT_WORD_FILTER_ENABLED, enabled).apply()
+    }
+
+    /**
+     * Checks whether a chat message matches the user's custom blocked words or built-in
+     * offensive/spam safety terms. Returns a short reason label when matched, or null if clean.
+     */
+    fun matchFilteredChatMessage(
+        rawText: String,
+        customBlockedWords: List<String>,
+        includeBuiltInAbuse: Boolean = true
+    ): String? {
+        if (rawText.isBlank()) return null
+        val cleaned = rawText
+            .replace("[VANISH]", "")
+            .replace(Regex("\\[VOICE:[^\\]]+\\]"), "")
+            .replace("[View Once]", "")
+            .replace("[Allow Replay]", "")
+            .trim()
+        if (cleaned.isBlank()) return null
+
+        val lower = cleaned.lowercase(Locale.getDefault())
+        val customMatch = customBlockedWords
+            .asSequence()
+            .map { it.trim().lowercase(Locale.getDefault()) }
+            .filter { it.isNotEmpty() }
+            .firstOrNull { lower.contains(it) }
+        if (customMatch != null) {
+            return "Contains hidden word"
+        }
+
+        if (includeBuiltInAbuse) {
+            val abuseMatch = BUILT_IN_ABUSE_TERMS.firstOrNull { term ->
+                Regex("(?<![\\p{L}\\p{N}_])" + Regex.escape(term) + "(?![\\p{L}\\p{N}_])")
+                    .containsMatchIn(lower)
+            }
+            if (abuseMatch != null) {
+                return "Filtered offensive/spam message"
+            }
+        }
+        return null
     }
 
     // --- REELS WATCH HISTORY ---
