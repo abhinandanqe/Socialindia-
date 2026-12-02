@@ -1,0 +1,13 @@
+{
+  "name": "social-india-cloud-functions",
+  "version": "2.0.0",
+  "description": "Firebase Cloud Functions (2nd Gen, asia-south1) for In-House NVIDIA Vision AI Payment Verification",
+  "main": "index.js",
+  "engines": {
+    "node": "20"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.6.0",
+    "firebase-functions": "^6.0.1"
+  }
+}

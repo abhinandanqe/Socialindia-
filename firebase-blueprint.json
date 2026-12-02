@@ -1,0 +1,277 @@
+{
+  "entities": {
+    "PaymentVerification": {
+      "title": "PaymentVerification",
+      "description": "In-house UPI payment verification record evaluated by server-side NVIDIA Vision AI and deterministic rule checks.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID of the user submitting the payment."
+        },
+        "userName": {
+          "type": "string",
+          "description": "Display name or username of the payer."
+        },
+        "orderId": {
+          "type": "string",
+          "description": "Associated order identifier."
+        },
+        "productType": {
+          "type": "string",
+          "description": "Product type being purchased (e.g., INDIVIDUAL_POST_UNLOCK, WALLET_DEPOSIT, BLUE_TICK_VERIFICATION)."
+        },
+        "contentId": {
+          "type": "string",
+          "description": "Optional target content ID for paid post/reel/story unlock."
+        },
+        "creatorId": {
+          "type": "string",
+          "description": "Optional creator UID receiving the payout."
+        },
+        "expectedAmount": {
+          "type": "number",
+          "description": "Authoritative order amount in INR."
+        },
+        "expectedPayeeUpi": {
+          "type": "string",
+          "description": "Authoritative merchant UPI ID expected to receive payment."
+        },
+        "expectedPayeeName": {
+          "type": "string",
+          "description": "Authoritative merchant payee name."
+        },
+        "screenshotStoragePath": {
+          "type": "string",
+          "description": "Cloud Storage path of the uploaded UPI payment screenshot."
+        },
+        "screenshotUrl": {
+          "type": "string",
+          "description": "Download URL of the uploaded UPI payment screenshot."
+        },
+        "ocrFallbackText": {
+          "type": "string",
+          "description": "Optional OCR text extracted from screenshot for non-vision model fallback."
+        },
+        "clientSubmittedUtr": {
+          "type": "string",
+          "description": "Optional 12-digit UTR typed by the user alongside the screenshot."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING_UPLOAD", "VERIFYING", "APPROVED", "REJECTED", "MANUAL_REVIEW"],
+          "description": "Current verification lifecycle status."
+        },
+        "decision": {
+          "type": "string",
+          "enum": ["APPROVED", "REJECTED", "MANUAL_REVIEW"],
+          "description": "Server-side verification decision."
+        },
+        "decisionReason": {
+          "type": "string",
+          "description": "Human-readable reason for APPROVED, REJECTED, or MANUAL_REVIEW decision."
+        },
+        "confidence": {
+          "type": "number",
+          "description": "AI extraction confidence score from 0 to 1."
+        },
+        "extractedAmount": {
+          "type": "number",
+          "description": "Amount extracted from the screenshot by AI."
+        },
+        "extractedPayeeUpi": {
+          "type": "string",
+          "description": "Payee UPI ID extracted from the screenshot by AI."
+        },
+        "extractedPayeeName": {
+          "type": "string",
+          "description": "Payee name extracted from the screenshot by AI."
+        },
+        "extractedUtr": {
+          "type": "string",
+          "description": "12-digit UTR extracted from the screenshot by AI."
+        },
+        "extractedTxnDatetime": {
+          "type": "string",
+          "description": "ISO 8601 transaction datetime extracted from the screenshot by AI."
+        },
+        "extractedStatusText": {
+          "type": "string",
+          "description": "Transaction status text extracted from the screenshot by AI."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the payment order/session was initialized."
+        },
+        "paymentDeadline": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Deadline timestamp by which the payment screenshot must be uploaded."
+        },
+        "uploadedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the payment screenshot was uploaded."
+        },
+        "verifiedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when verifyPayment finished evaluation."
+        },
+        "reviewedBy": {
+          "type": "string",
+          "description": "Admin UID who resolved a MANUAL_REVIEW payment."
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when an admin resolved a MANUAL_REVIEW payment."
+        },
+        "reviewNote": {
+          "type": "string",
+          "description": "Admin review note or rejection reason."
+        }
+      },
+      "required": [
+        "userId",
+        "orderId",
+        "productType",
+        "expectedAmount",
+        "expectedPayeeUpi",
+        "status",
+        "createdAt",
+        "paymentDeadline"
+      ]
+    },
+    "UtrLedgerRecord": {
+      "title": "UtrLedgerRecord",
+      "description": "Atomic deduplication ledger for 12-digit UPI UTR numbers. Created only inside server-side transactions.",
+      "type": "object",
+      "properties": {
+        "utr": {
+          "type": "string",
+          "description": "12-digit numeric UPI Unique Transaction Reference."
+        },
+        "paymentId": {
+          "type": "string",
+          "description": "ID of the payments/{id} document that claimed this UTR."
+        },
+        "orderId": {
+          "type": "string",
+          "description": "Order ID associated with this UTR."
+        },
+        "userId": {
+          "type": "string",
+          "description": "UID of the payer."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Verified transaction amount in INR."
+        },
+        "payeeUpi": {
+          "type": "string",
+          "description": "Payee UPI ID from the receipt."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["CLAIMED", "APPROVED", "REJECTED"],
+          "description": "Lifecycle status of the UTR claim."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the UTR was atomically claimed."
+        }
+      },
+      "required": ["utr", "paymentId", "userId", "amount", "status", "createdAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable audit trail entry recorded whenever an admin approves or rejects a payment.",
+      "type": "object",
+      "properties": {
+        "paymentId": {
+          "type": "string",
+          "description": "ID of the reviewed payments/{id} document."
+        },
+        "orderId": {
+          "type": "string",
+          "description": "Order ID associated with the payment."
+        },
+        "userId": {
+          "type": "string",
+          "description": "UID of the buyer/payer."
+        },
+        "utr": {
+          "type": "string",
+          "description": "12-digit UTR evaluated during review."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Payment amount in INR."
+        },
+        "previousStatus": {
+          "type": "string",
+          "description": "Status prior to admin action (typically MANUAL_REVIEW)."
+        },
+        "newStatus": {
+          "type": "string",
+          "enum": ["APPROVED", "REJECTED"],
+          "description": "New status set by the admin."
+        },
+        "action": {
+          "type": "string",
+          "enum": ["APPROVE_MANUAL_PAYMENT", "REJECT_MANUAL_PAYMENT"],
+          "description": "Admin decision action type."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Admin note or rejection explanation."
+        },
+        "aiConfidence": {
+          "type": "number",
+          "description": "AI confidence score at the time of admin review."
+        },
+        "adminId": {
+          "type": "string",
+          "description": "UID of the administrator performing the review."
+        },
+        "adminEmail": {
+          "type": "string",
+          "description": "Email of the administrator performing the review."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the audit log entry."
+        }
+      },
+      "required": [
+        "paymentId",
+        "userId",
+        "amount",
+        "previousStatus",
+        "newStatus",
+        "action",
+        "reason",
+        "adminId",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentVerification" },
+      "description": "In-house payment verification documents storing order constraints, screenshot path, NVIDIA Vision AI response, rule checks, and verification decision."
+    },
+    "/utrs/{utr}": {
+      "schema": { "$ref": "#/entities/UtrLedgerRecord" },
+      "description": "Unique 12-digit UTR registry preventing replay and duplicate UTR fraud."
+    },
+    "/admin_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable administrator audit log for MANUAL_REVIEW payment approvals and rejections."
+    }
+  }
+}
