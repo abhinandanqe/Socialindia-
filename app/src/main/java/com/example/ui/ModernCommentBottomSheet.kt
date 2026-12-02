@@ -574,7 +574,7 @@ fun ModernCommentBottomSheet(
                                     if (currentUserId.isBlank()) return
                                     val pollRef = RepositoryManager.firestore.collection("posts").document(videoId)
                                         .collection("comment_polls").document("active")
-                                    scope.launch(Dispatchers.IO) {
+                                    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                                         try {
                                             RepositoryManager.firestore.runTransaction { tx ->
                                                 val snap = tx.get(pollRef)
@@ -1273,7 +1273,7 @@ fun ModernCommentBottomSheet(
                         val o1 = pollOpt1Input.trim().ifBlank { "No" }
                         val q = pollQuestionInput.trim()
                         showCreatePollDialog = false
-                        scope.launch(Dispatchers.IO) {
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                             try {
                                 RepositoryManager.firestore.collection("posts").document(videoId)
                                     .collection("comment_polls").document("active")
