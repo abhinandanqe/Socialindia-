@@ -416,7 +416,7 @@ function renderExploreView() {
           return `
             <div class="si-grid-tile" data-open-post="${escapeHtml(p.id)}">
               ${p.isVideo && !thumb
-                ? `<video src="${escapeHtml(p.mediaUrls[0])}" muted preload="metadata" style="${flt.cssFilter !== "none" ? `filter:${flt.cssFilter};` : ""}"></video>`
+                ? `<video src="${escapeHtml(p.mediaUrls[0])}#t=0.1" muted playsinline preload="metadata" style="${flt.cssFilter !== "none" ? `filter:${flt.cssFilter};` : ""}"></video>`
                 : `<img src="${escapeHtml(thumb)}" referrerpolicy="no-referrer" loading="lazy" data-raw-url="${escapeHtml(p.rawUrl)}" data-fallback-kind="media" onerror="window.__siImgErr(this)" style="${flt.cssFilter !== "none" ? `filter:${flt.cssFilter};` : ""}" />`
               }
               <span class="si-tile-type-icon">${p.isVideo ? "▶" : (p.mediaUrls.length > 1 ? "❏" : "")}</span>
@@ -655,7 +655,7 @@ function renderProfileView() {
             return `
               <div class="si-grid-tile" data-open-post="${escapeHtml(p.id)}">
                 ${p.isVideo && !thumb
-                  ? `<video src="${escapeHtml(p.mediaUrls[0])}" muted preload="metadata" style="${flt.cssFilter !== "none" ? `filter:${flt.cssFilter};` : ""}"></video>`
+                  ? `<video src="${escapeHtml(p.mediaUrls[0])}#t=0.1" muted playsinline preload="metadata" style="${flt.cssFilter !== "none" ? `filter:${flt.cssFilter};` : ""}"></video>`
                   : `<img src="${escapeHtml(thumb)}" referrerpolicy="no-referrer" loading="lazy" data-raw-url="${escapeHtml(p.rawUrl)}" data-fallback-kind="media" onerror="window.__siImgErr(this)" style="${flt.cssFilter !== "none" ? `filter:${flt.cssFilter};` : ""}" />`
                 }
                 <span class="si-tile-type-icon">${p.isVideo ? "▶" : ""}</span>
