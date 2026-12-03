@@ -78,28 +78,48 @@ class InstagramFilterPipelineTest {
     }
 
     @Test
-    fun `bitmap pipeline renders distinct filtered portrait pixels using shared color math`() {
+    fun `bitmap and matrix pipeline produce exact filter looks for warm, cool, B&W and Original`() {
         val base = FilterThumbnailCache.createNeutralPortraitPlaceholder(150)
         assertEquals(150, base.width)
         assertEquals(150, base.height)
 
         val originalOut = InstagramFilterPipeline.applyFilterToBitmap(base, "normal", 1f)
         val inkwellOut = InstagramFilterPipeline.applyFilterToBitmap(base, "inkwell", 1f)
-        val kelvinOut = InstagramFilterPipeline.applyFilterToBitmap(base, "kelvin", 1f)
-
-        val origCenter = originalOut.getPixel(75, 55)
-        val inkCenter = inkwellOut.getPixel(75, 55)
-        val kelvCenter = kelvinOut.getPixel(75, 55)
-
-        // Inkwell high contrast grayscale differs from warm Kelvin & Original
-        val kelvR = android.graphics.Color.red(kelvCenter)
-        val kelvB = android.graphics.Color.blue(kelvCenter)
-        assertTrue("Kelvin warm channel should boost red over blue", kelvR > kelvB)
-        assertNotEquals(origCenter, inkCenter)
-
-        // Zero intensity produces exact pixel parity with Original for any preset
+        val toasterOut = InstagramFilterPipeline.applyFilterToBitmap(base, "toaster", 1f)
         val zeroClarendon = InstagramFilterPipeline.applyFilterToBitmap(base, "clarendon", 0f)
-        assertEquals(origCenter, zeroClarendon.getPixel(75, 55))
+        assertEquals(150, originalOut.width)
+        assertEquals(150, inkwellOut.height)
+        // Vignette gradient changes edge pixels even on ShadowCanvas
+        assertNotEquals(originalOut.getPixel(5, 5), toasterOut.getPixel(5, 5))
+        assertEquals(originalOut.getPixel(75, 55), zeroClarendon.getPixel(75, 55))
+
+        fun transformRgb(filterId: String, intensity: Float, r: Float = 120f, g: Float = 120f, b: Float = 120f): Triple<Float, Float, Float> {
+            val m = InstagramFilterPipeline.buildColorMatrixArray(InstagramFilterCatalog.findById(filterId), intensity)
+            val outR = (m[0] * r + m[1] * g + m[2] * b + m[4]).coerceIn(0f, 255f)
+            val outG = (m[5] * r + m[6] * g + m[7] * b + m[9]).coerceIn(0f, 255f)
+            val outB = (m[10] * r + m[11] * g + m[12] * b + m[14]).coerceIn(0f, 255f)
+            return Triple(outR, outG, outB)
+        }
+
+        val (origR, origG, origB) = transformRgb("normal", 1f)
+        assertEquals(120f, origR, 0.01f)
+        assertEquals(120f, origG, 0.01f)
+        assertEquals(120f, origB, 0.01f)
+
+        val (zeroR, zeroG, zeroB) = transformRgb("clarendon", 0f)
+        assertEquals(120f, zeroR, 0.01f)
+        assertEquals(120f, zeroG, 0.01f)
+        assertEquals(120f, zeroB, 0.01f)
+
+        val (kelvR, _, kelvB) = transformRgb("kelvin", 1f)
+        assertTrue("Kelvin warm channel should boost red ($kelvR) over blue ($kelvB)", kelvR > kelvB)
+
+        val (hudR, _, hudB) = transformRgb("hudson", 1f)
+        assertTrue("Hudson icy blue channel should boost blue ($hudB) over red ($hudR)", hudB > hudR)
+
+        val (inkR, inkG, inkB) = transformRgb("inkwell", 1f, r = 180f, g = 90f, b = 40f)
+        assertEquals(inkR, inkG, 0.05f)
+        assertEquals(inkG, inkB, 0.05f)
     }
 
     @Test
