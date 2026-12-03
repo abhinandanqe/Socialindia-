@@ -410,7 +410,7 @@ fun FlagshipNotificationItem(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .bounceClick(scaleDown = 0.985f, enableHaptics = false)
+                    .bounceClick(pressedScale = 0.985f, enableHaptics = false)
                     .clickable { onClick() }
                     .background(if (!notification.isRead) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f) else MaterialTheme.colorScheme.background)
                     .padding(horizontal = 16.dp, vertical = 10.dp),

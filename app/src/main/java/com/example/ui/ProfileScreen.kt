@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -1608,13 +1609,13 @@ fun ProfileScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 4.dp)
-                                        .bounceClick(scaleDown = 0.98f)
+                                        .bounceClick(pressedScale = 0.98f)
                                         .clickable { showCreatorInsightsExpanded = !showCreatorInsightsExpanded }
                                 ) {
                                     Column(
                                         modifier = Modifier
                                             .padding(horizontal = 12.dp, vertical = 10.dp)
-                                            .androidx.compose.animation.animateContentSize(
+                                            .animateContentSize(
                                                 spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
                                             )
                                     ) {
@@ -3126,7 +3127,7 @@ private fun ProfilePostsGrid(
                     modifier = Modifier
                         .aspectRatio(1f)
                         .background(ProfileTilePlaceholderBrush)
-                        .bounceClick(scaleDown = 0.96f, enableHaptics = false)
+                        .bounceClick(pressedScale = 0.96f, enableHaptics = false)
                         .combinedClickable(
                             onClick = {
                                 if (isLockedTile) {
