@@ -7,7 +7,8 @@
     (function () {
       var target = window.location.pathname + window.location.search + window.location.hash;
       sessionStorage.setItem("si_spa_redirect", target);
-      window.location.replace("/Socialindia-/");
+      var root = window.location.pathname.indexOf("/Socialindia-/") === 0 ? "/Socialindia-/" : "/";
+      window.location.replace(root);
     })();
   </script>
 </head>
