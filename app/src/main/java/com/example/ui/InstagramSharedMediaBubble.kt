@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
+import com.example.utils.bounceClick
 import com.example.model.RepositoryManager
 import kotlinx.coroutines.tasks.await
 
@@ -111,28 +112,49 @@ fun InstagramSharedMediaBubble(
         }
     }
 
-    val displayThumbnail = fetchedThumbnail.ifEmpty { fetchedMediaUrl }.ifEmpty {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val resolvedPoster = remember(fetchedMediaUrl, fetchedThumbnail, isVideoType) {
+        if (isVideoType) {
+            com.example.utils.MediaResolver.resolveVideoPosterUrl(fetchedMediaUrl, fetchedThumbnail)
+                .ifEmpty { fetchedThumbnail }
+                .ifEmpty { fetchedMediaUrl }
+        } else {
+            fetchedThumbnail.ifEmpty { com.example.utils.MediaResolver.resolveImageUrl(fetchedMediaUrl) }.ifEmpty { fetchedMediaUrl }
+        }
+    }
+    val displayThumbnail = resolvedPoster.ifEmpty {
         "https://picsum.photos/seed/${postId ?: "reel"}/600/900"
+    }
+    val thumbRequest = remember(displayThumbnail) {
+        com.example.utils.ExoPlayerUtils.buildFastPosterRequest(
+            context = context,
+            url = displayThumbnail,
+            widthPx = 420,
+            heightPx = 580
+        )
     }
 
     val displayAuthor = fetchedAuthorName.ifEmpty { "creator" }
-    val displayAvatar = fetchedAuthorAvatar.ifEmpty { "https://api.dicebear.com/7.x/avataaars/png?seed=${fetchedAuthorId.ifEmpty { displayAuthor }}" }
+    val displayAvatar = fetchedAuthorAvatar.ifEmpty {
+        "https://ui-avatars.com/api/?name=${android.net.Uri.encode(displayAuthor)}&background=673AB7&color=fff&bold=true"
+    }
 
     val cleanId = (postId ?: "").replace("reels://", "").replace("story://", "").replace("post://", "").trim()
 
     Column(
         modifier = modifier
-            .width(210.dp)
+            .width(196.dp)
             .padding(vertical = 4.dp)
     ) {
         // Main Instagram Media Card Bubble
         Card(
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF141414)),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF141418)),
+            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(290.dp)
+                .height(265.dp)
+                .bounceClick()
                 .clickable {
                     onMediaClick(cleanId, fetchedMediaUrl, isVideoType)
                 }
@@ -140,7 +162,7 @@ fun InstagramSharedMediaBubble(
             Box(modifier = Modifier.fillMaxSize()) {
                 // Media Thumbnail Background
                 SubcomposeAsyncImage(
-                    model = displayThumbnail,
+                    model = thumbRequest,
                     contentDescription = "Shared Content",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
@@ -148,7 +170,7 @@ fun InstagramSharedMediaBubble(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color(0xFF222222)),
+                                .background(Color(0xFF1B1B22)),
                             contentAlignment = Alignment.Center
                         ) {
                             CircularProgressIndicator(
@@ -164,17 +186,36 @@ fun InstagramSharedMediaBubble(
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(Color(0xFF833AB4), Color(0xFFFD1D1D), Color(0xFFFCB045))
+                                        listOf(Color(0xFF1E1E2C), Color(0xFF12121A))
                                     )
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = if (isVideoType) Icons.Default.Videocam else Icons.Default.Image,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(44.dp)
-                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (isVideoType) Icons.Default.PlayArrow else Icons.Default.Image,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                }
+                                Text(
+                                    text = if (isVideoType) "Tap to Watch Reel" else "Tap to View Post",
+                                    color = Color.White.copy(alpha = 0.8f),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 )

@@ -2527,17 +2527,25 @@ class SocialRepository(context: Context) {
 
             // Send notification to owner if different user
             if (ownerUid.isNotEmpty() && ownerUid != currentUserId) {
-                val notifId = UUID.randomUUID().toString()
+                val safeName = currentUsername.trim().takeIf { it.isNotBlank() && !it.equals("User", ignoreCase = true) } ?: "Someone"
+                val notifId = "repost_${contentId}_${currentUserId}"
                 val notifMap = mapOf(
                     "id" to notifId,
+                    "recipientId" to ownerUid,
                     "recipientUid" to ownerUid,
+                    "senderId" to currentUserId,
                     "actorUid" to currentUserId,
-                    "actorUsername" to currentUsername,
+                    "senderName" to safeName,
+                    "actorUsername" to safeName,
+                    "senderProfilePic" to currentUserAvatar,
                     "actorAvatarUrl" to currentUserAvatar,
                     "type" to "repost",
+                    "postId" to contentId,
                     "contentId" to contentId,
-                    "message" to "$currentUsername reposted your post",
+                    "message" to "reposted your post",
+                    "timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
                     "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                    "isRead" to false,
                     "read" to false
                 )
                 firestore.collection("users").document(ownerUid).collection("notifications").document(notifId).set(notifMap).await()

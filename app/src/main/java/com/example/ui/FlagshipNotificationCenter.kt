@@ -40,6 +40,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.utils.bounceClick
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -409,21 +410,29 @@ fun FlagshipNotificationItem(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .bounceClick(scaleDown = 0.985f, enableHaptics = false)
                     .clickable { onClick() }
                     .background(if (!notification.isRead) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f) else MaterialTheme.colorScheme.background)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val safeDisplayUsername = remember(notification.username) {
+                    notification.username.trim().takeIf { it.isNotBlank() && !it.equals("User", ignoreCase = true) } ?: "Someone"
+                }
+                val fallbackAvatar = remember(safeDisplayUsername) {
+                    "https://ui-avatars.com/api/?name=${android.net.Uri.encode(safeDisplayUsername)}&background=673AB7&color=fff&bold=true"
+                }
                 // Instagram-style Profile Avatar (tapping opens Profile directly) with Type Badge
                 Box(
                     modifier = Modifier
                         .size(50.dp)
+                        .bounceClick()
                         .clickable(enabled = notification.userId.isNotBlank()) {
                             onProfileClick?.invoke(notification.userId)
                         }
                 ) {
                     AsyncImage(
-                        model = notification.avatarUrl.ifEmpty { "https://api.dicebear.com/7.x/avataaars/png?seed=${notification.userId}" },
+                        model = notification.avatarUrl.ifEmpty { fallbackAvatar },
                         contentDescription = "Avatar",
                         modifier = Modifier
                             .size(44.dp)
@@ -458,10 +467,10 @@ fun FlagshipNotificationItem(
                 val actionText = remember(notification) { getNotificationText(notification) }
                 val shortTime = notification.time.ifEmpty { "now" }
                 val primaryTextColor = MaterialTheme.colorScheme.onBackground
-                val annotatedBody = remember(notification.username, actionText, shortTime, primaryTextColor) {
+                val annotatedBody = remember(safeDisplayUsername, actionText, shortTime, primaryTextColor) {
                     buildAnnotatedString {
                         withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = primaryTextColor)) {
-                            append(notification.username.ifBlank { "User" })
+                            append(safeDisplayUsername)
                         }
                         append(" ")
                         withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = primaryTextColor.copy(alpha = 0.9f))) {
@@ -500,33 +509,37 @@ fun FlagshipNotificationItem(
 
                 when (notification.type) {
                     NotificationType.FOLLOW -> {
-                        val currentUserId = com.example.model.RepositoryManager.getCurrentUserId()
-                        val isFollowingFlow = remember(currentUserId, notification.userId) { com.example.model.RepositoryManager.socialRepository.isFollowing(currentUserId, notification.userId) }
-                        val isFollowing by isFollowingFlow.collectAsStateWithLifecycle(initialValue = false)
-                        val scope = rememberCoroutineScope()
-                        Button(
-                            onClick = { 
-                                scope.launch {
-                                    if (isFollowing) {
-                                        com.example.model.RepositoryManager.socialRepository.unfollowUser(currentUserId, notification.userId)
-                                    } else {
-                                        com.example.model.RepositoryManager.socialRepository.followUser(currentUserId, notification.userId)
+                        if (notification.userId.isNotBlank()) {
+                            val currentUserId = com.example.model.RepositoryManager.getCurrentUserId()
+                            val isFollowingFlow = remember(currentUserId, notification.userId) { com.example.model.RepositoryManager.socialRepository.isFollowing(currentUserId, notification.userId) }
+                            val isFollowing by isFollowingFlow.collectAsStateWithLifecycle(initialValue = false)
+                            val scope = rememberCoroutineScope()
+                            Button(
+                                onClick = { 
+                                    scope.launch {
+                                        if (isFollowing) {
+                                            com.example.model.RepositoryManager.socialRepository.unfollowUser(currentUserId, notification.userId)
+                                        } else {
+                                            com.example.model.RepositoryManager.socialRepository.followUser(currentUserId, notification.userId)
+                                        }
                                     }
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isFollowing) MaterialTheme.colorScheme.surfaceVariant else Color(0xFF0095F6),
-                                contentColor = if (isFollowing) MaterialTheme.colorScheme.onBackground else Color.White
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            modifier = Modifier.height(31.dp)
-                        ) {
-                            Text(
-                                text = if (isFollowing) "Following" else "Follow Back",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isFollowing) MaterialTheme.colorScheme.surfaceVariant else Color(0xFF0095F6),
+                                    contentColor = if (isFollowing) MaterialTheme.colorScheme.onBackground else Color.White
+                                ),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .height(31.dp)
+                                    .bounceClick()
+                            ) {
+                                Text(
+                                    text = if (isFollowing) "Following" else "Follow Back",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                     NotificationType.COLLABORATION_REQUEST -> {
@@ -659,17 +672,36 @@ fun getNotificationIcon(type: NotificationType): NotificationIconData {
 }
 
 fun getNotificationText(notification: Notification): String {
-    return if (notification.content.isNotBlank() && notification.type != NotificationType.COMMENT) {
-        notification.content
+    val raw = notification.content.trim()
+    val cleaned = raw
+        .let { text ->
+            val u = notification.username.trim()
+            when {
+                u.isNotBlank() && text.startsWith("$u ", ignoreCase = true) -> text.substring(u.length).trim()
+                text.startsWith("User ", ignoreCase = true) -> text.substring("User ".length).trim()
+                else -> text
+            }
+        }
+        .let { text ->
+            val lower = text.lowercase()
+            when {
+                lower.contains("https://socialindia.app/reel/") || lower.contains("shared reel") -> "shared a reel with you."
+                lower.contains("https://socialindia.app/post/") -> "shared a post with you."
+                else -> text.replace(Regex("https?://\\S+"), "").trim()
+            }
+        }
+
+    return if (cleaned.isNotBlank() && notification.type != NotificationType.COMMENT) {
+        cleaned
     } else {
         when (notification.type) {
             NotificationType.LIKE -> "liked your post."
-            NotificationType.COMMENT -> if (notification.content.isNotBlank()) notification.content else "commented on your post."
+            NotificationType.COMMENT -> if (cleaned.isNotBlank()) cleaned else "commented on your post."
             NotificationType.FOLLOW -> "started following you."
-            NotificationType.MENTION -> if (notification.content.isNotBlank()) notification.content else "mentioned you."
+            NotificationType.MENTION -> if (cleaned.isNotBlank()) cleaned else "mentioned you."
             NotificationType.STORY_MENTION -> "mentioned you in a story."
-            NotificationType.REPLY -> if (notification.content.isNotBlank()) notification.content else "replied to your comment."
-            NotificationType.SHARE -> "shared your post."
+            NotificationType.REPLY -> if (cleaned.isNotBlank()) cleaned else "replied to your comment."
+            NotificationType.SHARE -> if (cleaned.contains("repost", ignoreCase = true)) cleaned else "shared your post."
             NotificationType.STORY -> "viewed your story."
             NotificationType.VERIFICATION -> "Your account has been verified."
             NotificationType.COLLABORATION_REQUEST -> "invited you to collaborate on a post."
@@ -677,7 +709,7 @@ fun getNotificationText(notification: Notification): String {
             NotificationType.COLLABORATION_DECLINED -> "declined your collaboration request."
             NotificationType.COLLABORATION_REMOVED -> "removed you as a collaborator."
             NotificationType.NEW_POST -> "uploaded a new video."
-            NotificationType.CHANNEL_UPDATE -> if (notification.content.isNotBlank()) notification.content else "posted a channel update."
+            NotificationType.CHANNEL_UPDATE -> if (cleaned.isNotBlank()) cleaned else "posted a channel update."
             NotificationType.MESSAGE -> "sent you a message."
             NotificationType.FOLLOW_REQUEST -> "requested to follow you."
             NotificationType.FOLLOW_ACCEPTED -> "accepted your follow request."

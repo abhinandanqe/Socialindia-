@@ -47,6 +47,7 @@ import com.example.model.RepositoryManager
 import com.example.model.User
 import com.example.repository.MediaRepository
 import kotlinx.coroutines.launch
+import com.example.utils.bounceClick
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -355,6 +356,9 @@ fun FlagshipChatWindow(
                     Modifier.background(MaterialTheme.colorScheme.background)
                 }
             )
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
     ) {
         // Top App Bar
         var showChatUserInfoDialog by remember { mutableStateOf(false) }
@@ -364,7 +368,7 @@ fun FlagshipChatWindow(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         AsyncImage(
-                            model = resolvedOtherUser.avatarUrl.ifEmpty { "https://api.dicebear.com/7.x/avataaars/png?seed=${resolvedOtherUser.id}" },
+                            model = resolvedOtherUser.avatarUrl.ifEmpty { "https://ui-avatars.com/api/?name=${android.net.Uri.encode(resolvedOtherUser.username.ifBlank { "U" })}&background=673AB7&color=fff&bold=true" },
                             contentDescription = "Avatar",
                             modifier = Modifier.size(46.dp).clip(CircleShape),
                             contentScale = ContentScale.Crop
@@ -441,7 +445,7 @@ fun FlagshipChatWindow(
                 ) {
                     Box {
                         AsyncImage(
-                            model = resolvedOtherUser.avatarUrl.ifEmpty { "https://api.dicebear.com/7.x/avataaars/png?seed=${resolvedOtherUser.id}" },
+                            model = resolvedOtherUser.avatarUrl.ifEmpty { "https://ui-avatars.com/api/?name=${android.net.Uri.encode(resolvedOtherUser.username.ifBlank { "U" })}&background=673AB7&color=fff&bold=true" },
                             contentDescription = "Avatar",
                             modifier = Modifier
                                 .size(40.dp)
@@ -990,9 +994,7 @@ fun FlagshipChatWindow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .navigationBarsPadding()
-                    .imePadding(),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -1122,8 +1124,6 @@ fun FlagshipChatWindow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp, vertical = 6.dp)
-                    .navigationBarsPadding()
-                    .imePadding()
             ) {
                 Row(
                     modifier = Modifier
@@ -1588,11 +1588,12 @@ fun FlagshipMessageBubble(
     ) {
         if (!isMine) {
             AsyncImage(
-                model = otherUser.avatarUrl.ifEmpty { "https://api.dicebear.com/7.x/avataaars/png?seed=${message.senderId}" },
+                model = otherUser.avatarUrl.ifEmpty { "https://ui-avatars.com/api/?name=${android.net.Uri.encode(otherUser.username.ifBlank { "U" })}&background=673AB7&color=fff&bold=true" },
                 contentDescription = "Avatar",
                 modifier = Modifier
                     .size(28.dp)
                     .clip(CircleShape)
+                    .bounceClick()
                     .clickable { onPeerAvatarClick() },
                 contentScale = ContentScale.Crop
             )

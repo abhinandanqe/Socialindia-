@@ -141,7 +141,7 @@ fun StoryInteractiveCanvas(
                         if (isFramedMode) {
                             Modifier
                                 .align(Alignment.Center)
-                                .fillMaxWidth(0.76f)
+                                .fillMaxWidth(0.68f)
                                 .aspectRatio(9f / 16f)
                         } else {
                             Modifier.fillMaxSize()

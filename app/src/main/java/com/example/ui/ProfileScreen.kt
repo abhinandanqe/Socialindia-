@@ -63,6 +63,8 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
+import com.example.utils.bounceClick
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.model.FirebasePost
@@ -361,10 +363,11 @@ fun ProfileScreen(
     var selectedExclusivePostToUnlock by remember { mutableStateOf<FirebasePost?>(null) }
     var unlockedStoryToView by remember { mutableStateOf<com.example.model.StoryUiModel?>(null) }
 
-    // Coordinated Collapsible Header state
+    // Coordinated Collapsible Header state (never start clipped mid-header when grid is at index 0)
     var headerHeightPx by remember { mutableFloatStateOf(0f) }
     var headerOffset by remember(activeAccountUid, targetProfileUid) {
-        mutableFloatStateOf(ProfileScrollStateStore.getHeaderOffset(activeAccountUid, targetProfileUid))
+        val isAtTop = postsGridState.firstVisibleItemIndex == 0 && postsGridState.firstVisibleItemScrollOffset == 0
+        mutableFloatStateOf(if (isAtTop) 0f else ProfileScrollStateStore.getHeaderOffset(activeAccountUid, targetProfileUid))
     }
 
     // Determine current active grid state
@@ -1568,7 +1571,8 @@ fun ProfileScreen(
                                         onClick = { onNavigate(route) },
                                         shape = RoundedCornerShape(12.dp),
                                         color = if (hasDarkProfileTheme) clr.copy(alpha = 0.2f) else clr.copy(alpha = 0.12f),
-                                        border = BorderStroke(1.dp, clr.copy(alpha = 0.45f))
+                                        border = BorderStroke(1.dp, clr.copy(alpha = 0.45f)),
+                                        modifier = Modifier.bounceClick()
                                     ) {
                                         Text(
                                             text = lbl,
@@ -1604,9 +1608,16 @@ fun ProfileScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 4.dp)
+                                        .bounceClick(scaleDown = 0.98f)
                                         .clickable { showCreatorInsightsExpanded = !showCreatorInsightsExpanded }
                                 ) {
-                                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                    Column(
+                                        modifier = Modifier
+                                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                                            .androidx.compose.animation.animateContentSize(
+                                                spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+                                            )
+                                    ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1937,7 +1948,7 @@ fun ProfileScreen(
                                 if (isCurrentUser) {
                                     Button(
                                         onClick = onNavigateToEditProfile,
-                                        modifier = Modifier.weight(1f).height(36.dp),
+                                        modifier = Modifier.weight(1f).height(36.dp).bounceClick(),
                                         colors = ButtonDefaults.buttonColors(containerColor = profileCardBg),
                                         border = BorderStroke(1.dp, profileCardBorder),
                                         shape = RoundedCornerShape(10.dp),
@@ -1952,7 +1963,7 @@ fun ProfileScreen(
                                     }
                                     Button(
                                         onClick = { showQrProfileDialog = true },
-                                        modifier = Modifier.weight(1f).height(36.dp),
+                                        modifier = Modifier.weight(1f).height(36.dp).bounceClick(),
                                         colors = ButtonDefaults.buttonColors(containerColor = profileCardBg),
                                         border = BorderStroke(1.dp, profileCardBorder),
                                         shape = RoundedCornerShape(10.dp),
@@ -1967,7 +1978,7 @@ fun ProfileScreen(
                                     }
                                     FilledTonalIconButton(
                                         onClick = { showSuggestedPeople = !showSuggestedPeople },
-                                        modifier = Modifier.size(36.dp),
+                                        modifier = Modifier.size(36.dp).bounceClick(),
                                         shape = RoundedCornerShape(10.dp),
                                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                                             containerColor = if (showSuggestedPeople) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else profileCardBg
@@ -3115,6 +3126,7 @@ private fun ProfilePostsGrid(
                     modifier = Modifier
                         .aspectRatio(1f)
                         .background(ProfileTilePlaceholderBrush)
+                        .bounceClick(scaleDown = 0.96f, enableHaptics = false)
                         .combinedClickable(
                             onClick = {
                                 if (isLockedTile) {
@@ -3132,27 +3144,73 @@ private fun ProfilePostsGrid(
                     contentAlignment = Alignment.Center
                 ) {
                     val tileContext = LocalContext.current
-                    val tileRequest = remember(mediaUrl) {
-                        com.example.utils.ExoPlayerUtils.buildFastPosterRequest(
-                            context = tileContext,
-                            url = mediaUrl,
-                            widthPx = 360,
-                            heightPx = 360,
-                            onError = {
-                                if (fallbackIdx + 1 < candidateUrls.size) {
-                                    fallbackIdx++
+                    if (mediaUrl.isBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.linearGradient(
+                                        listOf(Color(0xFF1F2235), Color(0xFF131522))
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isVideo) Icons.Default.PlayCircleOutline else Icons.Default.Photo,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.45f),
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    } else {
+                        val tileRequest = remember(mediaUrl) {
+                            com.example.utils.ExoPlayerUtils.buildFastPosterRequest(
+                                context = tileContext,
+                                url = mediaUrl,
+                                widthPx = 360,
+                                heightPx = 360,
+                                onError = {
+                                    if (fallbackIdx + 1 < candidateUrls.size) {
+                                        fallbackIdx++
+                                    }
+                                }
+                            )
+                        }
+                        SubcomposeAsyncImage(
+                            model = tileRequest,
+                            contentDescription = if (isLockedTile) "Locked Exclusive Post" else "Post Thumbnail",
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(if (isLockedTile) Modifier.blur(16.dp) else Modifier),
+                            contentScale = ContentScale.Crop,
+                            loading = {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(ProfileTilePlaceholderBrush)
+                                )
+                            },
+                            error = {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                                listOf(Color(0xFF1F2235), Color(0xFF131522))
+                                            )
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (isVideo) Icons.Default.PlayCircleOutline else Icons.Default.Photo,
+                                        contentDescription = null,
+                                        tint = Color.White.copy(alpha = 0.45f),
+                                        modifier = Modifier.size(28.dp)
+                                    )
                                 }
                             }
                         )
                     }
-                    AsyncImage(
-                        model = tileRequest,
-                        contentDescription = if (isLockedTile) "Locked Exclusive Post" else "Post Thumbnail",
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(if (isLockedTile) Modifier.blur(16.dp) else Modifier),
-                        contentScale = ContentScale.Crop,
-                    )
 
                     if (isLockedTile) {
                         val gridTransition = rememberInfiniteTransition(label = "grid_lock_3d_${post.id}")
@@ -3462,13 +3520,39 @@ private fun ProfileReelsGrid(
                             heightPx = 500
                         )
                     }
-                    AsyncImage(
+                    SubcomposeAsyncImage(
                         model = reelTileRequest,
                         contentDescription = if (isLockedTile) "Locked Exclusive Reel" else "Reel Thumbnail",
                         modifier = Modifier
                             .fillMaxSize()
                             .then(if (isLockedTile) Modifier.blur(16.dp) else Modifier),
-                        contentScale = ContentScale.Crop
+                        contentScale = ContentScale.Crop,
+                        loading = {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(ProfileTilePlaceholderBrush)
+                            )
+                        },
+                        error = {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        androidx.compose.ui.graphics.Brush.linearGradient(
+                                            listOf(Color(0xFF1F2235), Color(0xFF131522))
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayCircleOutline,
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.45f),
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
+                        }
                     )
 
                     if (isLockedTile) {

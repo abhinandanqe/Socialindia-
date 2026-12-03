@@ -285,6 +285,7 @@ fun ModernCommentBottomSheet(
         sheetState = sheetState,
         containerColor = Color(0xFF141416),
         scrimColor = Color.Black.copy(alpha = 0.55f),
+        contentWindowInsets = { WindowInsets(0) },
         dragHandle = {
             Box(
                 modifier = Modifier
@@ -294,12 +295,12 @@ fun ModernCommentBottomSheet(
                     .clip(RoundedCornerShape(2.dp))
                     .background(Color.White.copy(alpha = 0.25f))
             )
-        },
-        modifier = Modifier.fillMaxHeight(0.74f)
+        }
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .fillMaxHeight(0.78f)
                 .navigationBarsPadding()
                 .imePadding()
         ) {

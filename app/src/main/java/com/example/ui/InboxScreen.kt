@@ -51,6 +51,7 @@ import com.example.model.MessageEntity
 import com.example.model.Video
 import com.example.model.LivePresenceManager
 import com.example.viewmodel.NotificationViewModel
+import com.example.utils.bounceClick
 import kotlinx.coroutines.launch
 
 data class Notification(
@@ -241,48 +242,17 @@ fun InboxScreen(
             .background(androidx.compose.material3.MaterialTheme.colorScheme.background)
     ) {
         Column(
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
         ) {
         var selectedFilterPill by remember { mutableStateOf("All") }
         val unreadCount = remember(notifications) { notifications.count { !it.isRead } }
-
-        AnimatedVisibility(visible = isQuietModeOn && com.example.utils.InstagramFeaturesManager.isQuietModeActiveNow(context)) {
-            Surface(
-                color = Color(0xFF1F1638),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "🌙 Quiet Mode Active • Notifications muted",
-                        color = Color(0xFFD8B4FE),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Turn Off",
-                        color = Color(0xFFFF4D8D),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable {
-                            com.example.utils.InstagramFeaturesManager.setQuietModeEnabled(context, false)
-                        }
-                    )
-                }
-            }
-        }
 
         // Instagram Direct Top Bar: Back arrow, username dropdown, Call History, New Message icon
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -290,7 +260,9 @@ fun InboxScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = { onNavigateToHome() },
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier
+                        .size(40.dp)
+                        .bounceClick()
                 ) {
                     Icon(
                         imageVector = Icons.Default.ArrowBack,
@@ -304,6 +276,7 @@ fun InboxScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
+                        .bounceClick()
                         .clickable {
                             com.example.utils.SoundManager.playClickSound()
                             activeTab = 0
@@ -331,7 +304,9 @@ fun InboxScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = { onNavigate("call_history") },
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier
+                        .size(40.dp)
+                        .bounceClick()
                 ) {
                     Icon(
                         Icons.Default.PhoneCallback,
@@ -348,13 +323,57 @@ fun InboxScreen(
                             selectedChatUser = firstSuggested
                         }
                     },
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier
+                        .size(40.dp)
+                        .bounceClick()
                 ) {
                     Icon(
                         Icons.Default.EditNote,
                         contentDescription = "New Message",
                         tint = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = isQuietModeOn && com.example.utils.InstagramFeaturesManager.isQuietModeActiveNow(context)) {
+            Surface(
+                color = Color(0xFF1F1638),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "🌙 Quiet Mode Active • Notifications muted",
+                        color = Color(0xFFD8B4FE),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Turn Off",
+                        color = Color(0xFFFF4D8D),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .bounceClick()
+                            .clickable {
+                                com.example.utils.InstagramFeaturesManager.setQuietModeEnabled(context, false)
+                            }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             }
@@ -582,7 +601,7 @@ fun InboxScreen(
                                         selectedChatUser = com.example.model.User(
                                             id = inputUserIdChat,
                                             username = inputUserIdChat,
-                                            avatarUrl = "https://api.dicebear.com/7.x/avataaars/png?seed=$inputUserIdChat"
+                                            avatarUrl = "https://ui-avatars.com/api/?name=${android.net.Uri.encode(inputUserIdChat)}&background=673AB7&color=fff&bold=true"
                                         )
                                         inputUserIdChat = ""
                                     }
@@ -628,7 +647,7 @@ fun InboxScreen(
                         val match = allUsers.find { it.id == recipientId } ?: com.example.model.User(
                             id = recipientId,
                             username = recipientUsername,
-                            avatarUrl = "https://api.dicebear.com/7.x/avataaars/png?seed=$recipientId"
+                            avatarUrl = "https://ui-avatars.com/api/?name=${android.net.Uri.encode(recipientUsername.ifBlank { "User" })}&background=673AB7&color=fff&bold=true"
                         )
                         scope.launch {
                             try {
@@ -653,16 +672,32 @@ fun InboxScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 // Category Filter Pills ("All", "Primary" with blue dot & real live count, "General", "Requests", plus "Channels", "Groups", "Alerts", "Public")
+                val isPlaceholderAccount: (com.example.model.User) -> Boolean = { u ->
+                    val name = u.username.trim().lowercase()
+                    val bioLower = u.bio.trim().lowercase()
+                    name.startsWith("guest_") ||
+                        name == "adds" ||
+                        name.startsWith("demo") ||
+                        bioLower == "exploring the app as a guest."
+                }
                 val chatUsers = remember(allUsers, activeChatUserIds, currentUserId, inputUserIdChat) {
-                    val base = allUsers.filter { activeChatUserIds.contains(it.id) && it.id != currentUserId }
                     val q = inputUserIdChat.trim()
+                    val base = allUsers.filter {
+                        activeChatUserIds.contains(it.id) &&
+                            it.id != currentUserId &&
+                            (q.isNotBlank() || !isPlaceholderAccount(it))
+                    }
                     if (q.isBlank()) base else base.filter {
                         it.username.contains(q, ignoreCase = true) || it.displayName.contains(q, ignoreCase = true)
                     }
                 }
                 val suggestedUsers = remember(allUsers, activeChatUserIds, currentUserId, inputUserIdChat) {
-                    val base = allUsers.filter { !activeChatUserIds.contains(it.id) && it.id != currentUserId }
                     val q = inputUserIdChat.trim()
+                    val base = allUsers.filter {
+                        !activeChatUserIds.contains(it.id) &&
+                            it.id != currentUserId &&
+                            (q.isNotBlank() || !isPlaceholderAccount(it))
+                    }
                     if (q.isBlank()) base else base.filter {
                         it.username.contains(q, ignoreCase = true) || it.displayName.contains(q, ignoreCase = true)
                     }
@@ -683,7 +718,9 @@ fun InboxScreen(
                         Surface(
                             shape = RoundedCornerShape(18.dp),
                             color = if (isSelected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            modifier = Modifier.clickable {
+                            modifier = Modifier
+                                .bounceClick()
+                                .clickable {
                                 com.example.utils.SoundManager.playClickSound()
                                 when (pill) {
                                     "Channels" -> onNavigate("broadcast_channels")

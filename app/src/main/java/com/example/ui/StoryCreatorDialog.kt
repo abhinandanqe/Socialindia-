@@ -43,6 +43,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
+import com.example.utils.bounceClick
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -844,20 +845,28 @@ fun StoryCreatorDialog(
                                 label: String,
                                 icon: androidx.compose.ui.graphics.vector.ImageVector,
                                 tint: Color = Color.White,
-                                containerColor: Color = Color.Black.copy(alpha = 0.48f),
+                                containerColor: Color = Color.Black.copy(alpha = 0.55f),
                                 onClick: () -> Unit
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.clickable(onClick = onClick)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier
+                                        .bounceClick()
+                                        .clickable(onClick = onClick)
                                 ) {
-                                    Text(
-                                        text = label,
-                                        color = Color.White,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                    Surface(
+                                        color = Color.Black.copy(alpha = 0.54f),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .size(40.dp)
@@ -1133,8 +1142,8 @@ fun StoryCreatorDialog(
                             .fillMaxWidth()
                             .navigationBarsPadding()
                             .imePadding()
-                            .padding(bottom = 14.dp, start = 14.dp, end = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(bottom = 34.dp, start = 14.dp, end = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         // Active Exclusive Story Pill Indicator inside Column (never overlaps caption pill)
                         if (isExclusiveStory) {

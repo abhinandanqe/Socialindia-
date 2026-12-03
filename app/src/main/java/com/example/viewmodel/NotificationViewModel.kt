@@ -56,9 +56,11 @@ class NotificationViewModel : ViewModel() {
 
     private fun parseNotificationDoc(doc: com.google.firebase.firestore.DocumentSnapshot): Notification? {
         val data = doc.data ?: return null
-        val tsMillis = parseTimestampMillis(data["timestamp"])
+        val tsMillis = parseTimestampMillis(data["timestamp"] ?: data["createdAt"])
         val timeStr = formatRelativeTime(tsMillis)
-        val rawType = data["type"]?.toString()?.lowercase() ?: ""
+        val rawType = data["type"]?.toString()?.trim()?.lowercase() ?: ""
+        val rawContent = data["message"]?.toString() ?: data["content"]?.toString() ?: ""
+        val rawContentLower = rawContent.lowercase()
 
         val notifType = when {
             rawType == "story_mention" || (rawType == "mention" && (data["contentType"]?.toString() == "story" || !data["storyId"]?.toString().isNullOrEmpty())) -> NotificationType.STORY_MENTION
@@ -66,7 +68,7 @@ class NotificationViewModel : ViewModel() {
             rawType == "comment" -> NotificationType.COMMENT
             rawType == "mention" -> NotificationType.MENTION
             rawType == "reply" -> NotificationType.REPLY
-            rawType == "share" -> NotificationType.SHARE
+            rawType in listOf("share", "repost", "reposted", "shared_reel", "reel_share", "post_share") -> NotificationType.SHARE
             rawType == "story" -> NotificationType.STORY
             rawType == "verification" -> NotificationType.VERIFICATION
             rawType in listOf("collaboration_request", "collaboration_invite") -> NotificationType.COLLABORATION_REQUEST
@@ -76,31 +78,102 @@ class NotificationViewModel : ViewModel() {
             rawType == "new_post" -> NotificationType.NEW_POST
             rawType in listOf("channel_update", "channel_message", "channel_reply") -> NotificationType.CHANNEL_UPDATE
             rawType in listOf("message", "group_message") -> NotificationType.MESSAGE
+            rawType == "follow" -> NotificationType.FOLLOW
             rawType == "follow_request" -> NotificationType.FOLLOW_REQUEST
             rawType == "follow_accepted" -> NotificationType.FOLLOW_ACCEPTED
             rawType in listOf("live", "live_started") -> NotificationType.LIVE
             rawType == "note_reply" -> NotificationType.NOTE_REPLY
-            else -> NotificationType.FOLLOW
+            rawContentLower.contains("reposted") || rawContentLower.contains("shared reel") || rawContentLower.contains("shared your") -> NotificationType.SHARE
+            rawContentLower.contains("started following") || rawContentLower.contains("followed you") -> NotificationType.FOLLOW
+            rawContentLower.contains("liked your") -> NotificationType.LIKE
+            rawContentLower.contains("commented") -> NotificationType.COMMENT
+            rawContentLower.contains("mentioned you") -> NotificationType.MENTION
+            else -> NotificationType.NEW_POST
+        }
+
+        val resolvedUserId = data["senderId"]?.toString()?.takeIf { it.isNotBlank() }
+            ?: data["actorUid"]?.toString()?.takeIf { it.isNotBlank() }
+            ?: data["actorId"]?.toString()?.takeIf { it.isNotBlank() }
+            ?: ""
+        val rawUsername = data["senderName"]?.toString()?.takeIf { it.isNotBlank() && !it.equals("User", ignoreCase = true) }
+            ?: data["actorUsername"]?.toString()?.takeIf { it.isNotBlank() && !it.equals("User", ignoreCase = true) }
+            ?: data["username"]?.toString()?.takeIf { it.isNotBlank() && !it.equals("User", ignoreCase = true) }
+            ?: ""
+        val resolvedAvatar = data["senderProfilePic"]?.toString()?.takeIf { it.isNotBlank() }
+            ?: data["actorAvatarUrl"]?.toString()?.takeIf { it.isNotBlank() }
+            ?: data["actorAvatar"]?.toString()?.takeIf { it.isNotBlank() }
+            ?: ""
+        val cleanedContent = cleanNotificationContent(rawContent, rawUsername, notifType)
+        val resolvedUsername = rawUsername.ifBlank {
+            extractLeadingActorName(rawContent) ?: "Someone"
         }
 
         return Notification(
             id = doc.id,
             type = notifType,
-            userId = data["senderId"]?.toString() ?: data["actorId"]?.toString() ?: "",
-            username = data["senderName"]?.toString() ?: data["actorUsername"]?.toString() ?: "User",
-            avatarUrl = data["senderProfilePic"]?.toString() ?: data["actorAvatar"]?.toString() ?: "",
-            content = data["message"]?.toString() ?: data["content"]?.toString() ?: "",
+            userId = resolvedUserId,
+            username = resolvedUsername,
+            avatarUrl = resolvedAvatar,
+            content = cleanedContent,
             time = timeStr,
-            isRead = data["isRead"] as? Boolean ?: false,
-            postId = data["postId"]?.toString(),
-            storyId = data["storyId"]?.toString(),
-            channelId = data["channelId"]?.toString(),
-            commentId = data["commentId"]?.toString(),
-            contentType = data["contentType"]?.toString(),
-            postThumbnail = data["postThumbnail"]?.toString() ?: data["mediaUrl"]?.toString(),
+            isRead = (data["isRead"] as? Boolean) ?: (data["read"] as? Boolean) ?: false,
+            postId = data["postId"]?.toString()?.takeIf { it.isNotBlank() } ?: data["contentId"]?.toString()?.takeIf { it.isNotBlank() },
+            storyId = data["storyId"]?.toString()?.takeIf { it.isNotBlank() },
+            channelId = data["channelId"]?.toString()?.takeIf { it.isNotBlank() },
+            commentId = data["commentId"]?.toString()?.takeIf { it.isNotBlank() },
+            contentType = data["contentType"]?.toString()?.takeIf { it.isNotBlank() },
+            postThumbnail = data["postThumbnail"]?.toString()?.takeIf { it.isNotBlank() } ?: data["mediaUrl"]?.toString()?.takeIf { it.isNotBlank() },
             timestamp = tsMillis.toString(),
             timestampMillis = tsMillis
         )
+    }
+
+    private fun extractLeadingActorName(rawContent: String): String? {
+        val trimmed = rawContent.trim()
+        val markers = listOf(" reposted ", " liked ", " commented ", " started following ", " mentioned ", " replied ", " shared ")
+        for (marker in markers) {
+            val idx = trimmed.indexOf(marker, ignoreCase = true)
+            if (idx > 0) {
+                val candidate = trimmed.substring(0, idx).trim()
+                if (candidate.isNotBlank() && !candidate.equals("User", ignoreCase = true) && !candidate.contains("http")) {
+                    return candidate
+                }
+            }
+        }
+        return null
+    }
+
+    private fun cleanNotificationContent(rawContent: String, actorName: String, notifType: NotificationType): String {
+        var text = rawContent.trim()
+        if (text.isBlank()) return ""
+        if (actorName.isNotBlank() && text.startsWith("$actorName ", ignoreCase = true)) {
+            text = text.substring(actorName.length).trim()
+        } else if (text.startsWith("User ", ignoreCase = true)) {
+            text = text.substring("User ".length).trim()
+        }
+        // Strip raw share deep-link URLs from visible text
+        val lower = text.lowercase()
+        if (lower.contains("https://socialindia.app/") || lower.contains("http://socialindia.app/")) {
+            return when {
+                lower.contains("shared reel") || lower.contains("/reel/") -> "shared a reel with you."
+                lower.contains("/post/") -> "shared a post with you."
+                notifType == NotificationType.SHARE -> "shared a post with you."
+                else -> text.replace(Regex("https?://\\S+"), "").trim().ifBlank { "shared content with you." }
+            }
+        }
+        return text
+    }
+
+    private fun deduplicateNotifications(list: List<Notification>): List<Notification> {
+        return list
+            .sortedByDescending { it.timestampMillis }
+            .distinctBy { n ->
+                if (n.type == NotificationType.SHARE && n.content.contains("reposted", ignoreCase = true)) {
+                    "${n.type}_${n.username}_${n.postId ?: ""}_${n.content.take(30)}"
+                } else {
+                    n.id
+                }
+            }
     }
 
     private var notifListener: com.google.firebase.firestore.ListenerRegistration? = null
@@ -125,7 +198,7 @@ class NotificationViewModel : ViewModel() {
                         val combinedNotifications = snapshot.documents.mapNotNull { doc ->
                             parseNotificationDoc(doc)
                         }
-                        _notifications.value = combinedNotifications.sortedByDescending { it.timestampMillis }
+                        _notifications.value = deduplicateNotifications(combinedNotifications)
                     } else if (error != null) {
                         Log.w("NotificationVM", "Error listening to users/uid/notifications: ${error.message}")
                         fallbackNotifListener?.remove()
@@ -138,7 +211,7 @@ class NotificationViewModel : ViewModel() {
                                     val combinedNotifications = topSnapshot.documents.mapNotNull { doc ->
                                         parseNotificationDoc(doc)
                                     }
-                                    _notifications.value = combinedNotifications.sortedByDescending { it.timestampMillis }
+                                    _notifications.value = deduplicateNotifications(combinedNotifications)
                                 } else if (topError != null) {
                                     Log.w("NotificationVM", "Fallback top-level notifications also failed: ${topError.message}")
                                     _errorMessage.value = "Unable to load notifications. Tap Retry."
