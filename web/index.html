@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Social India — Desktop &amp; Mobile Web • Download Android APK</title>
+  <meta name="description" content="Social India — Watch Reels, browse Photos &amp; Stories, chat live, share posts with 30 Instagram filters on Desktop/Laptop Web, or download the official Android APK." />
+  <link rel="icon" type="image/svg+xml" href="./assets/logo.svg" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./styles/app.css" />
+  <script>
+    // Handle GitHub Pages 404.html SPA restore path cleanly
+    (function () {
+      var redirect = sessionStorage.getItem("si_spa_redirect");
+      if (redirect) {
+        sessionStorage.removeItem("si_spa_redirect");
+        if (redirect !== window.location.pathname) {
+          history.replaceState(null, "", redirect);
+        }
+      }
+    })();
+  </script>
+</head>
+<body>
+  <header id="siMobileTop" class="si-mobile-top"></header>
+
+  <div class="si-shell">
+    <aside id="siRail" class="si-rail" aria-label="Primary Navigation"></aside>
+    <div id="siDrawer" class="si-drawer" aria-label="Drawer"></div>
+    <main class="si-main">
+      <div id="siView"></div>
+    </main>
+  </div>
+
+  <nav id="siMobileBottom" class="si-mobile-bottom" aria-label="Mobile Navigation"></nav>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
