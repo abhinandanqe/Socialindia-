@@ -593,11 +593,11 @@ fun StoryPlayerOverlay(
                                 if (playerView.player != exoPlayer) {
                                     playerView.player = exoPlayer
                                 }
-                                if (!currentStory.isFilterBaked) {
+                                if (!pageStory.isFilterBaked) {
                                     com.example.filters.InstagramFilterPipeline.applyVideoRenderFilter(
                                         playerView = playerView,
-                                        filterId = currentStory.filterId,
-                                        intensity = currentStory.filterIntensity
+                                        filterId = pageStory.filterId,
+                                        intensity = pageStory.filterIntensity
                                     )
                                 }
                             },
@@ -607,10 +607,10 @@ fun StoryPlayerOverlay(
                             modifier = Modifier.fillMaxSize()
                         )
                         com.example.filters.FilterEffectOverlay(
-                            filterId = currentStory.filterId,
-                            intensity = currentStory.filterIntensity,
+                            filterId = pageStory.filterId,
+                            intensity = pageStory.filterIntensity,
                             isVideo = true,
-                            isFilterBaked = currentStory.isFilterBaked
+                            isFilterBaked = pageStory.isFilterBaked
                         )
                     }
                 }
@@ -618,9 +618,9 @@ fun StoryPlayerOverlay(
                 if (resolvedMediaUrl.isNotEmpty()) {
                     val resolvedStoryImg = com.example.utils.MediaResolver.resolveImageUrl(resolvedMediaUrl).ifBlank { resolvedMediaUrl }
                     val storyImgColorFilter = com.example.filters.rememberComposeFilterColorFilter(
-                        filterId = currentStory.filterId,
-                        intensity = currentStory.filterIntensity,
-                        isFilterBaked = currentStory.isFilterBaked
+                        filterId = pageStory.filterId,
+                        intensity = pageStory.filterIntensity,
+                        isFilterBaked = pageStory.isFilterBaked
                     )
                     Box(modifier = Modifier.fillMaxSize()) {
                         coil.compose.SubcomposeAsyncImage(
@@ -654,10 +654,10 @@ fun StoryPlayerOverlay(
                         modifier = Modifier.fillMaxSize()
                     )
                     com.example.filters.FilterEffectOverlay(
-                        filterId = currentStory.filterId,
-                        intensity = currentStory.filterIntensity,
+                        filterId = pageStory.filterId,
+                        intensity = pageStory.filterIntensity,
                         isVideo = false,
-                        isFilterBaked = currentStory.isFilterBaked
+                        isFilterBaked = pageStory.isFilterBaked
                     )
                 }
                 } else {
