@@ -23,6 +23,8 @@ fun ProEditorTimeline(
     onNavigateNext: () -> Unit,
     onNavigateToMusicPicker: () -> Unit,
     initialDraft: EditorProjectSnapshot? = null,
+    initialFilterId: String = "normal",
+    initialFilterIntensity: Float = 1f,
     onExportComplete: ((EditorExportResult) -> Unit)? = null
 ) {
     InstagramProEditorScreen(
@@ -32,6 +34,8 @@ fun ProEditorTimeline(
         selectedMediaUris = selectedMediaUris,
         selectedMusic = selectedMusic,
         initialDraft = initialDraft,
+        initialFilterId = initialFilterId,
+        initialFilterIntensity = initialFilterIntensity,
         onNavigateBack = onNavigateBack,
         onNavigateNext = onNavigateNext,
         onNavigateToMusicPicker = onNavigateToMusicPicker,

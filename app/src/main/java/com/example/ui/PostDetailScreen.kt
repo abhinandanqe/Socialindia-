@@ -57,161 +57,172 @@ fun PostDetailScreen(
 
     val listState = rememberLazyListState()
 
-    // Fetch Posts from Firestore
-    LaunchedEffect(initialPostId, userId) {
+    // Fetch & subscribe to Posts in Real-Time from Firestore
+    DisposableEffect(initialPostId, userId) {
         isLoading = true
-        try {
-            val fetchedVideos = mutableListOf<Video>()
-            val userCache = mutableMapOf<String, User>()
+        val userCache = mutableMapOf<String, User>()
+        var hasScrolledInitial = false
+        var activeReg: com.google.firebase.firestore.ListenerRegistration? = null
 
-            suspend fun getAuthor(uid: String): User {
-                if (uid.isEmpty()) return User(id = "", username = "User", avatarUrl = "")
-                userCache[uid]?.let { return it }
-                return try {
-                    val uDoc = firestore.collection("users").document(uid).get().await()
-                    val u = User(
-                        id = uid,
-                        username = uDoc.getString("username") ?: "User",
-                        avatarUrl = uDoc.getString("profilePicUrl")
-                            ?: uDoc.getString("avatar_url")
-                            ?: uDoc.getString("avatarUrl")
-                            ?: "",
-                        isVerified = uDoc.getBoolean("isVerified") ?: false
-                    )
-                    userCache[uid] = u
-                    u
-                } catch (e: Exception) {
-                    User(id = uid, username = "User", avatarUrl = "")
-                }
-            }
-
-            suspend fun mapFirebasePostToVideo(p: FirebasePost, fallbackAuthor: User? = null): Video {
-                val mediaUrl = p.postUrl.ifEmpty { p.postUrls.firstOrNull() ?: "" }
-                val pAuthor = fallbackAuthor ?: getAuthor(p.userId)
-                val resolvedTrackUrl = com.example.api.MusicClient.resolveAudioUrlForTrack(p.musicTrackUrl, p.musicTrack)
-                val isImg = when {
-                    p.mediaType.equals("video", ignoreCase = true) || p.mediaType.equals("reel", ignoreCase = true) -> false
-                    p.mediaType.equals("image", ignoreCase = true) || p.postUrls.size > 1 -> true
-                    else -> com.example.utils.MediaResolver.isImage(mediaUrl)
-                }
-                val resolvedThumb = if (isImg) {
-                    com.example.utils.MediaResolver.resolveImageUrl((p.thumbnailUrl ?: "").ifEmpty { mediaUrl }).ifBlank { mediaUrl }
-                } else {
-                    com.example.utils.MediaResolver.resolveVideoPosterUrl(mediaUrl, p.thumbnailUrl)
-                }
-                val currentUserId = RepositoryManager.getCurrentUserId()
-                val isLiked = currentUserId.isNotEmpty() && (RepositoryManager.isPostLikedCached(p.id) || p.likedByUserIds.contains(currentUserId) || p.likes.containsKey(currentUserId))
-                val isSaved = currentUserId.isNotEmpty() && RepositoryManager.isPostSavedCached(p.id)
-                val postTime = p.timestamp?.time?.takeIf { it > 0L } ?: p.createdAtMillis
-
-                val effectiveUnlockPrice = if (p.postUnlockPrice > 0.0) p.postUnlockPrice else if ((p.isPaidPost || p.isExclusive) && p.premiumPrice > 0.0) p.premiumPrice else 0.0
-                return Video(
-                    id = p.id,
-                    userId = p.userId,
-                    user = pAuthor,
-                    videoUrl = mediaUrl,
-                    thumbnailUrl = resolvedThumb,
-                    mediaType = if (isImg) "image" else "video",
-                    description = p.caption,
-                    likesCount = p.likesCount,
-                    viewsCount = p.viewsCount,
-                    commentsCount = p.commentsCount,
-                    savesCount = p.savesCount,
-                    sharesCount = p.sharesCount,
-                    repostsCount = p.repostsCount,
-                    musicTrack = p.musicTrack ?: "Original Audio",
-                    musicTrackUrl = resolvedTrackUrl ?: p.musicTrackUrl,
-                    musicTrackImageUrl = p.musicTrackImageUrl,
-                    musicTrackId = p.musicTrackId,
-                    musicTrackArtist = p.musicTrackArtist,
-                    isLiked = isLiked,
-                    isSaved = isSaved,
-                    videoUrls = p.postUrls,
-                    isPremium = p.isSubscribersOnly || p.isPaidPost,
-                    premiumPrice = if (effectiveUnlockPrice > 0.0) effectiveUnlockPrice else p.premiumPrice,
-                    isPaidPost = p.isPaidPost || (p.isExclusive && effectiveUnlockPrice > 0.0),
-                    postUnlockPrice = effectiveUnlockPrice,
-                    accessType = p.accessType,
-                    visibility = p.visibility.ifBlank { "PUBLIC" },
-                    isExclusiveContent = p.isExclusive || p.isPaidPost,
-                    blurredThumbnailUrl = p.blurredThumbnailUrl.ifBlank { p.thumbnailUrl.orEmpty() }.ifBlank { resolvedThumb },
-                    teaserCaption = p.teaserCaption,
-                    hasVaultMedia = p.hasVaultMedia,
-                    unlockCount = p.unlockCount,
-                    exclusiveRevenue = p.exclusiveRevenue,
-                    timestamp = postTime,
-                    videoWidth = p.videoWidth,
-                    videoHeight = p.videoHeight,
-                    aspectRatio = p.aspectRatio
+        suspend fun getAuthor(uid: String): User {
+            if (uid.isEmpty()) return User(id = "", username = "User", avatarUrl = "")
+            userCache[uid]?.let { return it }
+            return try {
+                val uDoc = firestore.collection("users").document(uid).get().await()
+                val u = User(
+                    id = uid,
+                    username = uDoc.getString("username") ?: "User",
+                    avatarUrl = uDoc.getString("profilePicUrl")
+                        ?: uDoc.getString("avatar_url")
+                        ?: uDoc.getString("avatarUrl")
+                        ?: "",
+                    isVerified = uDoc.getBoolean("isVerified") ?: false
                 )
+                userCache[uid] = u
+                u
+            } catch (e: Exception) {
+                User(id = uid, username = "User", avatarUrl = "")
             }
+        }
 
-            // 1. If userId is provided, load the user's posts in order
-            if (!userId.isNullOrEmpty()) {
-                val userObj = getAuthor(userId)
-                creatorUser = userObj
-                val viewerId = RepositoryManager.getCurrentUserId()
+        suspend fun mapFirebasePostToVideo(p: FirebasePost, fallbackAuthor: User? = null): Video {
+            val mediaUrl = p.postUrl.ifEmpty { p.postUrls.firstOrNull() ?: "" }
+            val pAuthor = fallbackAuthor ?: getAuthor(p.userId)
+            val resolvedTrackUrl = com.example.api.MusicClient.resolveAudioUrlForTrack(p.musicTrackUrl, p.musicTrack)
+            val isImg = when {
+                p.mediaType.equals("video", ignoreCase = true) || p.mediaType.equals("reel", ignoreCase = true) -> false
+                p.mediaType.equals("image", ignoreCase = true) || p.postUrls.size > 1 -> true
+                else -> com.example.utils.MediaResolver.isImage(mediaUrl)
+            }
+            val resolvedThumb = if (isImg) {
+                com.example.utils.MediaResolver.resolveImageUrl((p.thumbnailUrl ?: "").ifEmpty { mediaUrl }).ifBlank { mediaUrl }
+            } else {
+                com.example.utils.MediaResolver.resolveVideoPosterUrl(mediaUrl, p.thumbnailUrl)
+            }
+            val viewerId = RepositoryManager.getCurrentUserId()
+            val isLiked = viewerId.isNotEmpty() && (RepositoryManager.isPostLikedCached(p.id) || p.likedByUserIds.contains(viewerId) || p.likes.containsKey(viewerId))
+            val isSaved = viewerId.isNotEmpty() && RepositoryManager.isPostSavedCached(p.id)
+            val postTime = p.timestamp?.time?.takeIf { it > 0L } ?: p.createdAtMillis
 
-                val postsSnapshot = firestore.collection("posts")
-                    .whereEqualTo("userId", userId)
-                    .get()
-                    .await()
+            val effectiveUnlockPrice = if (p.postUnlockPrice > 0.0) p.postUnlockPrice else if ((p.isPaidPost || p.isExclusive) && p.premiumPrice > 0.0) p.premiumPrice else 0.0
+            return Video(
+                id = p.id,
+                userId = p.userId,
+                user = pAuthor,
+                videoUrl = mediaUrl,
+                thumbnailUrl = resolvedThumb,
+                mediaType = if (isImg) "image" else "video",
+                description = p.caption,
+                likesCount = p.likesCount,
+                viewsCount = p.viewsCount,
+                commentsCount = p.commentsCount,
+                savesCount = p.savesCount,
+                sharesCount = p.sharesCount,
+                repostsCount = p.repostsCount,
+                musicTrack = p.musicTrack ?: "Original Audio",
+                musicTrackUrl = resolvedTrackUrl ?: p.musicTrackUrl,
+                musicTrackImageUrl = p.musicTrackImageUrl,
+                musicTrackId = p.musicTrackId,
+                musicTrackArtist = p.musicTrackArtist,
+                isLiked = isLiked,
+                isSaved = isSaved,
+                videoUrls = p.postUrls,
+                isPremium = p.isSubscribersOnly || p.isPaidPost,
+                premiumPrice = if (effectiveUnlockPrice > 0.0) effectiveUnlockPrice else p.premiumPrice,
+                isPaidPost = p.isPaidPost || (p.isExclusive && effectiveUnlockPrice > 0.0),
+                postUnlockPrice = effectiveUnlockPrice,
+                accessType = p.accessType,
+                visibility = p.visibility.ifBlank { "PUBLIC" },
+                isExclusiveContent = p.isExclusive || p.isPaidPost,
+                blurredThumbnailUrl = p.blurredThumbnailUrl.ifBlank { p.thumbnailUrl.orEmpty() }.ifBlank { resolvedThumb },
+                teaserCaption = p.teaserCaption,
+                hasVaultMedia = p.hasVaultMedia,
+                unlockCount = p.unlockCount,
+                exclusiveRevenue = p.exclusiveRevenue,
+                timestamp = postTime,
+                videoWidth = p.videoWidth,
+                videoHeight = p.videoHeight,
+                aspectRatio = p.aspectRatio,
+                filterId = p.filterId.ifBlank { "normal" },
+                filterIntensity = p.filterIntensity.coerceIn(0f, 1f),
+                isFilterBaked = p.isFilterBaked
+            )
+        }
 
-                val rawPosts = postsSnapshot.documents.mapNotNull { doc ->
-                    try { doc.toObject(FirebasePost::class.java)?.copy(id = doc.id) } catch (_: Exception) { null }
-                }.filter { p ->
-                    if (p.isDeleted || p.isArchived) return@filter false
-                    val vis = p.visibility.uppercase().ifBlank { "PUBLIC" }
-                    if (vis == "PRIVATE" && p.userId != viewerId) return@filter false
-                    true
-                }.sortedWith(
-                    compareByDescending<FirebasePost> {
-                        it.timestamp?.time?.takeIf { t -> t > 0L } ?: it.createdAtMillis
-                    }.thenByDescending { it.id }
-                )
+        if (!userId.isNullOrEmpty()) {
+            activeReg = firestore.collection("posts")
+                .whereEqualTo("userId", userId)
+                .addSnapshotListener { postsSnapshot, _ ->
+                    if (postsSnapshot == null) return@addSnapshotListener
+                    scope.launch {
+                        try {
+                            val userObj = getAuthor(userId)
+                            creatorUser = userObj
+                            val viewerId = RepositoryManager.getCurrentUserId()
+                            val rawPosts = postsSnapshot.documents.mapNotNull { doc ->
+                                try { doc.toObject(FirebasePost::class.java)?.copy(id = doc.id) } catch (_: Exception) { null }
+                            }.filter { p ->
+                                if (p.isDeleted || p.isArchived) return@filter false
+                                val vis = p.visibility.uppercase().ifBlank { "PUBLIC" }
+                                if (vis == "PRIVATE" && p.userId != viewerId) return@filter false
+                                true
+                            }.sortedWith(
+                                compareByDescending<FirebasePost> {
+                                    it.timestamp?.time?.takeIf { t -> t > 0L } ?: it.createdAtMillis
+                                }.thenByDescending { it.id }
+                            )
+                            val fetchedVideos = rawPosts.map { p ->
+                                val pAuthor = if (p.userId == userId) userObj else getAuthor(p.userId)
+                                mapFirebasePostToVideo(p, pAuthor)
+                            }.toMutableList()
 
-                for (p in rawPosts) {
-                    val pAuthor = if (p.userId == userId) userObj else getAuthor(p.userId)
-                    fetchedVideos.add(mapFirebasePostToVideo(p, pAuthor))
-                }
-
-                // If initialPostId is not in the user's fetched list, fetch it directly
-                if (fetchedVideos.none { it.id == initialPostId }) {
-                    val singleDoc = firestore.collection("posts").document(initialPostId).get().await()
-                    if (singleDoc.exists()) {
-                        val sp = try { singleDoc.toObject(FirebasePost::class.java)?.copy(id = singleDoc.id) } catch (_: Exception) { null }
-                        if (sp != null && !sp.isDeleted) {
-                            val spAuthor = getAuthor(sp.userId)
-                            fetchedVideos.add(0, mapFirebasePostToVideo(sp, spAuthor))
+                            if (fetchedVideos.none { it.id == initialPostId }) {
+                                val singleDoc = firestore.collection("posts").document(initialPostId).get().await()
+                                if (singleDoc.exists()) {
+                                    val sp = try { singleDoc.toObject(FirebasePost::class.java)?.copy(id = singleDoc.id) } catch (_: Exception) { null }
+                                    if (sp != null && !sp.isDeleted) {
+                                        fetchedVideos.add(0, mapFirebasePostToVideo(sp, getAuthor(sp.userId)))
+                                    }
+                                }
+                            }
+                            posts = fetchedVideos
+                            isLoading = false
+                            if (!hasScrolledInitial) {
+                                hasScrolledInitial = true
+                                val targetIdx = fetchedVideos.indexOfFirst { it.id == initialPostId }
+                                if (targetIdx in fetchedVideos.indices && targetIdx > 0) {
+                                    try { listState.scrollToItem(targetIdx) } catch (_: Exception) {}
+                                }
+                            }
+                        } catch (_: Exception) {
+                            isLoading = false
                         }
                     }
                 }
-            } else {
-                // 2. Load single post by initialPostId
-                val singleDoc = firestore.collection("posts").document(initialPostId).get().await()
-                if (singleDoc.exists()) {
-                    val sp = try { singleDoc.toObject(FirebasePost::class.java)?.copy(id = singleDoc.id) } catch (_: Exception) { null }
-                    if (sp != null && !sp.isDeleted) {
-                        val authorUser = getAuthor(sp.userId)
-                        creatorUser = authorUser
-                        fetchedVideos.add(mapFirebasePostToVideo(sp, authorUser))
+        } else {
+            activeReg = firestore.collection("posts")
+                .document(initialPostId)
+                .addSnapshotListener { singleDoc, _ ->
+                    if (singleDoc == null) return@addSnapshotListener
+                    scope.launch {
+                        try {
+                            if (singleDoc.exists()) {
+                                val sp = try { singleDoc.toObject(FirebasePost::class.java)?.copy(id = singleDoc.id) } catch (_: Exception) { null }
+                                if (sp != null && !sp.isDeleted) {
+                                    val authorUser = getAuthor(sp.userId)
+                                    creatorUser = authorUser
+                                    posts = listOf(mapFirebasePostToVideo(sp, authorUser))
+                                }
+                            }
+                        } catch (_: Exception) {} finally {
+                            isLoading = false
+                        }
                     }
                 }
-            }
+        }
 
-            posts = fetchedVideos
-            isLoading = false
-
-            // Scroll immediately to the initialPostId
-            val targetIdx = fetchedVideos.indexOfFirst { it.id == initialPostId }
-            if (targetIdx in fetchedVideos.indices && targetIdx > 0) {
-                try {
-                    listState.scrollToItem(targetIdx)
-                } catch (_: Exception) {}
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            isLoading = false
+        onDispose {
+            activeReg?.remove()
         }
     }
 

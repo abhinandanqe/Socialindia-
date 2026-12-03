@@ -240,20 +240,22 @@ fun SpeedAudioSheet(
 }
 
 /**
- * 2. Instagram Filters (12 presets) + 7 Pro Adjustments (Brightness, Contrast,
- *    Saturation, Warmth, Fade, Vignette, Sharpen).
+ * 2. Instagram Filters (Original + 30 presets with cached 150px thumbnails & intensity 0-100%)
+ *    + 7 Pro Adjustments (Brightness, Contrast, Saturation, Warmth, Fade, Vignette, Sharpen).
  */
 @Composable
 fun FiltersAndAdjustSheet(
     initialTab: Int, // 0 = Filters, 1 = Adjust
     previewUriString: String?,
+    isVideo: Boolean = false,
     selectedFilterId: String,
+    filterIntensity: Float = 1f,
     adjustments: ColorAdjustments,
     onSelectFilter: (String) -> Unit,
+    onIntensityChange: (Float) -> Unit = {},
     onUpdateAdjustments: (ColorAdjustments) -> Unit,
     onDone: () -> Unit
 ) {
-    val haptic = LocalHapticFeedback.current
     var tab by remember(initialTab) { mutableIntStateOf(initialTab) }
 
     Column(
@@ -264,10 +266,14 @@ fun FiltersAndAdjustSheet(
             .padding(bottom = 14.dp)
     ) {
         EditorSheetHeader(
-            title = if (tab == 0) "Filters (Swipe preview too)" else "Adjust Color",
+            title = if (tab == 0) "Filters (Tap selected for intensity)" else "Adjust Color",
             onReset = {
-                if (tab == 0) onSelectFilter("normal")
-                else onUpdateAdjustments(ColorAdjustments())
+                if (tab == 0) {
+                    onSelectFilter("normal")
+                    onIntensityChange(1f)
+                } else {
+                    onUpdateAdjustments(ColorAdjustments())
+                }
             },
             onDone = onDone
         )
@@ -279,7 +285,7 @@ fun FiltersAndAdjustSheet(
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            listOf("Filters", "Adjust (7)").forEachIndexed { idx, label ->
+            listOf("Filters (30)", "Adjust (7)").forEachIndexed { idx, label ->
                 val sel = tab == idx
                 Surface(
                     shape = RoundedCornerShape(10.dp),
@@ -300,58 +306,21 @@ fun FiltersAndAdjustSheet(
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         if (tab == 0) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(EDITOR_FILTER_PRESETS, key = { it.id }) { preset ->
-                    val sel = preset.id == selectedFilterId
-                    val cm = remember(preset.id) { buildCombinedComposeColorMatrix(preset, ColorAdjustments()) }
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .width(74.dp)
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelectFilter(preset.id)
-                            }
-                            .testTag("editor_filter_${preset.id}")
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(68.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .border(
-                                    width = if (sel) 2.5.dp else 1.dp,
-                                    color = if (sel) Color(0xFFEE1D52) else Color.White.copy(alpha = 0.18f),
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                .background(Color(0xFF1F1F2B))
-                        ) {
-                            if (!previewUriString.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = Uri.parse(previewUriString),
-                                    contentDescription = preset.name,
-                                    contentScale = ContentScale.Crop,
-                                    colorFilter = ColorFilter.colorMatrix(cm),
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(5.dp))
-                        Text(
-                            text = preset.name,
-                            color = if (sel) Color(0xFFFF4D79) else Color.White.copy(alpha = 0.8f),
-                            fontSize = 11.sp,
-                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
+            com.example.filters.InstagramFilterStrip(
+                selectedFilterId = selectedFilterId,
+                filterIntensity = filterIntensity,
+                mediaUriString = previewUriString,
+                isVideo = isVideo,
+                onSelectFilter = { id ->
+                    onSelectFilter(id)
+                    onIntensityChange(1f)
+                },
+                onIntensityChange = onIntensityChange,
+                containerColor = Color.Transparent
+            )
         } else {
             Column(
                 modifier = Modifier

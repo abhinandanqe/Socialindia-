@@ -593,26 +593,46 @@ fun StoryPlayerOverlay(
                                 if (playerView.player != exoPlayer) {
                                     playerView.player = exoPlayer
                                 }
+                                if (!currentStory.isFilterBaked) {
+                                    com.example.filters.InstagramFilterPipeline.applyVideoRenderFilter(
+                                        playerView = playerView,
+                                        filterId = currentStory.filterId,
+                                        intensity = currentStory.filterIntensity
+                                    )
+                                }
                             },
                             onRelease = { playerView ->
                                 playerView.player = null
                             },
                             modifier = Modifier.fillMaxSize()
                         )
+                        com.example.filters.FilterEffectOverlay(
+                            filterId = currentStory.filterId,
+                            intensity = currentStory.filterIntensity,
+                            isVideo = true,
+                            isFilterBaked = currentStory.isFilterBaked
+                        )
                     }
                 }
             } else if (!isExclusiveStory || isStoryUnlocked) {
                 if (resolvedMediaUrl.isNotEmpty()) {
                     val resolvedStoryImg = com.example.utils.MediaResolver.resolveImageUrl(resolvedMediaUrl).ifBlank { resolvedMediaUrl }
-                    coil.compose.SubcomposeAsyncImage(
-                        model = coil.request.ImageRequest.Builder(context)
-                            .data(resolvedStoryImg)
-                            .crossfade(true)
-                            .diskCachePolicy(coil.request.CachePolicy.ENABLED)
-                            .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
-                            .build(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
+                    val storyImgColorFilter = com.example.filters.rememberComposeFilterColorFilter(
+                        filterId = currentStory.filterId,
+                        intensity = currentStory.filterIntensity,
+                        isFilterBaked = currentStory.isFilterBaked
+                    )
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        coil.compose.SubcomposeAsyncImage(
+                            model = coil.request.ImageRequest.Builder(context)
+                                .data(resolvedStoryImg)
+                                .crossfade(true)
+                                .diskCachePolicy(coil.request.CachePolicy.ENABLED)
+                                .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+                                .build(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            colorFilter = storyImgColorFilter,
                         loading = {
                             MediaShimmerPlaceholder(modifier = Modifier.fillMaxSize())
                         },
@@ -633,6 +653,13 @@ fun StoryPlayerOverlay(
                         },
                         modifier = Modifier.fillMaxSize()
                     )
+                    com.example.filters.FilterEffectOverlay(
+                        filterId = currentStory.filterId,
+                        intensity = currentStory.filterIntensity,
+                        isVideo = false,
+                        isFilterBaked = currentStory.isFilterBaked
+                    )
+                }
                 } else {
                     Box(
                         modifier = Modifier

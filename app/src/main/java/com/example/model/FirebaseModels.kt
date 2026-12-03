@@ -65,7 +65,10 @@ data class FirebasePost(
     val likedByUserIds: List<String> = emptyList(),
     val likes: Map<String, Boolean> = emptyMap(),
     val hideLikes: Boolean = false,
-    val closeFriendsOnly: Boolean = false
+    val closeFriendsOnly: Boolean = false,
+    val filterId: String = "normal",
+    val filterIntensity: Float = 1f,
+    val isFilterBaked: Boolean = false
 )
 
 @Stable
@@ -136,7 +139,10 @@ data class Story(
     val addYoursPromptTitle: String? = null,
     val isArchived: Boolean = false,
     val isDeleted: Boolean = false,
-    val deletedAt: Long? = null
+    val deletedAt: Long? = null,
+    val filterId: String = "normal",
+    val filterIntensity: Float = 1f,
+    val isFilterBaked: Boolean = false
 )
 
 @Stable

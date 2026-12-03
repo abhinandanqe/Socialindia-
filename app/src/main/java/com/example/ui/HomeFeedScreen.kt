@@ -2248,6 +2248,13 @@ fun HomeVideoPostItem(
                         if (playerView.player != exoPlayer) {
                             playerView.player = exoPlayer
                         }
+                        if (!video.isFilterBaked) {
+                            com.example.filters.InstagramFilterPipeline.applyVideoRenderFilter(
+                                playerView = playerView,
+                                filterId = video.filterId,
+                                intensity = video.filterIntensity
+                            )
+                        }
                     },
                     onRelease = { playerView ->
                         playerView.player = null
@@ -2293,11 +2300,23 @@ fun HomeVideoPostItem(
                                     )
                                 }
                                 Box(modifier = Modifier.fillMaxSize().background(Color(0xFF14151C))) {
+                                    val carouselColorFilter = com.example.filters.rememberComposeFilterColorFilter(
+                                        filterId = video.filterId,
+                                        intensity = video.filterIntensity,
+                                        isFilterBaked = video.isFilterBaked
+                                    )
                                     coil.compose.AsyncImage(
                                         model = imageReq,
                                         contentDescription = "Post Media",
                                         modifier = Modifier.fillMaxSize(),
-                                        contentScale = if (selectedAspectMode == "Original") ContentScale.Fit else ContentScale.Crop
+                                        contentScale = if (selectedAspectMode == "Original") ContentScale.Fit else ContentScale.Crop,
+                                        colorFilter = carouselColorFilter
+                                    )
+                                    com.example.filters.FilterEffectOverlay(
+                                        filterId = video.filterId,
+                                        intensity = video.filterIntensity,
+                                        isVideo = false,
+                                        isFilterBaked = video.isFilterBaked
                                     )
                                     if (isImgFailed) {
                                         Box(
@@ -2387,11 +2406,23 @@ fun HomeVideoPostItem(
                             )
                         }
                         Box(modifier = Modifier.fillMaxSize().background(Color(0xFF14151C))) {
+                            val singleColorFilter = com.example.filters.rememberComposeFilterColorFilter(
+                                filterId = video.filterId,
+                                intensity = video.filterIntensity,
+                                isFilterBaked = video.isFilterBaked
+                            )
                             coil.compose.AsyncImage(
                                 model = singleImgReq,
                                 contentDescription = "Post Media",
                                 modifier = Modifier.fillMaxSize(),
-                                contentScale = if (selectedAspectMode == "Original") ContentScale.Fit else ContentScale.Crop
+                                contentScale = if (selectedAspectMode == "Original") ContentScale.Fit else ContentScale.Crop,
+                                colorFilter = singleColorFilter
+                            )
+                            com.example.filters.FilterEffectOverlay(
+                                filterId = video.filterId,
+                                intensity = video.filterIntensity,
+                                isVideo = false,
+                                isFilterBaked = video.isFilterBaked
                             )
                             if (isSingleImgFailed) {
                                 Box(
@@ -2423,7 +2454,9 @@ fun HomeVideoPostItem(
                     val posterUrl = remember(primaryPoster, video.musicTrackImageUrl, video.user.avatarUrl, video.id) {
                         primaryPoster.ifBlank {
                             video.musicTrackImageUrl?.takeIf { it.isNotBlank() }
-                                ?: video.user.avatarUrl.ifBlank { "https://api.dicebear.com/7.x/identicon/png?seed=${video.id}" }
+                                ?: video.user.avatarUrl.ifBlank {
+                                    "https://ui-avatars.com/api/?name=${android.net.Uri.encode(video.user.username.ifBlank { "S" })}&background=1E2235&color=fff&bold=true"
+                                }
                         }
                     }
                     val posterReq = remember(posterUrl) {
@@ -2440,11 +2473,17 @@ fun HomeVideoPostItem(
                             .fillMaxSize()
                             .background(Color(0xFF14151C))
                     ) {
+                        val videoPosterColorFilter = com.example.filters.rememberComposeFilterColorFilter(
+                            filterId = video.filterId,
+                            intensity = video.filterIntensity,
+                            isFilterBaked = video.isFilterBaked
+                        )
                         coil.compose.AsyncImage(
                             model = posterReq,
                             contentDescription = null,
                             modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
+                            contentScale = ContentScale.Crop,
+                            colorFilter = videoPosterColorFilter
                         )
 
                         if (isPlayerError && !isAutoRetrying && !isResolvingVault && !isExclusiveLocked && activeMediaUrl.isNotBlank()) {

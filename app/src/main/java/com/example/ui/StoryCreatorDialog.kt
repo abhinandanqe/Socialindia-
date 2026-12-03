@@ -139,9 +139,10 @@ fun StoryCreatorDialog(
     }
     var activeGradientIndex by remember { mutableIntStateOf(0) }
 
-    // Filter preset state
-    var activeFilterIndex by remember { mutableIntStateOf(0) }
-    var showFiltersCarousel by remember { mutableStateOf(false) }
+    // Filter preset state (unified 30 Instagram filters + Original + 0-100% intensity)
+    var selectedFilterId by remember { mutableStateOf(com.example.filters.InstagramFilterCatalog.ORIGINAL_ID) }
+    var filterIntensity by remember { mutableFloatStateOf(1f) }
+    var showFiltersCarousel by remember(initialMediaUri) { mutableStateOf(initialMediaUri != null) }
 
     // Drawing State
     var isDrawingMode by remember { mutableStateOf(false) }
@@ -397,6 +398,7 @@ fun StoryCreatorDialog(
             val isVid = type.startsWith("video") || uri.toString().contains("video") || uri.toString().endsWith(".mp4")
             selectedMediaUri = uri
             isVideo = isVid
+            showFiltersCarousel = true
             SoundManager.playClickSound()
         }
     }
@@ -429,6 +431,7 @@ fun StoryCreatorDialog(
                         }
                         selectedMediaUri = Uri.fromFile(photoFile)
                         isVideo = false
+                        showFiltersCarousel = true
                     }
 
                     override fun onError(exc: ImageCaptureException) {
@@ -441,6 +444,7 @@ fun StoryCreatorDialog(
                                 }
                                 selectedMediaUri = Uri.fromFile(photoFile)
                                 isVideo = false
+                                showFiltersCarousel = true
                             } else {
                                 Toast.makeText(context, "Photo captured!", Toast.LENGTH_SHORT).show()
                             }
@@ -527,6 +531,9 @@ fun StoryCreatorDialog(
             exclusivePrice = parsedExPrice,
             teaserCaption = if (effectiveExclusiveStory) exclusiveStoryTeaser.trim() else "",
             previewThumbnailUrl = repostThumbnailUrl.orEmpty(),
+            filterId = selectedFilterId,
+            filterIntensity = filterIntensity,
+            isFilterBaked = false,
             appContext = context.applicationContext,
             onSuccess = {
                 isPublishingStory = false
@@ -626,15 +633,12 @@ fun StoryCreatorDialog(
                         }
                     }
 
-                    // Live Filter Tint Overlay
-                    val activeFilterTint = STORY_FILTER_TINTS.getOrElse(activeFilterIndex) { Color.Transparent }
-                    if (activeFilterTint != Color.Transparent) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(activeFilterTint)
-                        )
-                    }
+                    // Live Filter Preview on Camera
+                    com.example.filters.FilterEffectOverlay(
+                        filterId = selectedFilterId,
+                        intensity = filterIntensity,
+                        isVideo = true
+                    )
 
                     // Instagram Night Selfie Screen Glow Frame (Warm illumination ring)
                     val showNightGlowRing = flashMode == 4 || (flashMode == 2 && isDarkEnvironment)
@@ -677,7 +681,8 @@ fun StoryCreatorDialog(
                     mediaUri = selectedMediaUri,
                     isVideo = isVideo,
                     canvasGradient = gradientPresets[activeGradientIndex % gradientPresets.size],
-                    activeFilterTint = STORY_FILTER_TINTS[activeFilterIndex % STORY_FILTER_TINTS.size],
+                    activeFilterId = selectedFilterId,
+                    activeFilterIntensity = filterIntensity,
                     drawingStrokes = drawingStrokes,
                     textElements = textElements,
                     stickerElements = stickerElements,
@@ -916,7 +921,7 @@ fun StoryCreatorDialog(
                             LabeledStoryTool(
                                 label = "Effects",
                                 icon = Icons.Default.AutoAwesome,
-                                tint = if (activeFilterIndex > 0) Color(0xFFFFC107) else Color.White,
+                                tint = if (selectedFilterId != com.example.filters.InstagramFilterCatalog.ORIGINAL_ID) Color(0xFFFFC107) else Color.White,
                                 onClick = {
                                     SoundManager.playClickSound()
                                     showFiltersCarousel = !showFiltersCarousel
@@ -953,35 +958,31 @@ fun StoryCreatorDialog(
                 }
             }
 
-            // Filter Carousel Overlay (when opened)
-            if (showFiltersCarousel && !isDrawingMode && !isEditingText) {
-                LazyRow(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(bottom = 120.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp)
-                ) {
-                    itemsIndexed(STORY_FILTER_NAMES) { idx, name ->
-                        val isSel = activeFilterIndex == idx
-                        FilterChip(
-                            selected = isSel,
-                            onClick = {
-                                SoundManager.playClickSound()
-                                activeFilterIndex = idx
-                            },
-                            label = { Text(name, fontWeight = FontWeight.Bold, fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Color(0xFFEE1D52),
-                                selectedLabelColor = Color.White,
-                                containerColor = Color.Black.copy(alpha = 0.6f),
-                                labelColor = Color.White
-                            ),
-                            border = null
-                        )
-                    }
-                }
+            // Horizontal Instagram Filter Strip (bottom of Camera & Story Editor; uses assets/filter_preview_portrait.jpg before photo or user's picked/captured media after)
+            AnimatedVisibility(
+                visible = (showFiltersCarousel || (isEditorMode && !isDrawingMode && !isEditingText && !showStickerSheet && !showMusicPicker && !showMentionBuilder)) && !isDrawingMode && !isEditingText,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(bottom = if (isEditorMode) 152.dp else 112.dp)
+            ) {
+                com.example.filters.InstagramFilterStrip(
+                    selectedFilterId = selectedFilterId,
+                    filterIntensity = filterIntensity,
+                    mediaUriString = selectedMediaUri?.toString(),
+                    isVideo = isVideo,
+                    onSelectFilter = { id ->
+                        selectedFilterId = id
+                        filterIntensity = 1f
+                    },
+                    onIntensityChange = { alpha ->
+                        filterIntensity = alpha
+                    },
+                    containerColor = Color.Black.copy(alpha = 0.56f),
+                    compactMode = true
+                )
             }
 
             // Countdown Timer Overlay
@@ -1047,7 +1048,7 @@ fun StoryCreatorDialog(
                             .size(40.dp)
                             .background(Color.Black.copy(alpha = 0.42f), CircleShape)
                     ) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = "Effects", tint = if (activeFilterIndex > 0) Color(0xFFFFC107) else Color.White, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Default.AutoAwesome, contentDescription = "Effects", tint = if (selectedFilterId != com.example.filters.InstagramFilterCatalog.ORIGINAL_ID) Color(0xFFFFC107) else Color.White, modifier = Modifier.size(20.dp))
                     }
                 }
             }

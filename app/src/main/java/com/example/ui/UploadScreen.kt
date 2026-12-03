@@ -186,6 +186,9 @@ fun UploadScreen(
     var exclusiveTeaserCaption by remember { mutableStateOf("") }
     var customCoverUri by remember { mutableStateOf<Uri?>(null) }
     var resumedOfflineDraft by remember { mutableStateOf<com.example.ui.editor.EditorProjectSnapshot?>(null) }
+    var selectedFilterId by remember { mutableStateOf(com.example.filters.InstagramFilterCatalog.ORIGINAL_ID) }
+    var selectedFilterIntensity by remember { mutableFloatStateOf(1f) }
+    var isSelectedFilterBaked by remember { mutableStateOf(false) }
     val currentUser by com.example.model.RepositoryManager.currentUserState.collectAsStateWithLifecycle()
     val isVerifiedCreator = currentUser?.let { u ->
         !u.verificationSuspended && (
@@ -390,10 +393,15 @@ fun UploadScreen(
             selectedMediaUris = selectedMediaUris,
             selectedMusic = selectedMusicEditor,
             initialDraft = resumedOfflineDraft,
+            initialFilterId = selectedFilterId,
+            initialFilterIntensity = selectedFilterIntensity,
             onNavigateBack = {
                 selectedMediaUris = emptyList()
                 resumedOfflineDraft = null
                 customCoverUri = null
+                selectedFilterId = com.example.filters.InstagramFilterCatalog.ORIGINAL_ID
+                selectedFilterIntensity = 1f
+                isSelectedFilterBaked = false
             },
             onNavigateNext = {
                 isReadyToPost = true
@@ -407,6 +415,9 @@ fun UploadScreen(
                     selectedMediaUris = result.exportedUris
                 }
                 customCoverUri = result.customCoverUri
+                selectedFilterId = result.filterId
+                selectedFilterIntensity = result.filterIntensity
+                isSelectedFilterBaked = result.isFilterBaked
                 if (result.selectedMusic != null) {
                     selectedMusicEditor = result.selectedMusic
                     selectedMusicName = result.selectedMusic.name
@@ -520,6 +531,11 @@ fun UploadScreen(
                             .clickable { showFullScreenPreview = true }
                     ) {
                         if (firstUri != null) {
+                            val sharePreviewFilter = com.example.filters.rememberComposeFilterColorFilter(
+                                filterId = selectedFilterId,
+                                intensity = selectedFilterIntensity,
+                                isFilterBaked = isSelectedFilterBaked
+                            )
                             coil.compose.AsyncImage(
                                 model = coil.request.ImageRequest.Builder(context)
                                     .data(firstUri)
@@ -528,7 +544,14 @@ fun UploadScreen(
                                     .build(),
                                 contentDescription = "Preview",
                                 contentScale = ContentScale.Crop,
+                                colorFilter = sharePreviewFilter,
                                 modifier = Modifier.fillMaxSize()
+                            )
+                            com.example.filters.FilterEffectOverlay(
+                                filterId = selectedFilterId,
+                                intensity = selectedFilterIntensity,
+                                isVideo = isFirstUriVideo,
+                                isFilterBaked = isSelectedFilterBaked
                             )
                             if (isFirstUriVideo) {
                                 Box(
@@ -564,12 +587,18 @@ fun UploadScreen(
                             com.example.ui.FullScreenVideoViewer(
                                 videoUrl = firstUri.toString(),
                                 title = "Video Preview",
+                                filterId = selectedFilterId,
+                                filterIntensity = selectedFilterIntensity,
+                                isFilterBaked = isSelectedFilterBaked,
                                 onDismiss = { showFullScreenPreview = false }
                             )
                         } else {
                             com.example.ui.FullScreenPhotoViewer(
                                 imageUrl = firstUri.toString(),
                                 title = "Photo Preview",
+                                filterId = selectedFilterId,
+                                filterIntensity = selectedFilterIntensity,
+                                isFilterBaked = isSelectedFilterBaked,
                                 onDismiss = { showFullScreenPreview = false }
                             )
                         }
@@ -1594,7 +1623,10 @@ fun UploadScreen(
                                 teaserCaption = if (effectivePaid) exclusiveTeaserCaption.trim() else "",
                                 customCoverUri = customCoverUri,
                                 hideLikes = hideLikesCount,
-                                closeFriendsOnly = isCloseFriendsOnly
+                                closeFriendsOnly = isCloseFriendsOnly,
+                                filterId = selectedFilterId,
+                                filterIntensity = selectedFilterIntensity,
+                                isFilterBaked = isSelectedFilterBaked
                             )
 
                             com.example.utils.SoundManager.playClickSound()
@@ -1602,6 +1634,9 @@ fun UploadScreen(
                             exclusiveTeaserCaption = ""
                             customCoverUri = null
                             hideLikesCount = false
+                            selectedFilterId = com.example.filters.InstagramFilterCatalog.ORIGINAL_ID
+                            selectedFilterIntensity = 1f
+                            isSelectedFilterBaked = false
                             isReadyToPost = false
                             onNavigateToHome()
                         },
@@ -1830,6 +1865,13 @@ fun UploadScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
+                // Live Photo/Video Color Filter Overlay in Camera before capture
+                com.example.filters.FilterEffectOverlay(
+                    filterId = selectedFilterId,
+                    intensity = selectedFilterIntensity,
+                    isVideo = true
+                )
+
                 // Live Snapchat-style 3D AR Face & Particle Lens Overlay
                 val effectiveCameraLens = if (isBeautyOn && selected3DLens.id == "none") {
                     com.example.ui.filters.BUILTIN_3D_LENSES[1]
@@ -1950,6 +1992,20 @@ fun UploadScreen(
                     }
                     AnimatedVisibility(visible = show3DLensDrawer && captureMode != "Live" && captureMode != "Audio Room") {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            com.example.filters.InstagramFilterStrip(
+                                selectedFilterId = selectedFilterId,
+                                filterIntensity = selectedFilterIntensity,
+                                mediaUriString = null, // Uses assets/filter_preview_portrait.jpg or neutral placeholder before capture
+                                isVideo = captureMode == "Reel",
+                                onSelectFilter = { id ->
+                                    selectedFilterId = id
+                                    selectedFilterIntensity = 1f
+                                },
+                                onIntensityChange = { alpha -> selectedFilterIntensity = alpha },
+                                containerColor = Color.Black.copy(alpha = 0.45f),
+                                compactMode = true,
+                                modifier = Modifier.padding(bottom = 4.dp)
+                            )
                             com.example.ui.filters.Snapchat3DFilterBar(
                                 lenses = all3DLenses,
                                 selectedLens = selected3DLens,

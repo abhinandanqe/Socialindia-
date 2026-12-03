@@ -176,7 +176,10 @@ data class Video(
     var unlockCount: Int = 0,
     var exclusiveRevenue: Double = 0.0,
     var hideLikes: Boolean = false,
-    var closeFriendsOnly: Boolean = false
+    var closeFriendsOnly: Boolean = false,
+    val filterId: String = "normal",
+    val filterIntensity: Float = 1f,
+    val isFilterBaked: Boolean = false
 ) {
     val isExclusiveLockedEligible: Boolean
         get() = (isExclusiveContent || isPaidPost) && (postUnlockPrice > 0.0 || premiumPrice > 0.0)

@@ -95,79 +95,46 @@ data class EditorFilterPreset(
     val tintAlpha: Float = 0f
 )
 
-val EDITOR_FILTER_PRESETS: List<EditorFilterPreset> = listOf(
-    EditorFilterPreset("normal", "Original"),
-    EditorFilterPreset("clarendon", "Clarendon", contrastMul = 1.22f, saturationMul = 1.28f, warmthDelta = -0.10f, tintColor = Color(0xFF4FC3F7), tintAlpha = 0.06f),
-    EditorFilterPreset("juno", "Juno", brightnessDelta = 0.05f, contrastMul = 1.15f, saturationMul = 1.35f, warmthDelta = 0.20f, tintColor = Color(0xFFFFB74D), tintAlpha = 0.07f),
-    EditorFilterPreset("lark", "Lark", brightnessDelta = 0.08f, contrastMul = 0.96f, saturationMul = 1.14f, warmthDelta = -0.06f),
-    EditorFilterPreset("gingham", "Gingham", brightnessDelta = 0.04f, contrastMul = 0.90f, saturationMul = 0.80f, fadeDelta = 0.25f, tintColor = Color(0xFFE1BEE7), tintAlpha = 0.08f),
-    EditorFilterPreset("moon", "Moon", brightnessDelta = 0.05f, contrastMul = 1.18f, saturationMul = 0.0f, fadeDelta = 0.12f),
-    EditorFilterPreset("ludwig", "Ludwig", brightnessDelta = 0.02f, contrastMul = 1.12f, saturationMul = 0.88f, warmthDelta = 0.14f),
-    EditorFilterPreset("aden", "Aden", brightnessDelta = 0.06f, contrastMul = 0.88f, saturationMul = 0.82f, fadeDelta = 0.22f, tintColor = Color(0xFFF48FB1), tintAlpha = 0.09f),
-    EditorFilterPreset("perpetua", "Perpetua", brightnessDelta = 0.04f, contrastMul = 1.05f, saturationMul = 1.10f, warmthDelta = -0.14f, tintColor = Color(0xFF80CBC4), tintAlpha = 0.08f),
-    EditorFilterPreset("reyes", "Reyes", brightnessDelta = 0.07f, contrastMul = 0.86f, saturationMul = 0.78f, warmthDelta = 0.24f, fadeDelta = 0.28f),
-    EditorFilterPreset("crema", "Crema", brightnessDelta = 0.02f, contrastMul = 0.95f, saturationMul = 0.86f, warmthDelta = 0.22f, tintColor = Color(0xFFFFE0B2), tintAlpha = 0.07f),
-    EditorFilterPreset("delhi_gold", "Delhi Gold", brightnessDelta = 0.05f, contrastMul = 1.16f, saturationMul = 1.32f, warmthDelta = 0.35f, tintColor = Color(0xFFFFD54F), tintAlpha = 0.08f)
-)
+val EDITOR_FILTER_PRESETS: List<EditorFilterPreset> = com.example.filters.InstagramFilterCatalog.presets.map { p ->
+    EditorFilterPreset(
+        id = p.id,
+        name = p.name,
+        brightnessDelta = p.brightness,
+        contrastMul = p.contrast,
+        saturationMul = if (p.grayscale) 0f else p.saturation,
+        warmthDelta = p.warmth,
+        fadeDelta = p.fade,
+        tintColor = p.tint,
+        tintAlpha = p.tintAlpha
+    )
+}
 
 /**
  * Builds a single combined 4x5 ColorMatrix for real-time Compose ColorFilter
- * AND offscreen Bitmap export rendering (exact parity between preview and export).
+ * AND offscreen Bitmap export rendering (delegating to shared InstagramFilterPipeline).
  */
 fun buildCombinedAndroidColorMatrix(
     filter: EditorFilterPreset,
-    adjustments: ColorAdjustments
+    adjustments: ColorAdjustments,
+    intensity: Float = 1f
 ): AndroidColorMatrix {
-    val result = AndroidColorMatrix()
-
-    // 1. Saturation
-    val totalSat = (filter.saturationMul * adjustments.saturation).coerceIn(0f, 2.5f)
-    val satMatrix = AndroidColorMatrix().apply { setSaturation(totalSat) }
-    result.postConcat(satMatrix)
-
-    // 2. Contrast + Sharpen micro-contrast + Brightness + Fade lift
-    val totalContrast = (filter.contrastMul * adjustments.contrast + adjustments.sharpen * 0.22f).coerceIn(0.4f, 2.4f)
-    val totalFade = (filter.fadeDelta + adjustments.fade).coerceIn(0f, 1f)
-    val totalBright = ((filter.brightnessDelta + adjustments.brightness) * 255f) + (totalFade * 36f)
-    val contrastOffset = (-0.5f * totalContrast + 0.5f) * 255f
-    val fadeScale = 1f - (totalFade * 0.16f)
-    val finalScale = totalContrast * fadeScale
-    val finalOffset = contrastOffset * fadeScale + totalBright
-
-    val bcMatrix = AndroidColorMatrix(
-        floatArrayOf(
-            finalScale, 0f, 0f, 0f, finalOffset,
-            0f, finalScale, 0f, 0f, finalOffset,
-            0f, 0f, finalScale, 0f, finalOffset,
-            0f, 0f, 0f, 1f, 0f
-        )
+    return com.example.filters.InstagramFilterPipeline.buildAndroidColorMatrix(
+        filterId = filter.id,
+        intensity = intensity,
+        extraBrightness = adjustments.brightness,
+        extraContrast = adjustments.contrast,
+        extraSaturation = adjustments.saturation,
+        extraWarmth = adjustments.warmth,
+        extraFade = adjustments.fade,
+        extraSharpen = adjustments.sharpen
     )
-    result.postConcat(bcMatrix)
-
-    // 3. Warmth (R/B channel balance)
-    val totalWarmth = (filter.warmthDelta + adjustments.warmth).coerceIn(-1.2f, 1.2f)
-    if (totalWarmth != 0f) {
-        val rScale = (1f + totalWarmth * 0.16f).coerceIn(0.7f, 1.35f)
-        val gScale = (1f + totalWarmth * 0.03f).coerceIn(0.85f, 1.15f)
-        val bScale = (1f - totalWarmth * 0.16f).coerceIn(0.7f, 1.35f)
-        val warmMatrix = AndroidColorMatrix(
-            floatArrayOf(
-                rScale, 0f, 0f, 0f, 0f,
-                0f, gScale, 0f, 0f, 0f,
-                0f, 0f, bScale, 0f, 0f,
-                0f, 0f, 0f, 1f, 0f
-            )
-        )
-        result.postConcat(warmMatrix)
-    }
-
-    return result
 }
 
 fun buildCombinedComposeColorMatrix(
     filter: EditorFilterPreset,
-    adjustments: ColorAdjustments
-): ColorMatrix = ColorMatrix(buildCombinedAndroidColorMatrix(filter, adjustments).array)
+    adjustments: ColorAdjustments,
+    intensity: Float = 1f
+): ColorMatrix = ColorMatrix(buildCombinedAndroidColorMatrix(filter, adjustments, intensity).array)
 
 /**
  * 16 Bundled Google Fonts (5 Hindi / Devanagari + 11 English / Display / Script / Mono).
@@ -349,6 +316,7 @@ data class EditorProjectSnapshot(
     val clips: List<EditorClip> = emptyList(),
     val selectedClipIndex: Int = 0,
     val filterId: String = "normal",
+    val filterIntensity: Float = 1f,
     val adjustments: ColorAdjustments = ColorAdjustments(),
     val textItems: List<EditorTextItem> = emptyList(),
     val stickerItems: List<EditorStickerItem> = emptyList(),
@@ -368,7 +336,10 @@ data class EditorExportResult(
     val customCoverUri: Uri? = null,
     val selectedMusic: ITunesTrack? = null,
     val aspectRatio: AspectRatioPreset = AspectRatioPreset.RATIO_9_16,
-    val draftId: String? = null
+    val draftId: String? = null,
+    val filterId: String = "normal",
+    val filterIntensity: Float = 1f,
+    val isFilterBaked: Boolean = false
 )
 
 /**

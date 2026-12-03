@@ -264,7 +264,10 @@ class StoryViewModel : ViewModel() {
                                 teaserCaption = story.teaserCaption,
                                 blurredThumbnailUrl = story.blurredThumbnailUrl.ifBlank { story.mediaUrl },
                                 hasVaultMedia = story.hasVaultMedia,
-                                unlockCount = story.unlockCount
+                                unlockCount = story.unlockCount,
+                                filterId = story.filterId.ifBlank { "normal" },
+                                filterIntensity = story.filterIntensity.coerceIn(0f, 1f),
+                                isFilterBaked = story.isFilterBaked
                             )
                         } catch (e: Exception) {
                             null
@@ -307,6 +310,9 @@ class StoryViewModel : ViewModel() {
         exclusivePrice: Double = 0.0,
         teaserCaption: String = "",
         previewThumbnailUrl: String = "",
+        filterId: String = "normal",
+        filterIntensity: Float = 1f,
+        isFilterBaked: Boolean = false,
         appContext: android.content.Context? = null,
         onSuccess: () -> Unit = {},
         onError: (String) -> Unit = {}
@@ -363,7 +369,10 @@ class StoryViewModel : ViewModel() {
                     exclusivePrice = if (isExclusivePaid) exclusivePrice else 0.0,
                     teaserCaption = if (isExclusivePaid) teaserCaption.trim() else "",
                     blurredThumbnailUrl = if (isExclusivePaid) localPreviewUrl else "",
-                    hasVaultMedia = isExclusivePaid
+                    hasVaultMedia = isExclusivePaid,
+                    filterId = filterId,
+                    filterIntensity = filterIntensity,
+                    isFilterBaked = isFilterBaked
                 )
                 pendingOptimisticStories[storyId] = optimisticStory
                 _stories.value = mergeStoriesWithOptimistic(_stories.value, pendingOptimisticStories)
@@ -371,6 +380,7 @@ class StoryViewModel : ViewModel() {
                 var finalMediaUrl = ""
                 var blurredPreviewUrl = ""
                 var isVideoStr = false
+                var effectiveBaked = isFilterBaked
 
                 if (mediaUri != null) {
                     val uriStr = mediaUri.toString()
@@ -387,12 +397,48 @@ class StoryViewModel : ViewModel() {
                         uriStr.endsWith(".webm", ignoreCase = true) ||
                         uriStr.contains(".m3u8", ignoreCase = true)
 
+                    var uploadSourceUri = mediaUri
+                    var tempBakedFile: java.io.File? = null
+                    if (!isVideoStr && !effectiveBaked && appContext != null && !uriStr.startsWith("http") &&
+                        filterId != com.example.filters.InstagramFilterCatalog.ORIGINAL_ID && filterIntensity > 0.01f
+                    ) {
+                        try {
+                            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 1 }
+                            val rawBmp = if (mediaUri.scheme == "file" && mediaUri.path != null) {
+                                android.graphics.BitmapFactory.decodeFile(mediaUri.path!!, opts)
+                            } else {
+                                appContext.contentResolver.openInputStream(mediaUri)?.use {
+                                    android.graphics.BitmapFactory.decodeStream(it, null, opts)
+                                }
+                            }
+                            if (rawBmp != null) {
+                                val baked = com.example.filters.InstagramFilterPipeline.applyFilterToBitmap(
+                                    source = rawBmp,
+                                    filterId = filterId,
+                                    intensity = filterIntensity
+                                )
+                                rawBmp.recycle()
+                                val outFile = java.io.File(appContext.cacheDir, "story_filtered_${storyId}.jpg")
+                                java.io.FileOutputStream(outFile).use { fos ->
+                                    baked.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, fos)
+                                }
+                                baked.recycle()
+                                tempBakedFile = outFile
+                                uploadSourceUri = Uri.fromFile(outFile)
+                                effectiveBaked = true
+                            }
+                        } catch (e: Exception) {
+                            Log.w("StoryViewModel", "Story photo filter bake fallback to live metadata: ${e.message}")
+                        }
+                    }
+
                     if (uriStr.startsWith("http")) {
                         finalMediaUrl = uriStr
                     } else {
-                        val uploadedUrl = RepositoryManager.mediaRepository.uploadMedia(mediaUri) { pct ->
+                        val uploadedUrl = RepositoryManager.mediaRepository.uploadMedia(uploadSourceUri) { pct ->
                             _uploadProgress.value = (0.05f + (pct.coerceIn(0, 100) / 100f) * 0.78f).coerceIn(0.05f, 0.85f)
                         }
+                        try { tempBakedFile?.delete() } catch (_: Exception) {}
                         val rawUrl = uploadedUrl ?: throw Exception("Failed to upload story media. Please check connection.")
                         finalMediaUrl = com.example.utils.GoogleDrivePermissionRepairManager.normalizeDriveUrl(rawUrl, isVideoStr)
                     }
@@ -514,7 +560,10 @@ class StoryViewModel : ViewModel() {
                     "isReback" to isReback,
                     "repostedPostId" to (repostedPostId ?: ""),
                     "isCloseFriendsOnly" to isCloseFriendsOnly,
-                    "stickersJson" to stickersJson
+                    "stickersJson" to stickersJson,
+                    "filterId" to filterId,
+                    "filterIntensity" to filterIntensity,
+                    "isFilterBaked" to effectiveBaked
                 )
 
                 val docRef = FirebaseFirestore.getInstance().collection("stories").document(storyId)
@@ -522,7 +571,8 @@ class StoryViewModel : ViewModel() {
                 _uploadProgress.value = 1f
                 pendingOptimisticStories[storyId] = optimisticStory.copy(
                     imageUrl = publicStoryUrl,
-                    blurredThumbnailUrl = if (isExclusivePaid) blurredPreviewUrl else ""
+                    blurredThumbnailUrl = if (isExclusivePaid) blurredPreviewUrl else "",
+                    isFilterBaked = effectiveBaked
                 )
                 _stories.value = mergeStoriesWithOptimistic(_stories.value, pendingOptimisticStories)
 

@@ -479,7 +479,10 @@ class VideoViewModel : ViewModel() {
                                         videoHeight = post.videoHeight,
                                         aspectRatio = post.aspectRatio,
                                         hideLikes = post.hideLikes,
-                                        closeFriendsOnly = post.closeFriendsOnly
+                                        closeFriendsOnly = post.closeFriendsOnly,
+                                        filterId = post.filterId.ifBlank { "normal" },
+                                        filterIntensity = post.filterIntensity.coerceIn(0f, 1f),
+                                        isFilterBaked = post.isFilterBaked
                                     )
                             }
                             // Step 1: Instant real-time emission so changes reflect in result-time immediately

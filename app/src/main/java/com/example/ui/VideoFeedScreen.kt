@@ -1731,6 +1731,13 @@ fun VideoPlayerItem(
                                 if (playerView.resizeMode != targetResizeMode) {
                                     playerView.resizeMode = targetResizeMode
                                 }
+                                if (!video.isFilterBaked) {
+                                    com.example.filters.InstagramFilterPipeline.applyVideoRenderFilter(
+                                        playerView = playerView,
+                                        filterId = video.filterId,
+                                        intensity = video.filterIntensity
+                                    )
+                                }
                                 exoPlayer?.playWhenReady = isVisible && !isManuallyPaused
                                 audioPlayer?.playWhenReady = isVisible && !isManuallyPaused
                             },
@@ -1738,6 +1745,12 @@ fun VideoPlayerItem(
                                 playerView.player = null
                             },
                             modifier = Modifier.fillMaxSize()
+                        )
+                        com.example.filters.FilterEffectOverlay(
+                            filterId = video.filterId,
+                            intensity = video.filterIntensity,
+                            isVideo = true,
+                            isFilterBaked = video.isFilterBaked
                         )
                     }
                 }
@@ -1779,11 +1792,23 @@ fun VideoPlayerItem(
                         contentAlignment = Alignment.Center
                     ) {
                         if (posterRequest != null && !isPosterFailed) {
+                            val reelPosterColorFilter = com.example.filters.rememberComposeFilterColorFilter(
+                                filterId = video.filterId,
+                                intensity = video.filterIntensity,
+                                isFilterBaked = video.isFilterBaked
+                            )
                             coil.compose.AsyncImage(
                                 model = posterRequest,
                                 contentDescription = "Video Thumbnail",
                                 contentScale = ContentScale.Crop,
+                                colorFilter = reelPosterColorFilter,
                                 modifier = Modifier.fillMaxSize()
+                            )
+                            com.example.filters.FilterEffectOverlay(
+                                filterId = video.filterId,
+                                intensity = video.filterIntensity,
+                                isVideo = true,
+                                isFilterBaked = video.isFilterBaked
                             )
                         }
 

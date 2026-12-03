@@ -50,7 +50,10 @@ class PostRepository {
         blurredThumbnailUrl: String = "",
         teaserCaption: String = "",
         hideLikes: Boolean = false,
-        closeFriendsOnly: Boolean = false
+        closeFriendsOnly: Boolean = false,
+        filterId: String = "normal",
+        filterIntensity: Float = 1f,
+        isFilterBaked: Boolean = false
     ): Boolean {
         var savedToFirestore = false
         return try {
@@ -199,7 +202,10 @@ class PostRepository {
                 "videoHeight" to videoHeight,
                 "aspectRatio" to aspectRatio,
                 "hideLikes" to hideLikes,
-                "closeFriendsOnly" to closeFriendsOnly
+                "closeFriendsOnly" to closeFriendsOnly,
+                "filterId" to filterId,
+                "filterIntensity" to filterIntensity,
+                "isFilterBaked" to isFilterBaked
             )
             db.collection("posts").document(postId).set(post).await()
             savedToFirestore = true

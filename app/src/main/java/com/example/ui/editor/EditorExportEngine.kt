@@ -148,7 +148,8 @@ object EditorExportEngine {
             val outUris = mutableListOf<Uri>()
             val total = snapshot.clips.size
 
-            val hasVisualEdits = snapshot.filterId != "normal" ||
+            val hasFilterApplied = snapshot.filterId != "normal" && snapshot.filterIntensity > 0.01f
+            val hasVisualEdits = hasFilterApplied ||
                 !snapshot.adjustments.isDefault ||
                 snapshot.textItems.isNotEmpty() ||
                 snapshot.stickerItems.isNotEmpty() ||
@@ -156,12 +157,13 @@ object EditorExportEngine {
                 (snapshot.captionsEnabled && snapshot.captions.isNotEmpty()) ||
                 snapshot.clips.any { it.rotationDeg != 0f || it.flipHorizontal || it.flipVertical }
 
+            var anyPhotoBaked = false
             snapshot.clips.forEachIndexed { index, clip ->
                 val baseP = 0.12f + (index.toFloat() / total.toFloat()) * 0.68f
                 val uri = Uri.parse(clip.uriString)
                 if (clip.isVideo) {
                     onProgress(baseP, "Optimizing reel clip ${index + 1}/$total...")
-                    // Preserve original high-quality video URI for existing uploader pipeline
+                    // Preserve original high-quality video URI; filterId + filterIntensity save with post
                     outUris.add(uri)
                 } else {
                     onProgress(baseP, "Rendering photo ${index + 1}/$total...")
@@ -174,6 +176,7 @@ object EditorExportEngine {
                             filter = filter,
                             lowEndMode = lowEndMode
                         )
+                        if (rendered != null) anyPhotoBaked = true
                         outUris.add(rendered ?: uri)
                     } else {
                         outUris.add(uri)
@@ -208,7 +211,10 @@ object EditorExportEngine {
                     customCoverUri = coverUri,
                     selectedMusic = snapshot.musicConfig?.toITunesTrack(),
                     aspectRatio = snapshot.aspectRatio,
-                    draftId = snapshot.draftId
+                    draftId = snapshot.draftId,
+                    filterId = snapshot.filterId,
+                    filterIntensity = snapshot.filterIntensity,
+                    isFilterBaked = anyPhotoBaked && firstVideo == null
                 )
             )
         } catch (e: Exception) {
@@ -253,26 +259,20 @@ object EditorExportEngine {
         matrix.postTranslate(targetW / 2f, targetH / 2f)
 
         val photoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            colorFilter = ColorMatrixColorFilter(buildCombinedAndroidColorMatrix(filter, snapshot.adjustments))
+            colorFilter = ColorMatrixColorFilter(
+                buildCombinedAndroidColorMatrix(filter, snapshot.adjustments, snapshot.filterIntensity)
+            )
         }
         canvas.drawBitmap(decoded, matrix, photoPaint)
         decoded.recycle()
 
-        // 2. Filter tint wash
-        if (filter.tintAlpha > 0f) {
-            val tintPaint = Paint().apply {
-                color = android.graphics.Color.argb(
-                    (filter.tintAlpha * 255).roundToInt().coerceIn(0, 255),
-                    (filter.tintColor.red * 255).roundToInt(),
-                    (filter.tintColor.green * 255).roundToInt(),
-                    (filter.tintColor.blue * 255).roundToInt()
-                )
-            }
-            canvas.drawRect(0f, 0f, targetW.toFloat(), targetH.toFloat(), tintPaint)
-        }
-
-        // 3. Vignette overlay
-        if (snapshot.adjustments.vignette > 0.01f) {
+        // 2. Vignette overlay (tint is already baked inside ColorMatrix for exact parity)
+        val interpolated = com.example.filters.InstagramFilterPipeline.interpolateParameters(
+            preset = com.example.filters.InstagramFilterCatalog.findById(filter.id),
+            intensity = snapshot.filterIntensity,
+            extraVignette = snapshot.adjustments.vignette
+        )
+        if (interpolated.vignette > 0.01f) {
             val radius = maxOf(targetW, targetH) * 0.72f
             val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = RadialGradient(
@@ -281,7 +281,7 @@ object EditorExportEngine {
                     radius,
                     intArrayOf(
                         android.graphics.Color.TRANSPARENT,
-                        android.graphics.Color.argb((snapshot.adjustments.vignette * 210).roundToInt().coerceIn(0, 230), 0, 0, 0)
+                        android.graphics.Color.argb((interpolated.vignette * 215).roundToInt().coerceIn(0, 235), 0, 0, 0)
                     ),
                     floatArrayOf(0.42f, 1f),
                     Shader.TileMode.CLAMP

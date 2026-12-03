@@ -66,7 +66,10 @@ private data class UploadRequest(
     val teaserCaption: String,
     val customCoverUri: Uri?,
     val hideLikes: Boolean = false,
-    val closeFriendsOnly: Boolean = false
+    val closeFriendsOnly: Boolean = false,
+    val filterId: String = "normal",
+    val filterIntensity: Float = 1f,
+    val isFilterBaked: Boolean = false
 )
 
 object GlobalUploadManager {
@@ -136,7 +139,10 @@ object GlobalUploadManager {
         teaserCaption: String = "",
         customCoverUri: Uri? = null,
         hideLikes: Boolean = false,
-        closeFriendsOnly: Boolean = false
+        closeFriendsOnly: Boolean = false,
+        filterId: String = "normal",
+        filterIntensity: Float = 1f,
+        isFilterBaked: Boolean = false
     ) {
         if (mediaUris.isEmpty()) return
         val existingStatus = _currentUpload.value?.status
@@ -174,7 +180,10 @@ object GlobalUploadManager {
             teaserCaption = safeTeaserCaption,
             customCoverUri = customCoverUri,
             hideLikes = hideLikes,
-            closeFriendsOnly = closeFriendsOnly
+            closeFriendsOnly = closeFriendsOnly,
+            filterId = filterId,
+            filterIntensity = filterIntensity,
+            isFilterBaked = isFilterBaked
         )
         lastUploadRequest = request
 
@@ -428,7 +437,10 @@ object GlobalUploadManager {
                     blurredThumbnailUrl = blurredPreviewUrl,
                     teaserCaption = safeTeaserCaption,
                     hideLikes = hideLikes,
-                    closeFriendsOnly = closeFriendsOnly
+                    closeFriendsOnly = closeFriendsOnly,
+                    filterId = filterId,
+                    filterIntensity = filterIntensity,
+                    isFilterBaked = isFilterBaked
                 )
 
                 if (!createdOk) {

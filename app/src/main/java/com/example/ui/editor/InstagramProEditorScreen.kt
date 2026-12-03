@@ -71,6 +71,8 @@ fun InstagramProEditorScreen(
     selectedMediaUris: List<Uri>,
     selectedMusic: ITunesTrack?,
     initialDraft: EditorProjectSnapshot? = null,
+    initialFilterId: String = "normal",
+    initialFilterIntensity: Float = 1f,
     onNavigateBack: () -> Unit,
     onNavigateNext: () -> Unit,
     onNavigateToMusicPicker: () -> Unit,
@@ -108,6 +110,8 @@ fun InstagramProEditorScreen(
             EditorProjectSnapshot(
                 aspectRatio = if (selectedMediaIsVideo) AspectRatioPreset.RATIO_9_16 else AspectRatioPreset.RATIO_4_5,
                 clips = clips,
+                filterId = initialFilterId,
+                filterIntensity = initialFilterIntensity,
                 musicConfig = musicCfg
             )
         }
@@ -334,7 +338,7 @@ fun InstagramProEditorScreen(
                     onSwipeFilter = { dir ->
                         val curIdx = EDITOR_FILTER_PRESETS.indexOfFirst { it.id == snapshot.filterId }.coerceAtLeast(0)
                         val nextIdx = (curIdx + dir + EDITOR_FILTER_PRESETS.size) % EDITOR_FILTER_PRESETS.size
-                        applyChange { it.copy(filterId = EDITOR_FILTER_PRESETS[nextIdx].id) }
+                        applyChange { it.copy(filterId = EDITOR_FILTER_PRESETS[nextIdx].id, filterIntensity = 1f) }
                     },
                     onTogglePlayPause = { isPlaying = !isPlaying },
                     onSelectOverlay = { selectedOverlayId = it },
@@ -624,6 +628,13 @@ fun InstagramProEditorScreen(
                             onSelectTool = { next ->
                                 if (next == EditorTool.TEXT) editingTextItem = null
                                 activeTool = next
+                            },
+                            onSelectFilter = { id ->
+                                applyChange { it.copy(filterId = id, filterIntensity = 1f) }
+                            },
+                            onFilterIntensityChange = { alpha ->
+                                snapshot = snapshot.copy(filterIntensity = alpha.coerceIn(0f, 1f))
+                                hasUnsavedChanges = true
                             }
                         )
                     }
@@ -657,9 +668,15 @@ fun InstagramProEditorScreen(
                         FiltersAndAdjustSheet(
                             initialTab = if (tool == EditorTool.ADJUST) 1 else 0,
                             previewUriString = activeClip?.uriString,
+                            isVideo = activeClip?.isVideo ?: selectedMediaIsVideo,
                             selectedFilterId = snapshot.filterId,
+                            filterIntensity = snapshot.filterIntensity,
                             adjustments = snapshot.adjustments,
-                            onSelectFilter = { id -> applyChange { it.copy(filterId = id) } },
+                            onSelectFilter = { id -> applyChange { it.copy(filterId = id, filterIntensity = 1f) } },
+                            onIntensityChange = { alpha ->
+                                snapshot = snapshot.copy(filterIntensity = alpha.coerceIn(0f, 1f))
+                                hasUnsavedChanges = true
+                            },
                             onUpdateAdjustments = { adj -> applyChange { it.copy(adjustments = adj) } },
                             onDone = { activeTool = EditorTool.NONE }
                         )

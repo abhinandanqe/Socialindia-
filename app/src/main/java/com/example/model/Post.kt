@@ -64,6 +64,15 @@ data class Post(
     @get:PropertyName("commentsCount") @set:PropertyName("commentsCount")
     var commentsCount: Int = 0,
 
+    @get:PropertyName("filterId") @set:PropertyName("filterId")
+    var filterId: String = "normal",
+
+    @get:PropertyName("filterIntensity") @set:PropertyName("filterIntensity")
+    var filterIntensity: Float = 1f,
+
+    @get:PropertyName("isFilterBaked") @set:PropertyName("isFilterBaked")
+    var isFilterBaked: Boolean = false,
+
     @ServerTimestamp
     @get:PropertyName("timestamp") @set:PropertyName("timestamp")
     var timestamp: Date? = null

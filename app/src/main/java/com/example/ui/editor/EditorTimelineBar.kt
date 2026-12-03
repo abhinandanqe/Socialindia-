@@ -66,6 +66,8 @@ fun EditorBottomTimelineDock(
     onReorderClip: (Int, Int) -> Unit,
     onAddClipClick: () -> Unit,
     onSelectTool: (EditorTool) -> Unit,
+    onSelectFilter: (String) -> Unit = {},
+    onFilterIntensityChange: (Float) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -83,8 +85,21 @@ fun EditorBottomTimelineDock(
             .fillMaxWidth()
             .background(Color(0xFF0D0D12))
             .navigationBarsPadding()
-            .padding(top = 8.dp, bottom = 6.dp)
+            .padding(top = 6.dp, bottom = 6.dp)
     ) {
+        // Horizontal Instagram-style Filter Strip immediately visible after picking/capturing media
+        com.example.filters.InstagramFilterStrip(
+            selectedFilterId = snapshot.filterId,
+            filterIntensity = snapshot.filterIntensity,
+            mediaUriString = selectedClip?.uriString,
+            isVideo = selectedClip?.isVideo ?: false,
+            onSelectFilter = onSelectFilter,
+            onIntensityChange = onFilterIntensityChange,
+            containerColor = Color.Transparent,
+            compactMode = true
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
         // 1. Transport & Quick Clip Actions Row
         Row(
             modifier = Modifier

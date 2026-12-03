@@ -75,10 +75,18 @@ fun FullScreenPhotoViewer(
     imageUrl: String,
     title: String? = null,
     subtitle: String? = null,
+    filterId: String = "normal",
+    filterIntensity: Float = 1f,
+    isFilterBaked: Boolean = false,
     onDismiss: () -> Unit
 ) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+    val photoColorFilter = com.example.filters.rememberComposeFilterColorFilter(
+        filterId = filterId,
+        intensity = filterIntensity,
+        isFilterBaked = isFilterBaked
+    )
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -96,6 +104,7 @@ fun FullScreenPhotoViewer(
             SubcomposeAsyncImage(
                 model = imageUrl,
                 contentDescription = "Full Screen Photo",
+                colorFilter = photoColorFilter,
                 modifier = Modifier
                     .fillMaxSize()
                     .pointerInput(Unit) {
@@ -147,6 +156,12 @@ fun FullScreenPhotoViewer(
                         Text("Failed to load photo", color = Color.White, fontSize = 14.sp)
                     }
                 }
+            )
+            com.example.filters.FilterEffectOverlay(
+                filterId = filterId,
+                intensity = filterIntensity,
+                isVideo = false,
+                isFilterBaked = isFilterBaked
             )
 
             // Top Bar
@@ -208,6 +223,9 @@ fun FullScreenVideoViewer(
     videoUrl: String,
     title: String? = null,
     subtitle: String? = null,
+    filterId: String = "normal",
+    filterIntensity: Float = 1f,
+    isFilterBaked: Boolean = false,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -290,9 +308,32 @@ fun FullScreenVideoViewer(
                     ExoPlayerUtils.createTexturePlayerView(ctx).apply {
                         player = exoPlayer
                         useController = false
+                        if (!isFilterBaked) {
+                            com.example.filters.InstagramFilterPipeline.applyVideoRenderFilter(
+                                playerView = this,
+                                filterId = filterId,
+                                intensity = filterIntensity
+                            )
+                        }
+                    }
+                },
+                update = { view ->
+                    if (view.player != exoPlayer) view.player = exoPlayer
+                    if (!isFilterBaked) {
+                        com.example.filters.InstagramFilterPipeline.applyVideoRenderFilter(
+                            playerView = view,
+                            filterId = filterId,
+                            intensity = filterIntensity
+                        )
                     }
                 },
                 modifier = Modifier.fillMaxSize()
+            )
+            com.example.filters.FilterEffectOverlay(
+                filterId = filterId,
+                intensity = filterIntensity,
+                isVideo = true,
+                isFilterBaked = isFilterBaked
             )
 
             // Controls Overlay

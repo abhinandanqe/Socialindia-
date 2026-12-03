@@ -52,7 +52,9 @@ fun StoryInteractiveCanvas(
     mediaUri: Uri?,
     isVideo: Boolean,
     canvasGradient: Brush,
-    activeFilterTint: Color,
+    activeFilterTint: Color = Color.Transparent,
+    activeFilterId: String = com.example.filters.InstagramFilterCatalog.ORIGINAL_ID,
+    activeFilterIntensity: Float = 1f,
     drawingStrokes: List<DrawnStroke>,
     textElements: List<StoryTextElement>,
     stickerElements: List<StoryStickerElement>,
@@ -162,12 +164,17 @@ fun StoryInteractiveCanvas(
                         else Modifier
                     )
             ) {
+                val photoColorFilter = com.example.filters.rememberComposeFilterColorFilter(
+                    filterId = activeFilterId,
+                    intensity = activeFilterIntensity
+                )
                 // Poster / Image layer underneath (guarantees instant visible preview even while video buffers)
                 if (posterModel != null) {
                     AsyncImage(
                         model = posterModel,
                         contentDescription = "Story Preview",
                         contentScale = ContentScale.Crop,
+                        colorFilter = photoColorFilter,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -180,6 +187,11 @@ fun StoryInteractiveCanvas(
                                 surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
                                     override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
                                         videoPlayer.setVideoTextureView(this@apply)
+                                        com.example.filters.InstagramFilterPipeline.applyTextureViewFilter(
+                                            this@apply,
+                                            activeFilterId,
+                                            activeFilterIntensity
+                                        )
                                     }
                                     override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {}
                                     override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
@@ -190,6 +202,11 @@ fun StoryInteractiveCanvas(
                                 }
                                 if (isAvailable) {
                                     videoPlayer.setVideoTextureView(this)
+                                    com.example.filters.InstagramFilterPipeline.applyTextureViewFilter(
+                                        this,
+                                        activeFilterId,
+                                        activeFilterIntensity
+                                    )
                                 }
                             }
                         },
@@ -197,10 +214,21 @@ fun StoryInteractiveCanvas(
                             if (tv.isAvailable) {
                                 videoPlayer.setVideoTextureView(tv)
                             }
+                            com.example.filters.InstagramFilterPipeline.applyTextureViewFilter(
+                                tv,
+                                activeFilterId,
+                                activeFilterIntensity
+                            )
                         },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
+
+                com.example.filters.FilterEffectOverlay(
+                    filterId = activeFilterId,
+                    intensity = activeFilterIntensity,
+                    isVideo = isVideo
+                )
 
                 // Instagram-style Shared Reel/Post Attribution inside Framed Card
                 if (isFramedMode && !repostCreatorUsername.isNullOrBlank()) {

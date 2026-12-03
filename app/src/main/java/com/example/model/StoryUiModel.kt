@@ -35,5 +35,8 @@ data class StoryUiModel(
     val teaserCaption: String = "",
     val blurredThumbnailUrl: String = "",
     val hasVaultMedia: Boolean = false,
-    val unlockCount: Int = 0
+    val unlockCount: Int = 0,
+    val filterId: String = "normal",
+    val filterIntensity: Float = 1f,
+    val isFilterBaked: Boolean = false
 )

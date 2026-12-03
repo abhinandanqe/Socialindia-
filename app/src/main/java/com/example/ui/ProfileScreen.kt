@@ -3177,9 +3177,15 @@ private fun ProfilePostsGrid(
                                 }
                             )
                         }
+                        val tileColorFilter = com.example.filters.rememberComposeFilterColorFilter(
+                            filterId = post.filterId,
+                            intensity = post.filterIntensity,
+                            isFilterBaked = post.isFilterBaked
+                        )
                         SubcomposeAsyncImage(
                             model = tileRequest,
                             contentDescription = if (isLockedTile) "Locked Exclusive Post" else "Post Thumbnail",
+                            colorFilter = tileColorFilter,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .then(if (isLockedTile) Modifier.blur(16.dp) else Modifier),
@@ -3210,6 +3216,12 @@ private fun ProfilePostsGrid(
                                     )
                                 }
                             }
+                        )
+                        com.example.filters.FilterEffectOverlay(
+                            filterId = post.filterId,
+                            intensity = post.filterIntensity,
+                            isVideo = isVideo,
+                            isFilterBaked = post.isFilterBaked
                         )
                     }
 
@@ -3521,9 +3533,15 @@ private fun ProfileReelsGrid(
                             heightPx = 500
                         )
                     }
+                    val reelTileColorFilter = com.example.filters.rememberComposeFilterColorFilter(
+                        filterId = reel.filterId,
+                        intensity = reel.filterIntensity,
+                        isFilterBaked = reel.isFilterBaked
+                    )
                     SubcomposeAsyncImage(
                         model = reelTileRequest,
                         contentDescription = if (isLockedTile) "Locked Exclusive Reel" else "Reel Thumbnail",
+                        colorFilter = reelTileColorFilter,
                         modifier = Modifier
                             .fillMaxSize()
                             .then(if (isLockedTile) Modifier.blur(16.dp) else Modifier),
@@ -3554,6 +3572,12 @@ private fun ProfileReelsGrid(
                                 )
                             }
                         }
+                    )
+                    com.example.filters.FilterEffectOverlay(
+                        filterId = reel.filterId,
+                        intensity = reel.filterIntensity,
+                        isVideo = true,
+                        isFilterBaked = reel.isFilterBaked
                     )
 
                     if (isLockedTile) {

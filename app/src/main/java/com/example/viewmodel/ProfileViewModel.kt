@@ -562,7 +562,10 @@ class ProfileViewModel : ViewModel() {
                 userId = fallbackUserId,
                 postUrl = pUrl,
                 thumbnailUrl = resolvedThumb,
-                mediaType = finalMediaType
+                mediaType = finalMediaType,
+                filterId = doc.getString("filterId") ?: "normal",
+                filterIntensity = (doc.get("filterIntensity") as? Number)?.toFloat() ?: 1f,
+                isFilterBaked = doc.getBoolean("isFilterBaked") ?: false
             )
         } catch (e: Exception) {
             null

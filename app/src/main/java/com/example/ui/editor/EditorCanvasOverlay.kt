@@ -134,8 +134,8 @@ fun EditorPreviewCanvas(
     val activeFilter = remember(snapshot.filterId) {
         EDITOR_FILTER_PRESETS.firstOrNull { it.id == snapshot.filterId } ?: EDITOR_FILTER_PRESETS.first()
     }
-    val combinedMatrix = remember(activeFilter, snapshot.adjustments) {
-        buildCombinedComposeColorMatrix(activeFilter, snapshot.adjustments)
+    val combinedMatrix = remember(activeFilter, snapshot.adjustments, snapshot.filterIntensity) {
+        buildCombinedComposeColorMatrix(activeFilter, snapshot.adjustments, snapshot.filterIntensity)
     }
     val animatedAspect by animateFloatAsState(
         targetValue = snapshot.aspectRatio.ratio,
@@ -236,6 +236,7 @@ fun EditorPreviewCanvas(
                     isPlaying = isPlaying,
                     externalPlayheadFraction = playheadFraction,
                     filter = activeFilter,
+                    filterIntensity = snapshot.filterIntensity,
                     adjustments = snapshot.adjustments,
                     onPlayheadTick = onPlayheadTick
                 )
@@ -249,35 +250,15 @@ fun EditorPreviewCanvas(
                 )
             }
 
-            // 2. Vignette & Fade/Warmth overlay (applies consistently to both photo & video)
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val filterTintAlpha = activeFilter.tintAlpha
-                if (filterTintAlpha > 0f) {
-                    drawRect(color = activeFilter.tintColor.copy(alpha = filterTintAlpha))
-                }
-                val totalFade = (activeFilter.fadeDelta + snapshot.adjustments.fade).coerceIn(0f, 1f)
-                if (totalFade > 0.01f && activeClip.isVideo) {
-                    drawRect(color = Color.White.copy(alpha = totalFade * 0.14f))
-                }
-                val totalWarmth = (activeFilter.warmthDelta + snapshot.adjustments.warmth).coerceIn(-1f, 1f)
-                if (abs(totalWarmth) > 0.02f && activeClip.isVideo) {
-                    val warmTint = if (totalWarmth > 0f) Color(0xFFFFA726) else Color(0xFF42A5F5)
-                    drawRect(color = warmTint.copy(alpha = (abs(totalWarmth) * 0.16f).coerceIn(0f, 0.24f)))
-                }
-                val vig = snapshot.adjustments.vignette
-                if (vig > 0.01f) {
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colorStops = arrayOf(
-                                0.42f to Color.Transparent,
-                                1.0f to Color.Black.copy(alpha = (vig * 0.85f).coerceIn(0f, 0.88f))
-                            ),
-                            center = center,
-                            radius = size.maxDimension * 0.72f
-                        )
-                    )
-                }
-            }
+            // 2. Vignette + API < 31 video color scrim (tint/contrast/sat/warmth/fade are in ColorMatrix + RenderEffect)
+            com.example.filters.FilterEffectOverlay(
+                filterId = activeFilter.id,
+                intensity = snapshot.filterIntensity,
+                isVideo = activeClip.isVideo,
+                extraVignette = snapshot.adjustments.vignette,
+                extraFade = snapshot.adjustments.fade,
+                extraWarmth = snapshot.adjustments.warmth
+            )
 
             // 3. Drawing Layer (GPU Offscreen layer so Eraser clears only drawn ink!)
             Canvas(
@@ -591,6 +572,7 @@ private fun VideoPreviewLayer(
     isPlaying: Boolean,
     externalPlayheadFraction: Float,
     filter: EditorFilterPreset,
+    filterIntensity: Float,
     adjustments: ColorAdjustments,
     onPlayheadTick: (Float, Long) -> Unit
 ) {
@@ -670,10 +652,32 @@ private fun VideoPreviewLayer(
                     player = exoPlayer
                     useController = false
                     resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    com.example.filters.InstagramFilterPipeline.applyVideoRenderFilter(
+                        playerView = this,
+                        filterId = filter.id,
+                        intensity = filterIntensity,
+                        extraBrightness = adjustments.brightness,
+                        extraContrast = adjustments.contrast,
+                        extraSaturation = adjustments.saturation,
+                        extraWarmth = adjustments.warmth,
+                        extraFade = adjustments.fade,
+                        extraSharpen = adjustments.sharpen
+                    )
                 }
             },
             update = { view ->
                 if (view.player != exoPlayer) view.player = exoPlayer
+                com.example.filters.InstagramFilterPipeline.applyVideoRenderFilter(
+                    playerView = view,
+                    filterId = filter.id,
+                    intensity = filterIntensity,
+                    extraBrightness = adjustments.brightness,
+                    extraContrast = adjustments.contrast,
+                    extraSaturation = adjustments.saturation,
+                    extraWarmth = adjustments.warmth,
+                    extraFade = adjustments.fade,
+                    extraSharpen = adjustments.sharpen
+                )
             },
             modifier = Modifier
                 .fillMaxSize()
