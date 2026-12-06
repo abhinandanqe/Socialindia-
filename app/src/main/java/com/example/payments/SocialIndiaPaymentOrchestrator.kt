@@ -28,15 +28,21 @@ object SocialIndiaPaymentOrchestrator {
     private const val TAG = "PaymentOrchestrator"
     private val firestore get() = FirebaseFirestore.getInstance()
 
+    private val socialIndiaPayProvider = SocialIndiaPayProvider()
     private val directUpiProvider = DirectUpiPaymentProvider()
+    private val walletProvider = WalletPaymentProvider()
     private val sandboxProvider = SandboxPaymentProvider()
 
     private val utrRegex = Regex("^[0-9]{12}$")
 
+    fun getSupportedChannels(): List<SocialIndiaPayChannel> = SocialIndiaPayChannel.values().toList()
+
     fun getProvider(providerId: String): PaymentProvider {
-        return when (providerId) {
-            "SANDBOX" -> sandboxProvider
-            else -> directUpiProvider
+        return when (providerId.uppercase()) {
+            SocialIndiaPayConfig.PROVIDER_SANDBOX -> sandboxProvider
+            SocialIndiaPayConfig.PROVIDER_WALLET -> walletProvider
+            SocialIndiaPayConfig.PROVIDER_DIRECT_UPI -> directUpiProvider
+            else -> socialIndiaPayProvider
         }
     }
 
@@ -54,7 +60,7 @@ object SocialIndiaPaymentOrchestrator {
         creatorId: String = "",
         contentId: String = "",
         amountRupees: Double,
-        providerId: String = "DIRECT_UPI",
+        providerId: String = SocialIndiaPayConfig.PROVIDER_SOCIAL_INDIA_PAY,
         userName: String = "",
         targetTitle: String = ""
     ): Result<PaymentOrder> = withContext(Dispatchers.IO) {
@@ -97,6 +103,18 @@ object SocialIndiaPaymentOrchestrator {
             firestore.collection("payment_orders").document(order.orderId)
                 .set(order)
                 .await()
+
+            OnDevicePaymentTracker.recordInitiated(
+                orderId = order.orderId,
+                title = targetTitle.ifBlank { productType.name.replace("_", " ") },
+                amount = amountRupees,
+                payeeUpi = order.upiIdUsed,
+                appUsed = if (providerId == SocialIndiaPayConfig.PROVIDER_WALLET) {
+                    "Social India Wallet"
+                } else {
+                    SocialIndiaPayConfig.GATEWAY_DISPLAY_NAME
+                }
+            )
 
             Log.d(TAG, "Created Payment Order: ${order.orderId} for ₹$amountRupees ($productType)")
             Result.success(order)
@@ -211,6 +229,14 @@ object SocialIndiaPaymentOrchestrator {
 
             batch.commit().await()
 
+            OnDevicePaymentTracker.recordUtrSubmitted(
+                orderId = order.orderId,
+                utrNumber = cleanUtr,
+                title = order.targetTitle.ifBlank { order.productType.replace("_", " ") },
+                amount = order.amountRupees,
+                payeeUpi = upiIdUsed
+            )
+
             Log.d(TAG, "Submitted UTR $cleanUtr for order ${order.orderId} (${order.productType})")
             Result.success(updatedOrder)
         } catch (e: Exception) {
@@ -225,7 +251,7 @@ object SocialIndiaPaymentOrchestrator {
     suspend fun verifyAndFulfillOrder(
         orderId: String,
         rawResponse: String,
-        providerId: String = "DIRECT_UPI"
+        providerId: String = SocialIndiaPayConfig.PROVIDER_SOCIAL_INDIA_PAY
     ): Result<PaymentOrder> = withContext(Dispatchers.IO) {
         val provider = getProvider(providerId)
         val responseData = provider.parseResponse(rawResponse)
@@ -237,6 +263,9 @@ object SocialIndiaPaymentOrchestrator {
                 "CANCELLED" -> PaymentOrderStatus.CANCELLED
                 "SUBMITTED" -> PaymentOrderStatus.PENDING_VERIFICATION
                 else -> PaymentOrderStatus.FAILED
+            }
+            if (failStatus == PaymentOrderStatus.FAILED || failStatus == PaymentOrderStatus.CANCELLED) {
+                OnDevicePaymentTracker.recordFailed(orderId = orderId)
             }
             try {
                 firestore.collection("payment_orders").document(orderId)
@@ -335,7 +364,7 @@ object SocialIndiaPaymentOrchestrator {
                     productType = productTypeStr,
                     amountRupees = amountRupees,
                     currency = "INR",
-                    paymentMode = "DIRECT_UPI",
+                    paymentMode = provider.providerId,
                     payeeUpiId = UpiPaymentManager.getAdminUpiId(),
                     status = "SUCCESS",
                     providerRef = approvalRef,
@@ -382,7 +411,7 @@ object SocialIndiaPaymentOrchestrator {
                                 "creatorNetAmount" to creatorNet,
                                 "status" to "approved",
                                 "adminPayoutStatus" to "pending",
-                                "paymentMethod" to "UPI_RAZORPAY",
+                                "paymentMethod" to "SOCIAL_INDIA_PAY",
                                 "paymentVerified" to true,
                                 "transactionRef" to txnId,
                                 "expiresAt" to expiresAt,
@@ -602,7 +631,7 @@ object SocialIndiaPaymentOrchestrator {
                             "txnId" to txnId,
                             "utrNumber" to approvalRef,
                             "status" to "VERIFIED_PAID",
-                            "paymentMode" to "DIRECT_UPI",
+                            "paymentMode" to provider.providerId,
                             "verifiedAt" to verifiedAt
                         )
                         transaction.set(storeOrderRef, storeOrder, SetOptions.merge())
@@ -652,9 +681,18 @@ object SocialIndiaPaymentOrchestrator {
             // Send in-app notifications outside transaction
             sendFulfillmentNotifications(updatedOrder)
 
+            OnDevicePaymentTracker.recordVerified(
+                orderId = updatedOrder.orderId,
+                utrNumber = updatedOrder.utrNumber,
+                title = updatedOrder.targetTitle.ifBlank { updatedOrder.productType.replace("_", " ") },
+                amount = updatedOrder.amountRupees,
+                payeeUpi = UpiPaymentManager.getAdminUpiId()
+            )
+
             Log.d(TAG, "Order $orderId verified and fulfilled successfully!")
             Result.success(updatedOrder)
         } catch (e: Exception) {
+            OnDevicePaymentTracker.recordFailed(orderId = orderId)
             Log.e(TAG, "Transaction fulfillment failed for order $orderId", e)
             Result.failure(e)
         }

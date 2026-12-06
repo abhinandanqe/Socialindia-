@@ -4,12 +4,19 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import com.example.model.RepositoryManager
 import com.example.model.ShareContentType
 import com.example.model.SharePayload
+import com.example.utils.VideoDownloadProgress
+import com.example.utils.VideoDownloadWatermarkManager
 import com.google.firebase.firestore.FieldValue
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
@@ -126,6 +133,80 @@ object SocialIndiaShareManager {
             }
         } catch (e: Exception) {
             return@withContext false
+        }
+    }
+
+    /**
+     * Live download & watermark progress stream for animated UI feedback.
+     */
+    val downloadProgressFlow: StateFlow<VideoDownloadProgress>
+        get() = VideoDownloadWatermarkManager.downloadState
+
+    /**
+     * Downloads a Reel/Video from [payload] to the user's Gallery with Social India
+     * watermark attribution and animated progress updates.
+     */
+    suspend fun downloadMediaWithWatermark(
+        context: Context,
+        payload: SharePayload,
+        showToast: Boolean = true,
+        onProgress: ((Float, String) -> Unit)? = null
+    ): Result<Uri> {
+        if (payload.isExclusiveContent && !payload.isUnlocked) {
+            if (showToast) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        context,
+                        "Unlock this exclusive content before downloading",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            return Result.failure(IllegalStateException("Exclusive content is locked"))
+        }
+
+        val targetUrl = payload.mediaUrl.ifBlank { payload.thumbnailUrl }
+        if (targetUrl.isBlank()) {
+            if (showToast) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "Media URL unavailable for download", Toast.LENGTH_SHORT).show()
+                }
+            }
+            return Result.failure(IllegalArgumentException("Media URL is empty"))
+        }
+
+        val prefix = when (payload.contentType) {
+            ShareContentType.REEL -> "SocialIndia_Reel"
+            ShareContentType.STORY -> "SocialIndia_Story"
+            else -> "SocialIndia_Video"
+        }
+
+        return VideoDownloadWatermarkManager.saveVideoToGalleryWithWatermark(
+            context = context,
+            videoUrl = targetUrl,
+            creatorUsername = payload.ownerUsername.ifBlank { "SocialIndia" },
+            fileNamePrefix = prefix,
+            showToast = showToast,
+            onProgress = onProgress
+        )
+    }
+
+    /**
+     * Convenience fire-and-forget launcher for downloading with animated watermark overlay
+     * and auto-resetting the overlay shortly after completion.
+     */
+    fun launchWatermarkedDownload(
+        context: Context,
+        payload: SharePayload,
+        scope: CoroutineScope,
+        autoClearDelayMs: Long = 2200L,
+        onComplete: ((Result<Uri>) -> Unit)? = null
+    ) {
+        scope.launch {
+            val res = downloadMediaWithWatermark(context = context, payload = payload)
+            onComplete?.invoke(res)
+            delay(autoClearDelayMs)
+            VideoDownloadWatermarkManager.resetState()
         }
     }
 }

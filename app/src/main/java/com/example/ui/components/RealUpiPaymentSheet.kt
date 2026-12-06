@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.Toast
@@ -11,11 +12,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -29,6 +37,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -42,10 +51,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.model.PaymentOrder
 import com.example.model.PaymentOrderStatus
 import com.example.model.PaymentProductType
+import com.example.payments.LocalTrackedPayment
+import com.example.payments.LocalTrackedPaymentStatus
+import com.example.payments.OnDevicePaymentTracker
+import com.example.payments.SocialIndiaPayConfig
 import com.example.payments.SocialIndiaPaymentOrchestrator
 import com.example.repository.InHousePaymentRecord
 import com.example.repository.InHousePaymentVerificationRepository
@@ -56,6 +73,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -73,10 +92,15 @@ fun RealUpiPaymentBottomSheet(
     onUtrSubmitted: (PaymentOrder, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val currentUser = FirebaseAuth.getInstance().currentUser
     val userId = currentUser?.uid ?: ""
     val userName = currentUser?.displayName ?: ""
+
+    LaunchedEffect(Unit) {
+        OnDevicePaymentTracker.init(context)
+    }
 
     val primaryUpi by UpiPaymentManager.primaryUpiIdFlow.collectAsState()
     val secondaryUpi by UpiPaymentManager.secondaryUpiIdFlow.collectAsState()
@@ -89,7 +113,7 @@ fun RealUpiPaymentBottomSheet(
     var activePaymentId by remember { mutableStateOf("") }
     var isCreatingOrder by remember { mutableStateOf(true) }
     var isProcessing by remember { mutableStateOf(false) }
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = QR & AI Screenshot Verification, 1 = 1-Tap UPI Apps
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = QR & Verify, 1 = 1-Tap UPI Apps
     var utrInput by remember { mutableStateOf("") }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isErrorStatus by remember { mutableStateOf(false) }
@@ -97,13 +121,41 @@ fun RealUpiPaymentBottomSheet(
     var screenshotUri by remember { mutableStateOf<Uri?>(null) }
     var isUploadingScreenshot by remember { mutableStateOf(false) }
     var hasAutoTriggeredApproval by remember { mutableStateOf(false) }
+    var pendingReturnFromUpiApp by remember { mutableStateOf(false) }
+    var lastLaunchedAppLabel by remember { mutableStateOf("UPI App") }
 
-    // Create backend payment order + in-house payments/{paymentId} session on open
+    val trackedPayments by OnDevicePaymentTracker.trackedPaymentsFlow.collectAsStateWithLifecycle()
+    val trackedOrderId = activeOrder?.orderId?.ifBlank { activePaymentId } ?: activePaymentId
+    val currentTrackedPayment = remember(trackedPayments, trackedOrderId) {
+        if (trackedOrderId.isBlank()) null else trackedPayments.firstOrNull { it.orderId == trackedOrderId }
+    }
+
+    // Track ON_RESUME transition when user returns from GPay / PhonePe / Paytm / BHIM
+    DisposableEffect(lifecycleOwner, trackedOrderId) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && pendingReturnFromUpiApp && trackedOrderId.isNotBlank()) {
+                pendingReturnFromUpiApp = false
+                OnDevicePaymentTracker.recordReturnedFromUpi(
+                    context = context,
+                    orderId = trackedOrderId,
+                    appUsed = lastLaunchedAppLabel
+                )
+                if (statusMessage == null) {
+                    isErrorStatus = false
+                    statusMessage = "Returned from $lastLaunchedAppLabel. Upload screenshot or enter your 12-digit UTR to unlock."
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Create backend payment order + in-house payments/{paymentId} session + local tracker entry on open
     LaunchedEffect(userId, amountRupees, productType, productId, creatorId, contentId) {
         if (userId.isBlank()) {
             isCreatingOrder = false
             isErrorStatus = true
-            statusMessage = "Please sign in to initiate an In-House UPI payment."
+            statusMessage = "Please sign in to initiate a Social India Pay checkout."
             return@LaunchedEffect
         }
         isCreatingOrder = true
@@ -114,6 +166,7 @@ fun RealUpiPaymentBottomSheet(
             creatorId = creatorId,
             contentId = contentId,
             amountRupees = amountRupees,
+            providerId = SocialIndiaPayConfig.PROVIDER_SOCIAL_INDIA_PAY,
             userName = userName,
             targetTitle = title
         )
@@ -135,7 +188,7 @@ fun RealUpiPaymentBottomSheet(
             activePaymentId = record.id
             if (activeOrder == null) {
                 activeOrder = PaymentOrder(
-                    orderId = record.orderId,
+                    orderId = record.orderId.ifBlank { record.id },
                     userId = userId,
                     userName = userName,
                     productType = productType.name,
@@ -145,10 +198,31 @@ fun RealUpiPaymentBottomSheet(
                     targetTitle = title,
                     amountRupees = amountRupees,
                     amountMinorUnits = (amountRupees * 100).toLong(),
-                    status = PaymentOrderStatus.CREATED.name
+                    provider = SocialIndiaPayConfig.PROVIDER_SOCIAL_INDIA_PAY,
+                    status = PaymentOrderStatus.CREATED.name,
+                    upiIdUsed = activeUpiId
                 )
             }
+            val ordId = activeOrder?.orderId?.ifBlank { record.id } ?: record.id
+            OnDevicePaymentTracker.recordInitiated(
+                context = context,
+                orderId = ordId,
+                title = title,
+                amount = amountRupees,
+                payeeUpi = activeUpiId,
+                appUsed = SocialIndiaPayConfig.GATEWAY_DISPLAY_NAME
+            )
         }.onFailure { err ->
+            createdOrder?.let { ord ->
+                OnDevicePaymentTracker.recordInitiated(
+                    context = context,
+                    orderId = ord.orderId,
+                    title = title,
+                    amount = amountRupees,
+                    payeeUpi = activeUpiId,
+                    appUsed = SocialIndiaPayConfig.GATEWAY_DISPLAY_NAME
+                )
+            }
             isErrorStatus = true
             statusMessage = err.localizedMessage ?: "Could not initialize payment session."
         }
@@ -178,8 +252,19 @@ fun RealUpiPaymentBottomSheet(
         if ((rec.decision == "APPROVED" || rec.status == "APPROVED") && !hasAutoTriggeredApproval) {
             hasAutoTriggeredApproval = true
             val verifiedUtr = rec.extractedUtr.ifBlank { rec.aiResponse.utr.ifBlank { rec.clientSubmittedUtr } }
+            val resolvedOrderId = activeOrder?.orderId?.ifBlank { rec.orderId.ifBlank { rec.id } }
+                ?: rec.orderId.ifBlank { rec.id }
+            OnDevicePaymentTracker.recordVerified(
+                context = context,
+                orderId = resolvedOrderId,
+                utrNumber = verifiedUtr,
+                appUsed = lastLaunchedAppLabel,
+                title = title,
+                amount = amountRupees,
+                payeeUpi = activeUpiId
+            )
             val fulfilledOrder = (activeOrder ?: PaymentOrder(
-                orderId = rec.orderId.ifBlank { rec.id },
+                orderId = resolvedOrderId,
                 userId = userId,
                 userName = userName,
                 productType = productType.name,
@@ -195,7 +280,7 @@ fun RealUpiPaymentBottomSheet(
             )
             Toast.makeText(
                 context,
-                "AI + Server Verification APPROVED! ₹${amountRupees.toInt()} unlocked.",
+                "Social India Pay Verified! ₹${amountRupees.toInt()} unlocked.",
                 Toast.LENGTH_LONG
             ).show()
             onPaymentVerified(fulfilledOrder)
@@ -236,56 +321,106 @@ fun RealUpiPaymentBottomSheet(
     val upiIntentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        pendingReturnFromUpiApp = false
         val data = result.data
         val rawResp = data?.getStringExtra("response")
             ?: data?.dataString
             ?: if (result.resultCode == Activity.RESULT_OK) "Status=SUBMITTED" else "Status=CANCELLED"
 
         val parsed = UpiPaymentManager.parseUpiResponse(rawResp)
+        if (trackedOrderId.isNotBlank()) {
+            OnDevicePaymentTracker.recordReturnedFromUpi(
+                context = context,
+                orderId = trackedOrderId,
+                appUsed = lastLaunchedAppLabel
+            )
+        }
         selectedTab = 0
         when (parsed.status) {
             "SUCCESS", "SUBMITTED" -> {
                 isErrorStatus = false
-                statusMessage = "Payment completed in UPI app! Now upload your payment screenshot below for instant AI + Server verification."
+                if (parsed.approvalRefNo.length == 12 && parsed.approvalRefNo.all { it.isDigit() }) {
+                    utrInput = parsed.approvalRefNo
+                }
+                statusMessage = "Payment completed in $lastLaunchedAppLabel! Upload your screenshot or submit the 12-digit UTR below to unlock."
             }
             else -> {
+                if (trackedOrderId.isNotBlank()) {
+                    OnDevicePaymentTracker.recordFailed(
+                        context = context,
+                        orderId = trackedOrderId,
+                        appUsed = lastLaunchedAppLabel
+                    )
+                }
                 isErrorStatus = true
-                statusMessage = "UPI app returned cancelled/incomplete. Pay via QR or any UPI app and upload the payment screenshot below."
+                statusMessage = "$lastLaunchedAppLabel returned cancelled/incomplete. Pay via QR or any UPI app and submit proof below."
             }
         }
     }
 
     fun launchUpiApp(targetPkg: String? = null, appLabel: String = "UPI App") {
         if (activePaymentId.isBlank() && activeOrder == null) {
-            Toast.makeText(context, "Initializing payment session, please wait...", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Initializing Social India Pay session, please wait...", Toast.LENGTH_SHORT).show()
             return
         }
+        val resolvedLabel = if (targetPkg != null) OnDevicePaymentTracker.resolveUpiAppLabel(targetPkg) else appLabel
+        lastLaunchedAppLabel = resolvedLabel
+        val ordId = trackedOrderId.ifBlank { "ORD_LOCAL_${System.currentTimeMillis()}" }
+
         try {
             val intent = UpiPaymentManager.buildUpiIntent(upiDeepLinkUri, targetPkg)
             if (intent.resolveActivity(context.packageManager) != null) {
+                pendingReturnFromUpiApp = true
+                OnDevicePaymentTracker.recordAppLaunched(
+                    context = context,
+                    orderId = ordId,
+                    appUsed = resolvedLabel,
+                    title = title,
+                    amount = amountRupees,
+                    payeeUpi = activeUpiId
+                )
                 statusMessage = null
                 upiIntentLauncher.launch(intent)
             } else if (targetPkg != null) {
                 val genericIntent = UpiPaymentManager.buildUpiIntent(upiDeepLinkUri, null)
                 if (genericIntent.resolveActivity(context.packageManager) != null) {
+                    pendingReturnFromUpiApp = true
+                    OnDevicePaymentTracker.recordAppLaunched(
+                        context = context,
+                        orderId = ordId,
+                        appUsed = "UPI App",
+                        title = title,
+                        amount = amountRupees,
+                        payeeUpi = activeUpiId
+                    )
                     Toast.makeText(context, "$appLabel not found, opening installed UPI apps...", Toast.LENGTH_SHORT).show()
-                    upiIntentLauncher.launch(IntentChooserHelper.create(genericIntent, "Pay ₹${amountRupees.toInt()} via UPI"))
+                    upiIntentLauncher.launch(IntentChooserHelper.create(genericIntent, "Social India Pay • ₹${amountRupees.toInt()}"))
                 } else {
                     selectedTab = 0
                     isErrorStatus = false
-                    statusMessage = "No UPI app installed on this device. Scan the Dynamic QR Code and upload the payment screenshot."
+                    statusMessage = "No UPI app installed on this device. Scan the Dynamic QR Code and submit screenshot or UTR."
                 }
             } else {
                 selectedTab = 0
                 isErrorStatus = false
                 statusMessage = "No UPI app detected. Scan the QR Code below and upload your payment screenshot."
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             selectedTab = 0
             isErrorStatus = false
             statusMessage = "Scan the QR Code below and upload your payment screenshot."
         }
     }
+
+    val effectiveStep = remember(currentTrackedPayment?.status, livePaymentRecord?.decision, livePaymentRecord?.status) {
+        when {
+            livePaymentRecord?.decision == "APPROVED" || livePaymentRecord?.status == "APPROVED" -> 3
+            livePaymentRecord?.status == "VERIFYING" || livePaymentRecord?.decision == "MANUAL_REVIEW" -> 2
+            else -> currentTrackedPayment?.stepperIndex ?: 0
+        }
+    }
+    val isStepperFailed = currentTrackedPayment?.statusEnum == LocalTrackedPaymentStatus.FAILED ||
+        livePaymentRecord?.decision == "REJECTED"
 
     ModalBottomSheet(
         onDismissRequest = { if (!isProcessing && !isUploadingScreenshot) onDismiss() },
@@ -301,31 +436,8 @@ fun RealUpiPaymentBottomSheet(
                 .padding(bottom = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Header Badge
-            Surface(
-                color = Color(0xFF00E676).copy(alpha = 0.14f),
-                shape = RoundedCornerShape(50),
-                border = BorderStroke(1.dp, Color(0xFF00E676).copy(alpha = 0.4f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Default.VerifiedUser,
-                        contentDescription = "In-House AI UPI Verification",
-                        tint = Color(0xFF00E676),
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "IN-HOUSE UPI • NVIDIA VISION AI VERIFICATION",
-                        color = Color(0xFF00E676),
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
-            }
+            // Branded Header with Pulsing Shield Animation
+            SocialIndiaPayShieldHeader()
 
             Spacer(Modifier.height(10.dp))
 
@@ -377,9 +489,9 @@ fun RealUpiPaymentBottomSheet(
                                 fontWeight = FontWeight.Black,
                                 color = Color(0xFF00E676)
                             )
-                            if (activePaymentId.isNotBlank()) {
+                            if (trackedOrderId.isNotBlank()) {
                                 Text(
-                                    text = "Payment ID: $activePaymentId",
+                                    text = "Order: $trackedOrderId",
                                     fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = Color.White.copy(alpha = 0.45f),
@@ -421,12 +533,58 @@ fun RealUpiPaymentBottomSheet(
                             }
                         }
                     }
+
+                    if (secondaryUpi.isNotBlank()) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            AccountSwitchChip(
+                                label = "Primary UPI",
+                                upi = primaryUpi,
+                                selected = !useSecondaryUpi,
+                                onClick = {
+                                    useSecondaryUpi = false
+                                    UpiPaymentManager.switchAccount(0)
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            AccountSwitchChip(
+                                label = "Backup UPI",
+                                upi = secondaryUpi,
+                                selected = useSecondaryUpi,
+                                onClick = {
+                                    useSecondaryUpi = true
+                                    UpiPaymentManager.switchAccount(1)
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                 }
             }
 
             Spacer(Modifier.height(12.dp))
 
-            // Real-Time Server & NVIDIA Vision AI Verification Status Card
+            // Live On-Device Payment Tracker Stepper
+            OnDevicePaymentStepper(
+                currentStep = effectiveStep,
+                isFailed = isStepperFailed,
+                statusLabel = currentTrackedPayment?.status ?: LocalTrackedPaymentStatus.INITIATED.name,
+                appUsed = currentTrackedPayment?.appUsed ?: SocialIndiaPayConfig.GATEWAY_DISPLAY_NAME
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            // Quick UPI App Launch Pills (visible right inside checkout)
+            QuickUpiAppPillsRow(
+                onLaunchApp = { pkg, label -> launchUpiApp(pkg, label) }
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            // Real-Time Server & AI Verification Status Card
             livePaymentRecord?.let { record ->
                 if (record.status != "PENDING_UPLOAD") {
                     InHouseAiVerificationResultCard(
@@ -454,13 +612,13 @@ fun RealUpiPaymentBottomSheet(
                     .padding(4.dp)
             ) {
                 TabPillButton(
-                    text = "QR & AI Screenshot Verify",
+                    text = "QR & AI Verify",
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
                     modifier = Modifier.weight(1f)
                 )
                 TabPillButton(
-                    text = "1-Tap UPI Apps",
+                    text = "All UPI Apps",
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
                     modifier = Modifier.weight(1f)
@@ -515,7 +673,7 @@ fun RealUpiPaymentBottomSheet(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(color = Color(0xFF00E676))
                         Spacer(Modifier.height(10.dp))
-                        Text("Creating in-house payment verification session...", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                        Text("Initializing Social India Pay checkout...", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
                     }
                 }
             } else if (selectedTab == 1) {
@@ -525,7 +683,7 @@ fun RealUpiPaymentBottomSheet(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Step 1: Pay ₹${amountRupees.toInt()} via any installed UPI app, then take a screenshot of the payment success screen:",
+                        text = "Step 1: Pay ₹${amountRupees.toInt()} via any installed UPI app, then return here to submit your screenshot or 12-digit UTR:",
                         fontSize = 12.sp,
                         color = Color.White.copy(alpha = 0.75f)
                     )
@@ -601,7 +759,7 @@ fun RealUpiPaymentBottomSheet(
                         Icon(Icons.Default.UploadFile, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Back to QR & Screenshot AI Verification",
+                            text = "Back to Dynamic QR & UTR Verification",
                             color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
@@ -609,12 +767,12 @@ fun RealUpiPaymentBottomSheet(
                     }
                 }
             } else {
-                // TAB 0: DYNAMIC QR CODE + SCREENSHOT UPLOAD FOR NVIDIA VISION AI VERIFICATION
+                // TAB 0: DYNAMIC QR CODE + SCREENSHOT UPLOAD / 12-DIGIT UTR VERIFICATION
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Compact Scannable QR Container
+                    // Compact Scannable QR Preview Card
                     Card(
                         colors = CardDefaults.cardColors(containerColor = Color.White),
                         shape = RoundedCornerShape(18.dp),
@@ -658,7 +816,7 @@ fun RealUpiPaymentBottomSheet(
 
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "Scan & Pay ₹${amountRupees.toInt()} • Upload Screenshot Below",
+                                text = "Scan & Pay ₹${amountRupees.toInt()} • Upload Proof or Enter UTR",
                                 color = Color(0xFF263238),
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -720,7 +878,7 @@ fun RealUpiPaymentBottomSheet(
 
                     Spacer(Modifier.height(14.dp))
 
-                    // In-House Screenshot Upload + AI Verification Box
+                    // In-House Screenshot Upload + AI Verification & 12-Digit UTR Box
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -744,7 +902,7 @@ fun RealUpiPaymentBottomSheet(
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = "Upload UPI Payment Screenshot",
+                                    text = "Instant On-Device & AI Verification",
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 13.5.sp,
                                     color = Color.White
@@ -755,7 +913,7 @@ fun RealUpiPaymentBottomSheet(
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
-                                    text = "REQUIRED",
+                                    text = "IN-HOUSE",
                                     color = Color(0xFF00E676),
                                     fontSize = 9.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
@@ -765,7 +923,7 @@ fun RealUpiPaymentBottomSheet(
                         }
 
                         Text(
-                            text = "Our asia-south1 Cloud Function extracts Amount, Payee UPI, 12-Digit UTR, Timestamp & Status via NVIDIA Vision AI and validates them against server rules.",
+                            text = "Upload your UPI payment screenshot for instant Vision AI extraction, or enter your 12-digit UTR number directly.",
                             fontSize = 11.sp,
                             color = Color.White.copy(alpha = 0.65f),
                             lineHeight = 15.sp
@@ -855,13 +1013,13 @@ fun RealUpiPaymentBottomSheet(
                             }
                         }
 
-                        // Optional 12-digit UTR hint field
+                        // 12-digit UTR input field
                         OutlinedTextField(
                             value = utrInput,
                             onValueChange = { input ->
                                 utrInput = input.filter { it.isDigit() }.take(12)
                             },
-                            label = { Text("12-Digit UTR (Optional — AI auto-extracts from image)", fontSize = 11.sp) },
+                            label = { Text("12-Digit UTR (Optional with Screenshot, Required for UTR-only)", fontSize = 11.sp) },
                             placeholder = { Text("e.g. 412389012345", color = Color.White.copy(alpha = 0.35f)) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -883,7 +1041,7 @@ fun RealUpiPaymentBottomSheet(
                                 .testTag("upi_utr_input_field")
                         )
 
-                        val iscurrentlyVerifying = isProcessing || isUploadingScreenshot || livePaymentRecord?.status == "VERIFYING"
+                        val isCurrentlyVerifying = isProcessing || isUploadingScreenshot || livePaymentRecord?.status == "VERIFYING"
 
                         Button(
                             onClick = {
@@ -902,7 +1060,18 @@ fun RealUpiPaymentBottomSheet(
                                     isProcessing = true
                                     isUploadingScreenshot = true
                                     isErrorStatus = false
-                                    statusMessage = "Uploading screenshot to asia-south1 & running NVIDIA Vision AI verification..."
+                                    statusMessage = "Uploading screenshot & running Social India Pay AI verification..."
+                                    if (trackedOrderId.isNotBlank()) {
+                                        OnDevicePaymentTracker.recordUtrSubmitted(
+                                            context = context,
+                                            orderId = trackedOrderId,
+                                            utrNumber = utrInput,
+                                            appUsed = lastLaunchedAppLabel,
+                                            title = title,
+                                            amount = amountRupees,
+                                            payeeUpi = activeUpiId
+                                        )
+                                    }
 
                                     val verifyRes = InHousePaymentVerificationRepository.uploadScreenshotAndTriggerVerification(
                                         context = context,
@@ -920,12 +1089,19 @@ fun RealUpiPaymentBottomSheet(
                                                 isErrorStatus = false
                                             }
                                             "REJECTED" -> {
+                                                if (trackedOrderId.isNotBlank()) {
+                                                    OnDevicePaymentTracker.recordFailed(
+                                                        context = context,
+                                                        orderId = trackedOrderId,
+                                                        appUsed = lastLaunchedAppLabel
+                                                    )
+                                                }
                                                 isErrorStatus = true
                                                 statusMessage = "Rejected: ${record.decisionReason.ifBlank { "Rule check failed" }}"
                                             }
                                             else -> {
                                                 isErrorStatus = false
-                                                statusMessage = "Queued for MANUAL_REVIEW: ${record.decisionReason.ifBlank { "Sent to Admin review queue" }}"
+                                                statusMessage = "Queued for review: ${record.decisionReason.ifBlank { "Sent to Admin review queue" }}"
                                             }
                                         }
                                     }.onFailure { err ->
@@ -934,7 +1110,7 @@ fun RealUpiPaymentBottomSheet(
                                     }
                                 }
                             },
-                            enabled = !iscurrentlyVerifying && screenshotUri != null && remainingSeconds > 0L,
+                            enabled = !isCurrentlyVerifying && screenshotUri != null && remainingSeconds > 0L,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(50.dp)
@@ -945,7 +1121,7 @@ fun RealUpiPaymentBottomSheet(
                                 disabledContainerColor = Color(0xFF00E676).copy(alpha = 0.28f)
                             )
                         ) {
-                            if (iscurrentlyVerifying) {
+                            if (isCurrentlyVerifying) {
                                 CircularProgressIndicator(
                                     color = Color.Black,
                                     strokeWidth = 2.dp,
@@ -964,9 +1140,514 @@ fun RealUpiPaymentBottomSheet(
                                 )
                             }
                         }
+
+                        // Direct 12-Digit UTR submission option when user prefers UTR-only
+                        if (utrInput.length == 12 && screenshotUri == null) {
+                            OutlinedButton(
+                                onClick = {
+                                    val ord = activeOrder ?: return@OutlinedButton
+                                    scope.launch {
+                                        isProcessing = true
+                                        isErrorStatus = false
+                                        val res = SocialIndiaPaymentOrchestrator.submitUtrForVerification(
+                                            order = ord,
+                                            utrNumber = utrInput,
+                                            upiIdUsed = activeUpiId,
+                                            customNote = title
+                                        )
+                                        isProcessing = false
+                                        res.onSuccess { updatedOrd ->
+                                            OnDevicePaymentTracker.recordUtrSubmitted(
+                                                context = context,
+                                                orderId = updatedOrd.orderId,
+                                                utrNumber = utrInput,
+                                                appUsed = lastLaunchedAppLabel,
+                                                title = title,
+                                                amount = amountRupees,
+                                                payeeUpi = activeUpiId
+                                            )
+                                            statusMessage = "12-Digit UTR #$utrInput submitted to Admin Verification Queue."
+                                            onUtrSubmitted(updatedOrd, utrInput)
+                                        }.onFailure { err ->
+                                            isErrorStatus = true
+                                            statusMessage = err.localizedMessage ?: "Failed to submit UTR."
+                                        }
+                                    }
+                                },
+                                enabled = !isCurrentlyVerifying && activeOrder != null,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, Color(0xFF00E676))
+                            ) {
+                                Icon(Icons.Default.CheckCircleOutline, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Submit 12-Digit UTR #$utrInput",
+                                    color = Color(0xFF00E676),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
                     }
                 }
             }
+
+            Spacer(Modifier.height(14.dp))
+
+            // Expandable "Recent Device Payments" Mini-History
+            RecentDevicePaymentsMiniHistory(
+                payments = trackedPayments,
+                highlightOrderId = trackedOrderId
+            )
+        }
+    }
+}
+
+/**
+ * Branded "Social India Pay • Encrypted On-Device Checkout" header with pulsing shield animation.
+ */
+@Composable
+fun SocialIndiaPayShieldHeader(
+    brandTitle: String = "Social India Pay",
+    brandSubtitle: String = "Encrypted On-Device Checkout",
+    modifier: Modifier = Modifier
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "si_pay_shield_pulse")
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "shield_scale"
+    )
+    val glowAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.14f,
+        targetValue = 0.34f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "shield_glow"
+    )
+
+    Surface(
+        color = Color(0xFF00E676).copy(alpha = glowAlpha * 0.55f),
+        shape = RoundedCornerShape(50),
+        border = BorderStroke(1.dp, Color(0xFF00E676).copy(alpha = 0.45f)),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .scale(pulseScale)
+                    .clip(CircleShape)
+                    .background(Color(0xFF00E676).copy(alpha = 0.22f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Shield,
+                    contentDescription = "Social India Pay Encrypted",
+                    tint = Color(0xFF00E676),
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "$brandTitle • $brandSubtitle",
+                color = Color(0xFF00E676),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.2.sp
+            )
+        }
+    }
+}
+
+/**
+ * Live 4-step On-Device Payment Tracker status stepper:
+ * Order Created -> UPI App Opened -> Submit UTR / Auto-Verify -> Unlocked
+ */
+@Composable
+fun OnDevicePaymentStepper(
+    currentStep: Int,
+    isFailed: Boolean = false,
+    statusLabel: String = "",
+    appUsed: String = "",
+    modifier: Modifier = Modifier
+) {
+    val steps = listOf(
+        "Order Created",
+        "UPI App Opened",
+        "Submit UTR / Verify",
+        "Unlocked"
+    )
+    val activeAccent = if (isFailed) Color(0xFFFF5252) else Color(0xFF00E676)
+
+    Surface(
+        color = Color(0xFF151926),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, activeAccent.copy(alpha = 0.28f)),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.TrackChanges,
+                        contentDescription = null,
+                        tint = activeAccent,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "On-Device Payment Tracker",
+                        color = Color.White,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+                if (statusLabel.isNotBlank()) {
+                    Surface(
+                        color = activeAccent.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = if (appUsed.isNotBlank() && currentStep in 1..2) "$statusLabel • $appUsed" else statusLabel,
+                            color = activeAccent,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                steps.forEachIndexed { index, label ->
+                    val isDone = index < currentStep || (currentStep == 3 && index == 3)
+                    val isCurrent = index == currentStep && currentStep < 3
+                    val dotColor = when {
+                        isFailed && isCurrent -> Color(0xFFFF5252)
+                        isDone -> Color(0xFF00E676)
+                        isCurrent -> Color(0xFF29B6F6)
+                        else -> Color.White.copy(alpha = 0.22f)
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(dotColor.copy(alpha = if (isDone || isCurrent) 0.22f else 0.1f))
+                                .border(1.4.dp, dotColor, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isDone) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = dotColor,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            } else {
+                                Text(
+                                    text = "${index + 1}",
+                                    color = dotColor,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = label,
+                            color = if (isDone || isCurrent) Color.White else Color.White.copy(alpha = 0.45f),
+                            fontSize = 9.sp,
+                            fontWeight = if (isCurrent || isDone) FontWeight.Bold else FontWeight.Normal,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            lineHeight = 11.sp
+                        )
+                    }
+
+                    if (index < steps.lastIndex) {
+                        Box(
+                            modifier = Modifier
+                                .width(14.dp)
+                                .height(2.dp)
+                                .padding(bottom = 14.dp)
+                                .background(
+                                    if (index < currentStep) Color(0xFF00E676)
+                                    else Color.White.copy(alpha = 0.16f)
+                                )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Quick UPI app launch pills (Google Pay, PhonePe, Paytm, BHIM / Any UPI).
+ */
+@Composable
+fun QuickUpiAppPillsRow(
+    onLaunchApp: (targetPackage: String?, appLabel: String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = "Quick Pay via Installed UPI Apps",
+            color = Color.White.copy(alpha = 0.7f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            QuickUpiPill(
+                label = "Google Pay",
+                accent = Color(0xFF4285F4),
+                onClick = { onLaunchApp(UpiPaymentManager.PKG_GPAY, "Google Pay") }
+            )
+            QuickUpiPill(
+                label = "PhonePe",
+                accent = Color(0xFF9C6BFF),
+                onClick = { onLaunchApp(UpiPaymentManager.PKG_PHONEPE, "PhonePe") }
+            )
+            QuickUpiPill(
+                label = "Paytm",
+                accent = Color(0xFF00BAF2),
+                onClick = { onLaunchApp(UpiPaymentManager.PKG_PAYTM, "Paytm") }
+            )
+            QuickUpiPill(
+                label = "BHIM / Any UPI",
+                accent = Color(0xFF00E676),
+                onClick = { onLaunchApp(null, "BHIM / Any UPI") }
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickUpiPill(
+    label: String,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = accent.copy(alpha = 0.14f),
+        shape = RoundedCornerShape(50),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(accent)
+            )
+            Text(
+                text = label,
+                color = Color.White,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+/**
+ * Expandable "Recent Device Payments" mini-history backed by OnDevicePaymentTracker.
+ */
+@Composable
+fun RecentDevicePaymentsMiniHistory(
+    payments: List<LocalTrackedPayment>,
+    highlightOrderId: String = "",
+    modifier: Modifier = Modifier
+) {
+    if (payments.isEmpty()) return
+
+    var expanded by remember { mutableStateOf(false) }
+    val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
+
+    Surface(
+        color = Color(0xFF151926),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.History,
+                        contentDescription = null,
+                        tint = Color(0xFF64B5F6),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        text = "Recent Device Payments (${payments.size})",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.7f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier.padding(top = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    payments.take(6).forEach { entry ->
+                        val statusColor = when (entry.statusEnum) {
+                            LocalTrackedPaymentStatus.VERIFIED -> Color(0xFF00E676)
+                            LocalTrackedPaymentStatus.UTR_SUBMITTED -> Color(0xFFFFD54F)
+                            LocalTrackedPaymentStatus.APP_LAUNCHED,
+                            LocalTrackedPaymentStatus.RETURNED_FROM_UPI -> Color(0xFF29B6F6)
+                            LocalTrackedPaymentStatus.FAILED -> Color(0xFFFF5252)
+                            LocalTrackedPaymentStatus.INITIATED -> Color.White.copy(alpha = 0.65f)
+                        }
+                        val isCurrent = highlightOrderId.isNotBlank() && entry.orderId == highlightOrderId
+                        Surface(
+                            color = if (isCurrent) Color(0xFF1E2638) else Color(0xFF10131C),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(
+                                0.8.dp,
+                                if (isCurrent) Color(0xFF00E676).copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = entry.title.ifBlank { "Social India Pay" },
+                                        color = Color.White,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${entry.appUsed} • ${fmt.format(Date(entry.updatedAtMillis))}${if (entry.utrNumber.isNotBlank()) " • UTR ${entry.utrNumber}" else ""}",
+                                        color = Color.White.copy(alpha = 0.58f),
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = "₹${entry.amount.toInt()}",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Text(
+                                        text = entry.status,
+                                        color = statusColor,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountSwitchChip(
+    label: String,
+    upi: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) Color(0xFF00E676).copy(alpha = 0.14f) else Color(0xFF10131C),
+        border = BorderStroke(1.dp, if (selected) Color(0xFF00E676) else Color.White.copy(alpha = 0.12f)),
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = label,
+                color = if (selected) Color(0xFF00E676) else Color.White,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = upi,
+                color = Color.White.copy(alpha = 0.58f),
+                fontSize = 9.5.sp,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -978,10 +1659,10 @@ private fun InHouseAiVerificationResultCard(
 ) {
     val decision = record.decision.ifBlank { record.status }
     val (accentColor, titleText, iconVec) = when (decision) {
-        "APPROVED" -> Triple(Color(0xFF00E676), "APPROVED • Verified by Server Rules", Icons.Default.CheckCircle)
+        "APPROVED" -> Triple(Color(0xFF00E676), "APPROVED • Verified by Social India Pay", Icons.Default.CheckCircle)
         "REJECTED" -> Triple(Color(0xFFFF5252), "REJECTED • Verification Failed", Icons.Default.Cancel)
         "MANUAL_REVIEW" -> Triple(Color(0xFFFFB300), "MANUAL_REVIEW • Queued for Admin", Icons.Default.AdminPanelSettings)
-        else -> Triple(Color(0xFF29B6F6), "VERIFYING • NVIDIA Vision AI + Rule Checks...", Icons.Default.Autorenew)
+        else -> Triple(Color(0xFF29B6F6), "VERIFYING • Social India Pay AI Check...", Icons.Default.Autorenew)
     }
 
     Card(
@@ -1032,7 +1713,7 @@ private fun InHouseAiVerificationResultCard(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "AI Extracted Data",
+                                text = "Extracted Receipt Data",
                                 color = Color.White.copy(alpha = 0.7f),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
@@ -1080,8 +1761,8 @@ private fun InHouseAiVerificationResultCard(
 }
 
 private object IntentChooserHelper {
-    fun create(target: android.content.Intent, title: String): android.content.Intent {
-        return android.content.Intent.createChooser(target, title)
+    fun create(target: Intent, title: String): Intent {
+        return Intent.createChooser(target, title)
     }
 }
 

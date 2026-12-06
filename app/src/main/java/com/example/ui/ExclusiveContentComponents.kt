@@ -37,6 +37,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.model.PaymentProductType
 import com.example.model.RepositoryManager
+import com.example.payments.OnDevicePaymentTracker
+import com.example.payments.SocialIndiaPayConfig
 import com.example.repository.EntitlementRepository
 import com.example.repository.ExclusiveContentRepository
 import com.example.repository.ExclusivePurchaseRecord
@@ -45,6 +47,8 @@ import com.example.repository.VaultMediaPayload
 import com.example.repository.isExclusiveStatusPending
 import com.example.repository.isExclusiveStatusUnlocked
 import com.example.ui.components.RealUpiPaymentBottomSheet
+import com.example.ui.components.SocialIndiaPayShieldHeader
+import com.example.utils.UpiPaymentManager
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -789,6 +793,10 @@ fun ExclusiveUnlockBottomSheet(
         activeRecord?.status.equals("refunded", ignoreCase = true)
     val isCurrentContentPending = isExclusiveStatusPending(activeRecord?.status)
 
+    LaunchedEffect(Unit) {
+        OnDevicePaymentTracker.init(context)
+    }
+
     LaunchedEffect(buyerId, isCurrentContentRejected) {
         try {
             com.example.repository.MonetizationRepository.getMonetizationSettings()
@@ -822,13 +830,13 @@ fun ExclusiveUnlockBottomSheet(
     val instagramBlue = Color(0xFF0095F6)
     val formattedPrice = priceInr.toInt()
 
-    // In-House UPI + NVIDIA Vision AI Payment Verification Flow
+    // Social India Pay In-House UPI + AI Payment Verification Flow
     if (showUpiGateway && !isAlreadyUnlocked) {
         RealUpiPaymentBottomSheet(
             productType = PaymentProductType.INDIVIDUAL_POST_UNLOCK,
             amountRupees = priceInr,
             title = "Unlock $typeLabel",
-            subtitle = "@$creatorUsername • In-House AI Verification",
+            subtitle = "@$creatorUsername • Social India Pay",
             creatorId = creatorId,
             contentId = contentId,
             onDismiss = { showUpiGateway = false },
@@ -847,7 +855,17 @@ fun ExclusiveUnlockBottomSheet(
                         creatorUsername = creatorUsername,
                         creatorAvatar = creatorAvatarUrl,
                         priceInr = priceInr,
-                        transactionRef = order.providerTxnId.ifBlank { order.orderId }
+                        transactionRef = order.providerTxnId.ifBlank { order.orderId },
+                        paymentMethod = SocialIndiaPayConfig.PROVIDER_SOCIAL_INDIA_PAY
+                    )
+                    OnDevicePaymentTracker.recordVerified(
+                        context = context,
+                        orderId = order.orderId,
+                        utrNumber = order.utrNumber,
+                        appUsed = SocialIndiaPayConfig.GATEWAY_DISPLAY_NAME,
+                        title = "Unlock $typeLabel",
+                        amount = priceInr,
+                        payeeUpi = UpiPaymentManager.getAdminUpiId()
                     )
                     isProcessingPayment = false
                     when (res) {
@@ -902,6 +920,13 @@ fun ExclusiveUnlockBottomSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                SocialIndiaPayShieldHeader()
+            }
+
             // Instagram-style Preview Card: Blurred Thumbnail + Creator + Price + 3D Coin Badge
             Row(
                 modifier = Modifier
@@ -1065,11 +1090,11 @@ fun ExclusiveUnlockBottomSheet(
                 }
             }
 
-            // Payment Method Selector Pills (In-House UPI AI Verify, SocialIndia 3D Coins, & Cash Wallet)
+            // Payment Method Selector Pills (Social India Pay, SocialIndia 3D Coins, & Cash Wallet)
             val balance = walletBalance
             val cBalance = coinsBalance ?: 0L
             Text(
-                text = "Select Payment Method (In-House UPI or SocialIndia 3D Coins)",
+                text = "Select Payment Method (Social India Pay • 3D Coins • Wallet)",
                 color = Color.White.copy(alpha = 0.72f),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
@@ -1078,7 +1103,7 @@ fun ExclusiveUnlockBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // 1. In-House UPI AI Verify
+                // 1. Social India Pay (UPI)
                 val upiSelected = selectedMethod == "UPI"
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -1106,7 +1131,7 @@ fun ExclusiveUnlockBottomSheet(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "UPI AI Verify",
+                            text = "SI Pay UPI",
                             color = if (upiSelected) Color.White else Color.White.copy(alpha = 0.75f),
                             fontSize = 11.sp,
                             fontWeight = if (upiSelected) FontWeight.Bold else FontWeight.Medium,
@@ -1226,6 +1251,15 @@ fun ExclusiveUnlockBottomSheet(
                         "COINS" -> {
                             isProcessingPayment = true
                             scope.launch {
+                                val localOrderId = "ORD_COINS_${contentId.take(8)}_${System.currentTimeMillis()}"
+                                OnDevicePaymentTracker.recordInitiated(
+                                    context = context,
+                                    orderId = localOrderId,
+                                    title = "Unlock $typeLabel",
+                                    amount = priceInr,
+                                    payeeUpi = "SI_3D_COINS",
+                                    appUsed = "SI 3D Coins"
+                                )
                                 when (
                                     val res = ExclusiveContentRepository.unlockWithSocialIndiaCoins(
                                         buyerId = buyerId,
@@ -1241,6 +1275,15 @@ fun ExclusiveUnlockBottomSheet(
                                     )
                                 ) {
                                     is ExclusiveUnlockResult.Success -> {
+                                        OnDevicePaymentTracker.recordVerified(
+                                            context = context,
+                                            orderId = localOrderId,
+                                            utrNumber = res.purchaseId,
+                                            appUsed = "SI 3D Coins",
+                                            title = "Unlock $typeLabel",
+                                            amount = priceInr,
+                                            payeeUpi = "SI_3D_COINS"
+                                        )
                                         isProcessingPayment = false
                                         walletBalance = ExclusiveContentRepository.getUserWalletBalance(buyerId)
                                         coinsBalance = ExclusiveContentRepository.getUserCoinsBalance(buyerId)
@@ -1249,10 +1292,12 @@ fun ExclusiveUnlockBottomSheet(
                                         onUnlocked(res.unlockedMedia)
                                     }
                                     is ExclusiveUnlockResult.Failure -> {
+                                        OnDevicePaymentTracker.recordFailed(context = context, orderId = localOrderId, appUsed = "SI 3D Coins")
                                         isProcessingPayment = false
                                         errorMessage = res.message
                                     }
                                     is ExclusiveUnlockResult.InsufficientWallet -> {
+                                        OnDevicePaymentTracker.recordFailed(context = context, orderId = localOrderId, appUsed = "SI 3D Coins")
                                         isProcessingPayment = false
                                         errorMessage = "Insufficient coins/wallet balance."
                                     }
@@ -1265,11 +1310,20 @@ fun ExclusiveUnlockBottomSheet(
                         }
                         "WALLET" -> {
                             if (!canUnlockCombined && currentWalletInr < priceInr) {
-                                errorMessage = "Wallet balance ₹${currentWalletInr.toInt()} + $cBalance Coins is below ₹$formattedPrice. Top up Wallet or use In-House UPI."
+                                errorMessage = "Wallet balance ₹${currentWalletInr.toInt()} + $cBalance Coins is below ₹$formattedPrice. Top up Wallet or use Social India Pay."
                                 return@Button
                             }
                             isProcessingPayment = true
                             scope.launch {
+                                val localOrderId = "ORD_WALLET_${contentId.take(8)}_${System.currentTimeMillis()}"
+                                OnDevicePaymentTracker.recordInitiated(
+                                    context = context,
+                                    orderId = localOrderId,
+                                    title = "Unlock $typeLabel",
+                                    amount = priceInr,
+                                    payeeUpi = "SI_WALLET",
+                                    appUsed = "Social India Wallet"
+                                )
                                 when (
                                     val res = ExclusiveContentRepository.unlockWithWallet(
                                         buyerId = buyerId,
@@ -1285,6 +1339,15 @@ fun ExclusiveUnlockBottomSheet(
                                     )
                                 ) {
                                     is ExclusiveUnlockResult.Success -> {
+                                        OnDevicePaymentTracker.recordVerified(
+                                            context = context,
+                                            orderId = localOrderId,
+                                            utrNumber = res.purchaseId,
+                                            appUsed = "Social India Wallet",
+                                            title = "Unlock $typeLabel",
+                                            amount = priceInr,
+                                            payeeUpi = "SI_WALLET"
+                                        )
                                         isProcessingPayment = false
                                         walletBalance = ExclusiveContentRepository.getUserWalletBalance(buyerId)
                                         coinsBalance = ExclusiveContentRepository.getUserCoinsBalance(buyerId)
@@ -1293,11 +1356,13 @@ fun ExclusiveUnlockBottomSheet(
                                         onUnlocked(res.unlockedMedia)
                                     }
                                     is ExclusiveUnlockResult.InsufficientWallet -> {
+                                        OnDevicePaymentTracker.recordFailed(context = context, orderId = localOrderId, appUsed = "Social India Wallet")
                                         isProcessingPayment = false
                                         walletBalance = res.currentBalance
-                                        errorMessage = "Wallet balance ₹${res.currentBalance.toInt()} is low. Top up Wallet or use In-House UPI."
+                                        errorMessage = "Wallet balance ₹${res.currentBalance.toInt()} is low. Top up Wallet or use Social India Pay."
                                     }
                                     is ExclusiveUnlockResult.Failure -> {
+                                        OnDevicePaymentTracker.recordFailed(context = context, orderId = localOrderId, appUsed = "Social India Wallet")
                                         isProcessingPayment = false
                                         errorMessage = res.message
                                     }
@@ -1372,7 +1437,7 @@ fun ExclusiveUnlockBottomSheet(
             }
 
             Text(
-                text = "Instant HD 1080p/4K Unlock • Live Pending/Approved History • Server Verified",
+                text = "Social India Pay • Instant HD 1080p/4K Unlock • On-Device & Server Verified",
                 color = Color.White.copy(alpha = 0.55f),
                 fontSize = 11.sp,
                 textAlign = TextAlign.Center,

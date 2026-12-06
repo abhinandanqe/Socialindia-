@@ -910,7 +910,7 @@ service cloud.firestore {
                                     OutlinedTextField(
                                         value = adminGatewayProviderInput,
                                         onValueChange = { adminGatewayProviderInput = it },
-                                        label = { Text("Gateway Provider (NPCI_DIRECT_UPI / RAZORPAY_UPI / PHONEPE_PG)") },
+                                        label = { Text("Gateway Provider (SOCIAL_INDIA_PAY / NPCI_DIRECT_UPI)") },
                                         modifier = Modifier.fillMaxWidth(),
                                         singleLine = true,
                                         colors = OutlinedTextFieldDefaults.colors(

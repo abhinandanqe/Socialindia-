@@ -424,19 +424,26 @@ fun HomeFeedScreen(
                 }
             }
 
-            LaunchedEffect(playingVideoId, displayedVideos) {
-                if (playingVideoId != null && displayedVideos.isNotEmpty()) {
-                    val currentIdx = displayedVideos.indexOfFirst { it.id == playingVideoId }
-                    if (currentIdx >= 0) {
-                        val nextUrls = displayedVideos
-                            .drop(currentIdx + 1)
-                            .filter { !it.isMediaAnImage && it.videoUrl.isNotBlank() && (!it.isExclusiveContent && !it.isPaidPost) }
-                            .take(2)
-                            .map { it.videoUrl }
-                        if (nextUrls.isNotEmpty()) {
-                            com.example.utils.VideoCacheManager.prefetchNextVideos(context, nextUrls, maxCount = 2)
-                        }
+            val firstVisibleFeedIdx by remember {
+                derivedStateOf {
+                    (listState.firstVisibleItemIndex - 3).coerceAtLeast(0)
+                }
+            }
+
+            LaunchedEffect(playingVideoId, firstVisibleFeedIdx, displayedVideos) {
+                if (displayedVideos.isNotEmpty()) {
+                    val currentIdx = if (playingVideoId != null) {
+                        displayedVideos.indexOfFirst { it.id == playingVideoId }.takeIf { it >= 0 } ?: firstVisibleFeedIdx
+                    } else {
+                        firstVisibleFeedIdx
                     }
+                    com.example.utils.MediaPreloadManager.preloadFeedWindow(
+                        context = context,
+                        videos = displayedVideos,
+                        currentIndex = currentIdx - 1,
+                        videoCount = 3,
+                        imageCount = 4
+                    )
                 }
             }
 
@@ -445,12 +452,14 @@ fun HomeFeedScreen(
                 val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
                     if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE || event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
                         com.example.utils.VideoCacheManager.cancelPrefetches()
+                        com.example.utils.MediaPreloadManager.cancelPrefetches()
                     }
                 }
                 homeLifecycleOwner.lifecycle.addObserver(observer)
                 onDispose {
                     homeLifecycleOwner.lifecycle.removeObserver(observer)
                     com.example.utils.VideoCacheManager.cancelPrefetches()
+                    com.example.utils.MediaPreloadManager.cancelPrefetches()
                 }
             }
         
@@ -2094,7 +2103,7 @@ fun HomeVideoPostItem(
                                     val videoSource = if (retryAttempt > 0) {
                                         com.example.utils.VideoCacheManager.buildUncachedMediaSource(context, playUrl)
                                     } else {
-                                        com.example.utils.VideoCacheManager.buildCachedMediaSource(context, playUrl)
+                                        com.example.utils.MediaPreloadManager.buildCachedMediaSource(context, playUrl)
                                     }
                                     setMediaSource(videoSource)
                                 } else {
@@ -3118,39 +3127,38 @@ fun HomeVideoPostItem(
         var isRealTimeReposted by remember(video.id, video.isReposted) { mutableStateOf(video.isReposted) }
         var realTimeRepostsCount by remember(video.id, video.repostsCount) { mutableIntStateOf(video.repostsCount) }
         val homeReducedMotion = com.example.ui.motion.rememberReducedMotionEnabled()
+        val actionIconColor = androidx.compose.material3.MaterialTheme.colorScheme.onBackground
+        var showPostGiftSheet by remember(video.id) { mutableStateOf(false) }
+        var postGiftBurst by remember(video.id) { mutableStateOf<ContentGiftBurstEvent?>(null) }
 
-        // Post Action Bar: Heart, Comment, Repost, Paper-plane Share with 16.dp gap & inline 14.sp bold counts, Bookmark on far right
+        // 1:1 Instagram Post Action Bar: Heart, Comment, Repost, Paper-plane Share on left; Bookmark on far right
         androidx.compose.foundation.layout.Row(
             modifier = androidx.compose.ui.Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // 1. Heart + Inline Count
-                FlagshipLikeButton(
+                // 1. Instagram Heart (crisp hollow outline when unliked, spring-pop red heart when liked)
+                InstagramFeedLikeButton(
                     isLiked = isRealTimeLiked,
+                    likesCount = realTimeLikesCount,
+                    showCount = !video.hideLikes && realTimeLikesCount > 0,
+                    iconSize = 24.dp,
+                    unlikedTint = actionIconColor,
+                    reducedMotion = homeReducedMotion,
                     onClick = {
                         isRealTimeLiked = !isRealTimeLiked
-                        if (isRealTimeLiked) realTimeLikesCount++ else realTimeLikesCount--
+                        if (isRealTimeLiked) realTimeLikesCount++ else realTimeLikesCount = (realTimeLikesCount - 1).coerceAtLeast(0)
                         onLike()
                     },
-                    likesCount = realTimeLikesCount,
-                    showCount = !video.hideLikes,
-                    iconSize = 24.dp,
-                    unlikedColor = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
-                    countStyle = androidx.compose.ui.text.TextStyle(
-                        fontSize = 14.sp,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                        color = androidx.compose.material3.MaterialTheme.colorScheme.onBackground
-                    ),
                     onCountClick = onLikesClick
                 )
 
-                // 2. Speech-bubble Comment + Inline Count with Press Scale (0.92 -> 1)
+                // 2. Speech-bubble Comment + Inline Count with GPU graphicsLayer spring pop
                 val commentScale = remember { androidx.compose.animation.core.Animatable(1f) }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -3165,7 +3173,7 @@ fun HomeVideoPostItem(
                                 if (!homeReducedMotion) {
                                     coroutineScope.launch {
                                         commentScale.snapTo(com.example.ui.motion.SocialMotion.PressScale)
-                                        commentScale.animateTo(1.16f, com.example.ui.motion.SocialMotion.floatSpec(com.example.ui.motion.SocialMotion.DurationQuick))
+                                        commentScale.animateTo(1.15f, com.example.ui.motion.SocialMotion.floatSpec(com.example.ui.motion.SocialMotion.DurationQuick))
                                         commentScale.animateTo(1f, com.example.ui.motion.SocialMotion.springPop())
                                     }
                                 }
@@ -3176,7 +3184,7 @@ fun HomeVideoPostItem(
                     Icon(
                         imageVector = Icons.Outlined.ModeComment,
                         contentDescription = "Comment",
-                        tint = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
+                        tint = actionIconColor,
                         modifier = Modifier
                             .size(23.dp)
                             .graphicsLayer {
@@ -3184,23 +3192,23 @@ fun HomeVideoPostItem(
                                 scaleY = commentScale.value
                             }
                     )
-                    if (video.commentsCount >= 0) {
+                    if (video.commentsCount > 0) {
                         Spacer(modifier = Modifier.width(5.dp))
                         AnimatedCounterText(
                             count = video.commentsCount,
                             formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
-                            color = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
+                            color = actionIconColor,
                             fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
 
-                // 3. 1:1 Instagram Repost (360-deg rotation + 1 -> 1.3 -> 1 bounce + vibrant green #00E676 + slide-fade count)
+                // 3. 1:1 Instagram Repost (360-deg rotation + bounce + vibrant green #00E676 + slide-fade count)
                 InstagramRepostButton(
                     isReposted = isRealTimeReposted,
                     repostCount = realTimeRepostsCount,
-                    inactiveTint = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
+                    inactiveTint = actionIconColor,
                     activeTint = Color(0xFF00E676),
                     iconSize = 24.dp,
                     formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
@@ -3253,7 +3261,6 @@ fun HomeVideoPostItem(
                                 )
                             }
                         } else {
-                            // Open thought sheet or undo
                             onRepostClick()
                         }
                     }
@@ -3262,7 +3269,7 @@ fun HomeVideoPostItem(
                 // 4. 1:1 Instagram Paper-Plane Share + Inline Count
                 InstagramShareButton(
                     shareCount = video.sharesCount,
-                    tint = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
+                    tint = actionIconColor,
                     iconSize = 22.dp,
                     formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
                     onClick = {
@@ -3274,39 +3281,11 @@ fun HomeVideoPostItem(
 
             androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.weight(1f))
 
-            // Gift & Tip dialog state (kept clean; action row matches 1:1 Instagram layout)
-            var showPostGiftSheet by remember(video.id) { mutableStateOf(false) }
-            var postGiftBurst by remember(video.id) { mutableStateOf<ContentGiftBurstEvent?>(null) }
-
-            if (showPostGiftSheet) {
-                CreatorGiftBottomSheet(
-                    creatorId = video.userId,
-                    creatorUsername = video.user.username.ifBlank { "Creator" },
-                    contentId = video.id,
-                    contentType = "POST",
-                    onDismiss = { showPostGiftSheet = false },
-                    onGiftSent = { ev -> postGiftBurst = ev }
-                )
-            }
-
-            postGiftBurst?.let { ev ->
-                androidx.compose.ui.window.Dialog(
-                    onDismissRequest = { postGiftBurst = null },
-                    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-                ) {
-                    AnimatedGiftBurstOverlay(
-                        event = ev,
-                        onFinished = { postGiftBurst = null },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
-
-            // 5. Bookmark on the far right with Spring Bounce (supports saving to collections)
+            // 5. Bookmark on the far right with GPU Spring Bounce
             InstagramBookmarkButton(
                 isBookmarked = isRealTimeSaved,
-                inactiveTint = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
-                activeTint = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
+                inactiveTint = actionIconColor,
+                activeTint = actionIconColor,
                 iconSize = 24.dp,
                 onClick = {
                     com.example.utils.SoundManager.playClickSound()
@@ -3315,6 +3294,30 @@ fun HomeVideoPostItem(
                     showSaveCollectionBanner = isRealTimeSaved
                 }
             )
+        }
+
+        if (showPostGiftSheet) {
+            CreatorGiftBottomSheet(
+                creatorId = video.userId,
+                creatorUsername = video.user.username.ifBlank { "Creator" },
+                contentId = video.id,
+                contentType = "POST",
+                onDismiss = { showPostGiftSheet = false },
+                onGiftSent = { ev -> postGiftBurst = ev }
+            )
+        }
+
+        postGiftBurst?.let { ev ->
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { postGiftBurst = null },
+                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                AnimatedGiftBurstOverlay(
+                    event = ev,
+                    onFinished = { postGiftBurst = null },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
         
         if (realTimeLikesCount > 0) {
@@ -3904,5 +3907,112 @@ fun HomeMoreOptionsBottomSheet(
                 }
             }
         )
+    }
+}
+
+/**
+ * Lightweight, GPU-accelerated Instagram-style Like button for LazyColumn feed cards.
+ * Uses only graphicsLayer transforms (zero idle Canvas work) and crisp hollow/filled states.
+ */
+@Composable
+private fun InstagramFeedLikeButton(
+    isLiked: Boolean,
+    likesCount: Int,
+    showCount: Boolean,
+    iconSize: androidx.compose.ui.unit.Dp = 24.dp,
+    unlikedTint: Color,
+    reducedMotion: Boolean,
+    onClick: () -> Unit,
+    onCountClick: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val scaleAnim = remember { Animatable(1f) }
+    var previousLiked by remember { mutableStateOf(isLiked) }
+
+    LaunchedEffect(isLiked) {
+        if (isLiked != previousLiked) {
+            previousLiked = isLiked
+            if (!reducedMotion) {
+                if (isLiked) {
+                    scaleAnim.snapTo(0.75f)
+                    scaleAnim.animateTo(
+                        targetValue = 1.28f,
+                        animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)
+                    )
+                    scaleAnim.animateTo(
+                        targetValue = 1.0f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        )
+                    )
+                } else {
+                    scaleAnim.snapTo(0.84f)
+                    scaleAnim.animateTo(
+                        targetValue = 1.0f,
+                        animationSpec = spring(
+                            dampingRatio = 0.7f,
+                            stiffness = Spring.StiffnessMedium
+                        )
+                    )
+                }
+            } else {
+                scaleAnim.snapTo(1f)
+            }
+        }
+    }
+
+    val heartTint by androidx.compose.animation.animateColorAsState(
+        targetValue = if (isLiked) Color(0xFFFF3040) else unlikedTint,
+        animationSpec = tween(durationMillis = if (reducedMotion) 1 else 160),
+        label = "feed_heart_tint"
+    )
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            contentDescription = if (isLiked) "Unlike" else "Like",
+            tint = heartTint,
+            modifier = Modifier
+                .size(iconSize)
+                .graphicsLayer {
+                    scaleX = scaleAnim.value
+                    scaleY = scaleAnim.value
+                }
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null
+                ) {
+                    triggerCrispMicroHaptic(context)
+                    com.example.utils.SoundManager.playClickSound()
+                    if (!reducedMotion && !isLiked) {
+                        scope.launch {
+                            scaleAnim.snapTo(0.78f)
+                            scaleAnim.animateTo(1.26f, tween(100))
+                            scaleAnim.animateTo(1f, spring(dampingRatio = 0.48f, stiffness = Spring.StiffnessMedium))
+                        }
+                    }
+                    onClick()
+                }
+        )
+        if (showCount) {
+            Spacer(modifier = Modifier.width(6.dp))
+            Box(
+                modifier = Modifier.clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = onCountClick
+                )
+            ) {
+                AnimatedCounterText(
+                    count = likesCount,
+                    formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
+                    color = unlikedTint,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
     }
 }

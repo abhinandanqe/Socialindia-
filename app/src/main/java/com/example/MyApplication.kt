@@ -83,6 +83,7 @@ class MyApplication : Application(), ImageLoaderFactory {
             val appCtx = applicationContext
             try {
                 com.example.utils.VideoCacheManager.init(appCtx)
+                com.example.utils.MediaPreloadManager.warmUp(appCtx)
             } catch (e: Exception) {
                 android.util.Log.e("MyApplication", "VideoCacheManager async init error", e)
             }
@@ -165,7 +166,7 @@ class MyApplication : Application(), ImageLoaderFactory {
             }
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(if (isLowRam) 0.20 else 0.30) // Adaptive heap guard for 3GB/4GB RAM phones
+                    .maxSizePercent(if (isLowRam) 0.18 else 0.28) // Adaptive heap guard for 2GB/3GB/4GB RAM phones
                     .strongReferencesEnabled(true)
                     .build()
             }
@@ -175,7 +176,8 @@ class MyApplication : Application(), ImageLoaderFactory {
                     .maxSizeBytes(350L * 1024 * 1024) // Fast 350MB disk cache
                     .build()
             }
-            .crossfade(if (isLowRam) 50 else 80)
+            .bitmapFactoryMaxParallelism(if (isLowRam) 2 else 4)
+            .crossfade(if (isLowRam) 0 else 80)
             .allowRgb565(true) // Safely uses RGB_565 only for opaque images (halves RAM & speeds GPU upload)
             .allowHardware(true) // Full GPU hardware acceleration for bitmaps
             .respectCacheHeaders(false) // Aggressively cache social media avatars & post media
@@ -190,6 +192,7 @@ class MyApplication : Application(), ImageLoaderFactory {
             try {
                 coil.Coil.imageLoader(this).memoryCache?.clear()
                 com.example.utils.ExoPlayerUtils.evictIdlePooledPlayers()
+                com.example.utils.MediaPreloadManager.cancelPrefetches()
             } catch (_: Exception) {}
         }
     }
@@ -199,6 +202,7 @@ class MyApplication : Application(), ImageLoaderFactory {
         try {
             coil.Coil.imageLoader(this).memoryCache?.clear()
             com.example.utils.ExoPlayerUtils.evictIdlePooledPlayers()
+            com.example.utils.MediaPreloadManager.cancelPrefetches()
         } catch (_: Exception) {}
     }
 }

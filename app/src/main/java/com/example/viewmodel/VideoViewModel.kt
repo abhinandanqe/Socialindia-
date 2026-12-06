@@ -265,6 +265,25 @@ class VideoViewModel : ViewModel() {
         }
     }
 
+    /**
+     * Pre-buffers the next 3 Reels heads and upcoming feed images/thumbnails around [currentIndex]
+     * using [com.example.utils.MediaPreloadManager].
+     */
+    fun prewarmUpcomingMedia(context: android.content.Context, currentIndex: Int) {
+        val currentList = videos.value
+        if (currentList.isEmpty()) return
+        com.example.utils.MediaPreloadManager.preloadFeedWindow(
+            context = context,
+            videos = currentList,
+            currentIndex = currentIndex,
+            videoCount = 3,
+            imageCount = 4
+        )
+        if (currentIndex >= currentList.size - 3) {
+            loadMore()
+        }
+    }
+
     private fun fetchVideos() {
         clearPageListeners()
         loadedPageCount = 1
@@ -677,7 +696,10 @@ class VideoViewModel : ViewModel() {
                                     videoHeight = post.videoHeight,
                                     aspectRatio = post.aspectRatio,
                                     hideLikes = post.hideLikes,
-                                    closeFriendsOnly = post.closeFriendsOnly
+                                    closeFriendsOnly = post.closeFriendsOnly,
+                                    filterId = post.filterId.ifBlank { "normal" },
+                                    filterIntensity = post.filterIntensity.coerceIn(0f, 1f),
+                                    isFilterBaked = post.isFilterBaked
                                 )
                             }
 

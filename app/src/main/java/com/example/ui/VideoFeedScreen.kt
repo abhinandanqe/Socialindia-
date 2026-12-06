@@ -146,6 +146,15 @@ fun VideoFeedScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val downloadProgress by com.example.utils.VideoDownloadWatermarkManager.downloadState.collectAsStateWithLifecycle()
+    LaunchedEffect(downloadProgress.status) {
+        if (downloadProgress.status == com.example.utils.VideoDownloadStatus.COMPLETED ||
+            downloadProgress.status == com.example.utils.VideoDownloadStatus.FAILED
+        ) {
+            kotlinx.coroutines.delay(2400)
+            com.example.utils.VideoDownloadWatermarkManager.resetState()
+        }
+    }
 
     LaunchedEffect(videos, GlobalState.targetVideoId.value) {
         val targetId = GlobalState.targetVideoId.value
@@ -194,7 +203,8 @@ fun VideoFeedScreen(
                 .take(2)
                 .map { it.videoUrl }
             if (nextUrls.isNotEmpty()) {
-                com.example.utils.VideoCacheManager.prefetchNextVideos(context, nextUrls, maxCount = 2)
+                com.example.utils.VideoCacheManager.prefetchNextVideos(context, nextUrls, maxCount = 3)
+                com.example.utils.MediaPreloadManager.preloadNextReels(context, nextUrls, maxCount = 3)
             }
         }
     }
@@ -318,7 +328,8 @@ fun VideoFeedScreen(
                     .take(2)
                     .map { it.videoUrl }
                 if (nextUrls.isNotEmpty()) {
-                    com.example.utils.VideoCacheManager.prefetchNextVideos(context, nextUrls, maxCount = 2)
+                    com.example.utils.VideoCacheManager.prefetchNextVideos(context, nextUrls, maxCount = 3)
+                    com.example.utils.MediaPreloadManager.preloadNextReels(context, nextUrls, maxCount = 3)
                 }
                 
                 if (pagerState.currentPage >= videos.size - 3) {
@@ -819,6 +830,13 @@ fun VideoFeedScreen(
                 }
             }
         }
+        // Animated Video Download & Social India Watermark Overlay
+        com.example.utils.SocialIndiaDownloadProgressOverlay(
+            progressState = downloadProgress,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 92.dp)
+        )
     }
 
     // Story Player Overlay (Image 6)
@@ -3926,21 +3944,17 @@ fun MoreOptionsBottomSheet(
                 if (isOwner) {
                     item { QuickActionItem(Icons.Default.Analytics, "Insights") { showInsightsDialog = true } }
                     item { QuickActionItem(Icons.Default.TrendingUp, "Boost") { Toast.makeText(context, "Opening Boost options...", Toast.LENGTH_SHORT).show(); onDismiss() } }
-                    item { QuickActionItem(Icons.Default.Download, "Save") { 
-        Toast.makeText(context, "Downloading video...", Toast.LENGTH_SHORT).show()
-        try {
-            val request = android.app.DownloadManager.Request(android.net.Uri.parse(video.videoUrl))
-            request.setTitle("SocialIndia Video")
-            request.setDescription("Downloading video...")
-            request.setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            request.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_MOVIES, "SocialIndia_${System.currentTimeMillis()}.mp4")
-            val downloadManager = context.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
-            downloadManager.enqueue(request)
-        } catch(e: Exception) {
-            Toast.makeText(context, "Download failed", Toast.LENGTH_SHORT).show()
-        }
-        onDismiss()
- } }
+                    item { QuickActionItem(Icons.Default.Download, "Save") {
+                        val resolvedUrl = com.example.utils.MediaResolver.resolveVideoUrl(video.videoUrl).ifBlank { video.videoUrl }
+                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                            com.example.utils.VideoDownloadWatermarkManager.saveVideoToGalleryWithWatermark(
+                                context = context,
+                                videoUrl = resolvedUrl,
+                                creatorUsername = video.user.username.ifBlank { "SocialIndia" }
+                            )
+                        }
+                        onDismiss()
+                    } }
                     item { QuickActionItem(Icons.Default.Settings, "Settings") { Toast.makeText(context, "Video settings...", Toast.LENGTH_SHORT).show(); onDismiss() } }
                 } else {
                     item { QuickActionItem(Icons.Default.Reply, "Share") { onShareClick(); onDismiss() } }
@@ -3951,21 +3965,17 @@ fun MoreOptionsBottomSheet(
         Toast.makeText(context, "Link copied to clipboard", Toast.LENGTH_SHORT).show()
         onDismiss()
  } }
-                    item { QuickActionItem(Icons.Default.Download, "Save") { 
-        Toast.makeText(context, "Downloading video...", Toast.LENGTH_SHORT).show()
-        try {
-            val request = android.app.DownloadManager.Request(android.net.Uri.parse(video.videoUrl))
-            request.setTitle("SocialIndia Video")
-            request.setDescription("Downloading video...")
-            request.setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            request.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_MOVIES, "SocialIndia_${System.currentTimeMillis()}.mp4")
-            val downloadManager = context.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
-            downloadManager.enqueue(request)
-        } catch(e: Exception) {
-            Toast.makeText(context, "Download failed", Toast.LENGTH_SHORT).show()
-        }
-        onDismiss()
- } }
+                    item { QuickActionItem(Icons.Default.Download, "Save") {
+                        val resolvedUrl = com.example.utils.MediaResolver.resolveVideoUrl(video.videoUrl).ifBlank { video.videoUrl }
+                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                            com.example.utils.VideoDownloadWatermarkManager.saveVideoToGalleryWithWatermark(
+                                context = context,
+                                videoUrl = resolvedUrl,
+                                creatorUsername = video.user.username.ifBlank { "SocialIndia" }
+                            )
+                        }
+                        onDismiss()
+                    } }
                     item { QuickActionItem(Icons.Default.Repeat, "Remix") { Toast.makeText(context, "Opening Remix editor...", Toast.LENGTH_SHORT).show(); onDismiss() } }
                 }
             }

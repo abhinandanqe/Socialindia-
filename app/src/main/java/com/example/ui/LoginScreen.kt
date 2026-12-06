@@ -1940,7 +1940,7 @@ fun Step4Username(
 
         Button(
             onClick = { handleNext() },
-            enabled = !isChecking && (isAvailable || username.trim().length >= 3),
+            enabled = !isChecking && isAvailable,
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Color.White),
             modifier = Modifier

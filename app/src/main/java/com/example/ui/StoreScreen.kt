@@ -47,14 +47,24 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.model.FirebasePost
 import com.example.model.RepositoryManager
 import com.example.model.StoreOrder
 import com.example.model.StoreProduct
+import com.example.payments.LocalTrackedPaymentStatus
+import com.example.payments.OnDevicePaymentTracker
+import com.example.payments.SocialIndiaPayConfig
 import com.example.repository.StoreRepository
+import com.example.ui.components.OnDevicePaymentStepper
 import com.example.ui.components.PaymentSuccessAnimationDialog
+import com.example.ui.components.QuickUpiAppPillsRow
+import com.example.ui.components.RecentDevicePaymentsMiniHistory
+import com.example.ui.components.SocialIndiaPayShieldHeader
 import com.example.utils.QrCodeGenerator
 import com.example.utils.SoundManager
 import com.example.utils.UpiPaymentManager
@@ -937,6 +947,7 @@ fun StoreCheckoutBottomSheet(
     onPaymentSuccess: (StoreOrder) -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val currentUserId = remember { RepositoryManager.getCurrentUserId() }
 
@@ -945,6 +956,8 @@ fun StoreCheckoutBottomSheet(
     var utrInput by remember { mutableStateOf("") }
     var isVerifying by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var pendingReturnFromUpi by remember { mutableStateOf(false) }
+    var lastAppUsed by remember { mutableStateOf("UPI App") }
 
     val activeUpiId = remember(selectedAccountIndex) {
         if (selectedAccountIndex == 0) UpiPaymentManager.getPrimaryUpiId() else UpiPaymentManager.getSecondaryUpiId()
@@ -954,10 +967,49 @@ fun StoreCheckoutBottomSheet(
         "ORD_STORE_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6).uppercase()}"
     }
 
+    val trackedPayments by OnDevicePaymentTracker.trackedPaymentsFlow.collectAsStateWithLifecycle()
+    val currentTracked = remember(trackedPayments, orderId) {
+        trackedPayments.firstOrNull { it.orderId == orderId }
+    }
+
+    LaunchedEffect(orderId) {
+        OnDevicePaymentTracker.init(context)
+        OnDevicePaymentTracker.recordInitiated(
+            context = context,
+            orderId = orderId,
+            title = "Store: ${product.title}",
+            amount = product.price,
+            payeeUpi = activeUpiId,
+            appUsed = SocialIndiaPayConfig.GATEWAY_DISPLAY_NAME
+        )
+    }
+
+    DisposableEffect(lifecycleOwner, orderId) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && pendingReturnFromUpi) {
+                pendingReturnFromUpi = false
+                OnDevicePaymentTracker.recordReturnedFromUpi(
+                    context = context,
+                    orderId = orderId,
+                    appUsed = lastAppUsed
+                )
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     // Real UPI Intent Launcher
     val upiLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        pendingReturnFromUpi = false
+        OnDevicePaymentTracker.recordReturnedFromUpi(
+            context = context,
+            orderId = orderId,
+            appUsed = lastAppUsed
+        )
+
         val data = result.data
         val response = data?.getStringExtra("response")
             ?: data?.dataString
@@ -965,7 +1017,12 @@ fun StoreCheckoutBottomSheet(
             ?: ""
 
         if (response.isBlank()) {
-            errorMessage = "Payment was cancelled or returned empty from your UPI app. Entitlement NOT granted."
+            OnDevicePaymentTracker.recordFailed(
+                context = context,
+                orderId = orderId,
+                appUsed = lastAppUsed
+            )
+            errorMessage = "Payment was cancelled or returned empty from $lastAppUsed. Entitlement NOT granted."
             return@rememberLauncherForActivityResult
         }
 
@@ -991,22 +1048,77 @@ fun StoreCheckoutBottomSheet(
                     productPrice = product.price,
                     buyerId = currentUserId,
                     txnId = txnId,
-                    paymentMode = "DIRECT_UPI_APP",
+                    paymentMode = SocialIndiaPayConfig.PROVIDER_SOCIAL_INDIA_PAY,
                     status = "VERIFIED_PAID",
                     createdAt = System.currentTimeMillis()
                 )
                 StoreRepository.recordStoreOrder(order)
+                OnDevicePaymentTracker.recordVerified(
+                    context = context,
+                    orderId = orderId,
+                    utrNumber = txnId,
+                    appUsed = lastAppUsed,
+                    title = "Store: ${product.title}",
+                    amount = product.price,
+                    payeeUpi = activeUpiId
+                )
                 isVerifying = false
                 onPaymentSuccess(order)
             }
         } else {
+            OnDevicePaymentTracker.recordFailed(
+                context = context,
+                orderId = orderId,
+                appUsed = lastAppUsed
+            )
             errorMessage = "Payment verification failed. UPI app status: ${if (status.isNotBlank()) status else "FAILED"}. If money was debited, enter UTR below."
+        }
+    }
+
+    fun launchStoreUpi(targetPkg: String? = null, appLabel: String = "UPI App") {
+        errorMessage = null
+        val resolvedLabel = if (targetPkg != null) OnDevicePaymentTracker.resolveUpiAppLabel(targetPkg) else appLabel
+        lastAppUsed = resolvedLabel
+        val note = "Store Order $orderId"
+        val cleanUpiUri = UpiPaymentManager.buildUpiUri(
+            upiId = activeUpiId,
+            payeeName = "Social India Store",
+            amount = String.format(Locale.US, "%.2f", product.price),
+            note = note,
+            txnRefId = orderId
+        )
+        val upiIntent = UpiPaymentManager.buildUpiIntent(cleanUpiUri, targetPkg)
+        try {
+            val launchTarget = if (targetPkg != null && upiIntent.resolveActivity(context.packageManager) != null) {
+                upiIntent
+            } else {
+                Intent.createChooser(
+                    UpiPaymentManager.buildUpiIntent(cleanUpiUri, null),
+                    "Social India Pay • ₹${product.price.toInt()}"
+                )
+            }
+            pendingReturnFromUpi = true
+            OnDevicePaymentTracker.recordAppLaunched(
+                context = context,
+                orderId = orderId,
+                appUsed = resolvedLabel,
+                title = "Store: ${product.title}",
+                amount = product.price,
+                payeeUpi = activeUpiId
+            )
+            upiLauncher.launch(launchTarget)
+        } catch (_: Exception) {
+            pendingReturnFromUpi = false
+            selectedTab = 1
+            errorMessage = "No UPI app found on this device. Please use the QR Code & UTR tab."
         }
     }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        dragHandle = { BottomSheetDefaults.DragHandle() }
+        containerColor = Color(0xFF10131C),
+        contentColor = Color.White,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.35f)) }
     ) {
         Column(
             modifier = Modifier
@@ -1015,23 +1127,12 @@ fun StoreCheckoutBottomSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 32.dp)
         ) {
-            // Header
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Security, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(24.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                    Text(
-                        text = "Social India Authoritative Payment",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.SansSerif
-                    )
-                    Text(
-                        text = "Real NPCI 100% Secure Anti-Fraud Gateway",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            // Branded Social India Pay Header with Pulsing Shield
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                SocialIndiaPayShieldHeader()
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -1039,7 +1140,8 @@ fun StoreCheckoutBottomSheet(
             // Product Summary Card
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                color = Color(0xFF181D2B),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -1060,13 +1162,14 @@ fun StoreCheckoutBottomSheet(
                             text = product.title,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
+                            color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "Order: #$orderId",
                             fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = Color.White.copy(alpha = 0.6f)
                         )
                     }
                     Text(
@@ -1080,10 +1183,27 @@ fun StoreCheckoutBottomSheet(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            // Live On-Device Payment Tracker Stepper
+            OnDevicePaymentStepper(
+                currentStep = currentTracked?.stepperIndex ?: 0,
+                isFailed = currentTracked?.statusEnum == LocalTrackedPaymentStatus.FAILED,
+                statusLabel = currentTracked?.status ?: LocalTrackedPaymentStatus.INITIATED.name,
+                appUsed = currentTracked?.appUsed ?: SocialIndiaPayConfig.GATEWAY_DISPLAY_NAME
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Quick UPI App Launch Pills
+            QuickUpiAppPillsRow(
+                onLaunchApp = { pkg, label -> launchStoreUpi(pkg, label) }
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
             // Dual Account Switcher (Primary / Secondary)
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                color = Color(0xFF181D2B),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(modifier = Modifier.padding(6.dp)) {
@@ -1103,8 +1223,8 @@ fun StoreCheckoutBottomSheet(
                             modifier = Modifier.padding(vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text("Account 1 (Primary)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (selectedAccountIndex == 0) Color(0xFF00E676) else MaterialTheme.colorScheme.onSurface)
-                            Text(UpiPaymentManager.getPrimaryUpiId(), fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Account 1 (Primary)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (selectedAccountIndex == 0) Color(0xFF00E676) else Color.White)
+                            Text(UpiPaymentManager.getPrimaryUpiId(), fontSize = 9.sp, color = Color.White.copy(alpha = 0.6f))
                         }
                     }
 
@@ -1124,8 +1244,8 @@ fun StoreCheckoutBottomSheet(
                             modifier = Modifier.padding(vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text("Account 2 (Secondary)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (selectedAccountIndex == 1) Color(0xFF00E676) else MaterialTheme.colorScheme.onSurface)
-                            Text(UpiPaymentManager.getSecondaryUpiId(), fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Account 2 (Secondary)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (selectedAccountIndex == 1) Color(0xFF00E676) else Color.White)
+                            Text(UpiPaymentManager.getSecondaryUpiId(), fontSize = 9.sp, color = Color.White.copy(alpha = 0.6f))
                         }
                     }
                 }
@@ -1136,7 +1256,8 @@ fun StoreCheckoutBottomSheet(
             // Payment Mode Tabs
             TabRow(
                 selectedTabIndex = selectedTab,
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                containerColor = Color(0xFF181D2B),
+                contentColor = Color.White,
                 modifier = Modifier.clip(RoundedCornerShape(12.dp))
             ) {
                 Tab(
@@ -1146,7 +1267,7 @@ fun StoreCheckoutBottomSheet(
                         selectedTab = 0
                         errorMessage = null
                     },
-                    text = { Text("📱 UPI Apps (GPay/PhonePe)", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                    text = { Text("⚡ UPI Apps", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                 )
                 Tab(
                     selected = selectedTab == 1,
@@ -1165,7 +1286,8 @@ fun StoreCheckoutBottomSheet(
             errorMessage?.let { err ->
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.errorContainer,
+                    color = Color(0xFFFF5252).copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, Color(0xFFFF5252).copy(alpha = 0.45f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 12.dp)
@@ -1174,11 +1296,11 @@ fun StoreCheckoutBottomSheet(
                         modifier = Modifier.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFF5252), modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = err,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -1190,35 +1312,16 @@ fun StoreCheckoutBottomSheet(
                 // Tab 0: Direct UPI Intent
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = "Pay instantly using your installed UPI apps with zero manual entry.",
+                        text = "Pay instantly via Social India Pay using any installed UPI app.",
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color.White.copy(alpha = 0.7f),
                         textAlign = TextAlign.Center
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
 
                     Button(
-                        onClick = {
-                            errorMessage = null
-                            val note = "Store Order $orderId"
-                            val cleanUpiUri = UpiPaymentManager.buildUpiUri(
-                                upiId = activeUpiId,
-                                payeeName = "Social India Store",
-                                amount = String.format(Locale.US, "%.2f", product.price),
-                                note = note,
-                                txnRefId = orderId
-                            )
-                            val upiIntent = Intent(Intent.ACTION_VIEW).apply {
-                                data = cleanUpiUri
-                            }
-                            try {
-                                val chooser = Intent.createChooser(upiIntent, "Select UPI App to Pay ₹${product.price.toInt()}")
-                                upiLauncher.launch(chooser)
-                            } catch (e: Exception) {
-                                errorMessage = "No UPI app found on this device. Please switch to the QR Code & UTR tab."
-                            }
-                        },
+                        onClick = { launchStoreUpi(null, "UPI App") },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -1231,7 +1334,7 @@ fun StoreCheckoutBottomSheet(
                             Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = Color.Black)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Pay ₹${product.price.toInt()} with UPI App",
+                                text = "Pay ₹${product.price.toInt()} via Social India Pay",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.Black,
@@ -1320,11 +1423,11 @@ fun StoreCheckoutBottomSheet(
                                 .weight(1f)
                                 .height(42.dp),
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+                            border = BorderStroke(1.dp, Color(0xFF64B5F6).copy(alpha = 0.6f))
                         ) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy UPI ID", modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy UPI ID", modifier = Modifier.size(15.dp), tint = Color(0xFF64B5F6))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Copy UPI ID", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text("Copy UPI ID", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF64B5F6))
                         }
                     }
 
@@ -1343,13 +1446,19 @@ fun StoreCheckoutBottomSheet(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         supportingText = {
-                            Text("${utrInput.length}/12 Digits", fontSize = 11.sp, color = if (utrInput.length == 12) Color(0xFF00E676) else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${utrInput.length}/12 Digits", fontSize = 11.sp, color = if (utrInput.length == 12) Color(0xFF00E676) else Color.White.copy(alpha = 0.6f))
                         },
                         trailingIcon = {
                             if (utrInput.length == 12) {
                                 Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF00E676))
                             }
                         },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Color(0xFF00E676),
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        ),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1381,6 +1490,7 @@ fun StoreCheckoutBottomSheet(
                                     productId = product.id,
                                     contentId = orderId,
                                     amountRupees = product.price,
+                                    providerId = SocialIndiaPayConfig.PROVIDER_SOCIAL_INDIA_PAY,
                                     targetTitle = "Store: ${product.title}"
                                 )
                                 paymentOrderRes.getOrNull()?.let { payOrd ->
@@ -1392,6 +1502,16 @@ fun StoreCheckoutBottomSheet(
                                     )
                                 }
 
+                                OnDevicePaymentTracker.recordUtrSubmitted(
+                                    context = context,
+                                    orderId = orderId,
+                                    utrNumber = utrInput,
+                                    appUsed = lastAppUsed,
+                                    title = "Store: ${product.title}",
+                                    amount = product.price,
+                                    payeeUpi = activeUpiId
+                                )
+
                                 val order = StoreOrder(
                                     orderId = orderId,
                                     productId = product.id,
@@ -1400,7 +1520,7 @@ fun StoreCheckoutBottomSheet(
                                     buyerId = currentUserId,
                                     txnId = utrInput,
                                     utrNumber = utrInput,
-                                    paymentMode = "UPI_QR_UTR",
+                                    paymentMode = SocialIndiaPayConfig.PROVIDER_SOCIAL_INDIA_PAY,
                                     status = "PENDING_VERIFICATION",
                                     createdAt = System.currentTimeMillis()
                                 )
@@ -1408,7 +1528,7 @@ fun StoreCheckoutBottomSheet(
                                 isVerifying = false
 
                                 if (saveResult.isSuccess) {
-                                    Toast.makeText(context, "12-Digit UTR submitted to Admin Queue for verification!", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, "12-Digit UTR submitted to Social India Pay Queue!", Toast.LENGTH_LONG).show()
                                     onPaymentSuccess(order)
                                 } else {
                                     errorMessage = "Failed to record order: ${saveResult.exceptionOrNull()?.message}"
@@ -1438,6 +1558,14 @@ fun StoreCheckoutBottomSheet(
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Expandable "Recent Device Payments" Mini-History
+            RecentDevicePaymentsMiniHistory(
+                payments = trackedPayments,
+                highlightOrderId = orderId
+            )
         }
     }
 }

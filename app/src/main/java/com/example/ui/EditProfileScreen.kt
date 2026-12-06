@@ -31,7 +31,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.example.repository.AuthRepository
 import com.example.viewmodel.ProfileViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
@@ -46,6 +49,12 @@ fun EditProfileScreen(
     
     var name by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
+    var originalUsername by remember { mutableStateOf("") }
+    var hasLoadedProfile by remember { mutableStateOf(false) }
+    var isCheckingUsername by remember { mutableStateOf(false) }
+    var isUsernameAvailable by remember { mutableStateOf(true) }
+    var isUsernameError by remember { mutableStateOf(false) }
+    var usernameStatusText by remember { mutableStateOf<String?>(null) }
     var bio by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Digital Creator") }
     var avatarUrl by remember { mutableStateOf<String?>(null) }
@@ -68,18 +77,95 @@ fun EditProfileScreen(
         try {
             val uid = com.example.model.RepositoryManager.getCurrentUserId()
             if (uid.isNotEmpty()) {
-                com.example.model.RepositoryManager.firestore.collection("users").document(uid).get().addOnSuccessListener { doc ->
-                    name = doc.getString("fullName") ?: doc.getString("name") ?: ""
-                    username = doc.getString("username") ?: ""
-                    bio = doc.getString("bio") ?: ""
-                    category = doc.getString("category")?.ifBlank { "Digital Creator" } ?: "Digital Creator"
-                    avatarUrl = doc.getString("avatarUrl") ?: doc.getString("profilePicUrl") ?: doc.getString("avatar_url")
-                    musicTitle = doc.getString("profileMusicTitle") ?: ""
-                    musicArtist = doc.getString("profileMusicArtist") ?: ""
-                    musicUrl = doc.getString("profileMusicUrl") ?: ""
-                }
+                val doc = com.example.model.RepositoryManager.firestore.collection("users").document(uid).get().await()
+                name = doc.getString("fullName") ?: doc.getString("name") ?: ""
+                val loadedUsername = doc.getString("username") ?: ""
+                username = loadedUsername
+                originalUsername = loadedUsername
+                bio = doc.getString("bio") ?: ""
+                category = doc.getString("category")?.ifBlank { "Digital Creator" } ?: "Digital Creator"
+                avatarUrl = doc.getString("avatarUrl") ?: doc.getString("profilePicUrl") ?: doc.getString("avatar_url")
+                musicTitle = doc.getString("profileMusicTitle") ?: ""
+                musicArtist = doc.getString("profileMusicArtist") ?: ""
+                musicUrl = doc.getString("profileMusicUrl") ?: ""
             }
-        } catch (e: Exception) {}
+        } catch (_: Exception) {
+        } finally {
+            hasLoadedProfile = true
+        }
+    }
+
+    LaunchedEffect(username, hasLoadedProfile) {
+        if (!hasLoadedProfile) return@LaunchedEffect
+        val trimmed = username.trim()
+        val origTrimmed = originalUsername.trim()
+
+        if (trimmed.isEmpty()) {
+            isCheckingUsername = false
+            isUsernameAvailable = false
+            isUsernameError = true
+            usernameStatusText = "Username is required"
+            return@LaunchedEffect
+        }
+        if (trimmed.length < 3) {
+            isCheckingUsername = false
+            isUsernameAvailable = false
+            isUsernameError = true
+            usernameStatusText = "Username must be at least 3 characters"
+            return@LaunchedEffect
+        }
+        if (trimmed.length > 30) {
+            isCheckingUsername = false
+            isUsernameAvailable = false
+            isUsernameError = true
+            usernameStatusText = "Username must be 30 characters or less"
+            return@LaunchedEffect
+        }
+        if (!AuthRepository.isValidUsernameFormat(trimmed)) {
+            isCheckingUsername = false
+            isUsernameAvailable = false
+            isUsernameError = true
+            usernameStatusText = "Only letters, numbers, dots, and underscores allowed"
+            return@LaunchedEffect
+        }
+        if (trimmed == origTrimmed && origTrimmed.isNotEmpty()) {
+            isCheckingUsername = false
+            isUsernameAvailable = true
+            isUsernameError = false
+            usernameStatusText = "✓ Available"
+            return@LaunchedEffect
+        }
+
+        isCheckingUsername = true
+        isUsernameAvailable = false
+        isUsernameError = false
+        usernameStatusText = "Checking availability..."
+
+        delay(450)
+        val uid = com.example.model.RepositoryManager.getCurrentUserId()
+        try {
+            val available = com.example.model.RepositoryManager.authRepository.isUsernameAvailable(
+                username = trimmed,
+                excludeUserId = uid.ifEmpty { null }
+            )
+            isCheckingUsername = false
+            if (available) {
+                isUsernameAvailable = true
+                isUsernameError = false
+                usernameStatusText = "✓ Available"
+            } else {
+                isUsernameAvailable = false
+                isUsernameError = true
+                usernameStatusText = "✕ Already taken by another user"
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            isCheckingUsername = false
+            isUsernameAvailable = false
+            isUsernameError = true
+            usernameStatusText = "Could not verify username. Please try again."
+        }
     }
 
     var photoUri by remember { mutableStateOf<Uri?>(null) }
@@ -103,42 +189,73 @@ fun EditProfileScreen(
                     }
                 },
                 actions = {
+                    val canSave = !isSaving && hasLoadedProfile && !isCheckingUsername && isUsernameAvailable && !isUsernameError
                     IconButton(
+                        enabled = canSave,
                         onClick = {
-                            if (!isSaving) {
-                                isSaving = true
-                                coroutineScope.launch {
-                                    try {
-                                        val uid = com.example.model.RepositoryManager.getCurrentUserId()
-                                        if (uid.isNotEmpty()) {
-                                            try {
-                                                val updates = hashMapOf<String, Any>(
-                                                    "profileMusicTitle" to musicTitle,
-                                                    "profileMusicArtist" to musicArtist,
-                                                    "profileMusicUrl" to musicUrl,
-                                                    "category" to category
-                                                )
-                                                val selectedAvatarUrl = avatarUrl
-                                                if (photoUri == null && !selectedAvatarUrl.isNullOrBlank()) {
-                                                    updates["avatarUrl"] = selectedAvatarUrl
-                                                    updates["profilePicUrl"] = selectedAvatarUrl
-                                                    updates["avatar_url"] = selectedAvatarUrl
-                                                }
-                                                com.example.model.RepositoryManager.firestore.collection("users").document(uid)
-                                                    .update(updates).await()
-                                            } catch (_: Exception) {}
+                            if (isSaving || !hasLoadedProfile) return@IconButton
+                            val trimmedUsername = username.trim()
+                            if (isCheckingUsername) {
+                                Toast.makeText(context, "Checking username availability...", Toast.LENGTH_SHORT).show()
+                                return@IconButton
+                            }
+                            if (!AuthRepository.isValidUsernameFormat(trimmedUsername)) {
+                                Toast.makeText(context, usernameStatusText ?: "Invalid username format", Toast.LENGTH_SHORT).show()
+                                return@IconButton
+                            }
+                            if (!isUsernameAvailable || isUsernameError) {
+                                Toast.makeText(context, usernameStatusText ?: "✕ Already taken by another user", Toast.LENGTH_SHORT).show()
+                                return@IconButton
+                            }
+                            isSaving = true
+                            coroutineScope.launch {
+                                try {
+                                    val uid = com.example.model.RepositoryManager.getCurrentUserId()
+                                    if (uid.isNotEmpty()) {
+                                        val extraUpdates = hashMapOf<String, Any>(
+                                            "profileMusicTitle" to musicTitle,
+                                            "profileMusicArtist" to musicArtist,
+                                            "profileMusicUrl" to musicUrl,
+                                            "category" to category
+                                        )
+                                        val selectedAvatarUrl = avatarUrl
+                                        if (photoUri == null && !selectedAvatarUrl.isNullOrBlank()) {
+                                            extraUpdates["avatarUrl"] = selectedAvatarUrl
+                                            extraUpdates["profilePicUrl"] = selectedAvatarUrl
+                                            extraUpdates["avatar_url"] = selectedAvatarUrl
                                         }
-                                        profileViewModel.updateProfile(context, username, name, bio, photoUri, null, onComplete = {
-                                            isSaving = false
-                                            Toast.makeText(context, "Profile saved successfully! ✨", Toast.LENGTH_SHORT).show()
-                                            onBack()
-                                        })
-                                    } catch (e: Exception) {
-                                        android.util.Log.e("EditProfileScreen", "Failed to save profile", e)
-                                        Toast.makeText(context, "Changes saved locally", Toast.LENGTH_SHORT).show()
-                                        isSaving = false
-                                        onBack()
+                                        com.example.model.RepositoryManager.authRepository.updateUsernameTransaction(
+                                            userId = uid,
+                                            newUsername = trimmedUsername,
+                                            oldUsername = originalUsername,
+                                            extraUserUpdates = extraUpdates
+                                        )
+                                        originalUsername = trimmedUsername
                                     }
+                                    profileViewModel.updateProfile(context, trimmedUsername, name, bio, photoUri, null, onComplete = {
+                                        isSaving = false
+                                        Toast.makeText(context, "Profile saved successfully! ✨", Toast.LENGTH_SHORT).show()
+                                        onBack()
+                                    })
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    android.util.Log.e("EditProfileScreen", "Failed to save profile", e)
+                                    isSaving = false
+                                    if (e is IllegalStateException || e is IllegalArgumentException) {
+                                        isUsernameAvailable = false
+                                        isUsernameError = true
+                                        usernameStatusText = if (e is IllegalStateException) {
+                                            "✕ Already taken by another user"
+                                        } else {
+                                            e.message ?: "Invalid username"
+                                        }
+                                    }
+                                    Toast.makeText(
+                                        context,
+                                        e.message ?: "Failed to save profile",
+                                        Toast.LENGTH_LONG
+                                    ).show()
                                 }
                             }
                         }
@@ -146,7 +263,7 @@ fun EditProfileScreen(
                         Icon(
                             Icons.Default.Check,
                             contentDescription = "Save",
-                            tint = Color(0xFF1DA1F2),
+                            tint = if (canSave) Color(0xFF1DA1F2) else Color.Gray.copy(alpha = 0.45f),
                             modifier = Modifier.size(28.dp)
                         )
                     }
@@ -265,16 +382,49 @@ fun EditProfileScreen(
                         onValueChange = { username = it },
                         label = { Text("Username") },
                         leadingIcon = { Icon(Icons.Default.AlternateEmail, contentDescription = null, tint = Color(0xFFFF4081)) },
+                        trailingIcon = {
+                            when {
+                                isCheckingUsername -> CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color(0xFF1DA1F2)
+                                )
+                                isUsernameError -> Icon(
+                                    Icons.Default.Error,
+                                    contentDescription = "Username unavailable",
+                                    tint = Color(0xFFE53935)
+                                )
+                                usernameStatusText != null && isUsernameAvailable -> Icon(
+                                    Icons.Default.CheckCircle,
+                                    contentDescription = "Username available",
+                                    tint = Color(0xFF4CAF50)
+                                )
+                            }
+                        },
+                        isError = isUsernameError,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = MaterialTheme.colorScheme.onSurface,
                             unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                            focusedBorderColor = Color(0xFFFF4081),
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                            focusedBorderColor = if (isUsernameError) Color(0xFFE53935) else Color(0xFFFF4081),
+                            unfocusedBorderColor = if (isUsernameError) Color(0xFFE53935) else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
                             cursorColor = Color(0xFFFF4081)
                         ),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
+                    usernameStatusText?.let { status ->
+                        Text(
+                            text = status,
+                            color = when {
+                                isUsernameError -> Color(0xFFE53935)
+                                isUsernameAvailable && !isCheckingUsername -> Color(0xFF4CAF50)
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                        )
+                    }
                     
                     Spacer(modifier = Modifier.height(16.dp))
 

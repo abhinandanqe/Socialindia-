@@ -505,52 +505,203 @@ object FilterThumbnailCache {
     }
 
     /**
-     * Neutral human head-and-shoulders studio silhouette fallback used ONLY when
-     * app/src/main/assets/filter_preview_portrait.jpg is not yet provided by the user.
+     * Warm golden-hour editorial portrait illustration fallback used ONLY when
+     * app/src/main/assets/filter_preview_portrait.jpg is not yet provided.
+     * Rich sunset sky, contrasting foliage, skin tones, and light/shadow contrast
+     * ensure every one of the 30 color filters shows a distinct, vivid preview on every tile.
      */
     fun createNeutralPortraitPlaceholder(sizePx: Int = 150): Bitmap {
-        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val safeSize = sizePx.coerceAtLeast(16)
+        val bmp = Bitmap.createBitmap(safeSize, safeSize, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        val s = sizePx.toFloat()
+        val s = safeSize.toFloat()
 
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        // 1. Golden-hour sunset sky gradient (deep twilight violet -> coral -> warm amber -> peach horizon)
+        val skyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
-                0f, 0f, s, s,
+                0f, 0f, s * 0.25f, s,
                 intArrayOf(
-                    android.graphics.Color.rgb(52, 62, 82),
-                    android.graphics.Color.rgb(92, 106, 130),
-                    android.graphics.Color.rgb(42, 48, 64)
+                    android.graphics.Color.rgb(45, 29, 78),
+                    android.graphics.Color.rgb(186, 78, 86),
+                    android.graphics.Color.rgb(244, 162, 97),
+                    android.graphics.Color.rgb(255, 224, 163)
+                ),
+                floatArrayOf(0f, 0.36f, 0.72f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, s, s, skyPaint)
+
+        // 2. Glowing golden-hour sun halo in upper-right sky
+        val sunHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                s * 0.78f, s * 0.24f, s * 0.56f,
+                intArrayOf(
+                    android.graphics.Color.argb(235, 255, 240, 185),
+                    android.graphics.Color.argb(140, 255, 178, 92),
+                    android.graphics.Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.38f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, s, s, sunHaloPaint)
+
+        // 3. Soft contrasting teal-emerald foliage/hills along the horizon so cool/cyan filters pop
+        val hillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, s * 0.62f, s, s,
+                intArrayOf(
+                    android.graphics.Color.rgb(30, 82, 78),
+                    android.graphics.Color.rgb(44, 122, 108)
                 ),
                 null,
                 Shader.TileMode.CLAMP
             )
         }
-        canvas.drawRect(0f, 0f, s, s, bgPaint)
+        val hillPath = Path().apply {
+            moveTo(0f, s * 0.76f)
+            quadTo(s * 0.24f, s * 0.63f, s * 0.52f, s * 0.75f)
+            quadTo(s * 0.78f, s * 0.85f, s, s * 0.69f)
+            lineTo(s, s)
+            lineTo(0f, s)
+            close()
+        }
+        canvas.drawPath(hillPath, hillPaint)
 
-        // Subtle warm studio key-light behind portrait so warmth/contrast/B&W filters visibly differ
-        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                s * 0.5f, s * 0.42f, s * 0.52f,
-                intArrayOf(android.graphics.Color.argb(95, 255, 224, 194), android.graphics.Color.TRANSPARENT),
+        // 4. Back hair silhouette (rich dark espresso with warm rim)
+        val hairDarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                s * 0.28f, s * 0.16f, s * 0.74f, s * 0.58f,
+                intArrayOf(
+                    android.graphics.Color.rgb(38, 22, 18),
+                    android.graphics.Color.rgb(92, 48, 28)
+                ),
                 null,
                 Shader.TileMode.CLAMP
             )
         }
-        canvas.drawRect(0f, 0f, s, s, glowPaint)
+        canvas.drawCircle(s * 0.49f, s * 0.36f, s * 0.225f, hairDarkPaint)
 
-        val fgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.rgb(218, 222, 232)
+        // Sunlit amber hair rim highlight on the sun-facing side
+        val hairRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(145, 245, 168, 86)
         }
-        // Head
-        canvas.drawCircle(s * 0.5f, s * 0.37f, s * 0.19f, fgPaint)
-        // Neck & shoulders bust silhouette
-        val path = Path().apply {
-            moveTo(s * 0.16f, s)
-            cubicTo(s * 0.18f, s * 0.66f, s * 0.34f, s * 0.59f, s * 0.5f, s * 0.59f)
-            cubicTo(s * 0.66f, s * 0.59f, s * 0.82f, s * 0.66f, s * 0.84f, s)
+        canvas.drawCircle(s * 0.54f, s * 0.33f, s * 0.18f, hairRimPaint)
+
+        // 5. Shoulders & tailored terracotta-crimson jacket with golden key-light vs deep shadow
+        val jacketPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                s * 0.16f, s * 0.66f, s * 0.84f, s * 0.82f,
+                intArrayOf(
+                    android.graphics.Color.rgb(108, 34, 34),
+                    android.graphics.Color.rgb(198, 76, 54),
+                    android.graphics.Color.rgb(245, 148, 88)
+                ),
+                floatArrayOf(0f, 0.58f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        val shouldersPath = Path().apply {
+            moveTo(s * 0.14f, s)
+            cubicTo(s * 0.17f, s * 0.68f, s * 0.34f, s * 0.60f, s * 0.50f, s * 0.60f)
+            cubicTo(s * 0.66f, s * 0.60f, s * 0.83f, s * 0.68f, s * 0.86f, s)
             close()
         }
-        canvas.drawPath(path, fgPaint)
+        canvas.drawPath(shouldersPath, jacketPaint)
+
+        // Cream silk inner neckline V-collar for bright highlight reference
+        val collarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(252, 238, 222)
+        }
+        val collarPath = Path().apply {
+            moveTo(s * 0.41f, s * 0.61f)
+            lineTo(s * 0.50f, s * 0.79f)
+            lineTo(s * 0.59f, s * 0.61f)
+            close()
+        }
+        canvas.drawPath(collarPath, collarPaint)
+
+        // 6. Neck with warm skin shadow
+        val neckPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                s * 0.42f, s * 0.50f, s * 0.58f, s * 0.66f,
+                intArrayOf(
+                    android.graphics.Color.rgb(196, 122, 84),
+                    android.graphics.Color.rgb(238, 174, 132)
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(s * 0.435f, s * 0.50f, s * 0.565f, s * 0.66f, neckPaint)
+
+        // 7. Face with warm golden-hour skin gradient (shadow left -> sunlit honey-peach right)
+        val facePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                s * 0.33f, s * 0.25f, s * 0.68f, s * 0.54f,
+                intArrayOf(
+                    android.graphics.Color.rgb(194, 120, 82),
+                    android.graphics.Color.rgb(239, 177, 134),
+                    android.graphics.Color.rgb(255, 214, 176)
+                ),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawOval(s * 0.335f, s * 0.215f, s * 0.665f, s * 0.575f, facePaint)
+
+        // Subtle rosy-peach cheek warmth
+        val cheekPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(68, 224, 92, 92)
+        }
+        canvas.drawCircle(s * 0.415f, s * 0.435f, s * 0.048f, cheekPaint)
+        canvas.drawCircle(s * 0.585f, s * 0.435f, s * 0.048f, cheekPaint)
+
+        // 8. Styled swept hair bangs & side waves
+        val frontHairPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(42, 24, 18)
+        }
+        val bangPath = Path().apply {
+            moveTo(s * 0.32f, s * 0.36f)
+            cubicTo(s * 0.33f, s * 0.17f, s * 0.67f, s * 0.17f, s * 0.68f, s * 0.35f)
+            cubicTo(s * 0.61f, s * 0.27f, s * 0.48f, s * 0.25f, s * 0.32f, s * 0.36f)
+            close()
+        }
+        canvas.drawPath(bangPath, frontHairPaint)
+
+        // 9. Minimal editorial facial features (eyes + catchlights + warm lips)
+        val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(44, 28, 24)
+        }
+        canvas.drawCircle(s * 0.435f, s * 0.385f, s * 0.020f, eyePaint)
+        canvas.drawCircle(s * 0.565f, s * 0.385f, s * 0.020f, eyePaint)
+
+        val catchlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+        }
+        canvas.drawCircle(s * 0.441f, s * 0.379f, s * 0.007f, catchlightPaint)
+        canvas.drawCircle(s * 0.571f, s * 0.379f, s * 0.007f, catchlightPaint)
+
+        val lipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(196, 84, 82)
+            style = Paint.Style.STROKE
+            strokeWidth = (s * 0.022f).coerceAtLeast(2f)
+            strokeCap = Paint.Cap.ROUND
+        }
+        val lipPath = Path().apply {
+            moveTo(s * 0.455f, s * 0.488f)
+            quadTo(s * 0.50f, s * 0.515f, s * 0.545f, s * 0.488f)
+        }
+        canvas.drawPath(lipPath, lipPaint)
+
+        // 10. Subtle golden bokeh flare near top-right for highlight contrast
+        val bokehPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(72, 255, 246, 206)
+        }
+        canvas.drawCircle(s * 0.82f, s * 0.17f, s * 0.065f, bokehPaint)
+        canvas.drawCircle(s * 0.18f, s * 0.23f, s * 0.038f, bokehPaint)
+
         return bmp
     }
 }

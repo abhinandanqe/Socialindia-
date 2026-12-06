@@ -25,54 +25,64 @@ fun SplashScreen(onSplashFinished: () -> Unit) {
     val context = LocalContext.current
     var startAnimation by remember { mutableStateOf(false) }
 
-    // Spring scale entrance for the application icon
+    // Snappy spring scale entrance tuned for crisp 800ms cold-start
     val logoScale by animateFloatAsState(
-        targetValue = if (startAnimation) 1f else 0.4f,
+        targetValue = if (startAnimation) 1f else 0.58f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow
+            dampingRatio = 0.62f,
+            stiffness = Spring.StiffnessMediumLow
         ),
         label = "logo_scale"
     )
 
-    // Smooth alpha fade-in
+    // Smooth fast alpha fade-in
     val logoAlpha by animateFloatAsState(
         targetValue = if (startAnimation) 1f else 0f,
-        animationSpec = tween(durationMillis = 700),
+        animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
         label = "logo_alpha"
     )
 
-    // Text elements staggered entrance
+    // Text elements staggered entrance completing well inside 800ms
     val textAlpha by animateFloatAsState(
         targetValue = if (startAnimation) 1f else 0f,
-        animationSpec = tween(durationMillis = 900, delayMillis = 250),
+        animationSpec = tween(durationMillis = 360, delayMillis = 110, easing = FastOutSlowInEasing),
         label = "text_alpha"
     )
 
     val taglineOffsetY by animateFloatAsState(
-        targetValue = if (startAnimation) 0f else 18f,
+        targetValue = if (startAnimation) 0f else 14f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessLow
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessMediumLow
         ),
         label = "tagline_offset"
     )
 
     LaunchedEffect(Unit) {
+        val appContext = context.applicationContext
         try {
             SoundManager.playSplashSound(context)
         } catch (_: Exception) {}
         startAnimation = true
-        // Pre-warm Firestore posts query in background while splash animates so Home Feed opens instantly
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+
+        // Pre-warm Media3 SimpleCache, Coil ImageLoader, Firestore top posts,
+        // and pre-cache top 3 photos + top 2 Reels BEFORE Home Feed appears
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
             try {
-                com.example.model.RepositoryManager.firestore.collection("posts")
-                    .orderBy("timestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
-                    .limit(10)
-                    .get()
+                com.example.utils.MediaPreloadManager.warmUp(appContext)
+                if (com.example.model.RepositoryManager.isInitialized()) {
+                    com.example.model.RepositoryManager.postRepository.prewarmInitialFeed(appContext, limit = 10L)
+                } else {
+                    com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                        .collection("posts")
+                        .orderBy("timestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                        .limit(10)
+                        .get()
+                }
             } catch (_: Exception) {}
         }
-        delay(1100)
+
+        delay(800)
         onSplashFinished()
     }
 

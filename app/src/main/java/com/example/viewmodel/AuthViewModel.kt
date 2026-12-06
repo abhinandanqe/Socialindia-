@@ -58,6 +58,12 @@ fun mapFirebaseErrorMessage(e: Throwable): String {
         message.contains("user-disabled", ignoreCase = true) -> {
             "This account has been disabled. Please contact support."
         }
+        e is IllegalStateException && message.isNotBlank() -> {
+            message
+        }
+        e is IllegalArgumentException && message.isNotBlank() -> {
+            message
+        }
         else -> {
             "Something went wrong. Please check your details and try again."
         }
@@ -129,10 +135,14 @@ class AuthViewModel(
         }
     }
 
-    fun checkUsernameAvailability(username: String, onResult: (Boolean, String?) -> Unit) {
+    fun checkUsernameAvailability(
+        username: String,
+        excludeUserId: String? = null,
+        onResult: (Boolean, String?) -> Unit
+    ) {
         viewModelScope.launch {
             try {
-                val trimmed = username.trim().lowercase()
+                val trimmed = username.trim()
                 if (trimmed.length < 3) {
                     onResult(false, "Username must be at least 3 characters.")
                     return@launch
@@ -141,12 +151,11 @@ class AuthViewModel(
                     onResult(false, "Username must be 30 characters or less.")
                     return@launch
                 }
-                val regex = Regex("^[a-zA-Z0-9._]+$")
-                if (!regex.matches(trimmed)) {
+                if (!AuthRepository.isValidUsernameFormat(trimmed)) {
                     onResult(false, "Only letters, numbers, dots, and underscores allowed.")
                     return@launch
                 }
-                val isAvailable = authRepository.isUsernameAvailable(trimmed)
+                val isAvailable = authRepository.isUsernameAvailable(trimmed, excludeUserId = excludeUserId)
                 if (isAvailable) {
                     onResult(true, null)
                 } else {
@@ -188,6 +197,15 @@ class AuthViewModel(
         viewModelScope.launch {
             _authState.value = AuthState.Loading
             try {
+                val trimmedUsername = draft.username.trim()
+                val normalizedUsername = AuthRepository.normalizeUsername(trimmedUsername)
+                if (!AuthRepository.isValidUsernameFormat(trimmedUsername)) {
+                    throw IllegalArgumentException("Username must be 3-30 characters and contain only letters, numbers, dots, and underscores.")
+                }
+                if (!authRepository.isUsernameAvailable(trimmedUsername)) {
+                    throw IllegalStateException("Username @$normalizedUsername is already taken. Please choose another.")
+                }
+
                 // Step 1: Upload photo if provided
                 var photoUrl = ""
                 if (draft.photoUri != null) {
@@ -201,11 +219,11 @@ class AuthViewModel(
                     }
                 }
 
-                // Step 2: Create Auth account & user profile
+                // Step 2: Create Auth account & atomically claim username + user profile
                 val userId = authRepository.signUpWithFullProfile(
                     email = draft.email.trim(),
                     pass = draft.password,
-                    username = draft.username.trim(),
+                    username = trimmedUsername,
                     fullName = draft.fullName.trim(),
                     photoUrl = photoUrl,
                     bio = draft.bio.trim(),
@@ -363,6 +381,7 @@ class AuthViewModel(
                 val credential = com.google.firebase.auth.GoogleAuthProvider.getCredential(idToken, null)
                 val result = auth.signInWithCredential(credential).await()
                 val userId = result.user?.uid
+                var resolvedUsername = result.user?.displayName ?: "Google User"
                 if (userId != null) {
                     try {
                         val docRef = RepositoryManager.firestore.collection("users").document(userId)
@@ -370,17 +389,31 @@ class AuthViewModel(
                         val normalizedEmail = (result.user?.email ?: "").trim().lowercase()
                         val isMasterAdmin = normalizedEmail == "abhinandankumar7867@gmail.com" || normalizedEmail == "abhinandankumar7867@gamil.com" || normalizedEmail == "abhi1234@gmail.com"
                         if (!doc.exists()) {
-                            docRef.set(mapOf(
-                                "id" to userId,
-                                "username" to (result.user?.displayName ?: "Google User"),
-                                "email" to (result.user?.email ?: ""),
-                                "avatarUrl" to (result.user?.photoUrl?.toString() ?: ""),
-                                "isAdmin" to isMasterAdmin,
-                                "isVerified" to isMasterAdmin,
-                                "createdAt" to System.currentTimeMillis()
-                            )).await()
-                        } else if (isMasterAdmin) {
-                            docRef.update(mapOf("isAdmin" to true, "isVerified" to true)).await()
+                            val usernameSeed = result.user?.displayName?.takeIf { it.isNotBlank() }
+                                ?: normalizedEmail.substringBefore("@").ifBlank { "user" }
+                            val photo = result.user?.photoUrl?.toString() ?: ""
+                            resolvedUsername = authRepository.claimUniqueUsernameAndSaveUser(
+                                uid = userId,
+                                preferredSeed = usernameSeed
+                            ) { uname, norm ->
+                                mapOf(
+                                    "id" to userId,
+                                    "uid" to userId,
+                                    "username" to uname,
+                                    "normalizedUsername" to norm,
+                                    "email" to (result.user?.email ?: ""),
+                                    "avatarUrl" to photo,
+                                    "profilePicUrl" to photo,
+                                    "isAdmin" to isMasterAdmin,
+                                    "isVerified" to isMasterAdmin,
+                                    "createdAt" to System.currentTimeMillis()
+                                )
+                            }
+                        } else {
+                            resolvedUsername = doc.getString("username")?.takeIf { it.isNotBlank() } ?: resolvedUsername
+                            if (isMasterAdmin) {
+                                docRef.update(mapOf("isAdmin" to true, "isVerified" to true)).await()
+                            }
                         }
                     } catch (e: Exception) {
                         android.util.Log.e("AuthViewModel", "Firestore check failed for Google Auth", e)
@@ -394,7 +427,7 @@ class AuthViewModel(
                         uid = userId,
                         email = result.user?.email ?: "",
                         password = null,
-                        username = result.user?.displayName ?: "Google User",
+                        username = resolvedUsername,
                         avatarUrl = result.user?.photoUrl?.toString() ?: "",
                         authType = "GOOGLE"
                     )
@@ -470,14 +503,21 @@ class AuthViewModel(
 
                 if (authedUserId != null) {
                     val isMasterAdmin = cleanEmail == "abhinandankumar7867@gmail.com" || cleanEmail == "abhinandankumar7867@gamil.com" || cleanEmail == "abhi1234@gmail.com"
+                    var resolvedUsername = derivedUsername
                     try {
                         val docRef = RepositoryManager.firestore.collection("users").document(authedUserId)
                         val doc = docRef.get().await()
                         if (!doc.exists()) {
-                            docRef.set(
+                            val usernameSeed = cleanEmail.substringBefore("@").ifBlank { "user" }
+                            resolvedUsername = authRepository.claimUniqueUsernameAndSaveUser(
+                                uid = authedUserId,
+                                preferredSeed = usernameSeed
+                            ) { uname, norm ->
                                 mapOf(
                                     "id" to authedUserId,
-                                    "username" to derivedUsername,
+                                    "uid" to authedUserId,
+                                    "username" to uname,
+                                    "normalizedUsername" to norm,
                                     "name" to derivedDisplayName,
                                     "displayName" to derivedDisplayName,
                                     "email" to cleanEmail,
@@ -487,9 +527,12 @@ class AuthViewModel(
                                     "isVerified" to isMasterAdmin,
                                     "createdAt" to System.currentTimeMillis()
                                 )
-                            ).await()
-                        } else if (isMasterAdmin) {
-                            docRef.update(mapOf("isAdmin" to true, "isVerified" to true)).await()
+                            }
+                        } else {
+                            resolvedUsername = doc.getString("username")?.takeIf { it.isNotBlank() } ?: derivedUsername
+                            if (isMasterAdmin) {
+                                docRef.update(mapOf("isAdmin" to true, "isVerified" to true)).await()
+                            }
                         }
                     } catch (e: Exception) {
                         android.util.Log.w("AuthViewModel", "Profile sync warning for Google account", e)
@@ -500,7 +543,7 @@ class AuthViewModel(
                         uid = authedUserId,
                         email = cleanEmail,
                         password = bridgePassword,
-                        username = derivedUsername,
+                        username = resolvedUsername,
                         displayName = derivedDisplayName,
                         authType = "GOOGLE"
                     )

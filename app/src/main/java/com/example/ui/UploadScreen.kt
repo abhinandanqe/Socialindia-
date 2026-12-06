@@ -1,6 +1,26 @@
 package com.example.ui
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import androidx.compose.ui.geometry.Offset
@@ -287,8 +307,27 @@ fun UploadScreen(
     val all3DLenses by com.example.ui.filters.Snapchat3DFilterStore.allLensesFlow.collectAsStateWithLifecycle()
     var selected3DLens by remember { mutableStateOf(com.example.ui.filters.BUILTIN_3D_LENSES.first()) }
     var show3DLensDrawer by remember { mutableStateOf(true) }
+    var cameraFilterTab by remember { mutableStateOf("color") } // "color" | "3d"
+    var showPublishingOverlay by remember { mutableStateOf(false) }
+    val activeGlobalUpload by com.example.model.GlobalUploadManager.currentUpload.collectAsStateWithLifecycle()
     var showEffectsDiscoverySheet by remember { mutableStateOf(false) }
     var showCreate3DLensDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showPublishingOverlay, activeGlobalUpload?.status) {
+        if (showPublishingOverlay && activeGlobalUpload?.status == com.example.model.UploadStatus.SUCCESS) {
+            delay(950L)
+            selectedMediaUris = emptyList()
+            exclusiveTeaserCaption = ""
+            customCoverUri = null
+            hideLikesCount = false
+            selectedFilterId = com.example.filters.InstagramFilterCatalog.ORIGINAL_ID
+            selectedFilterIntensity = 1f
+            isSelectedFilterBaked = false
+            isReadyToPost = false
+            showPublishingOverlay = false
+            onNavigateToHome()
+        }
+    }
     var trackedFaces3D by remember { mutableStateOf<List<com.example.ui.filters.NormalizedFace3D>>(emptyList()) }
     val faceAnalysisExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
     val currentLensFacing by rememberUpdatedState(lensFacing)
@@ -452,7 +491,8 @@ fun UploadScreen(
         val selectedMentions = remember { androidx.compose.runtime.mutableStateListOf<com.example.model.User>() }
         var showMentionOverlay by remember { mutableStateOf(false) }
         val scrollState = androidx.compose.foundation.rememberScrollState()
-        
+
+        Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1630,15 +1670,7 @@ fun UploadScreen(
                             )
 
                             com.example.utils.SoundManager.playClickSound()
-                            selectedMediaUris = emptyList()
-                            exclusiveTeaserCaption = ""
-                            customCoverUri = null
-                            hideLikesCount = false
-                            selectedFilterId = com.example.filters.InstagramFilterCatalog.ORIGINAL_ID
-                            selectedFilterIntensity = 1f
-                            isSelectedFilterBaked = false
-                            isReadyToPost = false
-                            onNavigateToHome()
+                            showPublishingOverlay = true
                         },
                         modifier = Modifier
                             .weight(0.62f)
@@ -1681,6 +1713,37 @@ fun UploadScreen(
                 onDismiss = { showPublishTemplateFromShare = false },
                 onPublished = { showPublishTemplateFromShare = false }
             )
+        }
+
+        AnimatedVisibility(
+            visible = showPublishingOverlay,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(220))
+        ) {
+            PublishingProgressOverlay(
+                upload = activeGlobalUpload,
+                hasFilter = selectedFilterId != com.example.filters.InstagramFilterCatalog.ORIGINAL_ID,
+                isVideo = selectedMediaUris.firstOrNull()?.let { isVideoUri(context, it) } == true,
+                onContinueInBackground = {
+                    selectedMediaUris = emptyList()
+                    exclusiveTeaserCaption = ""
+                    customCoverUri = null
+                    hideLikesCount = false
+                    selectedFilterId = com.example.filters.InstagramFilterCatalog.ORIGINAL_ID
+                    selectedFilterIntensity = 1f
+                    isSelectedFilterBaked = false
+                    isReadyToPost = false
+                    showPublishingOverlay = false
+                    onNavigateToHome()
+                },
+                onRetry = {
+                    com.example.model.GlobalUploadManager.retryLastUpload(context)
+                },
+                onDismissError = {
+                    showPublishingOverlay = false
+                }
+            )
+        }
         }
     } else if (captureMode == "Templates") {
         androidx.activity.compose.BackHandler { captureMode = "Reel" }
@@ -1921,8 +1984,13 @@ fun UploadScreen(
                     )
                 }
 
-                // Right Toolbar
-                Box(modifier = Modifier.align(Alignment.CenterEnd)) {
+                // Right Toolbar — anchored cleanly below TopBar so bottom filter drawers never overlap right-rail icons
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = 56.dp)
+                ) {
                     FlagshipCameraSideToolbar(
                         onSwitchCamera = {
                             lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
@@ -1939,7 +2007,13 @@ fun UploadScreen(
                             isGridOn = !isGridOn
                         },
                         onToggleFilters = {
-                            showEffectsDiscoverySheet = true
+                            com.example.utils.SoundManager.playClickSound()
+                            if (show3DLensDrawer && cameraFilterTab == "color") {
+                                show3DLensDrawer = false
+                            } else {
+                                cameraFilterTab = "color"
+                                show3DLensDrawer = true
+                            }
                         },
                         onToggleBeauty = {
                             isBeautyOn = !isBeautyOn
@@ -1951,6 +2025,41 @@ fun UploadScreen(
                     )
                 }
 
+                // Resume Offline Draft pill — placed cleanly top-left below Close button so it never pushes bottom controls up
+                val offlineDrafts = remember(selectedMediaUris, resumedOfflineDraft) {
+                    com.example.ui.editor.OfflineEditorDraftStore.listDrafts(context)
+                }
+                if (offlineDrafts.isNotEmpty() && !isRecording) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color.Black.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .statusBarsPadding()
+                            .padding(top = 68.dp, start = 16.dp)
+                            .clickable {
+                                com.example.utils.SoundManager.playClickSound()
+                                resumedOfflineDraft = offlineDrafts.first()
+                            }
+                            .testTag("camera_resume_offline_draft_pill")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Default.Inventory2, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(15.dp))
+                            Text(
+                                text = "Resume Draft (${offlineDrafts.size})",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
                 // Bottom Bar Controls
                 Column(
                     modifier = Modifier
@@ -1959,30 +2068,27 @@ fun UploadScreen(
                         .navigationBarsPadding(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    val offlineDrafts = remember(selectedMediaUris, resumedOfflineDraft) {
-                        com.example.ui.editor.OfflineEditorDraftStore.listDrafts(context)
-                    }
-                    if (offlineDrafts.isNotEmpty()) {
+                    if (!show3DLensDrawer && captureMode != "Live" && captureMode != "Audio Room") {
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = Color.Black.copy(alpha = 0.65f),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                            color = Color.Black.copy(alpha = 0.58f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
                             modifier = Modifier
                                 .padding(bottom = 8.dp)
                                 .clickable {
                                     com.example.utils.SoundManager.playClickSound()
-                                    resumedOfflineDraft = offlineDrafts.first()
+                                    show3DLensDrawer = true
                                 }
-                                .testTag("camera_resume_offline_draft_pill")
+                                .testTag("camera_open_filters_drawer_pill")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(Icons.Default.Inventory2, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.AutoFixHigh, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(15.dp))
                                 Text(
-                                    text = "Resume Offline Draft (${offlineDrafts.size})",
+                                    text = "Color Filters (30) & 3D",
                                     color = Color.White,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
@@ -1991,56 +2097,108 @@ fun UploadScreen(
                         }
                     }
                     AnimatedVisibility(visible = show3DLensDrawer && captureMode != "Live" && captureMode != "Audio Room") {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            com.example.filters.InstagramFilterStrip(
-                                selectedFilterId = selectedFilterId,
-                                filterIntensity = selectedFilterIntensity,
-                                mediaUriString = null, // Uses assets/filter_preview_portrait.jpg or neutral placeholder before capture
-                                isVideo = captureMode == "Reel",
-                                onSelectFilter = { id ->
-                                    selectedFilterId = id
-                                    selectedFilterIntensity = 1f
-                                },
-                                onIntensityChange = { alpha -> selectedFilterIntensity = alpha },
-                                containerColor = Color.Black.copy(alpha = 0.45f),
-                                compactMode = true,
-                                modifier = Modifier.padding(bottom = 4.dp)
-                            )
-                            com.example.ui.filters.Snapchat3DFilterBar(
-                                lenses = all3DLenses,
-                                selectedLens = selected3DLens,
-                                onSelectLens = { selected3DLens = it },
-                                onOpenCreator = { showCreate3DLensDialog = true }
-                            )
-                            // Bottom Instagram-style active effect pill bar (open 3-col gallery or reset)
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = Color.Black.copy(alpha = 0.62f),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-                                modifier = Modifier
-                                    .padding(bottom = 6.dp)
-                                    .clickable { showEffectsDiscoverySheet = true }
-                            ) {
+                        val hasActiveColor = selectedFilterId != com.example.filters.InstagramFilterCatalog.ORIGINAL_ID
+                        val hasActive3D = selected3DLens.id != "none"
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color.Black.copy(alpha = 0.54f),
+                            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.16f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp)
+                                .padding(bottom = 8.dp)
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                // Clean Tabbed Mode Chips: Color Filters (30) | 3D Effects | Browse | Collapse
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(Icons.Default.BookmarkBorder, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-                                    Text(
-                                        text = if (selected3DLens.id == "none") "Browse Effects" else "${selected3DLens.emoji} ${selected3DLens.name}",
-                                        color = Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
+                                    CameraDrawerTabChip(
+                                        label = "Color Filters (30)",
+                                        isSelected = cameraFilterTab == "color",
+                                        hasActiveIndicator = hasActiveColor,
+                                        onClick = {
+                                            com.example.utils.SoundManager.playClickSound()
+                                            cameraFilterTab = "color"
+                                        },
+                                        modifier = Modifier.testTag("camera_tab_color_filters")
                                     )
-                                    if (selected3DLens.id != "none") {
+                                    CameraDrawerTabChip(
+                                        label = "3D Effects",
+                                        isSelected = cameraFilterTab == "3d",
+                                        hasActiveIndicator = hasActive3D,
+                                        onClick = {
+                                            com.example.utils.SoundManager.playClickSound()
+                                            cameraFilterTab = "3d"
+                                        },
+                                        modifier = Modifier.testTag("camera_tab_3d_effects")
+                                    )
+                                    Spacer(modifier = Modifier.weight(1f))
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = Color.White.copy(alpha = 0.12f),
+                                        modifier = Modifier
+                                            .clickable { showEffectsDiscoverySheet = true }
+                                            .testTag("camera_browse_effects_chip")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(Icons.Default.AutoAwesome, contentDescription = "Browse Effects", tint = Color(0xFFFFD54F), modifier = Modifier.size(13.dp))
+                                            Text("All", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.12f))
+                                            .clickable { show3DLensDrawer = false },
+                                        contentAlignment = Alignment.Center
+                                    ) {
                                         Icon(
-                                            Icons.Default.Cancel,
-                                            contentDescription = "Clear filter",
-                                            tint = Color.White.copy(alpha = 0.75f),
-                                            modifier = Modifier
-                                                .size(16.dp)
-                                                .clickable { selected3DLens = com.example.ui.filters.BUILTIN_3D_LENSES.first() }
+                                            Icons.Default.KeyboardArrowDown,
+                                            contentDescription = "Hide filters",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+
+                                // Single bottom row depending on selected tab (never stacks both strips!)
+                                AnimatedContent(
+                                    targetState = cameraFilterTab,
+                                    transitionSpec = {
+                                        fadeIn(tween(160)) togetherWith fadeOut(tween(140))
+                                    },
+                                    label = "camera_filter_drawer_tab"
+                                ) { tab ->
+                                    if (tab == "color") {
+                                        com.example.filters.InstagramFilterStrip(
+                                            selectedFilterId = selectedFilterId,
+                                            filterIntensity = selectedFilterIntensity,
+                                            mediaUriString = null,
+                                            isVideo = captureMode == "Reel" || captureMode == "Video",
+                                            onSelectFilter = { id ->
+                                                selectedFilterId = id
+                                                selectedFilterIntensity = 1f
+                                            },
+                                            onIntensityChange = { alpha -> selectedFilterIntensity = alpha },
+                                            containerColor = Color.Transparent,
+                                            compactMode = true
+                                        )
+                                    } else {
+                                        com.example.ui.filters.Snapchat3DFilterBar(
+                                            lenses = all3DLenses,
+                                            selectedLens = selected3DLens,
+                                            onSelectLens = { selected3DLens = it },
+                                            onOpenCreator = { showCreate3DLensDialog = true }
                                         )
                                     }
                                 }
@@ -2978,4 +3136,272 @@ private fun supportedVideoQualitiesForCamera(cameraInfo: androidx.camera.core.Ca
         emptyList()
     }
 }
+
+@Composable
+private fun CameraDrawerTabChip(
+    label: String,
+    isSelected: Boolean,
+    hasActiveIndicator: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (isSelected) Color(0xFFEE1D52) else Color.White.copy(alpha = 0.12f),
+        border = if (isSelected) {
+            BorderStroke(1.dp, Color.White.copy(alpha = 0.45f))
+        } else {
+            BorderStroke(0.6.dp, Color.White.copy(alpha = 0.16f))
+        },
+        modifier = modifier.clickable { onClick() }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (hasActiveIndicator) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(if (isSelected) Color.White else Color(0xFFFFD54F))
+                )
+            }
+            Text(
+                text = label,
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+fun PublishingProgressOverlay(
+    upload: com.example.model.ActiveUpload?,
+    hasFilter: Boolean,
+    isVideo: Boolean,
+    onContinueInBackground: () -> Unit,
+    onRetry: () -> Unit,
+    onDismissError: () -> Unit
+) {
+    val status = upload?.status ?: com.example.model.UploadStatus.PREPARING
+    val isSuccess = status == com.example.model.UploadStatus.SUCCESS
+    val isError = status == com.example.model.UploadStatus.ERROR
+    val targetProgress = when {
+        isSuccess -> 1f
+        isError -> 0f
+        else -> (upload?.progress ?: 0.08f).coerceIn(0.05f, 0.99f)
+    }
+
+    val animatedProgress by animateFloatAsState(
+        targetValue = targetProgress,
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        label = "publish_ring_progress"
+    )
+    val checkScale by animateFloatAsState(
+        targetValue = if (isSuccess) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "publish_check_bounce"
+    )
+    val infiniteSpin = rememberInfiniteTransition(label = "publish_spin")
+    val spinAngle by infiniteSpin.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "publish_spin_angle"
+    )
+
+    val stepLabel = when {
+        isSuccess -> "Published!"
+        isError -> "Couldn't publish yet"
+        status == com.example.model.UploadStatus.PREPARING ||
+            (hasFilter && targetProgress < 0.18f) -> "Applying filter..."
+        else -> "Uploading to Social India..."
+    }
+    val subLabel = when {
+        isSuccess -> if (isVideo) "Your Reel is now live" else "Your Post is now live"
+        isError -> upload?.errorMessage ?: upload?.statusText ?: "Please check your connection and retry"
+        else -> "${(animatedProgress * 100f).toInt().coerceIn(1, 99)}% • ${upload?.statusText ?: "Optimizing"}"
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.78f))
+            .clickable(enabled = false) {}
+            .testTag("publishing_progress_overlay"),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = Color(0xFF151620),
+            border = BorderStroke(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(
+                        Color(0xFFEE1D52).copy(alpha = 0.55f),
+                        Color(0xFFFF9933).copy(alpha = 0.45f),
+                        Color(0xFF00E5FF).copy(alpha = 0.4f)
+                    )
+                )
+            ),
+            shadowElevation = 20.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.84f)
+                .padding(16.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier.size(96.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val strokePx = 6.dp.toPx()
+                        drawArc(
+                            color = Color.White.copy(alpha = 0.12f),
+                            startAngle = 0f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            style = Stroke(width = strokePx)
+                        )
+                        if (isSuccess) {
+                            drawArc(
+                                color = Color(0xFF00E676),
+                                startAngle = -90f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                            )
+                        } else if (!isError) {
+                            drawArc(
+                                brush = Brush.sweepGradient(
+                                    listOf(
+                                        Color(0xFFEE1D52),
+                                        Color(0xFFFF7A00),
+                                        Color(0xFFFFD54F),
+                                        Color(0xFFEE1D52)
+                                    )
+                                ),
+                                startAngle = if (animatedProgress < 0.14f) spinAngle - 90f else -90f,
+                                sweepAngle = (animatedProgress.coerceAtLeast(0.16f) * 360f),
+                                useCenter = false,
+                                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                            )
+                        }
+                    }
+
+                    if (isSuccess) {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .scale(checkScale)
+                                .clip(CircleShape)
+                                .background(Color(0xFF00E676)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Published",
+                                tint = Color.White,
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                    } else if (isError) {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFFF5252).copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ErrorOutline,
+                                contentDescription = "Upload Error",
+                                tint = Color(0xFFFF5252),
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "${(animatedProgress * 100f).toInt().coerceIn(1, 99)}%",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Text(
+                    text = stepLabel,
+                    color = if (isSuccess) Color(0xFF69F0AE) else Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = subLabel,
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                if (isError) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = onDismissError,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
+                        ) {
+                            Text("Edit", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        }
+                        if (upload?.canRetry == true) {
+                            Button(
+                                onClick = onRetry,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEE1D52))
+                            ) {
+                                Text("Retry", color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                } else if (!isSuccess) {
+                    TextButton(onClick = onContinueInBackground) {
+                        Text(
+                            text = "Continue in background",
+                            color = Color(0xFFFFD54F),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 

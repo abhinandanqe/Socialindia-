@@ -249,15 +249,25 @@ fun InstagramFilterStrip(
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
+                            val fallbackStart = if (preset.grayscale) Color(0xFF424248) else Color(0xFF8C4646)
+                            val fallbackEnd = if (preset.grayscale) Color(0xFF1F1F24) else Color(0xFFD68D58)
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .background(
                                         Brush.linearGradient(
-                                            listOf(Color(0xFF232533), Color(0xFF171822))
+                                            listOf(fallbackStart, fallbackEnd)
                                         )
                                     )
-                            )
+                            ) {
+                                if (preset.tintAlpha > 0.01f && preset.tintColorHex != 0L) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color(preset.tintColorHex).copy(alpha = (preset.tintAlpha * 1.4f).coerceAtMost(0.35f)))
+                                    )
+                                }
+                            }
                         }
 
                         if (isSelected && preset.id != InstagramFilterCatalog.ORIGINAL_ID) {

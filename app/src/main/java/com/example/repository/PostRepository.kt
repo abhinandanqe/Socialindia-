@@ -1116,4 +1116,168 @@ class PostRepository {
             false
         }
     }
+
+    /**
+     * Pre-warms Firestore's initial feed snapshot and preloads the top 3 photos + top 2 Reels
+     * via [com.example.utils.MediaPreloadManager] so brand-new users and low-end devices see instant media.
+     */
+    suspend fun prewarmInitialFeed(
+        context: android.content.Context,
+        limit: Long = 10L
+    ): List<com.example.model.Video> = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
+        com.example.utils.MediaPreloadManager.warmUp(appCtx)
+
+        val existing = RepositoryManager.getCachedFeedVideos()
+        if (existing.isNotEmpty()) {
+            preloadTopFeedMedia(appCtx, existing)
+            return@withContext existing
+        }
+
+        val currentUid = RepositoryManager.getCurrentUserId()
+        val snapshot = try {
+            kotlinx.coroutines.withTimeoutOrNull(1800L) {
+                db.collection("posts")
+                    .orderBy("timestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                    .limit(limit)
+                    .get()
+                    .await()
+            } ?: kotlinx.coroutines.withTimeoutOrNull(1200L) {
+                db.collection("posts")
+                    .limit(limit)
+                    .get()
+                    .await()
+            }
+        } catch (_: Exception) {
+            null
+        } ?: return@withContext emptyList()
+
+        val prewarmed = snapshot.documents.mapNotNull { doc ->
+            try {
+                val post = doc.toObject(FirebasePost::class.java)?.copy(id = doc.id) ?: return@mapNotNull null
+                if (post.isDeleted || post.isArchived || post.userId.isBlank() || post.userId == "anonymous_user") {
+                    return@mapNotNull null
+                }
+                val vis = post.visibility.uppercase().ifBlank { "PUBLIC" }
+                if (vis != "PUBLIC" && post.userId != currentUid) return@mapNotNull null
+                if (post.closeFriendsOnly && post.userId != currentUid) return@mapNotNull null
+
+                val rawUrl = post.postUrl.ifEmpty { post.postUrls.firstOrNull() ?: "" }
+                    .ifEmpty { post.blurredThumbnailUrl }
+                    .ifEmpty { post.thumbnailUrl ?: "" }
+                val isExclusiveOrPaid = post.isExclusive || post.isPaidPost || post.hasVaultMedia
+                if (!isExclusiveOrPaid && rawUrl.isBlank()) return@mapNotNull null
+                if (com.example.utils.MediaResolver.isDummyOrSampleUrl(rawUrl)) return@mapNotNull null
+
+                val effectiveMediaUrl = post.postUrl.ifEmpty { post.postUrls.firstOrNull() ?: "" }
+                val isPostImage = when {
+                    post.mediaType.equals("video", ignoreCase = true) || post.mediaType.equals("reel", ignoreCase = true) -> false
+                    post.mediaType.equals("image", ignoreCase = true) || post.postUrls.size > 1 -> true
+                    else -> com.example.utils.MediaResolver.isImage(effectiveMediaUrl)
+                }
+                val effectiveThumb = if (isPostImage) {
+                    com.example.utils.MediaResolver.resolveImageUrl((post.thumbnailUrl ?: "").ifEmpty { effectiveMediaUrl })
+                        .ifBlank { effectiveMediaUrl }
+                } else {
+                    com.example.utils.MediaResolver.resolveVideoPosterUrl(effectiveMediaUrl, post.thumbnailUrl)
+                }
+
+                com.example.model.Video(
+                    id = post.id,
+                    userId = post.userId,
+                    user = com.example.model.User(
+                        id = post.userId,
+                        username = post.username?.takeIf { it.isNotBlank() } ?: "user_${post.userId.take(5)}",
+                        avatarUrl = post.userAvatarUrl?.takeIf { it.isNotBlank() } ?: post.userProfilePic.orEmpty(),
+                        isVerified = post.isUserVerified,
+                        verificationBadgeUrl = post.userVerificationBadgeUrl ?: ""
+                    ),
+                    videoUrl = effectiveMediaUrl,
+                    thumbnailUrl = effectiveThumb,
+                    mediaType = if (isPostImage) "image" else "video",
+                    description = post.caption,
+                    likesCount = post.likesCount,
+                    viewsCount = post.viewsCount,
+                    commentsCount = post.commentsCount,
+                    savesCount = post.savesCount,
+                    sharesCount = post.sharesCount,
+                    repostsCount = post.repostsCount,
+                    musicTrack = post.musicTrack ?: "Original Sound",
+                    musicTrackUrl = post.musicTrackUrl,
+                    musicTrackImageUrl = post.musicTrackImageUrl,
+                    musicTrackId = post.musicTrackId,
+                    musicTrackArtist = post.musicTrackArtist,
+                    videoUrls = post.postUrls,
+                    isPremium = post.isSubscribersOnly || post.isPaidPost,
+                    premiumPrice = post.premiumPrice,
+                    isPaidPost = post.isPaidPost,
+                    postUnlockPrice = post.postUnlockPrice,
+                    accessType = post.accessType,
+                    visibility = vis,
+                    isExclusiveContent = post.isExclusive || post.isPaidPost,
+                    blurredThumbnailUrl = post.blurredThumbnailUrl.ifBlank { post.thumbnailUrl.orEmpty() }.ifBlank { effectiveThumb },
+                    teaserCaption = post.teaserCaption,
+                    hasVaultMedia = post.hasVaultMedia,
+                    timestamp = post.timestamp?.time?.takeIf { it > 0L } ?: post.createdAtMillis,
+                    videoWidth = post.videoWidth,
+                    videoHeight = post.videoHeight,
+                    aspectRatio = post.aspectRatio,
+                    hideLikes = post.hideLikes,
+                    closeFriendsOnly = post.closeFriendsOnly,
+                    filterId = post.filterId.ifBlank { "normal" },
+                    filterIntensity = post.filterIntensity.coerceIn(0f, 1f),
+                    isFilterBaked = post.isFilterBaked
+                )
+            } catch (_: Exception) {
+                null
+            }
+        }.sortedWith(
+            compareByDescending<com.example.model.Video> { it.timestamp }
+                .thenByDescending { it.id }
+        ).distinctBy { it.id }
+
+        if (prewarmed.isNotEmpty() && RepositoryManager.getCachedFeedVideos().isEmpty()) {
+            RepositoryManager.setCachedFeedVideos(prewarmed)
+        }
+        preloadTopFeedMedia(appCtx, prewarmed)
+        prewarmed
+    }
+
+    private fun preloadTopFeedMedia(
+        context: android.content.Context,
+        videos: List<com.example.model.Video>
+    ) {
+        if (videos.isEmpty()) return
+        val unlocked = videos.filter { !it.isExclusiveContent && !it.isPaidPost && !it.hasVaultMedia }
+        val topPhotoUrls = unlocked
+            .filter { it.isMediaAnImage }
+            .mapNotNull { v ->
+                (v.videoUrls.firstOrNull()?.takeIf { it.isNotBlank() }
+                    ?: v.thumbnailUrl.takeIf { it.isNotBlank() }
+                    ?: v.videoUrl.takeIf { it.isNotBlank() })
+            }
+            .take(3)
+        val topReelUrls = unlocked
+            .filter { !it.isMediaAnImage && it.videoUrl.isNotBlank() }
+            .map { it.videoUrl }
+            .take(2)
+        val topPosterUrls = unlocked
+            .filter { !it.isMediaAnImage && it.thumbnailUrl.isNotBlank() }
+            .map { it.thumbnailUrl }
+            .take(2)
+        val topAvatars = unlocked
+            .mapNotNull { it.user.avatarUrl.takeIf { a -> a.isNotBlank() } }
+            .take(4)
+
+        val imagesToWarm = (topPhotoUrls + topPosterUrls).distinct()
+        if (imagesToWarm.isNotEmpty()) {
+            com.example.utils.MediaPreloadManager.preloadImages(context, imagesToWarm, maxCount = 5)
+        }
+        if (topAvatars.isNotEmpty()) {
+            com.example.utils.MediaPreloadManager.preloadImages(context, topAvatars, widthPx = 128, heightPx = 128, maxCount = 4)
+        }
+        if (topReelUrls.isNotEmpty()) {
+            com.example.utils.MediaPreloadManager.preloadNextReels(context, topReelUrls, maxCount = 2)
+        }
+    }
 }

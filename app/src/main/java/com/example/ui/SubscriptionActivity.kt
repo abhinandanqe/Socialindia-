@@ -21,6 +21,8 @@ import com.example.R
 import com.example.model.PaymentOrder
 import com.example.model.PaymentOrderStatus
 import com.example.model.PaymentProductType
+import com.example.payments.OnDevicePaymentTracker
+import com.example.payments.SocialIndiaPayConfig
 import com.example.payments.SocialIndiaPaymentOrchestrator
 import com.example.utils.QrCodeGenerator
 import com.example.utils.UpiPaymentManager
@@ -90,11 +92,13 @@ class SubscriptionActivity : AppCompatActivity() {
 
     // Active order and launcher
     private var activeOrder: PaymentOrder? = null
+    private var hasPendingUpiReturn: Boolean = false
     private lateinit var upiPaymentLauncher: ActivityResultLauncher<Intent>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_subscription)
+        OnDevicePaymentTracker.init(this)
 
         parseIntentExtras()
         initViews()
@@ -104,6 +108,19 @@ class SubscriptionActivity : AppCompatActivity() {
         setupClickListeners()
         populateOrderDetails()
         generateAndDisplayQrCode()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val currentOrder = activeOrder
+        if (hasPendingUpiReturn && currentOrder != null) {
+            hasPendingUpiReturn = false
+            OnDevicePaymentTracker.recordReturnedFromUpi(
+                context = this,
+                orderId = currentOrder.orderId,
+                appUsed = "UPI App"
+            )
+        }
     }
 
     private fun parseIntentExtras() {
@@ -362,6 +379,14 @@ class SubscriptionActivity : AppCompatActivity() {
                 }
 
                 activeOrder = order
+                OnDevicePaymentTracker.recordInitiated(
+                    context = this@SubscriptionActivity,
+                    orderId = order.orderId,
+                    title = tvOrderTitle.text.toString(),
+                    amount = effectiveAmount,
+                    payeeUpi = UpiPaymentManager.getAdminUpiId(),
+                    appUsed = SocialIndiaPayConfig.GATEWAY_DISPLAY_NAME
+                )
                 val submitRes = SocialIndiaPaymentOrchestrator.submitUtrForVerification(
                     order = order,
                     utrNumber = utr,
@@ -370,8 +395,16 @@ class SubscriptionActivity : AppCompatActivity() {
                 )
 
                 submitRes.onSuccess {
+                    OnDevicePaymentTracker.recordUtrSubmitted(
+                        context = this@SubscriptionActivity,
+                        orderId = order.orderId,
+                        utrNumber = utr,
+                        title = tvOrderTitle.text.toString(),
+                        amount = effectiveAmount,
+                        payeeUpi = UpiPaymentManager.getAdminUpiId()
+                    )
                     showPaymentStatusDialog(
-                        title = "12-Digit UTR Submitted to Admin Queue ⏳",
+                        title = "12-Digit UTR Submitted to Social India Pay ⏳",
                         message = "UTR #$utr has been logged under Order #${order.orderId} for ₹${effectiveAmount.toInt()}. As soon as Admin approves your UTR in the Admin Panel, your entitlement will activate automatically and you'll receive an instant notification.",
                         isSuccess = false
                     )
@@ -427,11 +460,21 @@ class SubscriptionActivity : AppCompatActivity() {
                     productId = targetContentId.ifBlank { targetCreatorId },
                     creatorId = targetCreatorId,
                     contentId = targetContentId,
-                    amountRupees = effectiveAmount
+                    amountRupees = effectiveAmount,
+                    providerId = SocialIndiaPayConfig.PROVIDER_SOCIAL_INDIA_PAY,
+                    targetTitle = tvOrderTitle.text.toString()
                 )
 
                 orderResult.onSuccess { order ->
                     activeOrder = order
+                    OnDevicePaymentTracker.recordInitiated(
+                        context = this@SubscriptionActivity,
+                        orderId = order.orderId,
+                        title = tvOrderTitle.text.toString(),
+                        amount = effectiveAmount,
+                        payeeUpi = order.upiIdUsed,
+                        appUsed = SocialIndiaPayConfig.GATEWAY_DISPLAY_NAME
+                    )
                     launchUpiIntent(order)
                 }.onFailure { error ->
                     Toast.makeText(this@SubscriptionActivity, "Order error: ${error.localizedMessage}", Toast.LENGTH_LONG).show()
@@ -460,11 +503,21 @@ class SubscriptionActivity : AppCompatActivity() {
             data = upiUri
         }
 
-        val chooserIntent = Intent.createChooser(upiIntent, "Select UPI App to Pay")
+        val chooserIntent = Intent.createChooser(upiIntent, "Social India Pay • Select UPI App")
 
         try {
+            hasPendingUpiReturn = true
+            OnDevicePaymentTracker.recordAppLaunched(
+                context = this,
+                orderId = order.orderId,
+                appUsed = "UPI App",
+                title = order.targetTitle.ifBlank { tvOrderTitle.text.toString() },
+                amount = order.amountRupees,
+                payeeUpi = order.upiIdUsed
+            )
             upiPaymentLauncher.launch(chooserIntent)
         } catch (e: ActivityNotFoundException) {
+            hasPendingUpiReturn = false
             selectTab(1)
             showPaymentStatusDialog(
                 title = "No UPI Apps Found",
@@ -485,6 +538,7 @@ class SubscriptionActivity : AppCompatActivity() {
         upiPaymentLauncher = registerForActivityResult(
             ActivityResultContracts.StartActivityForResult()
         ) { result ->
+            hasPendingUpiReturn = false
             val data: Intent? = result.data
             Log.d(TAG, "UPI Result Code: ${result.resultCode}")
 
@@ -500,6 +554,12 @@ class SubscriptionActivity : AppCompatActivity() {
                 return@registerForActivityResult
             }
 
+            OnDevicePaymentTracker.recordReturnedFromUpi(
+                context = this,
+                orderId = currentOrder.orderId,
+                appUsed = "UPI App"
+            )
+
             // If user returned without intent string (e.g. PhonePe backgrounded transfer), switch to UTR input
             if (responseString.isBlank()) {
                 selectTab(1) // show QR and UTR entry
@@ -514,16 +574,31 @@ class SubscriptionActivity : AppCompatActivity() {
                 try {
                     val verifyResult = SocialIndiaPaymentOrchestrator.verifyAndFulfillOrder(
                         orderId = currentOrder.orderId,
-                        rawResponse = responseString
+                        rawResponse = responseString,
+                        providerId = SocialIndiaPayConfig.PROVIDER_SOCIAL_INDIA_PAY
                     )
 
-                    verifyResult.onSuccess {
+                    verifyResult.onSuccess { verifiedOrd ->
+                        OnDevicePaymentTracker.recordVerified(
+                            context = this@SubscriptionActivity,
+                            orderId = verifiedOrd.orderId,
+                            utrNumber = verifiedOrd.utrNumber,
+                            appUsed = "UPI App",
+                            title = tvOrderTitle.text.toString(),
+                            amount = effectiveAmount,
+                            payeeUpi = UpiPaymentManager.getAdminUpiId()
+                        )
                         handlePaymentSuccess()
                     }.onFailure {
                         // Check if pending
                         if (responseString.contains("SUBMITTED", ignoreCase = true)) {
                             showPendingDialog(currentOrder)
                         } else {
+                            OnDevicePaymentTracker.recordFailed(
+                                context = this@SubscriptionActivity,
+                                orderId = currentOrder.orderId,
+                                appUsed = "UPI App"
+                            )
                             showPaymentStatusDialog(
                                 title = "Payment Failed",
                                 message = "The transaction could not be verified. If debited, enter UTR number below.",
