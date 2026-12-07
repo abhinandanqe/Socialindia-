@@ -1,0 +1,31 @@
+name: Deploy Social India Web (Firebase Hosting)
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'web/**'
+      - 'firebase.json'
+      - '.firebaserc'
+      - '.github/workflows/deploy-firebase-hosting.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy_firebase_hosting:
+    name: Deploy to socialindia-2cdf0.web.app
+    if: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_SOCIALINDIA_2CDF0 != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Deploy to Firebase Hosting (live)
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_SOCIALINDIA_2CDF0 }}
+          channelId: live
+          projectId: socialindia-2cdf0

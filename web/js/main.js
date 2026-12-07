@@ -1834,6 +1834,14 @@ function attachGlobalDelegates() {
 }
 
 let currentPostsUid = "__init__";
+function resolveDeepPostIdFromLocation() {
+  const hash = window.location.hash || "";
+  if (hash.startsWith("#post=")) return hash.slice(6);
+  const path = window.location.pathname.replace(/^\/Socialindia-\//, "/");
+  const m = path.match(/^\/(?:post|p|reel)\/([^/?#]+)/);
+  return m ? decodeURIComponent(m[1]) : "";
+}
+
 function attachPostsListener(uid) {
   const cleanUid = uid || "";
   if (cleanUid === currentPostsUid && unsubPosts) return;
@@ -1843,10 +1851,10 @@ function attachPostsListener(uid) {
     state.postsLoaded = true;
     state.posts = posts;
     render(false);
-    const hash = window.location.hash;
-    if (!state.handledDeepLink && hash.startsWith("#post=")) {
+    const deepPostId = resolveDeepPostIdFromLocation();
+    if (!state.handledDeepLink && deepPostId) {
       state.handledDeepLink = true;
-      openPostDetailModal(hash.slice(6));
+      openPostDetailModal(deepPostId);
     }
   }, 60, cleanUid);
 }
@@ -1857,10 +1865,11 @@ function bootstrap() {
   attachGlobalDelegates();
 
   const hash = window.location.hash;
-  if (hash === "#reels") state.route = "reels";
-  else if (hash === "#explore") state.route = "explore";
-  else if (hash === "#messages") state.route = "messages";
-  else if (hash === "#wallet") state.route = "wallet";
+  const cleanPath = window.location.pathname.replace(/^\/Socialindia-\//, "/");
+  if (hash === "#reels" || cleanPath === "/reels") state.route = "reels";
+  else if (hash === "#explore" || cleanPath === "/explore") state.route = "explore";
+  else if (hash === "#messages" || cleanPath === "/messages") state.route = "messages";
+  else if (hash === "#wallet" || cleanPath === "/wallet") state.route = "wallet";
 
   render(true);
 

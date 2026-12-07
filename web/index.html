@@ -8,22 +8,30 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Social India — Web App • Reels, Feed, DMs, Coins &amp; Official Android APK</title>
   <meta name="description" content="Social India — Real-time Reels, Photos, Stories, DMs, Coins Wallet, 30 Instagram Filters on Desktop &amp; Mobile Browser, plus Official Android APK Download." />
-  <link id="siFavicon" rel="icon" type="image/svg+xml" href="./assets/logo.svg" />
-  <link rel="apple-touch-icon" href="./assets/logo.svg" />
-  <link rel="manifest" href="./manifest.webmanifest" />
-  <link rel="stylesheet" href="./styles/app.css" />
+  <link rel="canonical" href="https://socialindia-2cdf0.web.app/" />
+  <meta property="og:site_name" content="Social India" />
+  <meta property="og:title" content="Social India — Web App &amp; Official Android APK" />
+  <meta property="og:description" content="Real-time Reels, Photos, Stories, DMs, Coins Wallet, 30 Instagram Filters &amp; Official Android APK." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://socialindia-2cdf0.web.app/" />
+  <meta property="og:image" content="https://socialindia-2cdf0.web.app/assets/icon-classic.svg" />
   <script>
-    // Handle GitHub Pages 404.html SPA restore path cleanly
     (function () {
       var redirect = sessionStorage.getItem("si_spa_redirect");
       if (redirect) {
         sessionStorage.removeItem("si_spa_redirect");
-        if (redirect !== window.location.pathname) {
+        if (redirect !== window.location.pathname + window.location.search + window.location.hash) {
           history.replaceState(null, "", redirect);
         }
       }
+      var base = window.location.pathname.indexOf("/Socialindia-/") === 0 ? "/Socialindia-/" : "/";
+      document.write('<base href="' + base + '">');
     })();
   </script>
+  <link id="siFavicon" rel="icon" type="image/svg+xml" href="./assets/logo.svg" />
+  <link rel="apple-touch-icon" href="./assets/logo.svg" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./styles/app.css" />
 </head>
 <body>
   <header id="siMobileTop" class="si-mobile-top"></header>
