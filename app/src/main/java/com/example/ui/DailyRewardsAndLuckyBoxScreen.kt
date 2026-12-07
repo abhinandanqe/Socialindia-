@@ -288,6 +288,11 @@ fun DailyRewardsAndLuckyBoxScreen(
                                     isClaimingStreak = false
                                     res.onSuccess { (day, coins) ->
                                         lastWonBanner = "🔥 Day $day Check-In Complete! +$coins Coins added!"
+                                        com.example.ui.components.CoinCelebrationController.triggerCoinCollect(
+                                            context = context,
+                                            amountLabel = "+$coins Coins Collected!",
+                                            subtitle = "Day $day Check-In Streak"
+                                        )
                                     }.onFailure { err ->
                                         Toast.makeText(context, err.message ?: "Check-in failed", Toast.LENGTH_SHORT).show()
                                     }
@@ -449,6 +454,11 @@ fun DailyRewardsAndLuckyBoxScreen(
                                     isSpinning = false
                                     res.onSuccess { awarded ->
                                         lastWonBanner = "🎉 JACKPOT SPIN! You won +$awarded Coins!"
+                                        com.example.ui.components.CoinCelebrationController.triggerCoinCollect(
+                                            context = context,
+                                            amountLabel = "+$awarded Coins Won!",
+                                            subtitle = "Lucky Creator Spin Wheel"
+                                        )
                                     }.onFailure { err ->
                                         Toast.makeText(context, err.message ?: "Spin failed", Toast.LENGTH_SHORT).show()
                                     }
@@ -573,6 +583,11 @@ fun DailyRewardsAndLuckyBoxScreen(
                                 claimingBoxId = null
                                 res.onSuccess { amt ->
                                     lastWonBanner = "🎁 Lucky Box Opened! Grabbed +$amt Coins from @${box.creatorUsername}!"
+                                    com.example.ui.components.CoinCelebrationController.triggerCoinCollect(
+                                        context = context,
+                                        amountLabel = "+$amt Coins Grabbed!",
+                                        subtitle = "From @${box.creatorUsername}'s Lucky Box"
+                                    )
                                 }.onFailure { err ->
                                     Toast.makeText(context, err.message ?: "Could not claim", Toast.LENGTH_SHORT).show()
                                 }

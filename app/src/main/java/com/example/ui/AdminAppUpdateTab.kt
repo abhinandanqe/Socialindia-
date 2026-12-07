@@ -78,6 +78,10 @@ fun AdminAppUpdateTab(
     var fetchedGitHubRelease by remember { mutableStateOf<UpdateInfo?>(null) }
     var githubStatusMsg by remember { mutableStateOf<String?>(null) }
 
+    var popupBannerUrlInput by remember { mutableStateOf("") }
+    var isUploadingBanner by remember { mutableStateOf(false) }
+    var bannerUploadProgress by remember { mutableIntStateOf(0) }
+
     var isUploadingApk by remember { mutableStateOf(false) }
     var apkUploadProgress by remember { mutableIntStateOf(0) }
     var isPublishing by remember { mutableStateOf(false) }
@@ -108,6 +112,10 @@ fun AdminAppUpdateTab(
                             githubRepoInput = parsed.githubRepo
                         }
                         githubAutoSyncInput = parsed.githubAutoSyncEnabled
+                        popupBannerUrlInput = parsed.popupBannerUrl
+                    }
+                    if (parsed != null && popupBannerUrlInput.isBlank() && parsed.popupBannerUrl.isNotBlank()) {
+                        popupBannerUrlInput = parsed.popupBannerUrl
                     }
                 }
             }
@@ -150,6 +158,39 @@ fun AdminAppUpdateTab(
             configReg.remove()
             historyReg.remove()
             statusReg.remove()
+        }
+    }
+
+    // Admin Persistent Popup Banner Image Picker & Uploader
+    val bannerImagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            isUploadingBanner = true
+            bannerUploadProgress = 5
+            scope.launch {
+                try {
+                    val uploadedUrl = com.example.repository.MediaRepository(context).uploadMedia(
+                        fileUri = uri,
+                        onProgress = { p -> bannerUploadProgress = p }
+                    )
+                    if (!uploadedUrl.isNullOrBlank()) {
+                        popupBannerUrlInput = uploadedUrl
+                        val saved = AppUpdateManager.savePopupBannerImageUrl(uploadedUrl)
+                        Toast.makeText(
+                            context,
+                            if (saved) "Popup image saved! It will appear on every future update." else "Image uploaded, tap Save Banner below.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        Toast.makeText(context, "Image upload failed. Try another image or paste URL.", Toast.LENGTH_LONG).show()
+                    }
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Upload failed: ${e.message}", Toast.LENGTH_LONG).show()
+                } finally {
+                    isUploadingBanner = false
+                }
+            }
         }
     }
 
@@ -478,6 +519,103 @@ fun AdminAppUpdateTab(
                             }
                         }
                     }
+
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+
+                    // Persistent Admin Update Popup Image (Uploaded Once -> Shows on Every Update)
+                    Text(
+                        text = "Persistent Popup Banner Image (All Updates)",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp
+                    )
+                    Text(
+                        text = "Upload an image once here. Every time an update popup appears (now or in future updates), Social India logo + this image will be shown together.",
+                        color = Color(0xFF94A3B8),
+                        fontSize = 11.5.sp
+                    )
+
+                    if (popupBannerUrlInput.isNotBlank()) {
+                        val previewBanner = remember(popupBannerUrlInput) {
+                            com.example.utils.MediaResolver.resolveImageUrl(popupBannerUrlInput)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0xFF0F172A),
+                            border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.4f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(145.dp)
+                        ) {
+                            AsyncImage(
+                                model = previewBanner,
+                                contentDescription = "Popup Banner Preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { bannerImagePickerLauncher.launch("image/*") },
+                            enabled = !isUploadingBanner,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6366F1)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (isUploadingBanner) {
+                                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("$bannerUploadProgress%", fontSize = 12.sp)
+                            } else {
+                                Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (popupBannerUrlInput.isBlank()) "Upload Image" else "Change Image", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        if (popupBannerUrlInput.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    popupBannerUrlInput = ""
+                                    scope.launch {
+                                        AppUpdateManager.savePopupBannerImageUrl("")
+                                        Toast.makeText(context, "Popup banner removed", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, Color(0xFFFF5252).copy(alpha = 0.6f))
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = "Remove", tint = Color(0xFFFF5252), modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Remove", color = Color(0xFFFF5252), fontSize = 12.sp)
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = popupBannerUrlInput,
+                        onValueChange = { popupBannerUrlInput = it },
+                        label = { Text("Or Paste Image URL") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        trailingIcon = {
+                            if (popupBannerUrlInput.isNotBlank()) {
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        val ok = AppUpdateManager.savePopupBannerImageUrl(popupBannerUrlInput)
+                                        Toast.makeText(context, if (ok) "Popup banner saved!" else "Failed to save", Toast.LENGTH_SHORT).show()
+                                    }
+                                }) {
+                                    Text("Save", fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
+                                }
+                            }
+                        }
+                    )
                 }
             }
         }
@@ -922,7 +1060,8 @@ fun AdminAppUpdateTab(
                                         apkUrlInput.contains("githubusercontent.com", ignoreCase = true)
                                     ) "GITHUB_RELEASE" else "FIREBASE",
                                     githubReleaseTag = fetchedGitHubRelease?.githubReleaseTag ?: "",
-                                    githubHtmlUrl = fetchedGitHubRelease?.githubHtmlUrl ?: ""
+                                    githubHtmlUrl = fetchedGitHubRelease?.githubHtmlUrl ?: "",
+                                    popupBannerUrl = popupBannerUrlInput.trim()
                                 )
                                 val ok = AppUpdateManager.publishAppUpdate(infoToPublish)
                                 isPublishing = false

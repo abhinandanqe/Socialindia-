@@ -302,4 +302,59 @@ class SocialIndiaFlowsTest {
         )
         assertEquals(100, effectiveWhenDisabled?.versionCode)
     }
+
+    @Test
+    fun `persistent admin popup banner survives future github auto-sync releases`() {
+        val firebaseWithBanner = com.example.model.UpdateInfo(
+            versionCode = 111,
+            versionName = "11.1.0",
+            url = "https://example.com/old.apk",
+            githubRepo = "abhinandanqe/Socialindia-",
+            githubAutoSyncEnabled = true,
+            popupBannerUrl = "https://cdn.example.com/admin-promo.webp"
+        )
+        val newerGithub = com.example.model.UpdateInfo(
+            versionCode = 112,
+            versionName = "11.2.0",
+            url = "https://github.com/abhinandanqe/Socialindia-/releases/download/v11.2/app.apk",
+            githubRepo = "abhinandanqe/Socialindia-",
+            source = "GITHUB_RELEASE",
+            popupBannerUrl = ""
+        )
+        val resolved = com.example.utils.AppUpdateManager.resolveEffectiveUpdate(
+            firebaseConfig = firebaseWithBanner,
+            githubConfig = newerGithub,
+            installedVersionCode = 111
+        )
+        assertEquals(112, resolved?.versionCode)
+        assertEquals("https://cdn.example.com/admin-promo.webp", resolved?.popupBannerUrl)
+    }
+
+    @Test
+    fun `app icon presets and coin celebration events remain well-formed`() {
+        val presets = com.example.ui.AppIconPreset.entries
+        assertEquals(6, presets.size)
+        assertEquals(6, presets.map { it.aliasClassName }.distinct().size)
+        assertEquals("classic", presets.first().id)
+
+        com.example.ui.components.CoinCelebrationController.triggerCoinCollect(
+            context = null,
+            amountLabel = "+50 Coins",
+            subtitle = "Test Collect"
+        )
+        assertEquals(
+            com.example.ui.components.CoinCelebrationType.COLLECT,
+            com.example.ui.components.CoinCelebrationController.activeEvent.value?.type
+        )
+
+        com.example.ui.components.CoinCelebrationController.triggerCoinWithdraw(
+            context = null,
+            amountLabel = "₹250 Withdrawal",
+            subtitle = "Test Withdraw"
+        )
+        assertEquals(
+            com.example.ui.components.CoinCelebrationType.WITHDRAW,
+            com.example.ui.components.CoinCelebrationController.activeEvent.value?.type
+        )
+    }
 }

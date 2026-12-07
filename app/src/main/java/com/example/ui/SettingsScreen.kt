@@ -273,7 +273,7 @@ fun SettingsScreen(
             SettingsActionRow(
                 icon = Icons.Outlined.AutoAwesome,
                 title = "App Icon (6 Glass Editions)",
-                subtitle = "Active: ${AppIconCustomizerManager.getSelectedIcon(context).title} • Customize Si glass icon",
+                subtitle = "Active: ${AppIconCustomizerManager.getSelectedIcon(context).title} • Customize icon colors",
                 onClick = { showAppIconDialog = true }
             )
             SettingsActionRow(icon = Icons.Outlined.SwitchAccount, title = "Switch Accounts", subtitle = "Switch or manage accounts on this device", onClick = onOpenAccountSwitcher)

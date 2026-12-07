@@ -1662,6 +1662,11 @@ fun WalletScreen(
 
                                 coinsBalance -= enteredCoins
                                 inrBalance += cashYield
+                                com.example.ui.components.CoinCelebrationController.triggerCoinWithdraw(
+                                    context = context,
+                                    amountLabel = "+₹${String.format(Locale.US, "%.2f", cashYield)} Cashout",
+                                    subtitle = "$enteredCoins Coins Converted"
+                                )
                                 Toast.makeText(context, "Successfully converted $enteredCoins coins into ₹${String.format(Locale.US, "%.2f", cashYield)}!", Toast.LENGTH_SHORT).show()
                                 showConvertCoinsDialog = false
                                 coinsToConvertText = ""
@@ -1755,6 +1760,11 @@ fun WalletScreen(
 
                                 inrBalance -= enteredInr
                                 coinsBalance += coinsYield
+                                com.example.ui.components.CoinCelebrationController.triggerCoinCollect(
+                                    context = context,
+                                    amountLabel = "+$coinsYield Coins Added!",
+                                    subtitle = "Wallet Coins Top-Up"
+                                )
                                 Toast.makeText(context, "Successfully purchased $coinsYield coins for ₹${String.format(Locale.US, "%.2f", enteredInr)}!", Toast.LENGTH_SHORT).show()
                                 showConvertInrToCoinsDialog = false
                                 inrToConvertText = ""
@@ -1867,6 +1877,11 @@ fun WalletScreen(
                                     .update("walletBalance", FieldValue.increment(-amt)).await()
 
                                 inrBalance -= amt
+                                com.example.ui.components.CoinCelebrationController.triggerCoinWithdraw(
+                                    context = context,
+                                    amountLabel = "₹${amt.toInt()} Withdrawal Requested",
+                                    subtitle = "Coins & Payout Sent for Approval"
+                                )
                                 Toast.makeText(context, "Payout request of ₹$amt submitted to Admin Panel!", Toast.LENGTH_LONG).show()
                                 showWithdrawDialog = false
                                 withdrawAmountText = ""

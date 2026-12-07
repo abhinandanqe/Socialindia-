@@ -656,6 +656,9 @@ fun ShortsApp() {
                 if (com.example.model.RepositoryManager.isLoggedIn()) "home" else "auth"
             }
             val reducedMotion = com.example.ui.motion.rememberReducedMotionEnabled()
+            val isTopTab: (String?) -> Boolean = { r ->
+                r == "home" || r == "discover" || r == "reels" || r == "profile" || r?.startsWith("inbox") == true
+            }
             NavHost(
                 navController = navController,
                 startDestination = initialStartDestination,
@@ -664,10 +667,9 @@ fun ShortsApp() {
                         .padding(bottom = bottomPadding)
                         .background(if (currentRoute == "reels") Color.Black else MaterialTheme.colorScheme.background),
                     enterTransition = {
-                        val topTabs = setOf("home", "discover", "reels", "profile", "inbox")
                         if (reducedMotion) {
                             fadeIn(animationSpec = tween(1))
-                        } else if (targetState.destination.route in topTabs && initialState.destination.route in topTabs) {
+                        } else if (isTopTab(targetState.destination.route) && isTopTab(initialState.destination.route)) {
                             fadeIn(animationSpec = com.example.ui.motion.SocialMotion.floatSpec(com.example.ui.motion.SocialMotion.DurationTabFade))
                         } else {
                             slideIntoContainer(
@@ -677,10 +679,9 @@ fun ShortsApp() {
                         }
                     },
                     exitTransition = {
-                        val topTabs = setOf("home", "discover", "reels", "profile", "inbox")
                         if (reducedMotion) {
                             fadeOut(animationSpec = tween(1))
-                        } else if (targetState.destination.route in topTabs && initialState.destination.route in topTabs) {
+                        } else if (isTopTab(targetState.destination.route) && isTopTab(initialState.destination.route)) {
                             fadeOut(animationSpec = com.example.ui.motion.SocialMotion.floatSpec(com.example.ui.motion.SocialMotion.DurationTabFade))
                         } else {
                             slideOutOfContainer(
@@ -690,10 +691,9 @@ fun ShortsApp() {
                         }
                     },
                     popEnterTransition = {
-                        val topTabs = setOf("home", "discover", "reels", "profile", "inbox")
                         if (reducedMotion) {
                             fadeIn(animationSpec = tween(1))
-                        } else if (targetState.destination.route in topTabs && initialState.destination.route in topTabs) {
+                        } else if (isTopTab(targetState.destination.route) && isTopTab(initialState.destination.route)) {
                             fadeIn(animationSpec = com.example.ui.motion.SocialMotion.floatSpec(com.example.ui.motion.SocialMotion.DurationTabFade))
                         } else {
                             slideIntoContainer(
@@ -703,10 +703,9 @@ fun ShortsApp() {
                         }
                     },
                     popExitTransition = {
-                        val topTabs = setOf("home", "discover", "reels", "profile", "inbox")
                         if (reducedMotion) {
                             fadeOut(animationSpec = tween(1))
-                        } else if (targetState.destination.route in topTabs && initialState.destination.route in topTabs) {
+                        } else if (isTopTab(targetState.destination.route) && isTopTab(initialState.destination.route)) {
                             fadeOut(animationSpec = com.example.ui.motion.SocialMotion.floatSpec(com.example.ui.motion.SocialMotion.DurationTabFade))
                         } else {
                             slideOutOfContainer(
@@ -1837,6 +1836,9 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
 
     // Screen-wide Super Hype Particle Burst & Heart Rain Overlay
     SuperHypeRainOverlay()
+
+    // Global 3D Coin Collect & Withdrawal Celebration Overlay
+    com.example.ui.components.CoinCelebrationOverlay()
 }
 
 @Composable

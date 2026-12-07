@@ -492,7 +492,7 @@ fun HomeFeedScreen(
                     state = listState,
                     contentPadding = PaddingValues(
                         top = statusBarTopPadding + 48.dp,
-                        bottom = navBarBottomPadding + 70.dp
+                        bottom = navBarBottomPadding + 88.dp
                     ),
                     modifier = Modifier.fillMaxSize()
                 ) {

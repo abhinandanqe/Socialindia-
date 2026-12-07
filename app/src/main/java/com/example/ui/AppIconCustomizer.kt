@@ -53,52 +53,52 @@ enum class AppIconPreset(
 ) {
     CLASSIC_GLASS(
         id = "classic",
-        title = "Prism Glass",
-        subtitle = "Signature Si Liquid Prism",
+        title = "Classic Purple-Crimson",
+        subtitle = "Original Logo + Subtle Glass Sheen",
         aliasClassName = "com.example.MainActivityAliasClassic",
         iconRes = R.drawable.ic_launcher_glass_classic,
-        accentHex = 0xFFD81B60
+        accentHex = 0xFFFF1E56
     ),
     OBSIDIAN_GLASS(
         id = "obsidian",
-        title = "Obsidian Smoke",
-        subtitle = "Frosted Dark Crystal",
+        title = "Obsidian Ice Glass",
+        subtitle = "Deep Charcoal + Neon Ice-Blue",
         aliasClassName = "com.example.MainActivityAliasObsidian",
         iconRes = R.drawable.ic_launcher_glass_obsidian,
         accentHex = 0xFF38BDF8
     ),
     WATERCOLOR_GLASS(
         id = "watercolor",
-        title = "Watercolor Aurora",
-        subtitle = "Translucent Mist Blend",
+        title = "Aurora Mist Glass",
+        subtitle = "Violet-Magenta-Aqua Watercolor",
         aliasClassName = "com.example.MainActivityAliasWatercolor",
         iconRes = R.drawable.ic_launcher_glass_watercolor,
-        accentHex = 0xFF8B5CF6
+        accentHex = 0xFFEC4899
     ),
     GOLD_GLASS(
         id = "gold",
         title = "Royal Gold Glass",
-        subtitle = "Verified Creator Shine",
+        subtitle = "Onyx & 24K Gold Shine",
         aliasClassName = "com.example.MainActivityAliasGold",
         iconRes = R.drawable.ic_launcher_glass_gold,
-        accentHex = 0xFFFFB300,
+        accentHex = 0xFFFFD54F,
         verifiedExclusiveHighlight = true
     ),
     TRICOLOR_GLASS(
         id = "tricolor",
-        title = "Bharat Glass",
-        subtitle = "Saffron Emerald Crystal",
+        title = "Saffron Emerald Glass",
+        subtitle = "Bharat Tricolor Pride Glow",
         aliasClassName = "com.example.MainActivityAliasTricolor",
         iconRes = R.drawable.ic_launcher_glass_tricolor,
         accentHex = 0xFFFF9933
     ),
     MIDNIGHT_GLASS(
         id = "midnight",
-        title = "Midnight Sapphire",
-        subtitle = "Deep Neon Sapphire",
+        title = "Sunset Coral Glass",
+        subtitle = "Magenta-Orange-Gold Pop",
         aliasClassName = "com.example.MainActivityAliasMidnight",
         iconRes = R.drawable.ic_launcher_glass_midnight,
-        accentHex = 0xFF3B82F6
+        accentHex = 0xFFF97316
     )
 }
 
@@ -179,7 +179,7 @@ fun AppIconChooserDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(20.dp))
-                        Text("Si Glass App Icons", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text("Social India Glass Icons", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     }
                     IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White.copy(alpha = 0.7f))

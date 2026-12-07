@@ -20,7 +20,8 @@ data class UpdateInfo(
     val githubAutoSyncEnabled: Boolean = true,
     val source: String = "FIREBASE",
     val githubReleaseTag: String = "",
-    val githubHtmlUrl: String = ""
+    val githubHtmlUrl: String = "",
+    val popupBannerUrl: String = ""
 )
 
 /**

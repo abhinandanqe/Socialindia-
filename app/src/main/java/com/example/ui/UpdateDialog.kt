@@ -4,7 +4,9 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -24,8 +26,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -35,8 +39,11 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import coil.compose.AsyncImage
+import com.example.R
 import com.example.model.UpdateInfo
 import com.example.utils.AppUpdateManager
+import com.example.utils.MediaResolver
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -227,16 +234,16 @@ fun UpdateDialog(
 
                 Box(
                     modifier = Modifier
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFFF3366).copy(alpha = 0.12f)),
+                        .size(74.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .border(1.5.dp, Color(0xFFE2E8F0), RoundedCornerShape(20.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.SystemUpdate,
-                        contentDescription = "Social India Update",
-                        modifier = Modifier.size(34.dp),
-                        tint = Color(0xFFFF3366)
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_social_india_logo),
+                        contentDescription = "Social India Logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
 
@@ -261,6 +268,32 @@ fun UpdateDialog(
                     textAlign = TextAlign.Center,
                     lineHeight = 19.sp
                 )
+
+                // Persistent Admin-Uploaded Update Popup Banner Image (persists across all updates)
+                if (updateInfo.popupBannerUrl.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    val resolvedBanner = remember(updateInfo.popupBannerUrl) {
+                        MediaResolver.resolveImageUrl(updateInfo.popupBannerUrl)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFFF1F5F9),
+                        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 110.dp, max = 200.dp)
+                            .testTag("update_popup_admin_banner")
+                    ) {
+                        AsyncImage(
+                            model = resolvedBanner,
+                            contentDescription = "Social India Update Banner",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 120.dp, max = 200.dp)
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(14.dp))
 

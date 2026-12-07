@@ -1787,6 +1787,11 @@ fun FlagshipMessageBubble(
                                         com.google.firebase.firestore.FirebaseFirestore.getInstance()
                                             .collection("users").document(currentUserId)
                                             .update("coins", com.google.firebase.firestore.FieldValue.increment(bonusCoins.toLong()))
+                                        com.example.ui.components.CoinCelebrationController.triggerCoinCollect(
+                                            context = context,
+                                            amountLabel = "+$bonusCoins Bonus Coins!",
+                                            subtitle = "Claimed from Gift Box"
+                                        )
                                         android.widget.Toast.makeText(
                                             context,
                                             "🎉 Claimed +$bonusCoins Bonus Coins from Gift Box!",

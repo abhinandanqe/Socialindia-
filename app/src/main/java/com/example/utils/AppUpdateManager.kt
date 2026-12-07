@@ -203,6 +203,7 @@ object AppUpdateManager {
             val source = doc.getString("source") ?: "FIREBASE"
             val githubReleaseTag = doc.getString("githubReleaseTag") ?: ""
             val githubHtmlUrl = doc.getString("githubHtmlUrl") ?: ""
+            val popupBannerUrl = doc.getString("popupBannerUrl") ?: ""
 
             UpdateInfo(
                 versionCode = vCode,
@@ -221,7 +222,8 @@ object AppUpdateManager {
                 githubAutoSyncEnabled = githubAutoSyncEnabled,
                 source = source,
                 githubReleaseTag = githubReleaseTag,
-                githubHtmlUrl = githubHtmlUrl
+                githubHtmlUrl = githubHtmlUrl,
+                popupBannerUrl = popupBannerUrl
             )
         } catch (e: Exception) {
             Log.e(TAG, "Error parsing UpdateInfo", e)
@@ -365,7 +367,8 @@ object AppUpdateManager {
                 githubAutoSyncEnabled = baseConfig?.githubAutoSyncEnabled ?: true,
                 source = "GITHUB_RELEASE",
                 githubReleaseTag = tagName,
-                githubHtmlUrl = htmlUrl
+                githubHtmlUrl = htmlUrl,
+                popupBannerUrl = baseConfig?.popupBannerUrl ?: ""
             )
         } catch (e: Exception) {
             try { Log.e(TAG, "parseGitHubReleaseJson error", e) } catch (_: Throwable) {}
@@ -460,20 +463,49 @@ object AppUpdateManager {
         githubConfig: UpdateInfo?,
         installedVersionCode: Int
     ): UpdateInfo? {
+        val persistentBanner = firebaseConfig?.popupBannerUrl?.takeIf { it.isNotBlank() }
+            ?: githubConfig?.popupBannerUrl.orEmpty()
         val autoSync = firebaseConfig?.githubAutoSyncEnabled ?: true
-        if (githubConfig != null && githubConfig.url.isNotBlank() && autoSync) {
+        val chosen = if (githubConfig != null && githubConfig.url.isNotBlank() && autoSync) {
             val fbCode = firebaseConfig?.versionCode ?: 0
             if (githubConfig.versionCode > fbCode) {
-                return githubConfig
-            }
-            if (githubConfig.versionCode == fbCode && firebaseConfig != null) {
-                return if (firebaseConfig.url.isNotBlank()) firebaseConfig else githubConfig.copy(
+                githubConfig
+            } else if (githubConfig.versionCode == fbCode && firebaseConfig != null) {
+                if (firebaseConfig.url.isNotBlank()) firebaseConfig else githubConfig.copy(
                     popupEnabled = firebaseConfig.popupEnabled,
                     mandatory = firebaseConfig.mandatory
                 )
+            } else {
+                firebaseConfig
+            }
+        } else {
+            firebaseConfig
+        }
+        return chosen?.let {
+            if (it.popupBannerUrl.isBlank() && persistentBanner.isNotBlank()) {
+                it.copy(popupBannerUrl = persistentBanner)
+            } else {
+                it
             }
         }
-        return firebaseConfig
+    }
+
+    /**
+     * Saves or removes a persistent banner image URL shown inside every App Update Popup.
+     */
+    suspend fun savePopupBannerImageUrl(bannerUrl: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            RepositoryManager.firestore.collection(COLLECTION_APP_CONFIG)
+                .document(DOC_UPDATE_INFO)
+                .set(mapOf("popupBannerUrl" to bannerUrl.trim()), SetOptions.merge())
+                .await()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to save popupBannerUrl", e)
+            false
+        }
     }
 
     /**
@@ -733,6 +765,9 @@ object AppUpdateManager {
             )
             if (normalizedGitHubRepo.isNotBlank()) {
                 updateMap["githubRepo"] = normalizedGitHubRepo
+            }
+            if (finalInfo.popupBannerUrl.isNotBlank()) {
+                updateMap["popupBannerUrl"] = finalInfo.popupBannerUrl.trim()
             }
             db.collection(COLLECTION_APP_CONFIG)
                 .document(DOC_UPDATE_INFO)
