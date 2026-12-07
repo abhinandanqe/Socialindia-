@@ -762,15 +762,26 @@ fun VerificationPlansContent(
 
 @Composable
 fun VerificationBenefitsContent() {
+    var showIconChooser by remember { mutableStateOf(false) }
+    val currentUserState by RepositoryManager.currentUserState.collectAsStateWithLifecycle()
+    val isVerified = currentUserState?.isVerified == true
+
+    if (showIconChooser) {
+        AppIconChooserDialog(
+            isVerifiedUser = isVerified,
+            onDismiss = { showIconChooser = false }
+        )
+    }
+
     val benefitsList = listOf(
-        Pair("Verified Badge", "An authentic blue checkmark displayed beside your name across all app surfaces."),
-        Pair("Authenticity Signal", "Clear official confirmation that Social India has authenticated your identity."),
-        Pair("Impersonation Defense", "Continuous account surveillance against duplicate accounts and fraudsters."),
-        Pair("Verified Business Suite", "Exclusive unlock to activate Business Profiles, hours, contact links, and ads."),
-        Pair("Priority Support", "Fast response times from dedicated account representatives."),
-        Pair("Creator Analytics", "Deeper real-time insights on your viewer retention and profile visits."),
-        Pair("Collaboration Trust", "Higher conversion when reaching out to brands and fellow creators."),
-        Pair("Early Feature Access", "Test upcoming tools, broadcast channel upgrades, and studio features first.")
+        Pair("Verified Blue Badge", "Authentic verified checkmark displayed beside your name in Feed, Reels, Search, Comments & DMs."),
+        Pair("Exclusive Paid Vault (Monetization)", "Publish Exclusive Posts, Reels & Stories (₹10–₹50,000 unlocks) with direct Creator Payouts."),
+        Pair("Paid Channel Subscriptions", "Offer monthly member-only content tiers to loyal fans directly inside Social India."),
+        Pair("Royal Gold & 6 Glass App Icons", "Customize your home-screen Social India icon with Pro Liquid-Glass & Gold Verified themes."),
+        Pair("Priority Feed & Reels Reach", "Verified creator authenticity boost across Explore recommendations and Trending Reels."),
+        Pair("Impersonation Defense", "Continuous account protection and strict unique @username ownership guard."),
+        Pair("Verified Business Suite", "Activate Business Profile CTAs, website links, hours, and ad promotion analytics."),
+        Pair("Priority VIP Support", "Faster response queue and priority payment/KYC review.")
     )
 
     LazyColumn(
@@ -782,11 +793,22 @@ fun VerificationBenefitsContent() {
         item {
             Text("Social India Verified Benefits", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Text(
-                "Authentic platform tools and official trust signals provided with active verification.",
+                "Everything you unlock when your verification matches and your creator badge is active.",
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+            Button(
+                onClick = { showIconChooser = true },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0095F6)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Customize Glass App Icons (6 Editions)", fontWeight = FontWeight.Bold)
+            }
+            Spacer(modifier = Modifier.height(4.dp))
         }
 
         items(benefitsList) { item ->

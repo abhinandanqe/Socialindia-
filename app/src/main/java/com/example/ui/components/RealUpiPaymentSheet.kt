@@ -577,12 +577,14 @@ fun RealUpiPaymentBottomSheet(
 
             Spacer(Modifier.height(12.dp))
 
-            // Quick UPI App Launch Pills (visible right inside checkout)
-            QuickUpiAppPillsRow(
-                onLaunchApp = { pkg, label -> launchUpiApp(pkg, label) }
-            )
+            // Quick UPI App Launch Pills (shown in QR/AI tab; All UPI Apps tab has full cards below)
+            if (selectedTab == 0) {
+                QuickUpiAppPillsRow(
+                    onLaunchApp = { pkg, label -> launchUpiApp(pkg, label) }
+                )
 
-            Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(12.dp))
+            }
 
             // Real-Time Server & AI Verification Status Card
             livePaymentRecord?.let { record ->

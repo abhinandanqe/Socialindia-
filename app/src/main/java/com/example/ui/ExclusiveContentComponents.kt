@@ -773,19 +773,9 @@ fun ExclusiveUnlockBottomSheet(
         ExclusiveContentRepository.observeUserExclusiveHistory(buyerId)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
 
-    val liveCoinsPerInr by com.example.repository.MonetizationRepository.liveCoinsPerInrFlow.collectAsStateWithLifecycle()
-    val liveCoinValueInr by com.example.repository.MonetizationRepository.liveCoinValueInrFlow.collectAsStateWithLifecycle()
-
-    val requiredCoins = remember(priceInr, liveCoinsPerInr) {
-        ExclusiveContentRepository.calculateRequiredCoinsForInr(priceInr)
-    }
-
-    var walletBalance by remember { mutableStateOf<Double?>(null) }
-    var coinsBalance by remember { mutableStateOf<Long?>(null) }
-    var selectedMethod by remember { mutableStateOf("UPI") } // "UPI", "COINS", "WALLET"
     var isProcessingPayment by remember { mutableStateOf(false) }
     var showUpiGateway by remember { mutableStateOf(false) }
-    var showHistory by remember { mutableStateOf(true) }
+    var showHistory by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var statusNotice by remember { mutableStateOf<String?>(null) }
 
@@ -795,23 +785,6 @@ fun ExclusiveUnlockBottomSheet(
 
     LaunchedEffect(Unit) {
         OnDevicePaymentTracker.init(context)
-    }
-
-    LaunchedEffect(buyerId, isCurrentContentRejected) {
-        try {
-            com.example.repository.MonetizationRepository.getMonetizationSettings()
-        } catch (_: Exception) {}
-        val bal = ExclusiveContentRepository.getUserWalletBalance(buyerId)
-        val cBal = ExclusiveContentRepository.getUserCoinsBalance(buyerId)
-        walletBalance = bal
-        coinsBalance = cBal
-        if (isCurrentContentRejected) {
-            selectedMethod = "COINS"
-        } else if (bal >= priceInr) {
-            selectedMethod = "WALLET"
-        } else if (cBal >= requiredCoins || (cBal > 0L && (bal + cBal * liveCoinValueInr) >= priceInr)) {
-            selectedMethod = "COINS"
-        }
     }
 
     LaunchedEffect(activeRecord?.status) {
@@ -1020,15 +993,11 @@ fun ExclusiveUnlockBottomSheet(
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Black
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        com.example.ui.components.SocialIndia3DCoin(size = 13.dp)
-                        Text(
-                            text = "$requiredCoins Coins",
-                            color = Color(0xFFFFD700),
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
+                    Text(
+                        text = "One-time unlock",
+                        color = Color.White.copy(alpha = 0.55f),
+                        fontSize = 10.5.sp
+                    )
                 }
             }
 
@@ -1045,9 +1014,9 @@ fun ExclusiveUnlockBottomSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.HourglassTop, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(20.dp))
+                        Icon(Icons.Default.HourglassTop, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(18.dp))
                         Text(
-                            text = statusNotice ?: "⏳ Your UPI payment is PENDING Admin Approval. As soon as Admin approves, you will get a notification and High-Quality video will unlock automatically!",
+                            text = statusNotice ?: "Payment submitted. High quality unlocks automatically upon approval.",
                             color = Color(0xFFFDE68A),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1060,163 +1029,59 @@ fun ExclusiveUnlockBottomSheet(
             if (isCurrentContentRejected) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF3F1118).copy(alpha = 0.9f),
-                    border = BorderStroke(1.2.dp, Color(0xFFFF5252)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { selectedMethod = "COINS" }
+                    color = Color(0xFF3F1118).copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, Color(0xFFFF5252)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        com.example.ui.components.SocialIndia3DCoin(size = 26.dp)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Previous Payment Rejected • Tap to Pay with SocialIndia Coins!",
-                                color = Color(0xFFFF8A80),
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 12.5.sp
-                            )
-                            Text(
-                                text = activeRecord?.refundReason?.takeIf { it.isNotBlank() }
-                                    ?: "Unlock instantly in High Quality using $requiredCoins SocialIndia 3D Coins or retry UPI.",
-                                color = Color.White.copy(alpha = 0.85f),
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
+                    Text(
+                        text = activeRecord?.refundReason?.takeIf { it.isNotBlank() }
+                            ?: "Previous payment was declined. Please pay again via Social India Pay.",
+                        color = Color(0xFFFF9E9E),
+                        fontSize = 11.5.sp,
+                        modifier = Modifier.padding(12.dp)
+                    )
                 }
             }
 
-            // Payment Method Selector Pills (Social India Pay, SocialIndia 3D Coins, & Cash Wallet)
-            val balance = walletBalance
-            val cBalance = coinsBalance ?: 0L
-            Text(
-                text = "Select Payment Method (Social India Pay • 3D Coins • Wallet)",
-                color = Color.White.copy(alpha = 0.72f),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // Single Unified Clean Payment Method Card
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = instagramBlue.copy(alpha = 0.12f),
+                border = BorderStroke(1.dp, instagramBlue.copy(alpha = 0.7f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("payment_method_upi")
             ) {
-                // 1. Social India Pay (UPI)
-                val upiSelected = selectedMethod == "UPI"
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (upiSelected) instagramBlue.copy(alpha = 0.16f) else Color(0xFF1B1B22),
-                    border = BorderStroke(1.dp, if (upiSelected) instagramBlue else Color.White.copy(alpha = 0.1f)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(52.dp)
-                        .clickable(enabled = !isProcessingPayment) {
-                            selectedMethod = "UPI"
-                            errorMessage = null
-                        }
-                        .testTag("payment_method_upi")
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.QrCodeScanner,
-                            contentDescription = null,
-                            tint = if (upiSelected) instagramBlue else Color.White.copy(alpha = 0.7f),
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.Default.QrCodeScanner,
+                        contentDescription = null,
+                        tint = instagramBlue,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "SI Pay UPI",
-                            color = if (upiSelected) Color.White else Color.White.copy(alpha = 0.75f),
-                            fontSize = 11.sp,
-                            fontWeight = if (upiSelected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = "Social India Pay • Direct UPI",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
                         )
-                    }
-                }
-
-                // 2. SocialIndia 3D Coins
-                val coinsSelected = selectedMethod == "COINS"
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (coinsSelected) Color(0xFFFFB300).copy(alpha = 0.18f) else Color(0xFF1B1B22),
-                    border = BorderStroke(1.2.dp, if (coinsSelected) Color(0xFFFFD700) else Color.White.copy(alpha = 0.1f)),
-                    modifier = Modifier
-                        .weight(1.15f)
-                        .height(52.dp)
-                        .clickable(enabled = !isProcessingPayment) {
-                            selectedMethod = "COINS"
-                            errorMessage = null
-                        }
-                        .testTag("payment_method_coins")
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        com.example.ui.components.SocialIndia3DCoin(size = 18.dp)
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Column(horizontalAlignment = Alignment.Start) {
-                            Text(
-                                text = "SI 3D Coins",
-                                color = if (coinsSelected) Color(0xFFFFD700) else Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = "Bal: $cBalance",
-                                color = Color.White.copy(alpha = 0.65f),
-                                fontSize = 9.5.sp,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-
-                // 3. Cash Wallet (INR)
-                val walletSelected = selectedMethod == "WALLET"
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (walletSelected) instagramBlue.copy(alpha = 0.16f) else Color(0xFF1B1B22),
-                    border = BorderStroke(1.dp, if (walletSelected) instagramBlue else Color.White.copy(alpha = 0.1f)),
-                    modifier = Modifier
-                        .weight(0.95f)
-                        .height(52.dp)
-                        .clickable(enabled = !isProcessingPayment) {
-                            selectedMethod = "WALLET"
-                            errorMessage = null
-                        }
-                        .testTag("payment_method_wallet")
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AccountBalanceWallet,
-                            contentDescription = null,
-                            tint = if (walletSelected) instagramBlue else Color.White.copy(alpha = 0.7f),
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = if (balance != null) "₹${balance.toInt()}" else "Wallet",
-                            color = if (walletSelected) Color.White else Color.White.copy(alpha = 0.75f),
-                            fontSize = 11.sp,
-                            fontWeight = if (walletSelected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = "GPay, PhonePe, Paytm, BHIM or QR • Tracked on device",
+                            color = Color.White.copy(alpha = 0.65f),
+                            fontSize = 11.sp
                         )
                     }
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = instagramBlue,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
 
@@ -1239,194 +1104,30 @@ fun ExclusiveUnlockBottomSheet(
                 }
             }
 
-            val currentWalletInr = (balance ?: 0.0).coerceAtLeast(0.0)
-            val coinsInrEquivalent = cBalance * liveCoinValueInr
-            val canUnlockCombined = (currentWalletInr + coinsInrEquivalent + 0.01) >= priceInr
-
-            // Primary Action Button ("Pay ₹{price}" from Wallet / Coins / Combined 1-Tap / UPI)
             Button(
                 onClick = {
                     errorMessage = null
-                    when (selectedMethod) {
-                        "COINS" -> {
-                            isProcessingPayment = true
-                            scope.launch {
-                                val localOrderId = "ORD_COINS_${contentId.take(8)}_${System.currentTimeMillis()}"
-                                OnDevicePaymentTracker.recordInitiated(
-                                    context = context,
-                                    orderId = localOrderId,
-                                    title = "Unlock $typeLabel",
-                                    amount = priceInr,
-                                    payeeUpi = "SI_3D_COINS",
-                                    appUsed = "SI 3D Coins"
-                                )
-                                when (
-                                    val res = ExclusiveContentRepository.unlockWithSocialIndiaCoins(
-                                        buyerId = buyerId,
-                                        creatorId = creatorId,
-                                        contentId = contentId,
-                                        contentType = contentType,
-                                        title = title,
-                                        teaserCaption = teaserCaption,
-                                        blurredThumbnailUrl = blurredThumbnailUrl,
-                                        creatorUsername = creatorUsername,
-                                        creatorAvatar = creatorAvatarUrl,
-                                        priceInr = priceInr
-                                    )
-                                ) {
-                                    is ExclusiveUnlockResult.Success -> {
-                                        OnDevicePaymentTracker.recordVerified(
-                                            context = context,
-                                            orderId = localOrderId,
-                                            utrNumber = res.purchaseId,
-                                            appUsed = "SI 3D Coins",
-                                            title = "Unlock $typeLabel",
-                                            amount = priceInr,
-                                            payeeUpi = "SI_3D_COINS"
-                                        )
-                                        isProcessingPayment = false
-                                        walletBalance = ExclusiveContentRepository.getUserWalletBalance(buyerId)
-                                        coinsBalance = ExclusiveContentRepository.getUserCoinsBalance(buyerId)
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        Toast.makeText(context, "🎬 High Quality Video Unlocked!", Toast.LENGTH_LONG).show()
-                                        onUnlocked(res.unlockedMedia)
-                                    }
-                                    is ExclusiveUnlockResult.Failure -> {
-                                        OnDevicePaymentTracker.recordFailed(context = context, orderId = localOrderId, appUsed = "SI 3D Coins")
-                                        isProcessingPayment = false
-                                        errorMessage = res.message
-                                    }
-                                    is ExclusiveUnlockResult.InsufficientWallet -> {
-                                        OnDevicePaymentTracker.recordFailed(context = context, orderId = localOrderId, appUsed = "SI 3D Coins")
-                                        isProcessingPayment = false
-                                        errorMessage = "Insufficient coins/wallet balance."
-                                    }
-                                    is ExclusiveUnlockResult.PendingApproval -> {
-                                        isProcessingPayment = false
-                                        onPendingApproval(res.record)
-                                    }
-                                }
-                            }
-                        }
-                        "WALLET" -> {
-                            if (!canUnlockCombined && currentWalletInr < priceInr) {
-                                errorMessage = "Wallet balance ₹${currentWalletInr.toInt()} + $cBalance Coins is below ₹$formattedPrice. Top up Wallet or use Social India Pay."
-                                return@Button
-                            }
-                            isProcessingPayment = true
-                            scope.launch {
-                                val localOrderId = "ORD_WALLET_${contentId.take(8)}_${System.currentTimeMillis()}"
-                                OnDevicePaymentTracker.recordInitiated(
-                                    context = context,
-                                    orderId = localOrderId,
-                                    title = "Unlock $typeLabel",
-                                    amount = priceInr,
-                                    payeeUpi = "SI_WALLET",
-                                    appUsed = "Social India Wallet"
-                                )
-                                when (
-                                    val res = ExclusiveContentRepository.unlockWithWallet(
-                                        buyerId = buyerId,
-                                        creatorId = creatorId,
-                                        contentId = contentId,
-                                        contentType = contentType,
-                                        title = title,
-                                        teaserCaption = teaserCaption,
-                                        blurredThumbnailUrl = blurredThumbnailUrl,
-                                        creatorUsername = creatorUsername,
-                                        creatorAvatar = creatorAvatarUrl,
-                                        priceInr = priceInr
-                                    )
-                                ) {
-                                    is ExclusiveUnlockResult.Success -> {
-                                        OnDevicePaymentTracker.recordVerified(
-                                            context = context,
-                                            orderId = localOrderId,
-                                            utrNumber = res.purchaseId,
-                                            appUsed = "Social India Wallet",
-                                            title = "Unlock $typeLabel",
-                                            amount = priceInr,
-                                            payeeUpi = "SI_WALLET"
-                                        )
-                                        isProcessingPayment = false
-                                        walletBalance = ExclusiveContentRepository.getUserWalletBalance(buyerId)
-                                        coinsBalance = ExclusiveContentRepository.getUserCoinsBalance(buyerId)
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        Toast.makeText(context, "🎬 High Quality Video Unlocked!", Toast.LENGTH_SHORT).show()
-                                        onUnlocked(res.unlockedMedia)
-                                    }
-                                    is ExclusiveUnlockResult.InsufficientWallet -> {
-                                        OnDevicePaymentTracker.recordFailed(context = context, orderId = localOrderId, appUsed = "Social India Wallet")
-                                        isProcessingPayment = false
-                                        walletBalance = res.currentBalance
-                                        errorMessage = "Wallet balance ₹${res.currentBalance.toInt()} is low. Top up Wallet or use Social India Pay."
-                                    }
-                                    is ExclusiveUnlockResult.Failure -> {
-                                        OnDevicePaymentTracker.recordFailed(context = context, orderId = localOrderId, appUsed = "Social India Wallet")
-                                        isProcessingPayment = false
-                                        errorMessage = res.message
-                                    }
-                                    is ExclusiveUnlockResult.PendingApproval -> {
-                                        isProcessingPayment = false
-                                        onPendingApproval(res.record)
-                                    }
-                                }
-                            }
-                        }
-                        else -> {
-                            showUpiGateway = true
-                        }
-                    }
+                    showUpiGateway = true
                 },
                 enabled = !isProcessingPayment,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (selectedMethod == "COINS") Color(0xFFFFB300) else instagramBlue,
-                    contentColor = if (selectedMethod == "COINS") Color.Black else Color.White
+                    containerColor = instagramBlue,
+                    contentColor = Color.White
                 ),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .height(50.dp)
                     .testTag("exclusive_instagram_pay_button")
             ) {
                 if (isProcessingPayment) {
                     CircularProgressIndicator(
-                        color = if (selectedMethod == "COINS") Color.Black else Color.White,
+                        color = Color.White,
                         strokeWidth = 2.5.dp,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text("Unlocking High Quality Video...", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                } else if (selectedMethod == "COINS") {
-                    com.example.ui.components.SocialIndia3DCoin(size = 22.dp)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    val btnLabel = if (cBalance >= requiredCoins) {
-                        "Pay $requiredCoins SocialIndia Coins • Instant HD Unlock"
-                    } else if (cBalance > 0L && canUnlockCombined) {
-                        val remInr = (priceInr - coinsInrEquivalent).coerceAtLeast(0.0)
-                        "Pay $cBalance Coins + ₹${String.format(Locale.US, "%.0f", remInr)} Wallet (1-Tap HD)"
-                    } else {
-                        "Pay $requiredCoins SocialIndia Coins • Instant HD Unlock"
-                    }
-                    Text(
-                        text = btnLabel,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 13.5.sp
-                    )
-                } else if (selectedMethod == "WALLET") {
-                    val walletBtnLabel = if (currentWalletInr + 0.01 >= priceInr) {
-                        "Pay ₹$formattedPrice from Wallet • Instant HD Unlock"
-                    } else if (canUnlockCombined && cBalance > 0L) {
-                        val remCoins = kotlin.math.ceil((priceInr - currentWalletInr).coerceAtLeast(0.0) * liveCoinsPerInr).toLong().coerceAtLeast(1L)
-                        "Pay ₹${currentWalletInr.toInt()} Wallet + $remCoins Coins (1-Tap HD)"
-                    } else {
-                        "Pay ₹$formattedPrice from Wallet"
-                    }
-                    Text(
-                        text = walletBtnLabel,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.5.sp
-                    )
+                    Text("Unlocking...", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 } else {
                     Text(
                         text = "Pay ₹$formattedPrice",
@@ -1493,7 +1194,7 @@ fun ExclusiveUnlockBottomSheet(
                                     .fillMaxWidth()
                                     .clickable(enabled = isRejectedRow) {
                                         if (isRejectedRow) {
-                                            selectedMethod = "COINS"
+                                            showUpiGateway = true
                                         }
                                     }
                             ) {

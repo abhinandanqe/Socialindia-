@@ -343,16 +343,51 @@ class MediaRepository(private val context: Context) {
                     inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
                 }
                 val rawBitmap = android.graphics.BitmapFactory.decodeFile(sourceFile.absolutePath, decodeOpts) ?: return null
-                val maxSide = maxOf(rawBitmap.width, rawBitmap.height)
+                val orientedBitmap = try {
+                    val exif = android.media.ExifInterface(sourceFile.absolutePath)
+                    val orientation = exif.getAttributeInt(
+                        android.media.ExifInterface.TAG_ORIENTATION,
+                        android.media.ExifInterface.ORIENTATION_NORMAL
+                    )
+                    val matrix = android.graphics.Matrix()
+                    when (orientation) {
+                        android.media.ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                        android.media.ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                        android.media.ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                        android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.preScale(-1f, 1f)
+                        android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.preScale(1f, -1f)
+                        android.media.ExifInterface.ORIENTATION_TRANSPOSE -> {
+                            matrix.postRotate(90f)
+                            matrix.preScale(-1f, 1f)
+                        }
+                        android.media.ExifInterface.ORIENTATION_TRANSVERSE -> {
+                            matrix.postRotate(270f)
+                            matrix.preScale(-1f, 1f)
+                        }
+                    }
+                    if (!matrix.isIdentity) {
+                        val rotated = android.graphics.Bitmap.createBitmap(
+                            rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true
+                        )
+                        if (rotated !== rawBitmap) rawBitmap.recycle()
+                        rotated
+                    } else {
+                        rawBitmap
+                    }
+                } catch (_: Exception) {
+                    rawBitmap
+                }
+
+                val maxSide = maxOf(orientedBitmap.width, orientedBitmap.height)
                 val finalBitmap = if (maxSide > maxDimension) {
                     val scale = maxDimension.toFloat() / maxSide.toFloat()
-                    val targetW = (rawBitmap.width * scale).toInt().coerceAtLeast(1)
-                    val targetH = (rawBitmap.height * scale).toInt().coerceAtLeast(1)
-                    val scaled = android.graphics.Bitmap.createScaledBitmap(rawBitmap, targetW, targetH, true)
-                    if (scaled !== rawBitmap) rawBitmap.recycle()
+                    val targetW = (orientedBitmap.width * scale).toInt().coerceAtLeast(1)
+                    val targetH = (orientedBitmap.height * scale).toInt().coerceAtLeast(1)
+                    val scaled = android.graphics.Bitmap.createScaledBitmap(orientedBitmap, targetW, targetH, true)
+                    if (scaled !== orientedBitmap) orientedBitmap.recycle()
                     scaled
                 } else {
-                    rawBitmap
+                    orientedBitmap
                 }
 
                 val outFile = File(cacheDir, "compressed_${System.currentTimeMillis()}.webp")

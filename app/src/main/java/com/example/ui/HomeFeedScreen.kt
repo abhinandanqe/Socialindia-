@@ -2165,12 +2165,16 @@ fun HomeVideoPostItem(
         }
 
         var selectedAspectMode by remember(video.id) {
-            mutableStateOf(if (detectedVideoRatio > 0f) "Original" else "4:5")
+            mutableStateOf(if (isImage || detectedVideoRatio > 0f) "Original" else "4:5")
         } // "Original", "4:5", "1:1", "16:9"
         val resolvedAspectRatio = when (selectedAspectMode) {
             "1:1" -> 1f
             "16:9" -> 16f / 9f
-            "Original" -> if (detectedVideoRatio > 0f) detectedVideoRatio.coerceIn(0.75f, 1.91f) else (4f / 5f)
+            "Original" -> if (detectedVideoRatio > 0f) {
+                if (isImage) detectedVideoRatio.coerceIn(0.45f, 2.50f) else detectedVideoRatio.coerceIn(0.75f, 1.91f)
+            } else {
+                4f / 5f
+            }
             else -> 4f / 5f
         }
         var showTaggedUsersOverlay by remember(video.id) { mutableStateOf(false) }
@@ -2319,7 +2323,16 @@ fun HomeVideoPostItem(
                                         contentDescription = "Post Media",
                                         modifier = Modifier.fillMaxSize(),
                                         contentScale = if (selectedAspectMode == "Original") ContentScale.Fit else ContentScale.Crop,
-                                        colorFilter = carouselColorFilter
+                                        colorFilter = carouselColorFilter,
+                                        onSuccess = { success ->
+                                            if (pageIndex == 0 && detectedVideoRatio <= 0f) {
+                                                val dw = success.result.drawable.intrinsicWidth
+                                                val dh = success.result.drawable.intrinsicHeight
+                                                if (dw > 0 && dh > 0) {
+                                                    detectedVideoRatio = dw.toFloat() / dh.toFloat()
+                                                }
+                                            }
+                                        }
                                     )
                                     com.example.filters.FilterEffectOverlay(
                                         filterId = video.filterId,
@@ -2425,7 +2438,16 @@ fun HomeVideoPostItem(
                                 contentDescription = "Post Media",
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = if (selectedAspectMode == "Original") ContentScale.Fit else ContentScale.Crop,
-                                colorFilter = singleColorFilter
+                                colorFilter = singleColorFilter,
+                                onSuccess = { success ->
+                                    if (detectedVideoRatio <= 0f) {
+                                        val dw = success.result.drawable.intrinsicWidth
+                                        val dh = success.result.drawable.intrinsicHeight
+                                        if (dw > 0 && dh > 0) {
+                                            detectedVideoRatio = dw.toFloat() / dh.toFloat()
+                                        }
+                                    }
+                                }
                             )
                             com.example.filters.FilterEffectOverlay(
                                 filterId = video.filterId,

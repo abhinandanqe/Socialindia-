@@ -263,6 +263,19 @@ fun SettingsScreen(
                 onClick = onRequestVerification
             )
             SettingsActionRow(icon = Icons.Outlined.Person, title = "Edit Profile", subtitle = "Change your details", onClick = onNavigateToEditProfile)
+            var showAppIconDialog by remember { mutableStateOf(false) }
+            if (showAppIconDialog) {
+                AppIconChooserDialog(
+                    isVerifiedUser = isVerified,
+                    onDismiss = { showAppIconDialog = false }
+                )
+            }
+            SettingsActionRow(
+                icon = Icons.Outlined.AutoAwesome,
+                title = "App Icon (6 Glass Editions)",
+                subtitle = "Active: ${AppIconCustomizerManager.getSelectedIcon(context).title} • Customize Si glass icon",
+                onClick = { showAppIconDialog = true }
+            )
             SettingsActionRow(icon = Icons.Outlined.SwitchAccount, title = "Switch Accounts", subtitle = "Switch or manage accounts on this device", onClick = onOpenAccountSwitcher)
             SettingsActionRow(icon = Icons.Outlined.PersonAdd, title = "Add Account", subtitle = "Log into another account", onClick = onLogin)
             SettingsActionRow(icon = Icons.Outlined.Lock, title = "Privacy & Security", subtitle = "Control who sees your content", onClick = onPrivacyClick)

@@ -650,7 +650,7 @@ fun ShortsApp() {
     ) { innerPadding ->
         val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
         Box(modifier = Modifier.fillMaxSize()) {
-            val isSpreadUnderRoute = currentRoute == "home" || currentRoute == "reels"
+            val isSpreadUnderRoute = currentRoute == "home" || currentRoute == "reels" || currentRoute == "discover" || currentRoute == "profile"
             val bottomPadding = if (isSpreadUnderRoute) 0.dp else innerPadding.calculateBottomPadding()
             val initialStartDestination = remember(switchKey) {
                 if (com.example.model.RepositoryManager.isLoggedIn()) "home" else "auth"
@@ -2415,8 +2415,8 @@ fun BottomNavigationBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 640.dp)
-                .height(52.dp),
+                .height(54.dp)
+                .padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -2575,7 +2575,6 @@ fun BottomNavigationBar(
 
                         Spacer(modifier = Modifier.height(3.dp))
 
-                        // Tiny iOS active indicator dot
                         Box(
                             modifier = Modifier
                                 .size(3.5.dp)
@@ -2586,19 +2585,8 @@ fun BottomNavigationBar(
                     }
                 }
             }
-
-            // Authentic iPhone Home Indicator Swipe Bar
-            Spacer(modifier = Modifier.height(3.dp))
-            Box(
-                modifier = Modifier
-                    .width(134.dp)
-                    .height(4.5.dp)
-                    .clip(RoundedCornerShape(2.5.dp))
-                    .background((if (isDark) Color.White else Color.Black).copy(alpha = 0.30f))
-            )
-            Spacer(modifier = Modifier.height(4.dp))
         }
-}
+    }
 
 @Composable
 fun RowScope.IosCreateNavButton(
@@ -2701,7 +2689,15 @@ fun RowScope.IosNavIcon(
             },
         contentAlignment = Alignment.Center
     ) {
-        Box(contentAlignment = Alignment.TopEnd) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(22.dp))
+                .background(
+                    if (isSelected) contentColor.copy(alpha = 0.13f) else Color.Transparent
+                )
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            contentAlignment = Alignment.TopEnd
+        ) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
@@ -2711,12 +2707,12 @@ fun RowScope.IosNavIcon(
                         scaleX = bounceScale.value
                         scaleY = bounceScale.value
                     }
-                    .size(26.dp)
+                    .size(23.dp)
             )
             if (showRedDot) {
                 Box(
                     modifier = Modifier
-                        .offset(x = 3.dp, y = (-2).dp)
+                        .offset(x = 4.dp, y = (-2).dp)
                         .size(8.dp)
                         .clip(CircleShape)
                         .background(Color(0xFFFF3040))

@@ -71,8 +71,28 @@ object MediaDimensionHelper {
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, options)
             }
-            val width = options.outWidth
-            val height = options.outHeight
+            var width = options.outWidth
+            var height = options.outHeight
+
+            // Respect camera EXIF orientation so portrait photos aren't reported with landscape dimensions
+            try {
+                context.contentResolver.openInputStream(uri)?.use { exifStream ->
+                    val exif = android.media.ExifInterface(exifStream)
+                    val orientation = exif.getAttributeInt(
+                        android.media.ExifInterface.TAG_ORIENTATION,
+                        android.media.ExifInterface.ORIENTATION_NORMAL
+                    )
+                    if (orientation == android.media.ExifInterface.ORIENTATION_ROTATE_90 ||
+                        orientation == android.media.ExifInterface.ORIENTATION_ROTATE_270 ||
+                        orientation == android.media.ExifInterface.ORIENTATION_TRANSPOSE ||
+                        orientation == android.media.ExifInterface.ORIENTATION_TRANSVERSE
+                    ) {
+                        val tmp = width
+                        width = height
+                        height = tmp
+                    }
+                }
+            } catch (_: Exception) {}
 
             if (width > 0 && height > 0) {
                 val ratio = width.toFloat() / height.toFloat()

@@ -277,8 +277,9 @@ fun LiquidGlassTopHeader(
 }
 
 /**
- * Liquid Glass Dock (Bottom Navigation Bar)
- * Features floating acrylic pill, specular light glint, and haptic spring response.
+ * Floating Watercolor Liquid-Glass Pill Dock (Bottom Navigation Bar)
+ * Matches modern Instagram floating capsule proportions with soft multi-tone watercolor
+ * glass dispersion spreading inside and underneath the translucent pill.
  */
 @Composable
 fun LiquidGlassDock(
@@ -286,25 +287,83 @@ fun LiquidGlassDock(
     isDark: Boolean = isSystemInDarkTheme(),
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val pillShape = RoundedCornerShape(34.dp)
+    val baseGlass = if (isDark) Color(0xB814161F) else Color(0xC8F8FAFF)
+    val watercolorRim = Brush.horizontalGradient(
+        listOf(
+            Color(0xFF38BDF8).copy(alpha = if (isDark) 0.42f else 0.34f),
+            Color(0xFFA855F7).copy(alpha = if (isDark) 0.40f else 0.30f),
+            Color(0xFFEC4899).copy(alpha = if (isDark) 0.40f else 0.30f),
+            Color(0xFFF59E0B).copy(alpha = if (isDark) 0.36f else 0.28f)
+        )
+    )
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .drawBehind {
-                drawRect(brush = if (isDark) LiquidGlassDefaults.DockBgDark else LiquidGlassDefaults.DockBgLight)
-                drawLine(
-                    brush = if (isDark) LiquidGlassDefaults.DockTopLineDark else LiquidGlassDefaults.DockTopLineLight,
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width, 0f),
-                    strokeWidth = 1.8.dp.toPx()
-                )
-            }
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Column(
+        Box(
             modifier = Modifier
+                .widthIn(max = 420.dp)
                 .fillMaxWidth()
-                .navigationBarsPadding(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            content = content
-        )
+                .graphicsLayer {
+                    shadowElevation = 18.dp.toPx()
+                    shape = pillShape
+                    clip = false
+                }
+                .clip(pillShape)
+                .drawBehind {
+                    // 1. Translucent frosted glass base so feed colors shine faintly through
+                    drawRect(color = baseGlass)
+                    // 2. Watercolor spread wash across the liquid pill (Aqua -> Violet -> Rose -> Amber)
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFF38BDF8).copy(alpha = if (isDark) 0.16f else 0.14f),
+                                Color(0xFFA855F7).copy(alpha = if (isDark) 0.12f else 0.10f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.20f, size.height * 0.55f),
+                            radius = size.width * 0.55f
+                        )
+                    )
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFFEC4899).copy(alpha = if (isDark) 0.16f else 0.13f),
+                                Color(0xFFF59E0B).copy(alpha = if (isDark) 0.13f else 0.11f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.80f, size.height * 0.45f),
+                            radius = size.width * 0.55f
+                        )
+                    )
+                    // 3. Top liquid-glass specular sheen highlight
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (isDark) 0.16f else 0.45f),
+                                Color.Transparent
+                            ),
+                            startY = 0f,
+                            endY = size.height * 0.45f
+                        )
+                    )
+                }
+                .border(
+                    width = 1.15.dp,
+                    brush = watercolorRim,
+                    shape = pillShape
+                )
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                content = content
+            )
+        }
     }
 }
