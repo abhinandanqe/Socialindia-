@@ -7,13 +7,16 @@ import {
 import { uploadMediaAndCreatePost } from "./api.js";
 
 /**
- * Bakes selected filter onto an image Blob via an offscreen Canvas so photos
- * uploaded from Desktop Web match Android baked quality cleanly.
+ * Bakes selected filter onto an image Blob via an offscreen Canvas preserving
+ * exact natural aspect ratio without unwanted cropping.
  */
 async function bakeImageBlob(imgEl, filterId, intensity) {
-  const w = Math.min(imgEl.naturalWidth || 1080, 1440);
-  const ratio = (imgEl.naturalHeight || w) / (imgEl.naturalWidth || w);
-  const h = Math.max(1, Math.round(w * ratio));
+  const nw = imgEl.naturalWidth || 1080;
+  const nh = imgEl.naturalHeight || 1080;
+  const maxSide = Math.max(nw, nh);
+  const scale = maxSide > 1440 ? (1440 / maxSide) : 1;
+  const w = Math.max(1, Math.round(nw * scale));
+  const h = Math.max(1, Math.round(nh * scale));
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
@@ -55,6 +58,7 @@ export function openCreateModal({ currentUid, onCreated, showToast, openLoginMod
   let publishMode = "post"; // "post" | "story"
   let visibility = "PUBLIC";
   let previewImgEl = null;
+  let previewVideoEl = null;
 
   function cleanup() {
     if (objectUrl) URL.revokeObjectURL(objectUrl);
@@ -68,28 +72,28 @@ export function openCreateModal({ currentUid, onCreated, showToast, openLoginMod
     backdrop.innerHTML = `
       <button type="button" class="si-modal-close" aria-label="Close">✕</button>
       <div class="si-card-modal si-create-modal">
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--border);">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--border);gap:8px;flex-wrap:wrap;">
           <div style="display:flex;gap:8px;">
             <button type="button" class="si-btn-secondary" data-mode="post" style="${publishMode === "post" ? "background:var(--accent);color:#fff;" : ""}">Post / Reel</button>
             <button type="button" class="si-btn-secondary" data-mode="story" style="${publishMode === "story" ? "background:var(--accent);color:#fff;" : ""}">Story (24h)</button>
           </div>
-          <span style="font-weight:700;font-size:15px;">Create new ${publishMode === "story" ? "story" : "post"}</span>
+          <span style="font-weight:700;font-size:15px;">Create ${publishMode === "story" ? "Story" : "Post"}</span>
           <button type="button" class="si-inline-post-btn" id="siCreateSubmit" ${file ? "" : "disabled style='opacity:0.4;cursor:not-allowed;'"}>Share</button>
         </div>
 
         ${!file ? `
           <div style="padding:56px 24px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:14px;">
             <div style="font-size:48px;">📸</div>
-            <div style="font-size:20px;font-weight:500;">Drag photos and videos here</div>
-            <div style="color:var(--text-muted);font-size:13px;">Supports 30 Instagram Filters live in browser before sharing to Feed, Reels, or Stories.</div>
+            <div style="font-size:20px;font-weight:500;">Select photo or video</div>
+            <div style="color:var(--text-muted);font-size:13px;">Supports exact aspect ratio + 30 Instagram Filters live before sharing to Feed, Reels, or Stories.</div>
             <label class="si-btn-primary" style="cursor:pointer;">
-              Select from computer
+              Select from device
               <input type="file" id="siCreateFileInput" accept="image/*,video/*" hidden />
             </label>
           </div>
         ` : `
-          <div style="display:grid;grid-template-columns:minmax(260px,1.2fr) 1fr;gap:0;">
-            <div style="background:#000;position:relative;display:flex;align-items:center;justify-content:center;min-height:360px;max-height:460px;overflow:hidden;">
+          <div class="si-create-body-grid">
+            <div style="background:#000;position:relative;display:flex;align-items:center;justify-content:center;min-height:300px;max-height:460px;overflow:hidden;">
               ${isVideo
                 ? `<video id="siCreatePreviewVideo" src="${objectUrl}" controls autoplay loop muted playsinline style="width:100%;height:100%;max-height:460px;object-fit:contain;filter:${filterVisual.cssFilter};"></video>`
                 : `<img id="siCreatePreviewImg" src="${objectUrl}" alt="Preview" style="width:100%;height:100%;max-height:460px;object-fit:contain;filter:${filterVisual.cssFilter};" />`
@@ -133,7 +137,7 @@ export function openCreateModal({ currentUid, onCreated, showToast, openLoginMod
                 </div>
               ` : `<div style="font-size:11px;color:var(--text-subtle);">Tip: Tap any selected filter again to adjust 0–100% strength.</div>`}
 
-              <textarea id="siCreateCaption" rows="4" class="si-input" placeholder="Write a caption..." style="resize:none;"></textarea>
+              <textarea id="siCreateCaption" rows="3" class="si-input" placeholder="Write a caption..." style="resize:none;"></textarea>
 
               ${publishMode === "post" ? `
                 <select id="siCreateVisibility" class="si-input">
@@ -203,6 +207,7 @@ export function openCreateModal({ currentUid, onCreated, showToast, openLoginMod
     }
 
     previewImgEl = backdrop.querySelector("#siCreatePreviewImg");
+    previewVideoEl = backdrop.querySelector("#siCreatePreviewVideo");
 
     const submitBtn = backdrop.querySelector("#siCreateSubmit");
     if (submitBtn && file) {
@@ -219,6 +224,10 @@ export function openCreateModal({ currentUid, onCreated, showToast, openLoginMod
         }
 
         try {
+          const mediaW = isVideo ? (previewVideoEl?.videoWidth || 0) : (previewImgEl?.naturalWidth || 0);
+          const mediaH = isVideo ? (previewVideoEl?.videoHeight || 0) : (previewImgEl?.naturalHeight || 0);
+          const mediaRatio = mediaW > 0 && mediaH > 0 ? mediaW / mediaH : 0;
+
           let blobToUpload = file;
           let baked = false;
           if (!isVideo && selectedFilterId !== "normal" && filterIntensity > 0.01 && previewImgEl) {
@@ -238,6 +247,9 @@ export function openCreateModal({ currentUid, onCreated, showToast, openLoginMod
             isFilterBaked: baked,
             publishAsStory: publishMode === "story",
             visibility,
+            mediaWidth: mediaW,
+            mediaHeight: mediaH,
+            aspectRatio: mediaRatio,
             onProgress: (pct) => {
               if (progressEl) progressEl.textContent = `Uploading ${pct}%...`;
             }
@@ -246,7 +258,7 @@ export function openCreateModal({ currentUid, onCreated, showToast, openLoginMod
           cleanup();
           onCreated?.();
         } catch (err) {
-          showToast(err?.message || "Upload failed. Check storage permissions or connection.");
+          showToast(err?.message || "Upload failed. Check connection and retry.");
           submitBtn.disabled = false;
           submitBtn.textContent = "Share";
         }

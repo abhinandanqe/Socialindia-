@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1024" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#070A12"/>
+      <stop offset="0.52" stop-color="#131F36"/>
+      <stop offset="1" stop-color="#1F365C"/>
+    </linearGradient>
+    <linearGradient id="s" x1="350" y1="350" x2="650" y2="650" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.22" stop-color="#38BDF8"/>
+      <stop offset="0.78" stop-color="#818CF8"/>
+      <stop offset="1" stop-color="#FFFFFF"/>
+    </linearGradient>
+  </defs>
+  <path d="M224,0L800,0A224,224 0,0 1,1024 224L1024,800A224,224 0,0 1,800 1024L224,1024A224,224 0,0 1,0 800L0,224A224,224 0,0 1,224 0z" fill="url(#bg)"/>
+  <ellipse cx="380" cy="180" rx="520" ry="300" fill="#FFFFFF" fill-opacity="0.16"/>
+  <path d="M650,350C400,200 300,450 500,500C700,550 600,800 350,650" fill="none" stroke="url(#s)" stroke-width="160" stroke-linecap="round"/>
+  <path d="M680,250L780,300L680,350z" fill="#38BDF8"/>
+  <path d="M224,14L800,14A210,210 0,0 1,1010 224L1010,800A210,210 0,0 1,800 1010L224,1010A210,210 0,0 1,14 800L14,224A210,210 0,0 1,224 14z" fill="none" stroke="#38BDF8" stroke-opacity="0.35" stroke-width="16"/>
+</svg>

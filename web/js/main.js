@@ -1,5 +1,6 @@
 import {
   subscribeAuth,
+  checkUsernameAvailable,
   loginWithEmailOrUsername,
   signUpAccount,
   loginWithGoogle,
@@ -7,9 +8,11 @@ import {
   logoutAccount,
   subscribePublicPosts,
   subscribeActiveStories,
+  markStoryViewed,
   fetchSuggestedUsers,
   searchUsersLive,
   toggleLikePost,
+  deleteOwnPost,
   fetchSavedPostIds,
   toggleSavePost,
   subscribePostComments,
@@ -17,10 +20,17 @@ import {
   fetchFollowingSet,
   toggleFollowUser,
   subscribeNotifications,
+  markAllNotificationsRead,
   subscribeAllChats,
   sendChatMessage,
+  uploadMediaBlob,
   updateMyProfile,
   getUserProfile,
+  subscribeMyWallet,
+  claimDailyCheckInWeb,
+  submitWithdrawalWeb,
+  DAILY_STREAK_REWARDS,
+  todayDateKey,
   fetchLatestApkRelease,
   timeAgo,
   formatCompactCount
@@ -35,6 +45,7 @@ import {
   createVignetteStyle
 } from "./filters.js";
 import {
+  APP_ICON_EDITIONS,
   escapeHtml,
   renderApkDownloadModalContent
 } from "./apk-modal.js";
@@ -50,6 +61,7 @@ const ICONS = {
   notifications: `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`,
   heartFilled: `<svg viewBox="0 0 24 24" width="24" height="24" fill="#ff3040"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`,
   create: `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M12 8v8M8 12h8"/></svg>`,
+  wallet: `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M16 12h4"/><circle cx="16" cy="12" r="1.2" fill="currentColor"/></svg>`,
   apk: `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`,
   comment: `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.656 17.008a9.993 9.993 0 1 0-3.59 3.615L22 22Z"/></svg>`,
   share: `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="3" x2="9.2" y2="10"/><polygon points="11.7 20.3 22 3 2 3 9.2 10.1 11.7 20.3"/></svg>`,
@@ -60,33 +72,39 @@ const ICONS = {
 };
 
 const state = {
-  route: "home", // home | explore | reels | messages | profile
+  route: "home", // home | explore | reels | messages | wallet | profile
   drawer: null, // null | search | notifications
   theme: localStorage.getItem("si_theme") || "dark",
+  webIconId: localStorage.getItem("si_web_icon") || "classic",
+  deferredInstallPrompt: null,
   firebaseUser: null,
   currentProfile: null,
   posts: [],
+  postsLoaded: false,
   stories: [],
   suggestedUsers: [],
   notifications: [],
   chats: [],
+  wallet: { coins: 0, walletBalance: 0, streakDay: 0, lastCheckInDate: "", withdrawals: [] },
   followingSet: new Set(),
   savedSet: new Set(),
   activeProfileUid: "",
   activeProfileTab: "posts",
   activeProfileUser: null,
   activeChatUid: "",
-  activeReelIndex: 0,
   reelsMuted: true,
   carouselIndices: new Map(),
+  renderedKey: "",
+  handledDeepLink: false,
   apkInfo: {
-    versionName: "10.9.0",
-    versionCode: 109,
-    fileSizeMb: 77.25,
-    releaseDate: "2026-12-03",
-    apkName: "SocialIndia-v10.9.0-code109.apk",
+    versionName: "11.2.0",
+    versionCode: 112,
+    fileSizeMb: 78.0,
+    releaseDate: "2026-12-07",
+    apkName: "SocialIndia-v11.2.0-code112.apk",
     downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/latest",
     releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases",
+    popupBannerUrl: "",
     notes: "Latest Official Android APK"
   }
 };
@@ -95,7 +113,22 @@ let unsubPosts = null;
 let unsubStories = null;
 let unsubNotifs = null;
 let unsubChats = null;
+let unsubWallet = null;
+let reelsObserver = null;
 let toastTimer = null;
+
+function getActiveBrandLogoUrl() {
+  return APP_ICON_EDITIONS.find((e) => e.id === state.webIconId)?.src || "./assets/logo.svg";
+}
+
+function applyWebIcon(iconId) {
+  const found = APP_ICON_EDITIONS.find((e) => e.id === iconId) || APP_ICON_EDITIONS[0];
+  state.webIconId = found.id;
+  localStorage.setItem("si_web_icon", found.id);
+  const fav = document.getElementById("siFavicon");
+  if (fav) fav.href = found.src;
+  renderNavRail();
+}
 
 function applyTheme(t) {
   state.theme = t === "light" ? "light" : "dark";
@@ -114,9 +147,59 @@ function showToast(msg) {
   el.textContent = msg;
   el.style.display = "block";
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    el.style.display = "none";
-  }, 3200);
+  toastTimer = setTimeout(() => { el.style.display = "none"; }, 3200);
+}
+
+/**
+ * Web Audio API synthesizer matching Android's SoundManager metallic coin clink & cashout fanfare.
+ */
+function playWebCoinSound(kind = "collect") {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = kind === "withdraw"
+      ? [[1046.5, 0], [1318.5, 0.06], [1567.98, 0.12], [2093.0, 0.18], [2637.0, 0.25]]
+      : [[1318.5, 0], [1760.0, 0.07], [2637.0, 0.14]];
+    notes.forEach(([freq, delay]) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
+      gain.gain.setValueAtTime(0.001, ctx.currentTime + delay);
+      gain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + delay + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + 0.26);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + delay);
+      osc.stop(ctx.currentTime + delay + 0.28);
+    });
+    setTimeout(() => ctx.close().catch(() => {}), 800);
+  } catch {}
+}
+
+function triggerWebCoinCelebration(kind = "collect", titleText = "+Coins Collected!") {
+  playWebCoinSound(kind);
+  const overlay = document.getElementById("siCoinOverlay");
+  if (!overlay) return;
+  overlay.innerHTML = "";
+  const isWithdraw = kind === "withdraw";
+  for (let i = 0; i < 24; i++) {
+    const coin = document.createElement("div");
+    coin.className = "si-coin-particle";
+    coin.textContent = "₹";
+    const leftPct = 6 + ((i / 24) * 86) + (Math.random() - 0.5) * 4;
+    const dur = (1.15 + Math.random() * 0.55).toFixed(2);
+    const delay = (Math.random() * 0.25).toFixed(2);
+    coin.style.left = `${leftPct}%`;
+    coin.style.animation = `${isWithdraw ? "siCoinRise" : "siCoinFall"} ${dur}s ease-in-out ${delay}s forwards`;
+    overlay.appendChild(coin);
+  }
+  const banner = document.createElement("div");
+  banner.className = "si-coin-banner";
+  banner.textContent = `🪙 ${titleText}`;
+  overlay.appendChild(banner);
+  setTimeout(() => { overlay.innerHTML = ""; }, 2100);
 }
 
 function getSafeAvatar(url, name) {
@@ -135,15 +218,44 @@ function handleImgErrorChain(img) {
     if (fallbackKind === "avatar") {
       img.src = avatarFallbackDataUri(img.alt || "SI");
     } else {
-      img.style.opacity = "0.18";
+      img.style.display = "none";
     }
   }
 }
-
 window.__siImgErr = handleImgErrorChain;
+window.__siTileImgErr = function (img) {
+  const vSrc = img.dataset.videoSrc;
+  const raw = img.dataset.rawUrl || "";
+  const step = Number(img.dataset.errStep || "0");
+  const list = getFallbackImageUrls(raw);
+  if (step + 1 < list.length) {
+    img.dataset.errStep = String(step + 1);
+    img.src = list[step + 1];
+    return;
+  }
+  if (vSrc && img.parentElement) {
+    const vid = document.createElement("video");
+    vid.src = vSrc + "#t=0.2";
+    vid.muted = true;
+    vid.playsInline = true;
+    vid.preload = "metadata";
+    vid.style.cssText = img.style.cssText;
+    img.replaceWith(vid);
+    return;
+  }
+  img.style.display = "none";
+};
 
 function verifiedHtml(isVerified) {
   return isVerified ? `<span class="si-verified-badge" title="Verified">${ICONS.verified}</span>` : "";
+}
+
+function computeAspectStyle(post) {
+  if (post.aspectRatio > 0) {
+    const clamped = Math.max(0.45, Math.min(2.5, post.aspectRatio));
+    return `aspect-ratio:${clamped.toFixed(4)};`;
+  }
+  return "aspect-ratio:4/5;";
 }
 
 function renderFilteredMediaHtml(post, mediaIndex = 0, { autoplay = false, isReel = false } = {}) {
@@ -178,14 +290,12 @@ function renderFilteredMediaHtml(post, mediaIndex = 0, { autoplay = false, isRee
         loop
         ${autoplay ? "autoplay" : ""}
         ${state.reelsMuted ? "muted" : ""}
-        preload="metadata"
+        preload="${autoplay ? "auto" : "metadata"}"
         style="${styleFilter}"
         data-drive-embed="${escapeHtml(driveEmbed)}"
       ></video>
       ${vStyle ? `<div class="si-vignette-overlay" style="${vStyle}"></div>` : ""}
-      <button type="button" class="si-mute-pill" data-toggle-mute title="Mute / Unmute">
-        ${state.reelsMuted ? "🔇" : "🔊"}
-      </button>
+      <button type="button" class="si-mute-pill" data-toggle-mute title="Mute / Unmute">${state.reelsMuted ? "🔇" : "🔊"}</button>
       ${isReel ? "" : `<span class="si-tile-type-icon" style="top:10px;right:10px;left:auto;background:rgba(0,0,0,0.6);padding:3px 9px;border-radius:99px;font-size:11px;font-weight:700;">▶ Reel</span>`}
     `;
   }
@@ -199,6 +309,7 @@ function renderFilteredMediaHtml(post, mediaIndex = 0, { autoplay = false, isRee
       referrerpolicy="no-referrer"
       data-raw-url="${escapeHtml(post.rawUrl)}"
       data-fallback-kind="media"
+      data-auto-aspect="${post.aspectRatio <= 0 ? "1" : "0"}"
       style="${styleFilter}"
       onerror="window.__siImgErr(this)"
     />
@@ -239,8 +350,9 @@ function renderPostCard(post) {
   const isLiked = uid && post.likedByUserIds.includes(uid);
   const isSaved = uid && state.savedSet.has(post.id);
   const isFollowing = uid && state.followingSet.has(post.userId);
+  const isMine = uid && post.userId === uid;
   const cIdx = state.carouselIndices.get(post.id) || 0;
-  const aspectClass = post.videoWidth > 0 && post.videoWidth > post.videoHeight ? "landscape" : "";
+  const aspectStyle = computeAspectStyle(post);
 
   return `
     <article class="si-post-card" data-post-card="${escapeHtml(post.id)}">
@@ -258,14 +370,17 @@ function renderPostCard(post) {
             ${post.musicTrack ? `<div class="si-author-sub">♫ ${escapeHtml(post.musicTrack)}</div>` : ""}
           </div>
         </div>
-        ${post.userId && post.userId !== uid ? `
-          <button type="button" class="si-follow-inline-btn ${isFollowing ? "following" : ""}" data-follow-uid="${escapeHtml(post.userId)}">
-            ${isFollowing ? "Following" : "Follow"}
-          </button>
-        ` : ""}
+        <div style="display:flex;align-items:center;gap:6px;">
+          ${post.userId && post.userId !== uid ? `
+            <button type="button" class="si-follow-inline-btn ${isFollowing ? "following" : ""}" data-follow-uid="${escapeHtml(post.userId)}">
+              ${isFollowing ? "Following" : "Follow"}
+            </button>
+          ` : ""}
+          ${isMine ? `<button type="button" class="si-icon-btn" style="color:var(--text-muted);font-size:14px;" data-delete-post="${escapeHtml(post.id)}" title="Delete post">🗑</button>` : ""}
+        </div>
       </div>
 
-      <div class="si-post-media-box ${aspectClass}" data-media-dblclick="${escapeHtml(post.id)}">
+      <div class="si-post-media-box ${post.aspectRatio > 0 ? "has-aspect" : ""}" style="${aspectStyle}" data-media-dblclick="${escapeHtml(post.id)}">
         ${renderFilteredMediaHtml(post, cIdx, { autoplay: false })}
       </div>
 
@@ -287,9 +402,9 @@ function renderPostCard(post) {
           </button>
         </div>
 
-        <div class="si-likes-count">${formatCompactCount(post.likesCount)} ${post.likesCount === 1 ? "like" : "likes"}${post.isVideo && post.viewsCount ? ` • ${formatCompactCount(post.viewsCount)} ${post.viewsCount === 1 ? "view" : "views"}` : ""}</div>
+        <div class="si-likes-count" data-like-count="${escapeHtml(post.id)}">${formatCompactCount(post.likesCount)} ${post.likesCount === 1 ? "like" : "likes"}${post.isVideo && post.viewsCount ? ` • ${formatCompactCount(post.viewsCount)} ${post.viewsCount === 1 ? "view" : "views"}` : ""}</div>
         ${post.caption ? `<div class="si-caption-line"><b data-open-profile="${escapeHtml(post.userId)}" style="cursor:pointer;">${escapeHtml(post.username)}</b> ${escapeHtml(post.caption)}</div>` : ""}
-        <button type="button" class="si-comments-trigger" data-open-post="${escapeHtml(post.id)}">
+        <button type="button" class="si-comments-trigger" data-open-post="${escapeHtml(post.id)}" data-comment-trigger="${escapeHtml(post.id)}">
           ${post.commentsCount > 0 ? `View all ${post.commentsCount} comments` : "Add a comment..."}
         </button>
 
@@ -314,16 +429,16 @@ function renderRightSidebar() {
             <img class="si-avatar-sm" style="width:44px;height:44px;" src="${escapeHtml(getSafeAvatar(me.avatarUrl, me.username))}" alt="${escapeHtml(me.username)}" referrerpolicy="no-referrer" />
             <div>
               <div style="font-weight:700;display:flex;align-items:center;gap:4px;">${escapeHtml(me.username)} ${verifiedHtml(me.isVerified)}</div>
-              <div style="color:var(--text-muted);font-size:13px;">${escapeHtml(me.displayName)}</div>
+              <div style="color:var(--text-muted);font-size:12.5px;">🪙 ${formatCompactCount(state.wallet.coins)} Coins • ₹${Number(state.wallet.walletBalance || 0).toFixed(0)}</div>
             </div>
           </div>
           <button type="button" class="si-follow-inline-btn" data-logout>Log out</button>
         ` : `
           <div style="display:flex;align-items:center;gap:12px;">
-            <img src="./assets/logo.svg" alt="Social India" style="width:44px;height:44px;border-radius:12px;" />
+            <img src="${escapeHtml(getActiveBrandLogoUrl())}" alt="Social India" style="width:44px;height:44px;border-radius:12px;" />
             <div>
               <div style="font-weight:700;">Social India Web</div>
-              <div style="color:var(--text-muted);font-size:12px;">Sign in to like, chat & post</div>
+              <div style="color:var(--text-muted);font-size:12px;">Sign in to post, chat & earn coins</div>
             </div>
           </div>
           <button type="button" class="si-btn-primary" data-open-login>Log in</button>
@@ -357,33 +472,50 @@ function renderRightSidebar() {
 
       <div class="si-apk-card">
         <div style="display:flex;align-items:center;gap:10px;">
-          <img src="./assets/logo.svg" alt="APK" style="width:38px;height:38px;border-radius:10px;" />
+          <img src="${escapeHtml(getActiveBrandLogoUrl())}" alt="APK" style="width:42px;height:42px;border-radius:11px;" />
           <div>
             <div style="font-weight:700;font-size:14px;">Get the Android App</div>
             <div style="color:var(--text-muted);font-size:12px;">v${escapeHtml(state.apkInfo.versionName)} • ${escapeHtml(state.apkInfo.fileSizeMb)} MB</div>
           </div>
         </div>
-        <div style="font-size:12px;color:var(--text-muted);">Camera AR, Live Calls, Stories, Reels & instant auto-updates on Android.</div>
+        <div class="si-mini-icons-row" title="6 Official App Icon Editions">
+          ${APP_ICON_EDITIONS.map((ic) => `<img src="${ic.src}" alt="${escapeHtml(ic.title)}" />`).join("")}
+        </div>
+        <div style="font-size:12px;color:var(--text-muted);">6 Glass App Icons, 30 Filters, Live Calls, Coins & Instant Updates.</div>
         <div style="display:flex;gap:8px;">
           <a href="${escapeHtml(state.apkInfo.downloadUrl)}" target="_blank" rel="noopener" class="si-btn-primary" style="flex:1;padding:8px 10px;font-size:12px;">Download APK</a>
-          <button type="button" class="si-btn-secondary" data-open-apk style="font-size:12px;">Details</button>
+          <button type="button" class="si-btn-secondary" data-open-apk style="font-size:12px;">Icons & Details</button>
         </div>
       </div>
 
-      <div style="margin-top:18px;font-size:11px;color:var(--text-subtle);line-height:1.6;">
-        Social India Desktop & Mobile Web • Real-time synced with Android App
+      <div style="margin-top:16px;font-size:11px;color:var(--text-subtle);line-height:1.6;">
+        Social India Desktop & Mobile Web • Synced live with Android App v${escapeHtml(state.apkInfo.versionName)}
       </div>
     </aside>
   `;
 }
 
 function renderHomeView() {
+  if (!state.postsLoaded && !state.posts.length) {
+    return `
+      <div class="si-home-grid">
+        <div class="si-feed-col">
+          ${renderStoriesStrip()}
+          <div class="si-feed-stream">
+            <div class="si-skeleton" style="height:460px;"></div>
+            <div class="si-skeleton" style="height:460px;"></div>
+          </div>
+        </div>
+        ${renderRightSidebar()}
+      </div>
+    `;
+  }
   if (!state.posts.length) {
     return `
       <div class="si-home-grid">
         <div class="si-feed-col">
           ${renderStoriesStrip()}
-          <div style="padding:48px 20px;text-align:center;color:var(--text-muted);">Loading live Social India feed...</div>
+          <div style="padding:56px 20px;text-align:center;color:var(--text-muted);">No public posts yet. Tap + Create to share the first photo or reel!</div>
         </div>
         ${renderRightSidebar()}
       </div>
@@ -402,31 +534,37 @@ function renderHomeView() {
   `;
 }
 
+function renderGridTileHtml(p) {
+  const flt = ensureSvgFilterFor(p.filterId, p.filterIntensity, p.isFilterBaked);
+  const fStyle = flt.cssFilter !== "none" ? `filter:${flt.cssFilter};` : "";
+  const poster = p.posterUrl || "";
+  const mediaHtml = p.isVideo
+    ? (poster
+        ? `<img src="${escapeHtml(poster)}" referrerpolicy="no-referrer" loading="lazy" data-video-src="${escapeHtml(p.mediaUrls[0] || "")}" data-raw-url="${escapeHtml(p.rawUrl)}" data-fallback-kind="media" onerror="window.__siTileImgErr(this)" style="${fStyle}" />`
+        : `<video src="${escapeHtml(p.mediaUrls[0] || "")}#t=0.2" muted playsinline preload="metadata" style="${fStyle}"></video>`)
+    : `<img src="${escapeHtml(poster || p.mediaUrls[0] || "")}" referrerpolicy="no-referrer" loading="lazy" data-raw-url="${escapeHtml(p.rawUrl)}" data-fallback-kind="media" onerror="window.__siImgErr(this)" style="${fStyle}" />`;
+
+  return `
+    <div class="si-grid-tile" data-open-post="${escapeHtml(p.id)}">
+      ${mediaHtml}
+      <span class="si-tile-type-icon">${p.isVideo ? "▶" : (p.mediaUrls.length > 1 ? "❏" : "")}</span>
+      <div class="si-grid-hover">
+        <span>♥ ${formatCompactCount(p.likesCount)}</span>
+        <span>💬 ${formatCompactCount(p.commentsCount)}</span>
+      </div>
+    </div>
+  `;
+}
+
 function renderExploreView() {
   return `
     <div class="si-container-wide">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:10px;">
         <h2 style="margin:0;font-size:20px;">Explore Social India</h2>
         <span style="color:var(--text-muted);font-size:13px;">${state.posts.length} live posts & reels</span>
       </div>
       <div class="si-grid-3">
-        ${state.posts.map((p) => {
-          const thumb = p.posterUrl || p.mediaUrls[0] || "";
-          const flt = ensureSvgFilterFor(p.filterId, p.filterIntensity, p.isFilterBaked);
-          return `
-            <div class="si-grid-tile" data-open-post="${escapeHtml(p.id)}">
-              ${p.isVideo && !thumb
-                ? `<video src="${escapeHtml(p.mediaUrls[0])}#t=0.1" muted playsinline preload="metadata" style="${flt.cssFilter !== "none" ? `filter:${flt.cssFilter};` : ""}"></video>`
-                : `<img src="${escapeHtml(thumb)}" referrerpolicy="no-referrer" loading="lazy" data-raw-url="${escapeHtml(p.rawUrl)}" data-fallback-kind="media" onerror="window.__siImgErr(this)" style="${flt.cssFilter !== "none" ? `filter:${flt.cssFilter};` : ""}" />`
-              }
-              <span class="si-tile-type-icon">${p.isVideo ? "▶" : (p.mediaUrls.length > 1 ? "❏" : "")}</span>
-              <div class="si-grid-hover">
-                <span>♥ ${formatCompactCount(p.likesCount)}</span>
-                <span>💬 ${formatCompactCount(p.commentsCount)}</span>
-              </div>
-            </div>
-          `;
-        }).join("")}
+        ${state.posts.map(renderGridTileHtml).join("")}
       </div>
     </div>
   `;
@@ -437,48 +575,49 @@ function renderReelsView() {
   if (!reels.length) {
     return `<div style="padding:80px 20px;text-align:center;color:var(--text-muted);">No video reels loaded yet.</div>`;
   }
-  const idx = ((state.activeReelIndex % reels.length) + reels.length) % reels.length;
-  state.activeReelIndex = idx;
-  const r = reels[idx];
   const uid = state.firebaseUser?.uid || "";
-  const isLiked = uid && r.likedByUserIds.includes(uid);
-  const isSaved = uid && state.savedSet.has(r.id);
 
   return `
-    <div class="si-reels-stage">
-      <div class="si-reel-card">
-        ${renderFilteredMediaHtml(r, 0, { autoplay: true, isReel: true })}
-        <div class="si-reel-overlay-bottom">
-          <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
-            <img class="si-avatar-sm" src="${escapeHtml(getSafeAvatar(r.authorAvatar, r.username))}" alt="${escapeHtml(r.username)}" referrerpolicy="no-referrer" data-open-profile="${escapeHtml(r.userId)}" style="cursor:pointer;" />
-            <b data-open-profile="${escapeHtml(r.userId)}" style="cursor:pointer;">${escapeHtml(r.username)}</b>
-            ${verifiedHtml(r.isUserVerified)}
-            ${r.userId !== uid ? `<button type="button" class="si-btn-secondary" style="padding:4px 10px;font-size:12px;background:rgba(255,255,255,0.2);color:#fff;" data-follow-uid="${escapeHtml(r.userId)}">${state.followingSet.has(r.userId) ? "Following" : "Follow"}</button>` : ""}
-          </div>
-          ${r.caption ? `<div style="font-size:13px;line-height:1.4;max-height:60px;overflow:hidden;">${escapeHtml(r.caption)}</div>` : ""}
-          ${r.musicTrack ? `<div style="font-size:12px;opacity:0.88;margin-top:6px;">♫ ${escapeHtml(r.musicTrack)}</div>` : ""}
-        </div>
-      </div>
+    <div class="si-reels-snap-feed" id="siReelsFeed">
+      ${reels.map((r, idx) => {
+        const isLiked = uid && r.likedByUserIds.includes(uid);
+        const isSaved = uid && state.savedSet.has(r.id);
+        return `
+          <section class="si-reels-slide" data-reel-idx="${idx}">
+            <div class="si-reel-card">
+              ${renderFilteredMediaHtml(r, 0, { autoplay: idx === 0, isReel: true })}
+              <div class="si-reel-overlay-bottom">
+                <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+                  <img class="si-avatar-sm" src="${escapeHtml(getSafeAvatar(r.authorAvatar, r.username))}" alt="${escapeHtml(r.username)}" referrerpolicy="no-referrer" data-open-profile="${escapeHtml(r.userId)}" style="cursor:pointer;" />
+                  <b data-open-profile="${escapeHtml(r.userId)}" style="cursor:pointer;">${escapeHtml(r.username)}</b>
+                  ${verifiedHtml(r.isUserVerified)}
+                  ${r.userId && r.userId !== uid ? `<button type="button" class="si-btn-secondary" style="padding:4px 10px;font-size:12px;background:rgba(255,255,255,0.22);color:#fff;" data-follow-uid="${escapeHtml(r.userId)}">${state.followingSet.has(r.userId) ? "Following" : "Follow"}</button>` : ""}
+                </div>
+                ${r.caption ? `<div style="font-size:13px;line-height:1.4;max-height:60px;overflow:hidden;">${escapeHtml(r.caption)}</div>` : ""}
+                ${r.musicTrack ? `<div style="font-size:12px;opacity:0.9;margin-top:6px;">♫ ${escapeHtml(r.musicTrack)}</div>` : ""}
+              </div>
+            </div>
 
-      <div class="si-reel-rail">
-        <button type="button" class="si-reel-action" data-reel-step="-1" title="Previous Reel">⬆</button>
-        <button type="button" class="si-reel-action" data-like-post="${escapeHtml(r.id)}">
-          ${isLiked ? ICONS.heartFilled : ICONS.notifications}
-          <span>${formatCompactCount(r.likesCount)}</span>
-        </button>
-        <button type="button" class="si-reel-action" data-open-post="${escapeHtml(r.id)}">
-          ${ICONS.comment}
-          <span>${formatCompactCount(r.commentsCount)}</span>
-        </button>
-        <button type="button" class="si-reel-action" data-share-post="${escapeHtml(r.id)}">
-          ${ICONS.share}
-          <span>Share</span>
-        </button>
-        <button type="button" class="si-reel-action" data-save-post="${escapeHtml(r.id)}">
-          ${isSaved ? ICONS.bookmarkFilled : ICONS.bookmark}
-        </button>
-        <button type="button" class="si-reel-action" data-reel-step="1" title="Next Reel">⬇</button>
-      </div>
+            <div class="si-reel-rail">
+              <button type="button" class="si-reel-action ${isLiked ? "liked" : ""}" data-like-post="${escapeHtml(r.id)}">
+                ${isLiked ? ICONS.heartFilled : ICONS.notifications}
+                <span data-like-count="${escapeHtml(r.id)}">${formatCompactCount(r.likesCount)}</span>
+              </button>
+              <button type="button" class="si-reel-action" data-open-post="${escapeHtml(r.id)}">
+                ${ICONS.comment}
+                <span>${formatCompactCount(r.commentsCount)}</span>
+              </button>
+              <button type="button" class="si-reel-action" data-share-post="${escapeHtml(r.id)}">
+                ${ICONS.share}
+                <span>Share</span>
+              </button>
+              <button type="button" class="si-reel-action" data-save-post="${escapeHtml(r.id)}">
+                ${isSaved ? ICONS.bookmarkFilled : ICONS.bookmark}
+              </button>
+            </div>
+          </section>
+        `;
+      }).join("")}
     </div>
   `;
 }
@@ -490,13 +629,12 @@ function renderMessagesView() {
       <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:80vh;gap:14px;padding:20px;text-align:center;">
         <div style="font-size:52px;">💬</div>
         <h2 style="margin:0;">Your Messages</h2>
-        <div style="color:var(--text-muted);max-width:340px;">Sign in with your Social India account to message friends directly in real time across Android and Desktop Web.</div>
+        <div style="color:var(--text-muted);max-width:340px;">Sign in with your Social India account to chat live across Android and Desktop Web.</div>
         <button type="button" class="si-btn-primary" data-open-login>Sign in to Messages</button>
       </div>
     `;
   }
 
-  // Build peer list from active chats + suggested users
   const peersMap = new Map();
   for (const m of state.chats) {
     const peerId = m.senderId === uid ? m.receiverId : m.senderId;
@@ -582,6 +720,83 @@ function renderMessagesView() {
   `;
 }
 
+function renderWalletView() {
+  const uid = state.firebaseUser?.uid || "";
+  if (!uid) {
+    return `
+      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:75vh;gap:14px;padding:20px;text-align:center;">
+        <div style="font-size:52px;">🪙</div>
+        <h2 style="margin:0;">Social India Wallet & Coins</h2>
+        <div style="color:var(--text-muted);max-width:340px;">Sign in to collect daily coins with animations, convert rewards & withdraw via UPI.</div>
+        <button type="button" class="si-btn-primary" data-open-login>Sign in to Wallet</button>
+      </div>
+    `;
+  }
+  const w = state.wallet;
+  const canClaimToday = w.lastCheckInDate !== todayDateKey();
+
+  return `
+    <div class="si-container-wide" style="max-width:680px;">
+      <h2 style="margin:0 0 16px;font-size:21px;">Wallet & Daily Coins</h2>
+
+      <div class="si-wallet-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px;">
+          <div>
+            <div style="font-size:12px;opacity:0.8;text-transform:uppercase;">Coins Balance</div>
+            <div style="font-size:32px;font-weight:900;color:#ffd54f;">🪙 ${formatCompactCount(w.coins)}</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:12px;opacity:0.8;text-transform:uppercase;">Cash Balance (INR)</div>
+            <div style="font-size:28px;font-weight:800;color:#6ee7b7;">₹${Number(w.walletBalance || 0).toFixed(2)}</div>
+          </div>
+        </div>
+
+        <div style="margin-top:16px;font-weight:700;font-size:13px;">🔥 Daily Check-In Streak (Day ${w.streakDay}/7)</div>
+        <div class="si-streak-grid">
+          ${DAILY_STREAK_REWARDS.map((rew, i) => {
+            const day = i + 1;
+            const claimed = day <= w.streakDay;
+            return `
+              <div class="si-streak-day ${claimed ? "claimed" : ""}">
+                <div style="opacity:0.75;">D${day}</div>
+                <div style="font-weight:800;color:#ffd54f;margin-top:2px;">+${rew}</div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+        <button type="button" id="siClaimDailyBtn" class="si-btn-primary" style="width:100%;background:${canClaimToday ? "#ff6d00" : "#27272a"};" ${canClaimToday ? "" : "disabled"}>
+          ${canClaimToday ? `Claim Day ${w.streakDay >= 7 ? 1 : w.streakDay + 1} Coins 🪙` : "Checked In Today ✓ Come Back Tomorrow"}
+        </button>
+      </div>
+
+      <div class="si-apk-card" style="margin-top:0;">
+        <div style="font-weight:700;font-size:16px;">Request UPI Withdrawal</div>
+        <div style="color:var(--text-muted);font-size:12px;">Minimum withdrawal ₹100 • Triggers live payout & coin burst animation</div>
+        <form id="siWithdrawForm" style="display:flex;flex-direction:column;gap:10px;">
+          <input id="siWithdrawUpi" class="si-input" type="text" placeholder="Your UPI ID (e.g. name@okaxis)" required />
+          <input id="siWithdrawAmt" class="si-input" type="number" min="100" step="1" placeholder="Amount in INR (₹100+)" required />
+          <button type="submit" class="si-btn-primary" style="background:#ee1d52;">Submit Withdrawal Request 🪙</button>
+        </form>
+      </div>
+
+      ${w.withdrawals.length ? `
+        <div style="margin-top:18px;">
+          <div style="font-weight:700;margin-bottom:8px;">Recent Withdrawals</div>
+          ${w.withdrawals.map((row) => `
+            <div style="display:flex;justify-content:space-between;padding:10px 12px;border:1px solid var(--border);border-radius:10px;margin-bottom:8px;background:var(--bg-elevated);">
+              <div>
+                <div style="font-weight:600;">₹${Number(row.amount || 0).toFixed(0)} • ${escapeHtml(row.upiId || row.accountNumber || "UPI")}</div>
+                <div style="font-size:12px;color:var(--text-muted);">${escapeHtml(timeAgo(Number(row.timestamp || 0)))}</div>
+              </div>
+              <span style="font-weight:700;font-size:12px;color:${row.status === "Completed" || row.status === "Paid" ? "#10b981" : "#fbbf24"};">${escapeHtml(row.status || "Pending")}</span>
+            </div>
+          `).join("")}
+        </div>
+      ` : ""}
+    </div>
+  `;
+}
+
 function renderProfileView() {
   const uid = state.firebaseUser?.uid || "";
   const targetUid = state.activeProfileUid || uid;
@@ -612,12 +827,13 @@ function renderProfileView() {
           <img src="${escapeHtml(getSafeAvatar(u.avatarUrl, u.username))}" alt="${escapeHtml(u.username)}" referrerpolicy="no-referrer" onerror="window.__siImgErr(this)" />
         </div>
         <div style="flex:1;min-width:0;">
-          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:14px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:inherit;">
             <span style="font-size:20px;font-weight:600;">${escapeHtml(u.username)}</span>
             ${verifiedHtml(u.isVerified)}
             ${isMe ? `
               <button type="button" class="si-btn-secondary" data-open-edit-profile>Edit profile</button>
-              <button type="button" class="si-btn-secondary" data-open-apk>Get Android APK</button>
+              <button type="button" class="si-btn-secondary" data-nav="wallet">🪙 Wallet</button>
+              <button type="button" class="si-btn-secondary" data-open-apk>Get APK</button>
               <button type="button" class="si-btn-secondary" data-logout>Log out</button>
             ` : `
               <button type="button" class="si-btn-primary" data-follow-uid="${escapeHtml(u.id)}">${state.followingSet.has(u.id) ? "Following" : "Follow"}</button>
@@ -649,23 +865,7 @@ function renderProfileView() {
         <div style="padding:56px 20px;text-align:center;color:var(--text-muted);">No items here yet.</div>
       ` : `
         <div class="si-grid-3">
-          ${shownList.map((p) => {
-            const thumb = p.posterUrl || p.mediaUrls[0] || "";
-            const flt = ensureSvgFilterFor(p.filterId, p.filterIntensity, p.isFilterBaked);
-            return `
-              <div class="si-grid-tile" data-open-post="${escapeHtml(p.id)}">
-                ${p.isVideo && !thumb
-                  ? `<video src="${escapeHtml(p.mediaUrls[0])}#t=0.1" muted playsinline preload="metadata" style="${flt.cssFilter !== "none" ? `filter:${flt.cssFilter};` : ""}"></video>`
-                  : `<img src="${escapeHtml(thumb)}" referrerpolicy="no-referrer" loading="lazy" data-raw-url="${escapeHtml(p.rawUrl)}" data-fallback-kind="media" onerror="window.__siImgErr(this)" style="${flt.cssFilter !== "none" ? `filter:${flt.cssFilter};` : ""}" />`
-                }
-                <span class="si-tile-type-icon">${p.isVideo ? "▶" : ""}</span>
-                <div class="si-grid-hover">
-                  <span>♥ ${formatCompactCount(p.likesCount)}</span>
-                  <span>💬 ${formatCompactCount(p.commentsCount)}</span>
-                </div>
-              </div>
-            `;
-          }).join("")}
+          ${shownList.map(renderGridTileHtml).join("")}
         </div>
       `}
     </div>
@@ -689,12 +889,12 @@ function renderDrawer() {
           <button type="button" data-close-drawer style="color:var(--text-muted);font-size:18px;">✕</button>
         </div>
         <div class="si-search-input-wrap">
-          <input id="siSearchInput" type="search" class="si-search-input" placeholder="Search users or captions..." autofocus />
+          <input id="siSearchInput" type="search" class="si-search-input" placeholder="Search creators..." autofocus />
         </div>
       </div>
       <div class="si-drawer-body" id="siSearchResults">
         <div style="padding:12px 24px;font-weight:600;color:var(--text-muted);font-size:13px;">Suggested creators</div>
-        ${state.suggestedUsers.slice(0, 12).map((u) => `
+        ${state.suggestedUsers.slice(0, 14).map((u) => `
           <div class="si-dm-user-row" data-open-profile="${escapeHtml(u.id)}">
             <img class="si-avatar-sm" style="width:42px;height:42px;" src="${escapeHtml(getSafeAvatar(u.avatarUrl, u.username))}" alt="${escapeHtml(u.username)}" referrerpolicy="no-referrer" />
             <div>
@@ -724,6 +924,7 @@ function renderDrawer() {
         : `<div style="padding:24px;color:var(--text-muted);text-align:center;">No accounts found for "${escapeHtml(val)}"</div>`;
     });
   } else if (state.drawer === "notifications") {
+    if (state.firebaseUser?.uid) markAllNotificationsRead(state.firebaseUser.uid, state.notifications);
     drawerEl.innerHTML = `
       <div class="si-drawer-header">
         <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -759,123 +960,132 @@ function renderNavRail() {
   const me = state.currentProfile;
   const unreadCount = state.notifications.filter((n) => !n.isRead).length;
   const railEl = document.getElementById("siRail");
-  if (!railEl) return;
-
+  const logoSrc = getActiveBrandLogoUrl();
   const isNav = (r) => !state.drawer && state.route === r;
 
-  railEl.innerHTML = `
-    <div>
-      <a href="#home" class="si-brand-wrap" data-nav="home">
-        <img class="si-brand-logo" src="./assets/logo.svg" alt="Social India" />
-        <span class="si-brand-wordmark">Social India</span>
-      </a>
+  if (railEl) {
+    railEl.innerHTML = `
+      <div>
+        <a href="#home" class="si-brand-wrap" data-nav="home">
+          <img class="si-brand-logo" src="${escapeHtml(logoSrc)}" alt="Social India" />
+          <span class="si-brand-wordmark">Social India</span>
+        </a>
 
-      <nav class="si-nav-list">
-        <button type="button" class="si-nav-item ${isNav("home") ? "active" : ""}" data-nav="home">
-          <span class="si-nav-icon">${isNav("home") ? ICONS.homeActive : ICONS.home}</span>
-          <span class="si-nav-label">Home</span>
-        </button>
-        <button type="button" class="si-nav-item ${state.drawer === "search" ? "active" : ""}" data-drawer="search">
-          <span class="si-nav-icon">${ICONS.search}</span>
-          <span class="si-nav-label">Search</span>
-        </button>
-        <button type="button" class="si-nav-item ${isNav("explore") ? "active" : ""}" data-nav="explore">
-          <span class="si-nav-icon">${ICONS.explore}</span>
-          <span class="si-nav-label">Explore</span>
-        </button>
-        <button type="button" class="si-nav-item ${isNav("reels") ? "active" : ""}" data-nav="reels">
-          <span class="si-nav-icon">${ICONS.reels}</span>
-          <span class="si-nav-label">Reels</span>
-        </button>
-        <button type="button" class="si-nav-item ${isNav("messages") ? "active" : ""}" data-nav="messages">
-          <span class="si-nav-icon">${ICONS.messages}</span>
-          <span class="si-nav-label">Messages</span>
-        </button>
-        <button type="button" class="si-nav-item ${state.drawer === "notifications" ? "active" : ""}" data-drawer="notifications">
-          <span class="si-nav-icon">
-            ${ICONS.notifications}
-            ${unreadCount > 0 ? `<span class="si-badge-dot">${Math.min(unreadCount, 99)}</span>` : ""}
-          </span>
-          <span class="si-nav-label">Notifications</span>
-        </button>
-        <button type="button" class="si-nav-item" data-create-trigger>
-          <span class="si-nav-icon">${ICONS.create}</span>
-          <span class="si-nav-label">Create</span>
-        </button>
-        <button type="button" class="si-nav-item ${isNav("profile") ? "active" : ""}" data-nav="profile">
-          <span class="si-nav-icon">
-            <img class="si-nav-avatar" src="${escapeHtml(getSafeAvatar(me?.avatarUrl, me?.username || "SI"))}" alt="Profile" referrerpolicy="no-referrer" />
-          </span>
-          <span class="si-nav-label">Profile</span>
-        </button>
-      </nav>
-    </div>
-
-    <div class="si-rail-footer">
-      <button type="button" class="si-nav-item si-apk-pill" data-open-apk>
-        <span class="si-nav-icon">${ICONS.apk}</span>
-        <span class="si-nav-label">Get Android APK</span>
-      </button>
-      <button type="button" class="si-nav-item" data-toggle-theme>
-        <span class="si-nav-icon">${ICONS.theme}</span>
-        <span class="si-nav-label">${state.theme === "dark" ? "Light mode" : "Dark mode"}</span>
-      </button>
-      ${uid ? "" : `
-        <button type="button" class="si-nav-item" data-open-login>
-          <span class="si-nav-icon">→</span>
-          <span class="si-nav-label" style="color:var(--accent);font-weight:700;">Log in / Sign up</span>
-        </button>
-      `}
-    </div>
-  `;
-
-  const mTop = document.getElementById("siMobileTop");
-  if (mTop) {
-    mTop.innerHTML = `
-      <div style="display:flex;align-items:center;gap:8px;" data-nav="home">
-        <img src="./assets/logo.svg" alt="Social India" style="width:26px;height:26px;border-radius:6px;" />
-        <span class="si-brand-wordmark" style="font-size:18px;">Social India</span>
+        <nav class="si-nav-list">
+          <button type="button" class="si-nav-item ${isNav("home") ? "active" : ""}" data-nav="home">
+            <span class="si-nav-icon">${isNav("home") ? ICONS.homeActive : ICONS.home}</span>
+            <span class="si-nav-label">Home</span>
+          </button>
+          <button type="button" class="si-nav-item ${state.drawer === "search" ? "active" : ""}" data-drawer="search">
+            <span class="si-nav-icon">${ICONS.search}</span>
+            <span class="si-nav-label">Search</span>
+          </button>
+          <button type="button" class="si-nav-item ${isNav("explore") ? "active" : ""}" data-nav="explore">
+            <span class="si-nav-icon">${ICONS.explore}</span>
+            <span class="si-nav-label">Explore</span>
+          </button>
+          <button type="button" class="si-nav-item ${isNav("reels") ? "active" : ""}" data-nav="reels">
+            <span class="si-nav-icon">${ICONS.reels}</span>
+            <span class="si-nav-label">Reels</span>
+          </button>
+          <button type="button" class="si-nav-item ${isNav("messages") ? "active" : ""}" data-nav="messages">
+            <span class="si-nav-icon">${ICONS.messages}</span>
+            <span class="si-nav-label">Messages</span>
+          </button>
+          <button type="button" class="si-nav-item ${state.drawer === "notifications" ? "active" : ""}" data-drawer="notifications">
+            <span class="si-nav-icon">
+              ${ICONS.notifications}
+              ${unreadCount > 0 ? `<span class="si-badge-dot">${Math.min(unreadCount, 99)}</span>` : ""}
+            </span>
+            <span class="si-nav-label">Notifications</span>
+          </button>
+          <button type="button" class="si-nav-item" data-create-trigger>
+            <span class="si-nav-icon">${ICONS.create}</span>
+            <span class="si-nav-label">Create</span>
+          </button>
+          <button type="button" class="si-nav-item ${isNav("wallet") ? "active" : ""}" data-nav="wallet">
+            <span class="si-nav-icon">${ICONS.wallet}</span>
+            <span class="si-nav-label">Wallet &amp; Coins</span>
+          </button>
+          <button type="button" class="si-nav-item ${isNav("profile") ? "active" : ""}" data-nav="profile">
+            <span class="si-nav-icon">
+              <img class="si-nav-avatar" src="${escapeHtml(getSafeAvatar(me?.avatarUrl, me?.username || "SI"))}" alt="Profile" referrerpolicy="no-referrer" />
+            </span>
+            <span class="si-nav-label">Profile</span>
+          </button>
+        </nav>
       </div>
-      <div style="display:flex;align-items:center;gap:8px;">
-        <button type="button" class="si-btn-primary" style="padding:6px 10px;font-size:12px;" data-open-apk>Get APK</button>
-        <button type="button" class="si-icon-btn" data-drawer="notifications">${ICONS.notifications}</button>
-        <button type="button" class="si-icon-btn" data-nav="messages">${ICONS.messages}</button>
+
+      <div class="si-rail-footer">
+        <button type="button" class="si-nav-item si-apk-pill" data-open-apk>
+          <span class="si-nav-icon">${ICONS.apk}</span>
+          <span class="si-nav-label">Get Android APK</span>
+        </button>
+        <button type="button" class="si-nav-item" data-toggle-theme>
+          <span class="si-nav-icon">${ICONS.theme}</span>
+          <span class="si-nav-label">${state.theme === "dark" ? "Light mode" : "Dark mode"}</span>
+        </button>
+        ${uid ? "" : `
+          <button type="button" class="si-nav-item" data-open-login>
+            <span class="si-nav-icon">→</span>
+            <span class="si-nav-label" style="color:var(--accent);font-weight:700;">Log in / Sign up</span>
+          </button>
+        `}
       </div>
     `;
   }
 
+  const mTop = document.getElementById("siMobileTop");
+  if (mTop) {
+    mTop.innerHTML = `
+      <div style="display:flex;align-items:center;gap:8px;cursor:pointer;" data-nav="home">
+        <img src="${escapeHtml(logoSrc)}" alt="Social India" style="width:28px;height:28px;border-radius:8px;" />
+        <span class="si-brand-wordmark" style="font-size:17px;">Social India</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button type="button" class="si-btn-secondary" style="padding:5px 9px;font-size:11.5px;border-radius:99px;" data-nav="wallet">🪙 ${formatCompactCount(state.wallet.coins)}</button>
+        <button type="button" class="si-btn-primary" style="padding:5px 10px;font-size:11.5px;border-radius:99px;" data-open-apk>Get APK</button>
+        <button type="button" class="si-icon-btn" data-create-trigger title="Create">${ICONS.create}</button>
+        <button type="button" class="si-icon-btn" style="position:relative;" data-drawer="notifications" title="Notifications">
+          ${ICONS.notifications}
+          ${unreadCount > 0 ? `<span class="si-badge-dot">${Math.min(unreadCount, 99)}</span>` : ""}
+        </button>
+      </div>
+    `;
+  }
+
+  // Matches exact 5-tab Floating Watercolor-Glass Bottom Nav Pill in Android App: Home, Reels, Messages, Search/Explore, Profile
   const mBottom = document.getElementById("siMobileBottom");
   if (mBottom) {
     mBottom.innerHTML = `
-      <button type="button" class="si-icon-btn" data-nav="home">${isNav("home") ? ICONS.homeActive : ICONS.home}</button>
-      <button type="button" class="si-icon-btn" data-nav="explore">${ICONS.explore}</button>
-      <button type="button" class="si-icon-btn" data-create-trigger>${ICONS.create}</button>
-      <button type="button" class="si-icon-btn" data-nav="reels">${ICONS.reels}</button>
-      <button type="button" class="si-icon-btn" data-nav="profile">
-        <img class="si-nav-avatar" src="${escapeHtml(getSafeAvatar(me?.avatarUrl, me?.username || "SI"))}" alt="Me" referrerpolicy="no-referrer" />
+      <button type="button" class="si-mobile-pill-btn ${isNav("home") ? "active" : ""}" data-nav="home" aria-label="Home">${isNav("home") ? ICONS.homeActive : ICONS.home}</button>
+      <button type="button" class="si-mobile-pill-btn ${isNav("reels") ? "active" : ""}" data-nav="reels" aria-label="Reels">${ICONS.reels}</button>
+      <button type="button" class="si-mobile-pill-btn ${isNav("messages") ? "active" : ""}" data-nav="messages" aria-label="Messages">${ICONS.messages}</button>
+      <button type="button" class="si-mobile-pill-btn ${isNav("explore") ? "active" : ""}" data-nav="explore" aria-label="Explore">${ICONS.search}</button>
+      <button type="button" class="si-mobile-pill-btn ${isNav("profile") ? "active" : ""}" data-nav="profile" aria-label="Profile">
+        <img class="si-nav-avatar" src="${escapeHtml(getSafeAvatar(me?.avatarUrl, me?.username || "SI"))}" alt="Profile" referrerpolicy="no-referrer" />
       </button>
     `;
   }
 }
 
-function render() {
-  renderNavRail();
-  renderDrawer();
+function wireAfterViewRender(view) {
+  // Auto-aspect adjust for posts missing stored dimensions
+  view.querySelectorAll('img[data-auto-aspect="1"]').forEach((img) => {
+    img.addEventListener("load", () => {
+      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+        const ratio = Math.max(0.45, Math.min(2.5, img.naturalWidth / img.naturalHeight));
+        const box = img.closest(".si-post-media-box");
+        if (box) {
+          box.style.aspectRatio = ratio.toFixed(4);
+          box.classList.add("has-aspect");
+          img.style.objectFit = "cover";
+        }
+      }
+    }, { once: true });
+  });
 
-  const view = document.getElementById("siView");
-  if (!view) return;
-  if (state.route === "home") view.innerHTML = renderHomeView();
-  else if (state.route === "explore") view.innerHTML = renderExploreView();
-  else if (state.route === "reels") view.innerHTML = renderReelsView();
-  else if (state.route === "messages") {
-    view.innerHTML = renderMessagesView();
-    const scroller = document.getElementById("siDmScroll");
-    if (scroller) scroller.scrollTop = scroller.scrollHeight;
-  } else if (state.route === "profile") {
-    view.innerHTML = renderProfileView();
-  }
-
-  // Fallback video handling if a direct Google Drive stream hits CORS/binary restrictions
+  // Fallback video iframe if Google Drive stream fails
   view.querySelectorAll("video.si-video-el").forEach((vid) => {
     vid.addEventListener("error", () => {
       const embed = vid.dataset.driveEmbed;
@@ -889,6 +1099,84 @@ function render() {
       }
     }, { once: true });
   });
+
+  // Reels auto-play active slide / pause offscreen slides smoothly
+  reelsObserver?.disconnect();
+  const reelsFeed = view.querySelector("#siReelsFeed");
+  if (reelsFeed) {
+    reelsObserver = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        const vid = entry.target.querySelector("video");
+        if (!vid) return;
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.65) {
+          vid.play().catch(() => {});
+        } else {
+          vid.pause();
+        }
+      });
+    }, { root: reelsFeed, threshold: [0.25, 0.65] });
+    reelsFeed.querySelectorAll(".si-reels-slide").forEach((slide) => reelsObserver.observe(slide));
+  }
+}
+
+function syncPostCountersInPlace() {
+  const uid = state.firebaseUser?.uid || "";
+  for (const post of state.posts) {
+    const isLiked = uid && post.likedByUserIds.includes(uid);
+    const isSaved = uid && state.savedSet.has(post.id);
+    document.querySelectorAll(`[data-like-post="${CSS.escape(post.id)}"]`).forEach((btn) => {
+      btn.classList.toggle("liked", Boolean(isLiked));
+      btn.innerHTML = isLiked ? ICONS.heartFilled : ICONS.notifications;
+    });
+    document.querySelectorAll(`[data-like-count="${CSS.escape(post.id)}"]`).forEach((el) => {
+      el.textContent = el.closest(".si-reel-rail")
+        ? formatCompactCount(post.likesCount)
+        : `${formatCompactCount(post.likesCount)} ${post.likesCount === 1 ? "like" : "likes"}${post.isVideo && post.viewsCount ? ` • ${formatCompactCount(post.viewsCount)} ${post.viewsCount === 1 ? "view" : "views"}` : ""}`;
+    });
+    document.querySelectorAll(`[data-comment-trigger="${CSS.escape(post.id)}"]`).forEach((btn) => {
+      btn.textContent = post.commentsCount > 0 ? `View all ${post.commentsCount} comments` : "Add a comment...";
+    });
+    document.querySelectorAll(`[data-save-post="${CSS.escape(post.id)}"]`).forEach((btn) => {
+      btn.innerHTML = isSaved ? ICONS.bookmarkFilled : ICONS.bookmark;
+    });
+  }
+}
+
+function render(forceFull = false) {
+  renderNavRail();
+  renderDrawer();
+
+  const view = document.getElementById("siView");
+  if (!view) return;
+
+  const currentKey = `${state.route}:${state.activeProfileUid}:${state.activeProfileTab}:${state.activeChatUid}:${state.firebaseUser?.uid || ""}:${state.posts.map((p) => p.id).join(",")}:${Array.from(state.carouselIndices.entries()).join(",")}:${state.stories.length}:${state.wallet.streakDay}:${state.wallet.coins}:${state.wallet.walletBalance}:${state.wallet.withdrawals.length}`;
+
+  if (!forceFull && currentKey === state.renderedKey) {
+    syncPostCountersInPlace();
+    return;
+  }
+
+  // Never break a user actively typing inside a comment/DM input on background snapshots
+  const activeTag = document.activeElement?.tagName;
+  if (!forceFull && (activeTag === "INPUT" || activeTag === "TEXTAREA")) {
+    syncPostCountersInPlace();
+    return;
+  }
+
+  state.renderedKey = currentKey;
+  if (state.route === "home") view.innerHTML = renderHomeView();
+  else if (state.route === "explore") view.innerHTML = renderExploreView();
+  else if (state.route === "reels") view.innerHTML = renderReelsView();
+  else if (state.route === "wallet") view.innerHTML = renderWalletView();
+  else if (state.route === "messages") {
+    view.innerHTML = renderMessagesView();
+    const scroller = document.getElementById("siDmScroll");
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  } else if (state.route === "profile") {
+    view.innerHTML = renderProfileView();
+  }
+
+  wireAfterViewRender(view);
 }
 
 function openPostDetailModal(postId) {
@@ -898,10 +1186,7 @@ function openPostDetailModal(postId) {
   backdrop.className = "si-modal-backdrop";
   let unsubComments = null;
 
-  const close = () => {
-    unsubComments?.();
-    backdrop.remove();
-  };
+  const close = () => { unsubComments?.(); backdrop.remove(); };
 
   backdrop.innerHTML = `
     <button type="button" class="si-modal-close" aria-label="Close">✕</button>
@@ -938,7 +1223,7 @@ function openPostDetailModal(postId) {
             </div>
             <button type="button" class="si-icon-btn" data-save-post="${escapeHtml(post.id)}">${state.savedSet.has(post.id) ? ICONS.bookmarkFilled : ICONS.bookmark}</button>
           </div>
-          <div class="si-likes-count">${formatCompactCount(post.likesCount)} likes</div>
+          <div class="si-likes-count" data-like-count="${escapeHtml(post.id)}">${formatCompactCount(post.likesCount)} likes</div>
           <form class="si-inline-comment-row" id="siModalCommentForm" style="margin-top:8px;">
             <input type="text" id="siModalCommentInput" class="si-inline-comment-input" placeholder="Add a comment..." maxlength="500" />
             <button type="submit" class="si-inline-post-btn">Post</button>
@@ -952,21 +1237,6 @@ function openPostDetailModal(postId) {
   backdrop.addEventListener("click", (e) => {
     if (e.target === backdrop) close();
     if (e.target.closest("[data-open-profile]")) close();
-    const mLike = e.target.closest("[data-like-post]");
-    if (mLike) {
-      const likedNow = !(state.firebaseUser && post.likedByUserIds.includes(state.firebaseUser.uid));
-      mLike.innerHTML = likedNow ? ICONS.heartFilled : ICONS.notifications;
-      const likesLabel = backdrop.querySelector(".si-detail-sidebar .si-likes-count");
-      if (likesLabel) {
-        const nextCnt = Math.max(0, post.likesCount + (likedNow ? 1 : -1));
-        likesLabel.textContent = `${formatCompactCount(nextCnt)} likes`;
-      }
-    }
-    const mSave = e.target.closest("[data-save-post]");
-    if (mSave) {
-      const willSave = !state.savedSet.has(post.id);
-      mSave.innerHTML = willSave ? ICONS.bookmarkFilled : ICONS.bookmark;
-    }
   });
 
   unsubComments = subscribePostComments(post.id, (comments) => {
@@ -997,10 +1267,7 @@ function openPostDetailModal(postId) {
     const input = backdrop.querySelector("#siModalCommentInput");
     const val = input?.value?.trim();
     if (!val) return;
-    if (!state.firebaseUser) {
-      openLoginModal();
-      return;
-    }
+    if (!state.firebaseUser) return openLoginModal();
     input.value = "";
     await addPostComment(post, state.firebaseUser.uid, val);
   });
@@ -1015,16 +1282,14 @@ function openStoryViewer(startGroupIdx) {
   const backdrop = document.createElement("div");
   backdrop.className = "si-modal-backdrop";
 
-  const close = () => {
-    clearTimeout(timer);
-    backdrop.remove();
-  };
+  const close = () => { clearTimeout(timer); backdrop.remove(); };
 
   function showCurrent() {
     clearTimeout(timer);
     const group = state.stories[groupIdx];
     if (!group || !group.items.length) return close();
     const item = group.items[itemIdx] || group.items[0];
+    if (state.firebaseUser?.uid) markStoryViewed(item.id, state.firebaseUser.uid);
     const flt = ensureSvgFilterFor(item.filterId, item.filterIntensity, item.isFilterBaked);
 
     backdrop.innerHTML = `
@@ -1072,27 +1337,45 @@ function openStoryViewer(startGroupIdx) {
 function openApkModal() {
   const backdrop = document.createElement("div");
   backdrop.className = "si-modal-backdrop";
-  backdrop.innerHTML = `
-    <button type="button" class="si-modal-close" aria-label="Close">✕</button>
-    <div class="si-card-modal">${renderApkDownloadModalContent(state.apkInfo)}</div>
-  `;
-  const close = () => backdrop.remove();
-  backdrop.querySelector(".si-modal-close")?.addEventListener("click", close);
+
+  function drawModal() {
+    backdrop.innerHTML = `
+      <button type="button" class="si-modal-close" aria-label="Close">✕</button>
+      <div class="si-card-modal">${renderApkDownloadModalContent(state.apkInfo, state.webIconId, Boolean(state.deferredInstallPrompt))}</div>
+    `;
+    backdrop.querySelector(".si-modal-close")?.addEventListener("click", () => backdrop.remove());
+    backdrop.querySelector("#siInstallPwaBtn")?.addEventListener("click", async () => {
+      if (!state.deferredInstallPrompt) return;
+      state.deferredInstallPrompt.prompt();
+      await state.deferredInstallPrompt.userChoice;
+      state.deferredInstallPrompt = null;
+      drawModal();
+    });
+  }
+
   backdrop.addEventListener("click", (e) => {
-    if (e.target === backdrop) close();
+    if (e.target === backdrop) backdrop.remove();
     const copyBtn = e.target.closest("[data-copy-apk]");
     if (copyBtn) {
       navigator.clipboard?.writeText(copyBtn.dataset.copyApk);
       showToast("APK download link copied!");
     }
+    const pick = e.target.closest("[data-select-web-icon]");
+    if (pick) {
+      applyWebIcon(pick.dataset.selectWebIcon);
+      drawModal();
+      showToast("Social India Web icon theme updated!");
+    }
   });
   document.body.appendChild(backdrop);
+  drawModal();
 }
 
 function openLoginModal() {
   const backdrop = document.createElement("div");
   backdrop.className = "si-modal-backdrop";
   let mode = "login"; // login | signup | forgot
+  let unameCheckTimer = null;
 
   const close = () => backdrop.remove();
 
@@ -1101,7 +1384,7 @@ function openLoginModal() {
       <button type="button" class="si-modal-close" aria-label="Close">✕</button>
       <div class="si-card-modal" style="max-width:400px;padding:30px 26px;">
         <div style="text-align:center;margin-bottom:18px;">
-          <img src="./assets/logo.svg" alt="Social India" style="width:52px;height:52px;border-radius:14px;margin:0 auto 10px;" />
+          <img src="${escapeHtml(getActiveBrandLogoUrl())}" alt="Social India" style="width:56px;height:56px;border-radius:15px;margin:0 auto 10px;" />
           <div class="si-brand-wordmark" style="font-size:24px;">Social India</div>
           <div style="color:var(--text-muted);font-size:13px;margin-top:4px;">
             ${mode === "signup" ? "Create an account synced with Android & Web" : mode === "forgot" ? "Reset your Social India password" : "Sign in to see photos, reels & chat"}
@@ -1111,7 +1394,8 @@ function openLoginModal() {
         <form id="siAuthForm" style="display:flex;flex-direction:column;gap:10px;">
           ${mode === "signup" ? `
             <input id="siAuthName" class="si-input" type="text" placeholder="Full name" required />
-            <input id="siAuthUsername" class="si-input" type="text" placeholder="Username (e.g. rahul_sharma)" required />
+            <input id="siAuthUsername" class="si-input" type="text" placeholder="Unique username (e.g. rahul_sharma)" required />
+            <div id="siUnameHint" style="font-size:11.5px;min-height:14px;color:var(--text-muted);"></div>
             <input id="siAuthEmail" class="si-input" type="email" placeholder="Email address" required />
             <input id="siAuthPass" class="si-input" type="password" placeholder="Password (6+ chars)" minlength="6" required />
           ` : mode === "forgot" ? `
@@ -1146,17 +1430,27 @@ function openLoginModal() {
 
     backdrop.querySelector(".si-modal-close")?.addEventListener("click", close);
     backdrop.querySelectorAll("[data-auth-mode]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        mode = btn.dataset.authMode;
-        renderAuth();
-      });
+      btn.addEventListener("click", () => { mode = btn.dataset.authMode; renderAuth(); });
     });
 
+    const unameEl = backdrop.querySelector("#siAuthUsername");
+    const unameHint = backdrop.querySelector("#siUnameHint");
+    if (unameEl && unameHint) {
+      unameEl.addEventListener("input", () => {
+        clearTimeout(unameCheckTimer);
+        const val = unameEl.value;
+        unameHint.textContent = "Checking availability...";
+        unameHint.style.color = "var(--text-muted)";
+        unameCheckTimer = setTimeout(async () => {
+          const res = await checkUsernameAvailable(val);
+          unameHint.textContent = res.reason;
+          unameHint.style.color = res.available ? "#10b981" : "#ff5252";
+        }, 350);
+      });
+    }
+
     const errBox = backdrop.querySelector("#siAuthErr");
-    const showErr = (m) => {
-      errBox.textContent = m;
-      errBox.style.display = "block";
-    };
+    const showErr = (m) => { errBox.textContent = m; errBox.style.display = "block"; };
 
     backdrop.querySelector("#siGoogleBtn")?.addEventListener("click", async () => {
       try {
@@ -1211,10 +1505,19 @@ function openEditProfileModal() {
   const backdrop = document.createElement("div");
   backdrop.className = "si-modal-backdrop";
   const close = () => backdrop.remove();
+  let newAvatarUrl = "";
+
   backdrop.innerHTML = `
     <button type="button" class="si-modal-close" aria-label="Close">✕</button>
     <div class="si-card-modal" style="max-width:440px;padding:24px;">
       <h3 style="margin:0 0 16px;">Edit profile</h3>
+      <div style="display:flex;align-items:center;gap:14px;margin-bottom:14px;">
+        <img id="siEditAvatarPreview" src="${escapeHtml(getSafeAvatar(me.avatarUrl, me.username))}" style="width:60px;height:60px;border-radius:50%;object-fit:cover;" />
+        <label class="si-btn-secondary" style="cursor:pointer;">
+          Change Profile Photo
+          <input type="file" id="siEditAvatarFile" accept="image/*" hidden />
+        </label>
+      </div>
       <form id="siEditProfForm" style="display:flex;flex-direction:column;gap:12px;">
         <label style="font-size:12px;color:var(--text-muted);">Display name
           <input id="siEditName" class="si-input" value="${escapeHtml(me.displayName)}" />
@@ -1229,20 +1532,37 @@ function openEditProfileModal() {
       </form>
     </div>
   `;
+
   backdrop.querySelector(".si-modal-close")?.addEventListener("click", close);
   backdrop.addEventListener("click", (e) => { if (e.target === backdrop) close(); });
+
+  backdrop.querySelector("#siEditAvatarFile")?.addEventListener("change", async (e) => {
+    const picked = e.target.files?.[0];
+    if (!picked) return;
+    showToast("Uploading profile photo...");
+    try {
+      newAvatarUrl = await uploadMediaBlob(picked, `avatars/${me.id}`, false);
+      const img = backdrop.querySelector("#siEditAvatarPreview");
+      if (img) img.src = newAvatarUrl;
+      showToast("Photo uploaded! Click Save changes.");
+    } catch (err) {
+      showToast(err?.message || "Avatar upload failed.");
+    }
+  });
+
   backdrop.querySelector("#siEditProfForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     await updateMyProfile(me.id, {
       displayName: backdrop.querySelector("#siEditName").value,
       websiteUrl: backdrop.querySelector("#siEditWeb").value,
-      bio: backdrop.querySelector("#siEditBio").value
+      bio: backdrop.querySelector("#siEditBio").value,
+      avatarUrl: newAvatarUrl
     });
-    state.currentProfile = await getUserProfile(me.id);
+    state.currentProfile = await getUserProfile(me.id, true);
     state.activeProfileUser = state.currentProfile;
     showToast("Profile updated!");
     close();
-    render();
+    render(true);
   });
   document.body.appendChild(backdrop);
 }
@@ -1253,8 +1573,8 @@ async function openUserProfile(uid) {
   state.route = "profile";
   state.activeProfileUid = uid;
   state.activeProfileTab = "posts";
-  state.activeProfileUser = await getUserProfile(uid);
-  render();
+  state.activeProfileUser = await getUserProfile(uid, true);
+  render(true);
 }
 
 function attachGlobalDelegates() {
@@ -1268,7 +1588,8 @@ function attachGlobalDelegates() {
         state.activeProfileUid = state.firebaseUser?.uid || "";
         state.activeProfileUser = state.currentProfile;
       }
-      render();
+      render(true);
+      window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
 
@@ -1288,15 +1609,8 @@ function attachGlobalDelegates() {
       return;
     }
 
-    if (e.target.closest("[data-open-apk]")) {
-      openApkModal();
-      return;
-    }
-
-    if (e.target.closest("[data-open-login]")) {
-      openLoginModal();
-      return;
-    }
+    if (e.target.closest("[data-open-apk]")) return openApkModal();
+    if (e.target.closest("[data-open-login]")) return openLoginModal();
 
     if (e.target.closest("[data-logout]")) {
       await logoutAccount();
@@ -1313,49 +1627,57 @@ function attachGlobalDelegates() {
     if (e.target.closest("[data-create-trigger]")) {
       openCreateModal({
         currentUid: state.firebaseUser?.uid || "",
-        onCreated: () => render(),
+        onCreated: () => render(true),
         showToast,
         openLoginModal
       });
       return;
     }
 
-    if (e.target.closest("[data-open-edit-profile]")) {
-      openEditProfileModal();
+    if (e.target.closest("[data-open-edit-profile]")) return openEditProfileModal();
+
+    if (e.target.closest("#siClaimDailyBtn")) {
+      try {
+        const res = await claimDailyCheckInWeb(state.firebaseUser?.uid || "");
+        triggerWebCoinCelebration("collect", `+${res.coins} Coins Collected! (Day ${res.day})`);
+      } catch (err) {
+        showToast(err?.message || "Could not claim today's check-in.");
+      }
       return;
     }
 
     const profBtn = e.target.closest("[data-open-profile]");
-    if (profBtn) {
-      openUserProfile(profBtn.dataset.openProfile);
-      return;
-    }
+    if (profBtn) return openUserProfile(profBtn.dataset.openProfile);
 
     const profTab = e.target.closest("[data-profile-tab]");
     if (profTab) {
       state.activeProfileTab = profTab.dataset.profileTab;
-      render();
+      render(true);
+      return;
+    }
+
+    const delPostBtn = e.target.closest("[data-delete-post]");
+    if (delPostBtn) {
+      const pid = delPostBtn.dataset.deletePost;
+      if (confirm("Delete this post?")) {
+        await deleteOwnPost(pid);
+        showToast("Post deleted");
+      }
       return;
     }
 
     const openPostBtn = e.target.closest("[data-open-post]");
-    if (openPostBtn) {
-      openPostDetailModal(openPostBtn.dataset.openPost);
-      return;
-    }
+    if (openPostBtn) return openPostDetailModal(openPostBtn.dataset.openPost);
 
     const storyBtn = e.target.closest("[data-open-story-idx]");
-    if (storyBtn) {
-      openStoryViewer(Number(storyBtn.dataset.openStoryIdx));
-      return;
-    }
+    if (storyBtn) return openStoryViewer(Number(storyBtn.dataset.openStoryIdx));
 
     const muteBtn = e.target.closest("[data-toggle-mute]");
     if (muteBtn) {
       e.stopPropagation();
       state.reelsMuted = !state.reelsMuted;
       document.querySelectorAll("video").forEach((v) => { v.muted = state.reelsMuted; });
-      muteBtn.textContent = state.reelsMuted ? "🔇" : "🔊";
+      document.querySelectorAll("[data-toggle-mute]").forEach((b) => { b.textContent = state.reelsMuted ? "🔇" : "🔊"; });
       return;
     }
 
@@ -1367,7 +1689,7 @@ function attachGlobalDelegates() {
         const cur = state.carouselIndices.get(pid) || 0;
         const next = (cur + Number(carBtn.dataset.carouselDir) + p.mediaUrls.length) % p.mediaUrls.length;
         state.carouselIndices.set(pid, next);
-        render();
+        render(true);
       }
       return;
     }
@@ -1377,11 +1699,7 @@ function attachGlobalDelegates() {
       if (!state.firebaseUser) return openLoginModal();
       const post = state.posts.find((p) => p.id === likeBtn.dataset.likePost);
       if (post) {
-        try {
-          await toggleLikePost(post, state.firebaseUser.uid);
-        } catch (err) {
-          showToast(err.message);
-        }
+        try { await toggleLikePost(post, state.firebaseUser.uid); } catch (err) { showToast(err.message); }
       }
       return;
     }
@@ -1395,7 +1713,7 @@ function attachGlobalDelegates() {
         const nowSaved = await toggleSavePost(post, state.firebaseUser.uid, cur);
         if (nowSaved) state.savedSet.add(post.id);
         else state.savedSet.delete(post.id);
-        render();
+        syncPostCountersInPlace();
         showToast(nowSaved ? "Saved to profile" : "Removed from saved");
       }
       return;
@@ -1417,16 +1735,16 @@ function attachGlobalDelegates() {
       if (nowF) state.followingSet.add(targetUid);
       else state.followingSet.delete(targetUid);
       if (state.activeProfileUid === targetUid) {
-        state.activeProfileUser = await getUserProfile(targetUid);
+        state.activeProfileUser = await getUserProfile(targetUid, true);
       }
-      render();
+      render(true);
       return;
     }
 
     const chatSelect = e.target.closest("[data-select-chat]");
     if (chatSelect) {
       state.activeChatUid = chatSelect.dataset.selectChat;
-      render();
+      render(true);
       return;
     }
 
@@ -1434,14 +1752,7 @@ function attachGlobalDelegates() {
     if (msgUidBtn) {
       state.route = "messages";
       state.activeChatUid = msgUidBtn.dataset.messageUid;
-      render();
-      return;
-    }
-
-    const reelStep = e.target.closest("[data-reel-step]");
-    if (reelStep) {
-      state.activeReelIndex += Number(reelStep.dataset.reelStep);
-      render();
+      render(true);
       return;
     }
   });
@@ -1463,7 +1774,7 @@ function attachGlobalDelegates() {
     }
   });
 
-  // Inline comment & DM send forms
+  // Forms: inline comments, DMs, Withdrawals
   document.addEventListener("submit", async (e) => {
     const commentForm = e.target.closest("[data-inline-comment-form]");
     if (commentForm) {
@@ -1488,6 +1799,20 @@ function attachGlobalDelegates() {
         input.value = "";
         await sendChatMessage(state.firebaseUser.uid, state.activeChatUid, text);
       }
+      return;
+    }
+
+    if (e.target.id === "siWithdrawForm") {
+      e.preventDefault();
+      const upiId = document.getElementById("siWithdrawUpi")?.value || "";
+      const amount = document.getElementById("siWithdrawAmt")?.value || "";
+      try {
+        const amt = await submitWithdrawalWeb(state.firebaseUser?.uid || "", { amount, upiId });
+        triggerWebCoinCelebration("withdraw", `₹${amt} Withdrawal Submitted!`);
+        showToast("Withdrawal request submitted!");
+      } catch (err) {
+        showToast(err?.message || "Withdrawal failed.");
+      }
     }
   });
 
@@ -1499,82 +1824,106 @@ function attachGlobalDelegates() {
         renderNavRail();
         renderDrawer();
       }
-    } else if (state.route === "reels" && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-      state.activeReelIndex += e.key === "ArrowDown" ? 1 : -1;
-      render();
     }
   });
+
+  window.addEventListener("beforeinstallprompt", (ev) => {
+    ev.preventDefault();
+    state.deferredInstallPrompt = ev;
+  });
+}
+
+let currentPostsUid = "__init__";
+function attachPostsListener(uid) {
+  const cleanUid = uid || "";
+  if (cleanUid === currentPostsUid && unsubPosts) return;
+  currentPostsUid = cleanUid;
+  unsubPosts?.();
+  unsubPosts = subscribePublicPosts((posts) => {
+    state.postsLoaded = true;
+    state.posts = posts;
+    render(false);
+    const hash = window.location.hash;
+    if (!state.handledDeepLink && hash.startsWith("#post=")) {
+      state.handledDeepLink = true;
+      openPostDetailModal(hash.slice(6));
+    }
+  }, 60, cleanUid);
 }
 
 function bootstrap() {
   applyTheme(state.theme);
+  applyWebIcon(state.webIconId);
   attachGlobalDelegates();
 
-  // Check hash / query links (e.g. #download, #reels, #post=...)
   const hash = window.location.hash;
   if (hash === "#reels") state.route = "reels";
   else if (hash === "#explore") state.route = "explore";
   else if (hash === "#messages") state.route = "messages";
+  else if (hash === "#wallet") state.route = "wallet";
 
-  render();
+  render(true);
 
-  // Live GitHub Releases latest APK check
   fetchLatestApkRelease().then((info) => {
     state.apkInfo = info;
-    render();
+    render(false);
     if (hash === "#download") openApkModal();
   });
 
-  // Live public feed & stories
-  unsubPosts = subscribePublicPosts((posts) => {
-    state.posts = posts;
-    render();
-    if (hash.startsWith("#post=")) {
-      openPostDetailModal(hash.slice(6));
-    }
-  });
+  attachPostsListener("");
+
   unsubStories = subscribeActiveStories((stories) => {
     state.stories = stories;
-    render();
-  });
-  fetchSuggestedUsers("", 24).then((users) => {
-    state.suggestedUsers = users;
-    render();
+    render(false);
   });
 
-  // Auth listener for personal likes, saves, DMs & notifications
+  fetchSuggestedUsers("", 30).then((users) => {
+    state.suggestedUsers = users;
+    render(false);
+  });
+
   subscribeAuth(async (firebaseUser, profile) => {
     state.firebaseUser = firebaseUser;
     state.currentProfile = profile;
     unsubNotifs?.();
     unsubChats?.();
+    unsubWallet?.();
 
-    if (firebaseUser) {
+    const uid = firebaseUser?.uid || "";
+    attachPostsListener(uid);
+
+    if (uid) {
       const [following, saved, suggested] = await Promise.all([
-        fetchFollowingSet(firebaseUser.uid),
-        fetchSavedPostIds(firebaseUser.uid),
-        fetchSuggestedUsers(firebaseUser.uid, 24)
+        fetchFollowingSet(uid),
+        fetchSavedPostIds(uid),
+        fetchSuggestedUsers(uid, 30)
       ]);
       state.followingSet = following;
       state.savedSet = saved;
       state.suggestedUsers = suggested;
 
-      unsubNotifs = subscribeNotifications(firebaseUser.uid, (list) => {
+      unsubNotifs = subscribeNotifications(uid, (list) => {
         state.notifications = list;
         renderNavRail();
         if (state.drawer === "notifications") renderDrawer();
       });
-      unsubChats = subscribeAllChats(firebaseUser.uid, (msgs) => {
+      unsubChats = subscribeAllChats(uid, (msgs) => {
         state.chats = msgs;
-        if (state.route === "messages") render();
+        if (state.route === "messages") render(true);
+      });
+      unsubWallet = subscribeMyWallet(uid, (w) => {
+        state.wallet = w;
+        renderNavRail();
+        if (state.route === "wallet") render(true);
       });
     } else {
       state.followingSet = new Set();
       state.savedSet = new Set();
       state.notifications = [];
       state.chats = [];
+      state.wallet = { coins: 0, walletBalance: 0, streakDay: 0, lastCheckInDate: "", withdrawals: [] };
     }
-    render();
+    render(true);
   });
 }
 

@@ -22,6 +22,7 @@ import {
   updateDoc,
   deleteDoc,
   onSnapshot,
+  runTransaction,
   query,
   where,
   orderBy,
@@ -43,6 +44,16 @@ import {
 } from "./media.js";
 
 const userProfileCache = new Map();
+
+export const DAILY_STREAK_REWARDS = [15, 25, 40, 60, 85, 115, 200];
+
+export function todayDateKey() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
 
 export function toMillis(raw) {
   if (!raw) return 0;
@@ -90,6 +101,10 @@ export function normalizeUserDoc(id, data = {}) {
     verificationBadgeUrl: data.verificationBadgeUrl || "",
     followerCount: Number(data.followerCount || data.followersCount || 0),
     followingCount: Number(data.followingCount || 0),
+    coins: Number(data.coins || 0),
+    walletBalance: Number(data.walletBalance || 0),
+    streakDay: Number(data.streakDay || 0),
+    lastCheckInDate: data.lastCheckInDate || "",
     isAdmin: Boolean(data.isAdmin),
     isDeactivated: Boolean(data.isDeactivated),
     isBanned: Boolean(data.isBanned),
@@ -108,6 +123,9 @@ export function normalizePostDoc(id, data = {}) {
     isVideoUrl(u, data.mediaType) ? resolveVideoUrl(u) : resolveImageUrl(u)
   ).filter(Boolean);
 
+  const vw = Number(data.videoWidth || 0);
+  const vh = Number(data.videoHeight || 0);
+  const ar = Number(data.aspectRatio || 0) || (vw > 0 && vh > 0 ? vw / vh : 0);
   const authorAvatar = resolveImageUrl(data.userAvatarUrl || data.userProfilePic || "");
   return {
     id,
@@ -122,6 +140,7 @@ export function normalizePostDoc(id, data = {}) {
     mediaUrls: resolvedMedia.length ? resolvedMedia : [video ? resolveVideoUrl(primaryRaw) : resolveImageUrl(primaryRaw)].filter(Boolean),
     posterUrl: video ? resolveVideoPosterUrl(primaryRaw, data.thumbnailUrl) : resolveImageUrl(data.thumbnailUrl || primaryRaw),
     caption: data.caption || "",
+    visibility: data.visibility || "PUBLIC",
     likesCount: Number(data.likesCount || 0),
     commentsCount: Number(data.commentsCount || 0),
     viewsCount: Number(data.viewsCount || 0),
@@ -130,9 +149,9 @@ export function normalizePostDoc(id, data = {}) {
     likedByUserIds: Array.isArray(data.likedByUserIds) ? data.likedByUserIds : [],
     musicTrack: data.musicTrack || "",
     musicTrackUrl: data.musicTrackUrl || "",
-    videoWidth: Number(data.videoWidth || 0),
-    videoHeight: Number(data.videoHeight || 0),
-    aspectRatio: Number(data.aspectRatio || 0),
+    videoWidth: vw,
+    videoHeight: vh,
+    aspectRatio: ar,
     isDeleted: Boolean(data.isDeleted),
     isArchived: Boolean(data.isArchived),
     isRemovedByAdmin: Boolean(data.isRemovedByAdmin),
@@ -145,9 +164,9 @@ export function normalizePostDoc(id, data = {}) {
   };
 }
 
-export async function getUserProfile(uid) {
+export async function getUserProfile(uid, forceRefresh = false) {
   if (!uid) return null;
-  if (userProfileCache.has(uid)) return userProfileCache.get(uid);
+  if (!forceRefresh && userProfileCache.has(uid)) return userProfileCache.get(uid);
   try {
     const snap = await getDoc(doc(db, "users", uid));
     if (!snap.exists()) return null;
@@ -163,7 +182,7 @@ export async function enrichPostAuthors(posts) {
   const missingIds = Array.from(
     new Set(posts.map((p) => p.userId).filter((uid) => uid && !userProfileCache.has(uid)))
   );
-  await Promise.all(missingIds.slice(0, 24).map((uid) => getUserProfile(uid)));
+  await Promise.all(missingIds.slice(0, 32).map((uid) => getUserProfile(uid)));
   return posts.map((p) => {
     const cached = userProfileCache.get(p.userId);
     if (!cached) return p;
@@ -183,13 +202,29 @@ export function subscribeAuth(callback) {
       callback(null, null);
       return;
     }
-    const profile = await getUserProfile(firebaseUser.uid);
+    const profile = await getUserProfile(firebaseUser.uid, true);
     callback(firebaseUser, profile || normalizeUserDoc(firebaseUser.uid, {
       username: firebaseUser.displayName || firebaseUser.email?.split("@")[0] || "user",
       email: firebaseUser.email || "",
       avatarUrl: firebaseUser.photoURL || ""
     }));
   });
+}
+
+export async function checkUsernameAvailable(username) {
+  const cleanUser = String(username || "").trim().replace(/[^a-zA-Z0-9._]/g, "").toLowerCase();
+  if (cleanUser.length < 3) return { available: false, reason: "3+ characters required (letters, numbers, . or _)" };
+  try {
+    const unameDoc = await getDoc(doc(db, "usernames", cleanUser));
+    if (unameDoc.exists()) return { available: false, reason: `@${cleanUser} is already taken` };
+    const q1 = await getDocs(query(collection(db, "users"), where("normalizedUsername", "==", cleanUser), limit(1)));
+    if (!q1.empty) return { available: false, reason: `@${cleanUser} is already taken` };
+    const q2 = await getDocs(query(collection(db, "users"), where("username", "==", cleanUser), limit(1)));
+    if (!q2.empty) return { available: false, reason: `@${cleanUser} is already taken` };
+    return { available: true, normalized: cleanUser, reason: `@${cleanUser} is available!` };
+  } catch {
+    return { available: true, normalized: cleanUser, reason: `@${cleanUser}` };
+  }
 }
 
 export async function loginWithEmailOrUsername(identifier, password) {
@@ -222,9 +257,9 @@ export async function signUpAccount({ email, password, username, fullName }) {
   if (!cleanEmail || !password || cleanUser.length < 3) {
     throw new Error("Valid email, 3+ char username, and 6+ char password required.");
   }
-  const existing = await getDocs(query(collection(db, "users"), where("username", "==", cleanUser), limit(1)));
-  if (!existing.empty) {
-    throw new Error("That username is already taken.");
+  const avail = await checkUsernameAvailable(cleanUser);
+  if (!avail.available) {
+    throw new Error(avail.reason || "That username is already taken.");
   }
 
   const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
@@ -244,6 +279,9 @@ export async function signUpAccount({ email, password, username, fullName }) {
     profilePicUrl: "",
     avatarUrl: "",
     bio: "",
+    coins: 50,
+    walletBalance: 0,
+    streakDay: 0,
     createdAt: Date.now(),
     followerCount: 0,
     followingCount: 0,
@@ -252,6 +290,14 @@ export async function signUpAccount({ email, password, username, fullName }) {
     status: "online"
   };
   await setDoc(doc(db, "users", uid), docPayload, { merge: true });
+  try {
+    await setDoc(doc(db, "usernames", cleanUser), {
+      userId: uid,
+      username: cleanUser,
+      normalizedUsername: cleanUser,
+      createdAt: Date.now()
+    });
+  } catch {}
   userProfileCache.set(uid, normalizeUserDoc(uid, docPayload));
   return cred.user;
 }
@@ -263,22 +309,38 @@ export async function loginWithGoogle() {
     const ref = doc(db, "users", u.uid);
     const snap = await getDoc(ref);
     if (!snap.exists()) {
-      const uname = (u.email?.split("@")[0] || "user").replace(/[^a-zA-Z0-9._]/g, "").toLowerCase();
+      let baseUname = (u.email?.split("@")[0] || "user").replace(/[^a-zA-Z0-9._]/g, "").toLowerCase();
+      if (baseUname.length < 3) baseUname = `user_${u.uid.slice(0, 5).toLowerCase()}`;
+      let candidate = baseUname;
+      const check = await checkUsernameAvailable(candidate);
+      if (!check.available) {
+        candidate = `${baseUname.slice(0, 18)}_${u.uid.slice(0, 4).toLowerCase()}`;
+      }
       await setDoc(ref, {
         uid: u.uid,
         id: u.uid,
         email: u.email || "",
-        username: uname,
-        normalizedUsername: uname,
-        name: u.displayName || uname,
-        displayName: u.displayName || uname,
+        username: candidate,
+        normalizedUsername: candidate,
+        name: u.displayName || candidate,
+        displayName: u.displayName || candidate,
         profilePicUrl: u.photoURL || "",
         avatarUrl: u.photoURL || "",
+        coins: 50,
+        walletBalance: 0,
         createdAt: Date.now(),
         followerCount: 0,
         followingCount: 0,
         status: "online"
       }, { merge: true });
+      try {
+        await setDoc(doc(db, "usernames", candidate), {
+          userId: u.uid,
+          username: candidate,
+          normalizedUsername: candidate,
+          createdAt: Date.now()
+        });
+      } catch {}
     }
     return u;
   } catch (err) {
@@ -297,35 +359,69 @@ export async function logoutAccount() {
   return signOut(auth);
 }
 
-export function subscribePublicPosts(callback, maxItems = 45) {
-  const q = query(collection(db, "posts"), orderBy("createdAtMillis", "desc"), limit(maxItems));
-  return onSnapshot(
-    q,
-    async (snap) => {
-      const items = snap.docs
-        .map((d) => normalizePostDoc(d.id, d.data()))
-        .filter((p) => !p.isDeleted && !p.isArchived && !p.isRemovedByAdmin && p.mediaUrls.length > 0);
-      const enriched = await enrichPostAuthors(items);
-      callback(enriched);
+/**
+ * Firestore security-rule compliant live feed subscription:
+ * Queries PUBLIC & FOLLOWERS_ONLY posts (plus signed-in user's own posts), avoiding
+ * permission_denied failures when PRIVATE posts exist in the collection.
+ */
+export function subscribePublicPosts(callback, maxItems = 60, currentUid = "") {
+  let publicMap = new Map();
+  let ownMap = new Map();
+
+  async function emitMerged() {
+    const merged = new Map([...publicMap, ...ownMap]);
+    const list = Array.from(merged.values())
+      .filter((p) => !p.isDeleted && !p.isArchived && !p.isRemovedByAdmin && p.mediaUrls.length > 0)
+      .filter((p) => p.visibility !== "PRIVATE" || p.userId === currentUid)
+      .sort((a, b) => b.createdAtMillis - a.createdAtMillis)
+      .slice(0, maxItems);
+    const enriched = await enrichPostAuthors(list);
+    callback(enriched);
+  }
+
+  const publicQ = query(
+    collection(db, "posts"),
+    where("visibility", "in", ["PUBLIC", "FOLLOWERS_ONLY"]),
+    limit(maxItems)
+  );
+  const unsubPublic = onSnapshot(
+    publicQ,
+    (snap) => {
+      publicMap = new Map(snap.docs.map((d) => [d.id, normalizePostDoc(d.id, d.data())]));
+      emitMerged();
     },
     async () => {
-      // Safe fallback without orderBy if an environment hits index constraint
       try {
-        const fallbackSnap = await getDocs(query(collection(db, "posts"), limit(maxItems)));
-        const items = fallbackSnap.docs
-          .map((d) => normalizePostDoc(d.id, d.data()))
-          .filter((p) => !p.isDeleted && !p.isArchived && !p.isRemovedByAdmin && p.mediaUrls.length > 0)
-          .sort((a, b) => b.createdAtMillis - a.createdAtMillis);
-        callback(await enrichPostAuthors(items));
+        const onlyPub = await getDocs(query(collection(db, "posts"), where("visibility", "==", "PUBLIC"), limit(maxItems)));
+        publicMap = new Map(onlyPub.docs.map((d) => [d.id, normalizePostDoc(d.id, d.data())]));
+        emitMerged();
       } catch {
         callback([]);
       }
     }
   );
+
+  let unsubOwn = () => {};
+  if (currentUid) {
+    const ownQ = query(collection(db, "posts"), where("userId", "==", currentUid), limit(40));
+    unsubOwn = onSnapshot(
+      ownQ,
+      (snap) => {
+        ownMap = new Map(snap.docs.map((d) => [d.id, normalizePostDoc(d.id, d.data())]));
+        emitMerged();
+      },
+      () => {}
+    );
+  }
+
+  return () => {
+    unsubPublic();
+    unsubOwn();
+  };
 }
 
 export function subscribeActiveStories(callback) {
-  const q = query(collection(db, "stories"), limit(50));
+  const q = query(collection(db, "stories"), limit(60));
   return onSnapshot(
     q,
     async (snap) => {
@@ -370,7 +466,17 @@ export function subscribeActiveStories(callback) {
   );
 }
 
-export async function fetchSuggestedUsers(excludeUid = "", maxCount = 24) {
+export async function markStoryViewed(storyId, uid) {
+  if (!storyId || !uid) return;
+  try {
+    await updateDoc(doc(db, "stories", storyId), {
+      viewers: arrayUnion(uid),
+      viewCount: increment(1)
+    });
+  } catch {}
+}
+
+export async function fetchSuggestedUsers(excludeUid = "", maxCount = 30) {
   const snap = await getDocs(query(collection(db, "users"), limit(maxCount)));
   return snap.docs
     .map((d) => {
@@ -384,14 +490,14 @@ export async function fetchSuggestedUsers(excludeUid = "", maxCount = 24) {
 export async function searchUsersLive(term) {
   const qText = String(term || "").trim().toLowerCase().replace(/^@/, "");
   if (!qText) return [];
-  const snap = await getDocs(query(collection(db, "users"), limit(60)));
+  const snap = await getDocs(query(collection(db, "users"), limit(80)));
   return snap.docs
     .map((d) => normalizeUserDoc(d.id, d.data()))
     .filter((u) =>
       !u.isDeactivated &&
       (u.username.toLowerCase().includes(qText) || u.displayName.toLowerCase().includes(qText))
     )
-    .slice(0, 20);
+    .slice(0, 24);
 }
 
 export async function toggleLikePost(post, currentUid) {
@@ -431,6 +537,11 @@ export async function toggleLikePost(post, currentUid) {
     }
     return true;
   }
+}
+
+export async function deleteOwnPost(postId) {
+  if (!postId) return;
+  await updateDoc(doc(db, "posts", postId), { isDeleted: true });
 }
 
 export async function fetchSavedPostIds(uid) {
@@ -606,13 +717,18 @@ export function subscribeNotifications(uid, callback) {
   );
 }
 
+export async function markAllNotificationsRead(uid, notifs) {
+  if (!uid || !notifs?.length) return;
+  const unread = notifs.filter((n) => !n.isRead && n.id).slice(0, 20);
+  await Promise.all(unread.map((n) => updateDoc(doc(db, "users", uid, "notifications", n.id), { isRead: true }).catch(() => {})));
+}
+
 export function subscribeAllChats(currentUid, callback) {
   if (!currentUid) {
     callback([]);
     return () => {};
   }
-  // Matches SocialRepository.kt getChatMessages schema ("chats" collection)
-  const q = query(collection(db, "chats"), limit(250));
+  const q = query(collection(db, "chats"), limit(300));
   return onSnapshot(
     q,
     (snap) => {
@@ -678,6 +794,72 @@ export async function sendChatMessage(senderId, receiverId, text) {
   }
 }
 
+/**
+ * Reliable browser media uploader: Firebase Storage first, then public CORS-friendly CDNs
+ * (tmpfiles.org / uguu.se) so Desktop & Mobile Web uploads never stall.
+ */
+export async function uploadMediaBlob(fileBlob, folderPath = "posts/web", isVideo = false, onProgress = () => {}) {
+  const ext = isVideo ? "mp4" : "jpg";
+  const fileName = `${Date.now()}.${ext}`;
+  const path = `${folderPath}/${fileName}`;
+  try {
+    const ref = storageRef(storage, path);
+    const url = await new Promise((resolve, reject) => {
+      const task = uploadBytesResumable(ref, fileBlob, {
+        contentType: fileBlob.type || (isVideo ? "video/mp4" : "image/jpeg")
+      });
+      const timer = setTimeout(() => reject(new Error("Storage timeout")), 15000);
+      task.on(
+        "state_changed",
+        (snap) => {
+          const pct = snap.totalBytes ? Math.round((snap.bytesTransferred / snap.totalBytes) * 100) : 0;
+          onProgress(pct);
+        },
+        (err) => { clearTimeout(timer); reject(err); },
+        async () => {
+          clearTimeout(timer);
+          try { resolve(await getDownloadURL(task.snapshot.ref)); } catch (e) { reject(e); }
+        }
+      );
+    });
+    if (url) return url;
+  } catch {}
+
+  // Fallback Tier 1: tmpfiles.org
+  try {
+    onProgress(65);
+    const fd = new FormData();
+    fd.append("file", fileBlob, fileName);
+    const res = await fetch("https://tmpfiles.org/api/v1/upload", { method: "POST", body: fd });
+    if (res.ok) {
+      const json = await res.json();
+      const pageUrl = json?.data?.url;
+      if (pageUrl) {
+        onProgress(100);
+        return pageUrl.replace("https://tmpfiles.org/", "https://tmpfiles.org/dl/");
+      }
+    }
+  } catch {}
+
+  // Fallback Tier 2: uguu.se
+  try {
+    onProgress(82);
+    const fd = new FormData();
+    fd.append("files[]", fileBlob, fileName);
+    const res = await fetch("https://uguu.se/upload.php", { method: "POST", body: fd });
+    if (res.ok) {
+      const json = await res.json();
+      const url = json?.files?.[0]?.url;
+      if (url) {
+        onProgress(100);
+        return url;
+      }
+    }
+  } catch {}
+
+  throw new Error("Could not upload media. Please check internet connection or try a smaller file.");
+}
+
 export async function uploadMediaAndCreatePost({
   currentUid,
   fileBlob,
@@ -688,35 +870,15 @@ export async function uploadMediaAndCreatePost({
   isFilterBaked,
   publishAsStory,
   visibility = "PUBLIC",
+  mediaWidth = 0,
+  mediaHeight = 0,
+  aspectRatio = 0,
   onProgress = () => {}
 }) {
   if (!currentUid) throw new Error("Sign in first to create posts or stories.");
   const me = await getUserProfile(currentUid);
-  const ext = isVideo ? "mp4" : "jpg";
-  const folder = publishAsStory ? "stories" : "posts";
-  const filePath = `${folder}/${currentUid}/${Date.now()}.${ext}`;
-  const ref = storageRef(storage, filePath);
-
-  const downloadUrl = await new Promise((resolve, reject) => {
-    const task = uploadBytesResumable(ref, fileBlob, {
-      contentType: fileBlob.type || (isVideo ? "video/mp4" : "image/jpeg")
-    });
-    task.on(
-      "state_changed",
-      (snap) => {
-        const pct = snap.totalBytes ? Math.round((snap.bytesTransferred / snap.totalBytes) * 100) : 0;
-        onProgress(pct);
-      },
-      (err) => reject(err),
-      async () => {
-        try {
-          resolve(await getDownloadURL(task.snapshot.ref));
-        } catch (e) {
-          reject(e);
-        }
-      }
-    );
-  });
+  const folder = publishAsStory ? `stories/${currentUid}` : `posts/${currentUid}`;
+  const downloadUrl = await uploadMediaBlob(fileBlob, folder, isVideo, onProgress);
 
   if (publishAsStory) {
     const storyId = crypto.randomUUID ? crypto.randomUUID() : `st_${Date.now()}`;
@@ -739,6 +901,7 @@ export async function uploadMediaAndCreatePost({
     return { kind: "story", id: storyId };
   }
 
+  const finalRatio = aspectRatio || (mediaWidth > 0 && mediaHeight > 0 ? mediaWidth / mediaHeight : 0);
   const postId = crypto.randomUUID ? crypto.randomUUID() : `post_${Date.now()}`;
   await setDoc(doc(db, "posts", postId), {
     id: postId,
@@ -755,6 +918,9 @@ export async function uploadMediaAndCreatePost({
     mediaType: isVideo ? "video" : "image",
     caption: String(caption || "").trim(),
     visibility,
+    videoWidth: Number(mediaWidth || 0),
+    videoHeight: Number(mediaHeight || 0),
+    aspectRatio: Number(finalRatio || 0),
     isDeleted: false,
     isArchived: false,
     isRemovedByAdmin: false,
@@ -773,33 +939,146 @@ export async function uploadMediaAndCreatePost({
   return { kind: "post", id: postId };
 }
 
-export async function updateMyProfile(uid, { displayName, bio, websiteUrl }) {
+export async function updateMyProfile(uid, { displayName, bio, websiteUrl, avatarUrl }) {
   if (!uid) return;
-  await updateDoc(doc(db, "users", uid), {
+  const updates = {
     name: String(displayName || "").trim(),
     displayName: String(displayName || "").trim(),
     bio: String(bio || "").trim(),
     websiteUrl: String(websiteUrl || "").trim()
-  });
+  };
+  if (avatarUrl) {
+    updates.profilePicUrl = avatarUrl;
+    updates.avatarUrl = avatarUrl;
+  }
+  await updateDoc(doc(db, "users", uid), updates);
   userProfileCache.delete(uid);
 }
 
+export function subscribeMyWallet(uid, callback) {
+  if (!uid) {
+    callback({ coins: 0, walletBalance: 0, streakDay: 0, lastCheckInDate: "", withdrawals: [] });
+    return () => {};
+  }
+  let stateObj = { coins: 0, walletBalance: 0, streakDay: 0, lastCheckInDate: "", withdrawals: [] };
+  const unsubUser = onSnapshot(doc(db, "users", uid), (snap) => {
+    if (snap.exists()) {
+      const d = snap.data();
+      stateObj = {
+        ...stateObj,
+        coins: Number(d.coins || 0),
+        walletBalance: Number(d.walletBalance || 0),
+        streakDay: Number(d.streakDay || 0),
+        lastCheckInDate: d.lastCheckInDate || ""
+      };
+      callback(stateObj);
+    }
+  });
+  const unsubW = onSnapshot(
+    query(collection(db, "withdrawals"), where("userId", "==", uid), limit(20)),
+    (snap) => {
+      const rows = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+      stateObj = { ...stateObj, withdrawals: rows };
+      callback(stateObj);
+    },
+    () => {}
+  );
+  return () => {
+    unsubUser();
+    unsubW();
+  };
+}
+
+export async function claimDailyCheckInWeb(uid) {
+  if (!uid) throw new Error("Sign in required.");
+  const today = todayDateKey();
+  const userRef = doc(db, "users", uid);
+  let awardedCoins = 15;
+  let nextDay = 1;
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(userRef);
+    const data = snap.exists() ? snap.data() : {};
+    if (data.lastCheckInDate === today) {
+      throw new Error("Already checked in today! Come back tomorrow.");
+    }
+    const currentStreak = Number(data.streakDay || 0);
+    nextDay = currentStreak >= 7 ? 1 : currentStreak + 1;
+    awardedCoins = DAILY_STREAK_REWARDS[Math.max(0, Math.min(DAILY_STREAK_REWARDS.length - 1, nextDay - 1))];
+    const prevCoins = Number(data.coins || 0);
+    tx.set(userRef, {
+      coins: prevCoins + awardedCoins,
+      streakDay: nextDay,
+      lastCheckInDate: today,
+      totalStreakClaims: Number(data.totalStreakClaims || 0) + 1
+    }, { merge: true });
+  });
+  userProfileCache.delete(uid);
+  return { day: nextDay, coins: awardedCoins };
+}
+
+export async function submitWithdrawalWeb(uid, { amount, upiId, holderName }) {
+  if (!uid) throw new Error("Sign in required.");
+  const amt = Number(amount || 0);
+  const cleanUpi = String(upiId || "").trim();
+  if (!Number.isFinite(amt) || amt < 100) throw new Error("Minimum withdrawal is ₹100.");
+  if (!cleanUpi.includes("@")) throw new Error("Enter a valid UPI ID (e.g. name@upi).");
+
+  const me = await getUserProfile(uid, true);
+  const bal = Number(me?.walletBalance || 0);
+  if (amt > bal) throw new Error(`Insufficient cash balance (Available: ₹${bal.toFixed(2)}).`);
+
+  const wRef = doc(collection(db, "withdrawals"));
+  await setDoc(wRef, {
+    id: wRef.id,
+    userId: uid,
+    username: me?.username || "Creator",
+    amount: amt,
+    payoutMethod: "UPI",
+    upiId: cleanUpi,
+    bankName: `UPI Direct (${cleanUpi})`,
+    accountNumber: cleanUpi,
+    ifscCode: "UPI",
+    accountHolderName: String(holderName || me?.displayName || me?.username || "").trim(),
+    status: "Pending",
+    timestamp: Date.now()
+  });
+  await updateDoc(doc(db, "users", uid), {
+    walletBalance: increment(-amt)
+  });
+  userProfileCache.delete(uid);
+  return amt;
+}
+
 /**
- * Fetches live APK release info from GitHub Releases + fallback Firestore `app_config/update_info`.
+ * Fetches live APK release info from GitHub Releases + Firestore `app_config/update_info`
+ * including persistent `popupBannerUrl`.
  */
 export async function fetchLatestApkRelease() {
   let result = {
-    versionName: "10.9.0",
-    versionCode: 109,
-    fileSizeMb: 77.25,
-    releaseDate: "2026-12-03",
-    apkName: "SocialIndia-v10.9.0-code109.apk",
+    versionName: "11.2.0",
+    versionCode: 112,
+    fileSizeMb: 78.0,
+    releaseDate: "2026-12-07",
+    apkName: "SocialIndia-v11.2.0-code112.apk",
     downloadUrl: `https://github.com/${GITHUB_REPO}/releases/latest`,
     releasePageUrl: GITHUB_RELEASES_PAGE,
-    notes: "• Social India Official Android APK\n• 30 Photo & Video Filters + Real-Time Feed, Reels & Stories",
+    notes: "• Exact Original 6-Color Glass App Icons\n• Floating Watercolor-Glass Bottom Nav & Pro Animations\n• Coin Collect & Withdrawal Animations + Sound\n• Fixed Image Aspect Ratios & Real-Time Performance",
     tagName: "latest",
+    popupBannerUrl: "",
     source: "fallback"
   };
+
+  let firebaseBannerUrl = "";
+  let firebaseCfg = null;
+  try {
+    const cfg = await getDoc(doc(db, "app_config", "update_info"));
+    if (cfg.exists()) {
+      firebaseCfg = cfg.data();
+      firebaseBannerUrl = resolveImageUrl(firebaseCfg.popupBannerUrl || "");
+    }
+  } catch {}
 
   try {
     const resp = await fetch(GITHUB_RELEASES_API, {
@@ -819,6 +1098,7 @@ export async function fetchLatestApkRelease() {
       result.releasePageUrl = json.html_url || GITHUB_RELEASES_PAGE;
       result.tagName = json.tag_name || "";
       result.source = "github";
+      result.popupBannerUrl = firebaseBannerUrl;
       if (json.published_at) result.releaseDate = String(json.published_at).slice(0, 10);
 
       if (manifestAsset?.browser_download_url) {
@@ -844,22 +1124,19 @@ export async function fetchLatestApkRelease() {
     }
   } catch {}
 
-  try {
-    const cfg = await getDoc(doc(db, "app_config", "update_info"));
-    if (cfg.exists()) {
-      const d = cfg.data();
-      if (d.versionCode > result.versionCode || result.source === "fallback") {
-        result.versionName = d.versionName || result.versionName;
-        result.versionCode = Number(d.versionCode || result.versionCode);
-        result.fileSizeMb = Number(d.fileSizeMb || result.fileSizeMb);
-        result.releaseDate = d.releaseDate || result.releaseDate;
-        result.downloadUrl = d.url || result.downloadUrl;
-        result.releasePageUrl = d.githubHtmlUrl || result.releasePageUrl;
-        result.notes = d.notes || result.notes;
-        result.source = "firestore";
-      }
+  if (firebaseCfg) {
+    if (firebaseCfg.versionCode > result.versionCode || result.source === "fallback") {
+      result.versionName = firebaseCfg.versionName || result.versionName;
+      result.versionCode = Number(firebaseCfg.versionCode || result.versionCode);
+      result.fileSizeMb = Number(firebaseCfg.fileSizeMb || result.fileSizeMb);
+      result.releaseDate = firebaseCfg.releaseDate || result.releaseDate;
+      result.downloadUrl = firebaseCfg.url || result.downloadUrl;
+      result.releasePageUrl = firebaseCfg.githubHtmlUrl || result.releasePageUrl;
+      result.notes = firebaseCfg.notes || result.notes;
+      result.popupBannerUrl = firebaseBannerUrl;
+      result.source = "firestore";
     }
-  } catch {}
+  }
 
   return result;
 }
