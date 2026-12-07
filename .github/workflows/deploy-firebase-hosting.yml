@@ -16,13 +16,25 @@ permissions:
 jobs:
   deploy_firebase_hosting:
     name: Deploy to socialindia-2cdf0.web.app
-    if: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_SOCIALINDIA_2CDF0 != '' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Check Firebase service account secret
+        id: check_secret
+        env:
+          SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_SOCIALINDIA_2CDF0 }}
+        run: |
+          if [ -n "$SA_JSON" ]; then
+            echo "has_secret=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_secret=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Add GitHub repo secret FIREBASE_SERVICE_ACCOUNT_SOCIALINDIA_2CDF0 to enable auto-deploy to https://socialindia-2cdf0.web.app"
+          fi
+
       - name: Deploy to Firebase Hosting (live)
+        if: steps.check_secret.outputs.has_secret == 'true'
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
