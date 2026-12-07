@@ -32,6 +32,7 @@ object VideoTranscoder {
     private const val TAG = "VideoTranscoder"
     private const val PASSTHROUGH_MAX_BYTES = 18L * 1024L * 1024L
     private const val TRANSCODE_TIMEOUT_MS = 120_000L
+    private val fileSeq = java.util.concurrent.atomic.AtomicInteger(0)
 
     fun isValidRemoteMediaUrl(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
@@ -66,7 +67,7 @@ object VideoTranscoder {
             return sourceFile
         }
 
-        val outFile = File(cacheDir, "transcoded_${System.currentTimeMillis()}.mp4")
+        val outFile = File(cacheDir, "transcoded_${System.currentTimeMillis()}_${fileSeq.incrementAndGet()}.mp4")
         val resultFile = withTimeoutOrNull(TRANSCODE_TIMEOUT_MS) {
             runMedia3Transform(context, sourceFile, outFile, onProgress)
         }
@@ -187,7 +188,7 @@ object VideoTranscoder {
 
     fun copyUriToTempFile(context: Context, uri: Uri, extension: String): File? {
         return try {
-            val file = File(context.cacheDir, "upload_${System.currentTimeMillis()}$extension")
+            val file = File(context.cacheDir, "upload_${System.currentTimeMillis()}_${fileSeq.incrementAndGet()}$extension")
             val inputStream = if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
                 java.io.FileInputStream(File(uri.path!!))
             } else {

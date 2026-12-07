@@ -35,6 +35,7 @@ import coil.request.ImageRequest
 import com.example.model.RepositoryManager
 import com.example.model.User
 import com.example.utils.NumberFormatUtils
+import com.example.utils.bounceClick
 import kotlinx.coroutines.tasks.await
 import kotlin.random.Random
 
@@ -43,6 +44,7 @@ data class ExplorePost(
     val mediaUrl: String,
     val thumbnailUrl: String = "",
     val isVideo: Boolean = true,
+    val isCarousel: Boolean = false,
     val heightRatio: Float = 1.35f,
     val caption: String = "",
     val viewsCount: Int = 0,
@@ -105,6 +107,7 @@ fun DiscoverScreen(
         try {
             val (sortedPosts, resolvedCategories) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val snapshot = RepositoryManager.firestore.collection("posts")
+                    .whereEqualTo("visibility", "PUBLIC")
                     .limit(50)
                     .get()
                     .await()
@@ -117,26 +120,32 @@ fun DiscoverScreen(
                 val posts = snapshot.documents.mapNotNull { doc ->
                     val postUserId = doc.getString("userId") ?: ""
                     if (postUserId.isBlank() || postUserId == "anonymous_user") return@mapNotNull null
-                    if (doc.getBoolean("isDeleted") == true || doc.getBoolean("isArchived") == true) return@mapNotNull null
+                    if (doc.getBoolean("isDeleted") == true || doc.getBoolean("isArchived") == true || doc.getBoolean("isRemovedByAdmin") == true) return@mapNotNull null
                     val caption = doc.getString("caption") ?: doc.getString("description") ?: ""
                     hashtagRegex.findAll(caption).forEach { match ->
                         val tag = match.value
                         hashtags[tag] = hashtags.getOrDefault(tag, 0) + 1
                     }
 
-                    val pUrl = doc.getString("postUrl")
+                    val postUrlsList = (doc.get("postUrls") as? List<*>)?.filterIsInstance<String>()?.filter { it.isNotBlank() } ?: emptyList()
+                    val pUrl = (doc.getString("postUrl")
                         ?: doc.getString("videoUrl")
                         ?: doc.getString("fileUrl")
-                        ?: ""
-                    val tUrl = doc.getString("thumbnailUrl")
+                        ?: "").ifBlank { postUrlsList.firstOrNull().orEmpty() }
+                    val tUrl = (doc.getString("thumbnailUrl")
                         ?: doc.getString("coverUrl")
                         ?: doc.getString("imageUrl")
-                        ?: pUrl
+                        ?: pUrl).ifBlank { postUrlsList.firstOrNull().orEmpty() }
 
                     if (pUrl.isEmpty() && tUrl.isEmpty()) return@mapNotNull null
                     if (com.example.utils.MediaResolver.isDummyOrSampleUrl(pUrl)) return@mapNotNull null
 
-                    val isImage = com.example.utils.MediaResolver.isImage(pUrl)
+                    val mType = doc.getString("mediaType").orEmpty()
+                    val isImage = when {
+                        mType.equals("video", ignoreCase = true) || mType.equals("reel", ignoreCase = true) -> false
+                        mType.equals("image", ignoreCase = true) || postUrlsList.size > 1 -> true
+                        else -> com.example.utils.MediaResolver.isImage(pUrl)
+                    }
                     val isVideo = pUrl.isNotEmpty() && !isImage
                     val uName = doc.getString("username") ?: "Creator"
                     val uAvatar = doc.getString("userAvatar") ?: doc.getString("avatarUrl") ?: ""
@@ -147,6 +156,7 @@ fun DiscoverScreen(
                         mediaUrl = pUrl,
                         thumbnailUrl = tUrl,
                         isVideo = isVideo,
+                        isCarousel = postUrlsList.size > 1,
                         heightRatio = ratios[ratioIdx++ % ratios.size],
                         caption = caption,
                         viewsCount = views,
@@ -726,11 +736,14 @@ fun ExplorePostItem(
         }
     }
 
+    var tileFailed by remember(targetUrl) { mutableStateOf(false) }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(aspectRatio)
             .background(ExploreTilePlaceholderBrush)
+            .bounceClick(pressedScale = 0.96f, enableHaptics = false)
             .clickable { onClick() }
     ) {
         val tileImageRequest = remember(targetUrl) {
@@ -739,9 +752,22 @@ fun ExplorePostItem(
         AsyncImage(
             model = tileImageRequest,
             contentDescription = "Explore Media",
+            onError = { tileFailed = true },
+            onSuccess = { tileFailed = false },
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop
         )
+
+        if (tileFailed) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = if (post.isVideo) Icons.Default.PlayCircleOutline else Icons.Default.Photo,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.4f),
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        }
 
         // Subtle gradient overlay at bottom
         Box(
@@ -752,7 +778,7 @@ fun ExplorePostItem(
                 .background(ExploreTileScrimBrush)
         )
 
-        // Top right Reel / Video indicator icon
+        // Top right Reel / Carousel indicator icon
         if (post.isVideo) {
             Icon(
                 imageVector = Icons.Default.PlayArrow,
@@ -762,6 +788,16 @@ fun ExplorePostItem(
                     .align(Alignment.TopEnd)
                     .padding(6.dp)
                     .size(18.dp)
+            )
+        } else if (post.isCarousel) {
+            Icon(
+                imageVector = Icons.Default.Collections,
+                contentDescription = "Carousel",
+                tint = Color.White,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(16.dp)
             )
         }
 

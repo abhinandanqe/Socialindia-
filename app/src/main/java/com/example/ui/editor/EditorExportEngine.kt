@@ -36,6 +36,7 @@ import kotlin.math.roundToInt
  */
 object EditorExportEngine {
     private const val TAG = "EditorExportEngine"
+    private val exportSeq = java.util.concurrent.atomic.AtomicInteger(0)
 
     sealed class ExportState {
         object Idle : ExportState()
@@ -441,7 +442,7 @@ object EditorExportEngine {
         }
 
         val outDir = File(context.cacheDir, "editor_exports").apply { mkdirs() }
-        val outFile = File(outDir, "edited_${System.currentTimeMillis()}.jpg")
+        val outFile = File(outDir, "edited_${System.currentTimeMillis()}_${exportSeq.incrementAndGet()}.jpg")
         FileOutputStream(outFile).use { out ->
             output.compress(Bitmap.CompressFormat.JPEG, if (lowEndMode) 86 else 92, out)
         }

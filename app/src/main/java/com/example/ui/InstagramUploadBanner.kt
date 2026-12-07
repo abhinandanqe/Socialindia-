@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -134,6 +135,33 @@ fun InstagramUploadBanner(
                                 modifier = Modifier.size(12.dp)
                             )
                         }
+                    } else if ((upload?.itemCount ?: 1) > 1) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color.Black.copy(alpha = 0.72f),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(2.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Collections,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(9.dp)
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Text(
+                                    text = "${upload?.itemCount ?: 1}",
+                                    color = Color.White,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -163,7 +191,15 @@ fun InstagramUploadBanner(
                         // Status pill / percentage
                         when {
                             isSuccess == true -> {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                val checkScale by animateFloatAsState(
+                                    targetValue = 1.0f,
+                                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                                    label = "upload_success_scale"
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.scale(checkScale)
+                                ) {
                                     Icon(
                                         imageVector = Icons.Default.CheckCircle,
                                         contentDescription = "Completed",
@@ -172,7 +208,7 @@ fun InstagramUploadBanner(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "Posted!",
+                                        text = if ((upload?.itemCount ?: 1) > 1) "Posted ${upload?.itemCount}!" else "Posted!",
                                         color = Color(0xFF00E676),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold

@@ -1532,8 +1532,9 @@ fun VideoPlayerItem(
     )
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        if (!isExclusiveReelLocked && video.videoUrls.size > 1) {
-            val feedPagerState = rememberPagerState(pageCount = { video.videoUrls.size })
+        val cleanReelSlides = remember(video.videoUrls) { video.videoUrls.filter { it.isNotBlank() } }
+        if (!isExclusiveReelLocked && cleanReelSlides.size > 1) {
+            val feedPagerState = rememberPagerState(pageCount = { cleanReelSlides.size })
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1558,9 +1559,10 @@ fun VideoPlayerItem(
                     state = feedPagerState,
                     modifier = Modifier.fillMaxSize()
                 ) { page ->
-                    val slideUrl = remember(video.videoUrls, page) {
-                        com.example.utils.MediaResolver.resolveImageUrl(video.videoUrls[page]).ifBlank { video.videoUrls[page] }
+                    val slideUrl = remember(cleanReelSlides, page) {
+                        com.example.utils.MediaResolver.resolveImageUrl(cleanReelSlides[page]).ifBlank { cleanReelSlides[page] }
                     }
+                    var slideFailed by remember(slideUrl) { mutableStateOf(false) }
                     val backdropReq = remember(slideUrl) {
                         com.example.utils.ExoPlayerUtils.buildFastPosterRequest(context, slideUrl, 120, 160)
                     }
@@ -1578,27 +1580,43 @@ fun VideoPlayerItem(
                         // Original media with exact proportions
                         AsyncImage(
                             model = foregroundReq,
-                            contentDescription = null,
+                            contentDescription = "Photo ${page + 1}",
                             contentScale = ContentScale.Fit,
+                            onError = { slideFailed = true },
+                            onSuccess = { slideFailed = false },
                             modifier = Modifier.fillMaxSize()
                         )
+                        if (slideFailed) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Default.BrokenImage, contentDescription = null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(40.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text("Photo unavailable", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                            }
+                        }
                     }
                 }
                 
-                // Carousel dots
+                // Animated Carousel Pill Dots
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 140.dp)
                         .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
                         .padding(horizontal = 10.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    repeat(video.videoUrls.size) { iteration ->
+                    repeat(cleanReelSlides.size) { iteration ->
                         val isSelected = feedPagerState.currentPage == iteration
+                        val dotW by animateDpAsState(
+                            targetValue = if (isSelected) 16.dp else 6.dp,
+                            animationSpec = spring(dampingRatio = 0.7f, stiffness = 450f),
+                            label = "reel_dot_w"
+                        )
                         Box(
                             modifier = Modifier
-                                .size(6.dp)
+                                .height(6.dp)
+                                .width(dotW)
                                 .clip(CircleShape)
                                 .background(if (isSelected) Color(0xFFEE1D52) else Color.White.copy(alpha = 0.5f))
                         )

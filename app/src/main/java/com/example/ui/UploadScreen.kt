@@ -263,9 +263,11 @@ fun UploadScreen(
                 }
             }
             coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                val cachedUris = uris.map { copyUriToCache(context, it) }
+                val cachedUris = uris.map { runCatching { copyUriToCache(context, it) }.getOrDefault(it) }
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    selectedMediaUris = cachedUris
+                    if (cachedUris.isNotEmpty()) {
+                        selectedMediaUris = cachedUris
+                    }
                 }
             }
         }
@@ -486,6 +488,7 @@ fun UploadScreen(
         // Post Screen
         var showMoreOptions by remember { mutableStateOf(false) }
         var showFullScreenPreview by remember { mutableStateOf(false) }
+        var previewSelectedIdx by remember { mutableIntStateOf(0) }
         val selectedCollaborators = remember { androidx.compose.runtime.mutableStateListOf<com.example.model.User>() }
         var showCollabOverlay by remember { mutableStateOf(false) }
         val selectedMentions = remember { androidx.compose.runtime.mutableStateListOf<com.example.model.User>() }
@@ -521,7 +524,11 @@ fun UploadScreen(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (selectedMediaUris.firstOrNull()?.let { isVideoUri(context, it) } == true) "New Reel" else "New Post",
+                        text = when {
+                            selectedMediaUris.firstOrNull()?.let { isVideoUri(context, it) } == true -> "New Reel"
+                            selectedMediaUris.size > 1 -> "New Post (${selectedMediaUris.size} photos)"
+                            else -> "New Post"
+                        },
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -560,17 +567,19 @@ fun UploadScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     
                     // Cover preview
-                    val firstUri = selectedMediaUris.firstOrNull()
-                    val isFirstUriVideo = firstUri?.let { isVideoUri(context, it) } ?: false
+                    val activePreviewUri = selectedMediaUris.getOrNull(previewSelectedIdx.coerceIn(0, (selectedMediaUris.size - 1).coerceAtLeast(0)))
+                        ?: selectedMediaUris.firstOrNull()
+                    val isFirstUriVideo = activePreviewUri?.let { isVideoUri(context, it) } ?: false
                     Box(
                         modifier = Modifier
-                            .width(90.dp)
-                            .height(120.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.Black)
+                            .width(92.dp)
+                            .height(122.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF12131A))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
                             .clickable { showFullScreenPreview = true }
                     ) {
-                        if (firstUri != null) {
+                        if (activePreviewUri != null) {
                             val sharePreviewFilter = com.example.filters.rememberComposeFilterColorFilter(
                                 filterId = selectedFilterId,
                                 intensity = selectedFilterIntensity,
@@ -578,7 +587,7 @@ fun UploadScreen(
                             )
                             coil.compose.AsyncImage(
                                 model = coil.request.ImageRequest.Builder(context)
-                                    .data(firstUri)
+                                    .data(activePreviewUri)
                                     .decoderFactory(coil.decode.VideoFrameDecoder.Factory())
                                     .crossfade(true)
                                     .build(),
@@ -593,6 +602,23 @@ fun UploadScreen(
                                 isVideo = isFirstUriVideo,
                                 isFilterBaked = isSelectedFilterBaked
                             )
+                            if (selectedMediaUris.size > 1) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color.Black.copy(alpha = 0.72f),
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(5.dp)
+                                ) {
+                                    Text(
+                                        text = "${(previewSelectedIdx.coerceIn(0, selectedMediaUris.lastIndex)) + 1}/${selectedMediaUris.size}",
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                             if (isFirstUriVideo) {
                                 Box(
                                     modifier = Modifier
@@ -618,14 +644,19 @@ fun UploadScreen(
                                 .padding(vertical = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("Preview 🔍", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = if (selectedMediaUris.size > 1) "Preview All 🔍" else "Preview 🔍",
+                                color = Color.White,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
 
-                    if (showFullScreenPreview && firstUri != null) {
-                        if (isFirstUriVideo) {
+                    if (showFullScreenPreview && activePreviewUri != null) {
+                        if (isFirstUriVideo && selectedMediaUris.size == 1) {
                             com.example.ui.FullScreenVideoViewer(
-                                videoUrl = firstUri.toString(),
+                                videoUrl = activePreviewUri.toString(),
                                 title = "Video Preview",
                                 filterId = selectedFilterId,
                                 filterIntensity = selectedFilterIntensity,
@@ -633,14 +664,105 @@ fun UploadScreen(
                                 onDismiss = { showFullScreenPreview = false }
                             )
                         } else {
-                            com.example.ui.FullScreenPhotoViewer(
-                                imageUrl = firstUri.toString(),
-                                title = "Photo Preview",
+                            com.example.ui.FullScreenCarouselPhotoViewer(
+                                imageUrls = selectedMediaUris.map { it.toString() },
+                                initialIndex = previewSelectedIdx,
+                                title = if (selectedMediaUris.size > 1) "Carousel Preview" else "Photo Preview",
                                 filterId = selectedFilterId,
                                 filterIntensity = selectedFilterIntensity,
                                 isFilterBaked = isSelectedFilterBaked,
                                 onDismiss = { showFullScreenPreview = false }
                             )
+                        }
+                    }
+                }
+
+                // Multi-Image Carousel Strip Preview (visible whenever >1 media item is picked)
+                if (selectedMediaUris.size > 1) {
+                    val carouselFilterStrip = com.example.filters.rememberComposeFilterColorFilter(
+                        filterId = selectedFilterId,
+                        intensity = selectedFilterIntensity,
+                        isFilterBaked = isSelectedFilterBaked
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                        ) {
+                            Text(
+                                text = "Selected Photos (${selectedMediaUris.size}) • Tap to preview",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Swipe →",
+                                fontSize = 11.sp,
+                                color = Color(0xFF0095F6),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(selectedMediaUris.size) { idx ->
+                                val itemUri = selectedMediaUris[idx]
+                                val isChosen = idx == previewSelectedIdx
+                                val itemScale by animateFloatAsState(
+                                    targetValue = if (isChosen) 1.0f else 0.94f,
+                                    animationSpec = spring(dampingRatio = 0.7f, stiffness = 420f),
+                                    label = "carousel_thumb_scale"
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 74.dp, height = 96.dp)
+                                        .scale(itemScale)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF14151C))
+                                        .border(
+                                            width = if (isChosen) 2.dp else 1.dp,
+                                            color = if (isChosen) Color(0xFF0095F6) else Color.White.copy(alpha = 0.16f),
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                        .clickable {
+                                            previewSelectedIdx = idx
+                                            showFullScreenPreview = true
+                                        }
+                                ) {
+                                    coil.compose.AsyncImage(
+                                        model = coil.request.ImageRequest.Builder(context)
+                                            .data(itemUri)
+                                            .decoderFactory(coil.decode.VideoFrameDecoder.Factory())
+                                            .crossfade(true)
+                                            .build(),
+                                        contentDescription = "Photo ${idx + 1}",
+                                        contentScale = ContentScale.Crop,
+                                        colorFilter = carouselFilterStrip,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (isChosen) Color(0xFF0095F6) else Color.Black.copy(alpha = 0.65f),
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .padding(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "${idx + 1}",
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -3032,6 +3154,8 @@ fun isVideoUri(context: android.content.Context, uri: android.net.Uri): Boolean 
     }
 }
 
+private val uploadCacheFileSeq = java.util.concurrent.atomic.AtomicInteger(0)
+
 fun copyUriToCache(context: android.content.Context, uri: android.net.Uri): android.net.Uri {
     val filePath = uri.path
     if (uri.scheme == "file" && filePath != null) {
@@ -3074,7 +3198,7 @@ fun copyUriToCache(context: android.content.Context, uri: android.net.Uri): andr
             context.contentResolver.openInputStream(uri)
         } ?: return uri
 
-        val file = java.io.File(context.cacheDir, "upload_cache_${System.currentTimeMillis()}.$extension")
+        val file = java.io.File(context.cacheDir, "upload_cache_${System.currentTimeMillis()}_${uploadCacheFileSeq.incrementAndGet()}.$extension")
         inputStream.use { input ->
             java.io.FileOutputStream(file).use { output ->
                 input.copyTo(output)

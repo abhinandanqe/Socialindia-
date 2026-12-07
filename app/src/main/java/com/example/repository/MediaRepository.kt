@@ -115,11 +115,16 @@ class MediaRepository(private val context: Context) {
         }
         val mediaType = uploadMime.toMediaTypeOrNull()
 
-        fun cleanupAndValidate(candidateUrl: String?): String? {
+        fun cleanupAndValidate(candidateUrl: String?, verifyBytes: Boolean = false): String? {
             if (!VideoTranscoder.isValidRemoteMediaUrl(candidateUrl)) return null
+            val trimmed = candidateUrl!!.trim()
+            if (verifyBytes && !verifyRemoteMediaReachable(trimmed, isImage)) {
+                Log.w("MediaRepository", "Rejected unreadable/0-byte remote upload URL: $trimmed")
+                return null
+            }
             try { activeUploadFile.delete() } catch (_: Exception) {}
             onProgress(100)
-            return candidateUrl!!.trim()
+            return trimmed
         }
 
         // =========================================================================
@@ -176,12 +181,11 @@ class MediaRepository(private val context: Context) {
         // =========================================================================
         // FALLBACK TIER 2: Catbox.moe (Permanent CDN)
         // =========================================================================
-        try {
-            onProgress(70)
+        fun uploadToCatbox(fileToUpload: File, mime: okhttp3.MediaType?): String? {
             val requestBody = MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
                 .addFormDataPart("reqtype", "fileupload")
-                .addFormDataPart("fileToUpload", activeUploadFile.name, activeUploadFile.asRequestBody(mediaType))
+                .addFormDataPart("fileToUpload", fileToUpload.name, fileToUpload.asRequestBody(mime))
                 .build()
 
             val request = Request.Builder()
@@ -193,11 +197,32 @@ class MediaRepository(private val context: Context) {
             httpClient.newCall(request).execute().use { response ->
                 val url = response.body?.string()?.trim()
                 if (response.isSuccessful) {
-                    cleanupAndValidate(url)?.let { validUrl ->
+                    return cleanupAndValidate(url, verifyBytes = true)
+                }
+            }
+            return null
+        }
+
+        try {
+            onProgress(70)
+            uploadToCatbox(activeUploadFile, mediaType)?.let { validUrl ->
+                com.example.utils.AdminDriveStoragePoolManager.recordMediaUploadInPool(fileSizeBytes)
+                Log.d("MediaRepository", "Uploaded to permanent Catbox CDN: $validUrl")
+                return@withContext validUrl
+            }
+            // If WebP upload yielded a broken/0-byte URL on Catbox, re-encode as fresh JPEG and retry once
+            if (isImage && !isGif && ext.equals(".webp", ignoreCase = true)) {
+                val jpgFallback = compressImageToJpeg(activeUploadFile, context.cacheDir)
+                if (jpgFallback != null && jpgFallback.exists() && jpgFallback.length() > 0L) {
+                    val jpgUrl = uploadToCatbox(jpgFallback, "image/jpeg".toMediaTypeOrNull())
+                    if (jpgUrl != null) {
+                        try { activeUploadFile.delete() } catch (_: Exception) {}
+                        try { jpgFallback.delete() } catch (_: Exception) {}
                         com.example.utils.AdminDriveStoragePoolManager.recordMediaUploadInPool(fileSizeBytes)
-                        Log.d("MediaRepository", "Uploaded to permanent Catbox CDN: $validUrl")
-                        return@withContext validUrl
+                        Log.d("MediaRepository", "Uploaded JPEG fallback to permanent Catbox CDN: $jpgUrl")
+                        return@withContext jpgUrl
                     }
+                    try { jpgFallback.delete() } catch (_: Exception) {}
                 }
             }
         } catch (e: Exception) {
@@ -228,7 +253,7 @@ class MediaRepository(private val context: Context) {
                         val pageUrl = json.optJSONObject("data")?.optString("url")
                         if (!pageUrl.isNullOrEmpty()) {
                             val directDlUrl = resolveTmpfilesDirectUrl(pageUrl)
-                            cleanupAndValidate(directDlUrl)?.let { validUrl ->
+                            cleanupAndValidate(directDlUrl, verifyBytes = true)?.let { validUrl ->
                                 com.example.utils.AdminDriveStoragePoolManager.recordMediaUploadInPool(fileSizeBytes)
                                 Log.d("MediaRepository", "Uploaded to tmpfiles: $validUrl")
                                 return@withContext validUrl
@@ -265,7 +290,7 @@ class MediaRepository(private val context: Context) {
                         val filesArr = json.optJSONArray("files")
                         if (filesArr != null && filesArr.length() > 0) {
                             val url = filesArr.getJSONObject(0).optString("url")
-                            cleanupAndValidate(url)?.let { validUrl ->
+                            cleanupAndValidate(url, verifyBytes = true)?.let { validUrl ->
                                 com.example.utils.AdminDriveStoragePoolManager.recordMediaUploadInPool(fileSizeBytes)
                                 Log.d("MediaRepository", "Uploaded to Uguu CDN: $validUrl")
                                 return@withContext validUrl
@@ -318,7 +343,56 @@ class MediaRepository(private val context: Context) {
         }
     }
 
+    private fun verifyRemoteMediaReachable(url: String, expectImage: Boolean): Boolean {
+        return try {
+            val req = Request.Builder()
+                .url(url)
+                .header("Range", "bytes=0-511")
+                .header("User-Agent", "SocialIndia/2.0")
+                .get()
+                .build()
+            httpClient.newBuilder()
+                .readTimeout(10, TimeUnit.SECONDS)
+                .build()
+                .newCall(req)
+                .execute()
+                .use { resp ->
+                    if (!resp.isSuccessful) return false
+                    val bytes = resp.body?.bytes() ?: return false
+                    if (bytes.isEmpty()) return false
+                    if (expectImage) {
+                        val head = String(bytes.copyOfRange(0, minOf(bytes.size, 32)), Charsets.US_ASCII).lowercase().trimStart()
+                        if (head.startsWith("<!doctype") || head.startsWith("<html")) return false
+                    }
+                    true
+                }
+        } catch (e: Exception) {
+            Log.w("MediaRepository", "Verify remote URL failed for $url: ${e.message}")
+            false
+        }
+    }
+
     companion object {
+        private val compressSeq = java.util.concurrent.atomic.AtomicInteger(0)
+
+        fun compressImageToJpeg(
+            sourceFile: File,
+            cacheDir: File,
+            quality: Int = 90
+        ): File? {
+            return try {
+                val bmp = android.graphics.BitmapFactory.decodeFile(sourceFile.absolutePath) ?: return null
+                val outFile = File(cacheDir, "fallback_${System.currentTimeMillis()}_${compressSeq.incrementAndGet()}.jpg")
+                FileOutputStream(outFile).use { fos ->
+                    bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality.coerceIn(70, 96), fos)
+                    fos.flush()
+                }
+                bmp.recycle()
+                if (outFile.exists() && outFile.length() > 0L) outFile else null
+            } catch (_: Exception) {
+                null
+            }
+        }
         fun compressImageToWebP(
             sourceFile: File,
             cacheDir: File,
@@ -390,7 +464,7 @@ class MediaRepository(private val context: Context) {
                     orientedBitmap
                 }
 
-                val outFile = File(cacheDir, "compressed_${System.currentTimeMillis()}.webp")
+                val outFile = File(cacheDir, "compressed_${System.currentTimeMillis()}_${compressSeq.incrementAndGet()}.webp")
                 FileOutputStream(outFile).use { fos ->
                     @Suppress("DEPRECATION")
                     val format = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {

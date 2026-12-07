@@ -2282,7 +2282,14 @@ fun HomeVideoPostItem(
             // LAYER 2 (MIDDLE): Poster / Carousel Overlay (never loaded before unlock when exclusive-locked)
             if (hasMedia && !isExclusiveLocked && (!isPlayingOrReady || isImage || isPlayerError)) {
                 if (isImage) {
-                    val mediaList = if (video.videoUrls.isNotEmpty()) video.videoUrls.take(20) else listOf(video.thumbnailUrl.takeIf { it.isNotBlank() } ?: video.videoUrl)
+                    val rawMediaList = if (video.videoUrls.isNotEmpty()) {
+                        video.videoUrls.filter { it.isNotBlank() }
+                    } else {
+                        listOfNotNull(
+                            video.thumbnailUrl.takeIf { it.isNotBlank() } ?: video.videoUrl.takeIf { it.isNotBlank() }
+                        )
+                    }
+                    val mediaList = rawMediaList.take(20)
                     if (mediaList.size > 1) {
                         val carouselPagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { mediaList.size })
                         Box(modifier = Modifier.fillMaxSize()) {
@@ -2296,6 +2303,7 @@ fun HomeVideoPostItem(
                                 }
                                 var urlIndex by remember(rawPageUrl) { mutableIntStateOf(0) }
                                 var isImgFailed by remember(rawPageUrl) { mutableStateOf(false) }
+                                var isImgLoading by remember(rawPageUrl) { mutableStateOf(true) }
                                 val currentImgUrl = fallbackUrls.getOrElse(urlIndex) { rawPageUrl }
                                 val imageReq = remember(currentImgUrl) {
                                     com.example.utils.ExoPlayerUtils.buildFastPosterRequest(
@@ -2307,12 +2315,16 @@ fun HomeVideoPostItem(
                                             if (urlIndex + 1 < fallbackUrls.size) {
                                                 urlIndex++
                                             } else {
+                                                isImgLoading = false
                                                 isImgFailed = true
                                             }
                                         }
                                     )
                                 }
                                 Box(modifier = Modifier.fillMaxSize().background(Color(0xFF14151C))) {
+                                    if (isImgLoading && !isImgFailed) {
+                                        ExclusiveSkeletonBox(modifier = Modifier.fillMaxSize(), cornerRadius = 0)
+                                    }
                                     val carouselColorFilter = com.example.filters.rememberComposeFilterColorFilter(
                                         filterId = video.filterId,
                                         intensity = video.filterIntensity,
@@ -2320,11 +2332,24 @@ fun HomeVideoPostItem(
                                     )
                                     coil.compose.AsyncImage(
                                         model = imageReq,
-                                        contentDescription = "Post Media",
+                                        contentDescription = "Post Media ${pageIndex + 1}",
                                         modifier = Modifier.fillMaxSize(),
                                         contentScale = if (selectedAspectMode == "Original") ContentScale.Fit else ContentScale.Crop,
                                         colorFilter = carouselColorFilter,
+                                        onLoading = {
+                                            isImgLoading = true
+                                        },
+                                        onError = {
+                                            if (urlIndex + 1 < fallbackUrls.size) {
+                                                urlIndex++
+                                            } else {
+                                                isImgLoading = false
+                                                isImgFailed = true
+                                            }
+                                        },
                                         onSuccess = { success ->
+                                            isImgLoading = false
+                                            isImgFailed = false
                                             if (pageIndex == 0 && detectedVideoRatio <= 0f) {
                                                 val dw = success.result.drawable.intrinsicWidth
                                                 val dh = success.result.drawable.intrinsicHeight
@@ -2379,22 +2404,33 @@ fun HomeVideoPostItem(
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                                 )
                             }
-                            // Carousel Dots Indicator
+                            // Animated Carousel Pill Dots Indicator
                             Row(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .padding(bottom = 12.dp)
-                                    .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    .background(Color.Black.copy(alpha = 0.52f), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 repeat(mediaList.size) { iteration ->
                                     val isSelected = carouselPagerState.currentPage == iteration
+                                    val dotWidth by androidx.compose.animation.core.animateDpAsState(
+                                        targetValue = if (isSelected) 16.dp else 6.dp,
+                                        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 450f),
+                                        label = "home_dot_w"
+                                    )
+                                    val dotColor by androidx.compose.animation.animateColorAsState(
+                                        targetValue = if (isSelected) Color(0xFF0095F6) else Color.White.copy(alpha = 0.5f),
+                                        label = "home_dot_color"
+                                    )
                                     Box(
                                         modifier = Modifier
-                                            .size(if (isSelected) 6.dp else 5.dp)
+                                            .height(6.dp)
+                                            .width(dotWidth)
                                             .clip(CircleShape)
-                                            .background(if (isSelected) Color(0xFF0095F6) else Color.White.copy(alpha = 0.5f))
+                                            .background(dotColor)
                                     )
                                 }
                             }
@@ -2411,6 +2447,7 @@ fun HomeVideoPostItem(
                         }
                         var urlIndex by remember(rawSingleImg) { mutableIntStateOf(0) }
                         var isSingleImgFailed by remember(rawSingleImg) { mutableStateOf(false) }
+                        var isSingleImgLoading by remember(rawSingleImg) { mutableStateOf(true) }
                         val currentImgUrl = fallbackUrls.getOrElse(urlIndex) { rawSingleImg }
                         val singleImgReq = remember(currentImgUrl) {
                             com.example.utils.ExoPlayerUtils.buildFastPosterRequest(
@@ -2422,12 +2459,16 @@ fun HomeVideoPostItem(
                                     if (urlIndex + 1 < fallbackUrls.size) {
                                         urlIndex++
                                     } else {
+                                        isSingleImgLoading = false
                                         isSingleImgFailed = true
                                     }
                                 }
                             )
                         }
                         Box(modifier = Modifier.fillMaxSize().background(Color(0xFF14151C))) {
+                            if (isSingleImgLoading && !isSingleImgFailed) {
+                                ExclusiveSkeletonBox(modifier = Modifier.fillMaxSize(), cornerRadius = 0)
+                            }
                             val singleColorFilter = com.example.filters.rememberComposeFilterColorFilter(
                                 filterId = video.filterId,
                                 intensity = video.filterIntensity,
@@ -2439,7 +2480,20 @@ fun HomeVideoPostItem(
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = if (selectedAspectMode == "Original") ContentScale.Fit else ContentScale.Crop,
                                 colorFilter = singleColorFilter,
+                                onLoading = {
+                                    isSingleImgLoading = true
+                                },
+                                onError = {
+                                    if (urlIndex + 1 < fallbackUrls.size) {
+                                        urlIndex++
+                                    } else {
+                                        isSingleImgLoading = false
+                                        isSingleImgFailed = true
+                                    }
+                                },
                                 onSuccess = { success ->
+                                    isSingleImgLoading = false
+                                    isSingleImgFailed = false
                                     if (detectedVideoRatio <= 0f) {
                                         val dw = success.result.drawable.intrinsicWidth
                                         val dh = success.result.drawable.intrinsicHeight

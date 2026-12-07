@@ -67,6 +67,193 @@ import java.io.FileOutputStream
 import java.util.Locale
 import kotlin.math.roundToInt
 
+@Composable
+fun FullScreenCarouselPhotoViewer(
+    imageUrls: List<String>,
+    initialIndex: Int = 0,
+    title: String? = null,
+    subtitle: String? = null,
+    filterId: String = "normal",
+    filterIntensity: Float = 1f,
+    isFilterBaked: Boolean = false,
+    onDismiss: () -> Unit
+) {
+    val cleanUrls = remember(imageUrls) { imageUrls.filter { it.isNotBlank() } }
+    if (cleanUrls.size <= 1) {
+        FullScreenPhotoViewer(
+            imageUrl = cleanUrls.firstOrNull().orEmpty(),
+            title = title,
+            subtitle = subtitle,
+            filterId = filterId,
+            filterIntensity = filterIntensity,
+            isFilterBaked = isFilterBaked,
+            onDismiss = onDismiss
+        )
+        return
+    }
+
+    val startIdx = initialIndex.coerceIn(0, cleanUrls.lastIndex)
+    val pagerState = androidx.compose.foundation.pager.rememberPagerState(
+        initialPage = startIdx,
+        pageCount = { cleanUrls.size }
+    )
+    val photoColorFilter = com.example.filters.rememberComposeFilterColorFilter(
+        filterId = filterId,
+        intensity = filterIntensity,
+        isFilterBaked = isFilterBaked
+    )
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+        ) {
+            androidx.compose.foundation.pager.HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize()
+            ) { page ->
+                var scale by remember(page) { mutableFloatStateOf(1f) }
+                var offset by remember(page) { mutableStateOf(Offset.Zero) }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    SubcomposeAsyncImage(
+                        model = cleanUrls[page],
+                        contentDescription = "Photo ${page + 1}",
+                        colorFilter = photoColorFilter,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(page) {
+                                detectTapGestures(
+                                    onDoubleTap = {
+                                        if (scale > 1f) {
+                                            scale = 1f
+                                            offset = Offset.Zero
+                                        } else {
+                                            scale = 2.5f
+                                        }
+                                    }
+                                )
+                            }
+                            .graphicsLayer(
+                                scaleX = scale,
+                                scaleY = scale,
+                                translationX = offset.x,
+                                translationY = offset.y
+                            ),
+                        contentScale = ContentScale.Fit,
+                        loading = {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp)
+                            }
+                        },
+                        error = {
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(Icons.Default.BrokenImage, contentDescription = "Error", tint = Color.Gray, modifier = Modifier.size(64.dp))
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Text("Failed to load photo", color = Color.White, fontSize = 14.sp)
+                            }
+                        }
+                    )
+                    com.example.filters.FilterEffectOverlay(
+                        filterId = filterId,
+                        intensity = filterIntensity,
+                        isVideo = false,
+                        isFilterBaked = isFilterBaked
+                    )
+                }
+            }
+
+            // Top Bar with N/Total counter
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .background(Color.Black.copy(alpha = 0.55f), shape = RoundedCornerShape(16.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = Color.White
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title ?: "Photos",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        maxLines = 1
+                    )
+                    if (!subtitle.isNullOrEmpty()) {
+                        Text(
+                            text = subtitle,
+                            color = Color.White.copy(alpha = 0.7f),
+                            fontSize = 12.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color.White.copy(alpha = 0.18f),
+                    modifier = Modifier.padding(end = 6.dp)
+                ) {
+                    Text(
+                        text = "${pagerState.currentPage + 1}/${cleanUrls.size}",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            // Animated Pill Dot Indicator
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 24.dp)
+                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                repeat(cleanUrls.size) { i ->
+                    val isSelected = pagerState.currentPage == i
+                    val dotW by animateDpAsState(
+                        targetValue = if (isSelected) 16.dp else 6.dp,
+                        animationSpec = spring(dampingRatio = 0.7f, stiffness = 450f),
+                        label = "fs_dot_w"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .height(6.dp)
+                            .width(dotW)
+                            .clip(CircleShape)
+                            .background(if (isSelected) Color(0xFF0095F6) else Color.White.copy(alpha = 0.45f))
+                    )
+                }
+            }
+        }
+    }
+}
+
 /**
  * Full-screen Photo Viewer with pinch-to-zoom, pan, double-tap zoom, and top metadata bar.
  */

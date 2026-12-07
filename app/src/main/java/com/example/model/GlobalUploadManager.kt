@@ -35,7 +35,8 @@ data class ActiveUpload(
     val statusText: String = "Preparing upload...",
     val status: UploadStatus = UploadStatus.IDLE,
     val errorMessage: String? = null,
-    val canRetry: Boolean = false
+    val canRetry: Boolean = false,
+    val itemCount: Int = 1
 )
 
 private data class UploadRequest(
@@ -243,7 +244,8 @@ object GlobalUploadManager {
             progress = 0.05f,
             statusText = "Preparing upload...",
             status = UploadStatus.PREPARING,
-            canRetry = false
+            canRetry = false,
+            itemCount = mediaUris.size
         )
 
         _currentUpload.value = uploadTask
@@ -515,7 +517,10 @@ object GlobalUploadManager {
             teaserCaption = req.teaserCaption,
             customCoverUri = req.customCoverUri,
             hideLikes = req.hideLikes,
-            closeFriendsOnly = req.closeFriendsOnly
+            closeFriendsOnly = req.closeFriendsOnly,
+            filterId = req.filterId,
+            filterIntensity = req.filterIntensity,
+            isFilterBaked = req.isFilterBaked
         )
     }
 
