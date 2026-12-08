@@ -136,30 +136,33 @@ class MediaRepository(private val context: Context) {
         ).distinctBy { it.reference.bucket }
 
         for (storage in storageCandidates) {
-            try {
-                onProgress(42)
-                val fileName = "${UUID.randomUUID()}_${System.currentTimeMillis()}$ext"
-                val mediaRef = storage.reference.child("media/$fileName")
-                val metadata = StorageMetadata.Builder()
-                    .setContentType(uploadMime)
-                    .setCacheControl("public, max-age=31536000")
-                    .build()
+            for (attempt in 1..2) {
+                try {
+                    onProgress(42)
+                    val fileName = "${UUID.randomUUID()}_${System.currentTimeMillis()}$ext"
+                    val mediaRef = storage.reference.child("media/$fileName")
+                    val metadata = StorageMetadata.Builder()
+                        .setContentType(uploadMime)
+                        .setCacheControl("public, max-age=31536000")
+                        .build()
 
-                val uploadTask = mediaRef.putFile(Uri.fromFile(activeUploadFile), metadata)
-                uploadTask.addOnProgressListener { snap ->
-                    val total = snap.totalByteCount.coerceAtLeast(1L)
-                    val pct = 42 + ((snap.bytesTransferred * 53) / total).toInt().coerceIn(0, 53)
-                    onProgress(pct)
+                    val uploadTask = mediaRef.putFile(Uri.fromFile(activeUploadFile), metadata)
+                    uploadTask.addOnProgressListener { snap ->
+                        val total = snap.totalByteCount.coerceAtLeast(1L)
+                        val pct = 42 + ((snap.bytesTransferred * 53) / total).toInt().coerceIn(0, 53)
+                        onProgress(pct)
+                    }
+                    uploadTask.await()
+                    val downloadUrl = mediaRef.downloadUrl.await().toString()
+                    cleanupAndValidate(downloadUrl, verifyBytes = !isVideo)?.let { validUrl ->
+                        com.example.utils.AdminDriveStoragePoolManager.recordMediaUploadInPool(fileSizeBytes)
+                        Log.d("MediaRepository", "Uploaded to Firebase Storage (${storage.reference.bucket}): $validUrl")
+                        return@withContext validUrl
+                    }
+                } catch (e: Exception) {
+                    Log.w("MediaRepository", "Firebase Storage upload attempt $attempt failed (${storage.reference.bucket}): ${e.message}")
+                    if (attempt == 1) kotlinx.coroutines.delay(500L)
                 }
-                uploadTask.await()
-                val downloadUrl = mediaRef.downloadUrl.await().toString()
-                cleanupAndValidate(downloadUrl)?.let { validUrl ->
-                    com.example.utils.AdminDriveStoragePoolManager.recordMediaUploadInPool(fileSizeBytes)
-                    Log.d("MediaRepository", "Uploaded to Firebase Storage (${storage.reference.bucket}): $validUrl")
-                    return@withContext validUrl
-                }
-            } catch (e: Exception) {
-                Log.w("MediaRepository", "Firebase Storage upload failed (${storage.reference.bucket}): ${e.message}")
             }
         }
 
@@ -179,7 +182,24 @@ class MediaRepository(private val context: Context) {
         }
 
         // =========================================================================
-        // FALLBACK TIER 2: Catbox.moe (Permanent CDN)
+        // FALLBACK TIER 2: User's Own Google Drive (Permanent, Public Anyone Permission)
+        // =========================================================================
+        try {
+            val googleAccount = com.google.android.gms.auth.api.signin.GoogleSignIn.getLastSignedInAccount(context)
+            val driveScope = com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.file")
+            if (googleAccount != null && com.google.android.gms.auth.api.signin.GoogleSignIn.hasPermissions(googleAccount, driveScope)) {
+                val driveUrl = com.example.utils.GoogleDriveManager.uploadUri(context, Uri.fromFile(activeUploadFile), uploadMime)
+                cleanupAndValidate(driveUrl, verifyBytes = true)?.let { validUrl ->
+                    Log.d("MediaRepository", "Uploaded to Google Drive: $validUrl")
+                    return@withContext validUrl
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("MediaRepository", "User Google Drive upload skipped: ${e.message}")
+        }
+
+        // =========================================================================
+        // FALLBACK TIER 3: Catbox.moe (Permanent CDN fallback)
         // =========================================================================
         fun uploadToCatbox(fileToUpload: File, mime: okhttp3.MediaType?): String? {
             val requestBody = MultipartBody.Builder()
@@ -230,7 +250,7 @@ class MediaRepository(private val context: Context) {
         }
 
         // =========================================================================
-        // FALLBACK TIER 3: tmpfiles.org
+        // FALLBACK TIER 4: tmpfiles.org
         // =========================================================================
         try {
             onProgress(80)
@@ -267,7 +287,7 @@ class MediaRepository(private val context: Context) {
         }
 
         // =========================================================================
-        // FALLBACK TIER 4: Uguu CDN
+        // FALLBACK TIER 5: Uguu CDN
         // =========================================================================
         try {
             onProgress(88)
@@ -301,23 +321,6 @@ class MediaRepository(private val context: Context) {
             }
         } catch (e: Exception) {
             Log.w("MediaRepository", "Uguu CDN upload failed (${e.message}), trying next provider...")
-        }
-
-        // =========================================================================
-        // FALLBACK TIER 5: User's Own Google Drive
-        // =========================================================================
-        try {
-            val googleAccount = com.google.android.gms.auth.api.signin.GoogleSignIn.getLastSignedInAccount(context)
-            val driveScope = com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.file")
-            if (googleAccount != null && com.google.android.gms.auth.api.signin.GoogleSignIn.hasPermissions(googleAccount, driveScope)) {
-                val driveUrl = com.example.utils.GoogleDriveManager.uploadUri(context, Uri.fromFile(activeUploadFile), uploadMime)
-                cleanupAndValidate(driveUrl)?.let { validUrl ->
-                    Log.d("MediaRepository", "Uploaded to Google Drive: $validUrl")
-                    return@withContext validUrl
-                }
-            }
-        } catch (e: Exception) {
-            Log.w("MediaRepository", "User Google Drive upload skipped: ${e.message}")
         }
 
         try { activeUploadFile.delete() } catch (_: Exception) {}
@@ -357,13 +360,14 @@ class MediaRepository(private val context: Context) {
                 .newCall(req)
                 .execute()
                 .use { resp ->
-                    if (!resp.isSuccessful) return false
+                    if (!resp.isSuccessful && resp.code != 206) return false
+                    val cType = resp.header("Content-Type")?.lowercase().orEmpty()
+                    if (cType.contains("text/html") || cType.contains("application/json")) return false
                     val bytes = resp.body?.bytes() ?: return false
                     if (bytes.isEmpty()) return false
-                    if (expectImage) {
-                        val head = String(bytes.copyOfRange(0, minOf(bytes.size, 32)), Charsets.US_ASCII).lowercase().trimStart()
-                        if (head.startsWith("<!doctype") || head.startsWith("<html")) return false
-                    }
+                    val head = String(bytes.copyOfRange(0, minOf(bytes.size, 64)), Charsets.US_ASCII).lowercase().trimStart()
+                    if (head.startsWith("<!doctype") || head.startsWith("<html") || head.startsWith("{")) return false
+                    if (expectImage && head.contains("error")) return false
                     true
                 }
         } catch (e: Exception) {

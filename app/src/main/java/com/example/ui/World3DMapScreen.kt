@@ -311,6 +311,9 @@ fun World3DMapScreen(
             .addSnapshotListener { snap, _ ->
                 if (snap != null) {
                     latestPosts = snap.documents.mapNotNull { doc ->
+                        if (doc.getBoolean("isDeleted") == true || doc.getBoolean("isArchived") == true || doc.getBoolean("isRemovedByAdmin") == true || doc.getBoolean("isAuthorBanned") == true) {
+                            return@mapNotNull null
+                        }
                         val lat = doc.getDouble("latitude") ?: 0.0
                         val lon = doc.getDouble("longitude") ?: 0.0
                         val locName = doc.getString("locationName").orEmpty()
@@ -342,6 +345,12 @@ fun World3DMapScreen(
                 if (snap != null) {
                     val now = System.currentTimeMillis()
                     latestUsersRaw = snap.documents.mapIndexedNotNull { idx, doc ->
+                        if (com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(
+                                doc.getBoolean("isBanned") ?: false,
+                                doc.getString("accountStatus"),
+                                doc.getLong("suspendedUntil") ?: 0L
+                            )
+                        ) return@mapIndexedNotNull null
                         val uid = doc.id
                         val username = doc.getString("username").orEmpty().ifBlank { "user_${uid.take(5)}" }
                         val lat = doc.getDouble("latitude") ?: 0.0

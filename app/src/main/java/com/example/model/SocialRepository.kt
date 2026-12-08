@@ -200,7 +200,12 @@ class SocialRepository(context: Context) {
 
             return@withContext snapshot.documents.mapNotNull { doc ->
                 val isDeactivated = doc.getBoolean("isDeactivated") ?: false
-                if (isDeactivated) return@mapNotNull null
+                val isBanned = doc.getBoolean("isBanned") ?: false
+                val accStatus = doc.getString("accountStatus")
+                val suspUntil = doc.getLong("suspendedUntil") ?: 0L
+                if (isDeactivated || com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(isBanned, accStatus, suspUntil)) {
+                    return@mapNotNull null
+                }
 
                 val username = doc.getString("username") ?: ""
                 val norm = doc.getString("normalizedUsername") ?: username.lowercase()
@@ -263,7 +268,9 @@ class SocialRepository(context: Context) {
                 
                 val isDeactivated = doc.getBoolean("isDeactivated") ?: false
                 val isBanned = doc.getBoolean("isBanned") ?: false
-                if (isDeactivated || isBanned) continue
+                val accStatus = doc.getString("accountStatus")
+                val suspUntil = doc.getLong("suspendedUntil") ?: 0L
+                if (isDeactivated || com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(isBanned, accStatus, suspUntil)) continue
                 
                 val username = doc.getString("username") ?: ""
                 if (username.isEmpty()) continue
@@ -1449,6 +1456,10 @@ class SocialRepository(context: Context) {
                 if (doc.id == currentUserId) return@mapNotNull null
                 if (blockedUids.contains(doc.id)) return@mapNotNull null
                 if (doc.getBoolean("isDeactivated") == true || doc.getBoolean("isDeleted") == true) return@mapNotNull null
+                val isBanned = doc.getBoolean("isBanned") ?: false
+                val accStatus = doc.getString("accountStatus")
+                val suspUntil = doc.getLong("suspendedUntil") ?: 0L
+                if (com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(isBanned, accStatus, suspUntil)) return@mapNotNull null
                 val whoCanMention = doc.getString("whoCanMention") ?: "everyone"
                 if (whoCanMention.equals("nobody", ignoreCase = true)) return@mapNotNull null
 

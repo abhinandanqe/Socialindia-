@@ -341,6 +341,12 @@ object MultiAccountManager {
 
                 withContext(Dispatchers.Main) {
                     RepositoryManager.clearFollowCache()
+                    RepositoryManager.setCachedFeedVideos(emptyList())
+                    com.example.utils.ExoPlayerUtils.evictIdlePooledPlayers()
+                    com.example.utils.MediaResolver.clearAllDeadUrls()
+                    com.example.utils.GoogleDrivePermissionRepairManager.warmBearerTokensAsync()
+                    com.example.ui.GlobalState.cachedDiscoverPosts = emptyList()
+                    com.example.ui.GlobalState.cachedExplorePosts = emptyList()
                     _accountsList.value = updatedList
                     _activeAccount.value = updatedAccount
                     persistAccounts(context)

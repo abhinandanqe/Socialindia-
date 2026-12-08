@@ -251,8 +251,17 @@ fun HomeFeedScreen(
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val homeRefreshTrigger by com.example.ui.GlobalState.homeFeedRefreshTrigger.collectAsStateWithLifecycle()
     val feedShuffleTrigger by com.example.ui.GlobalState.feedRandomShuffleTrigger.collectAsStateWithLifecycle()
-    LaunchedEffect(homeRefreshTrigger, feedShuffleTrigger) {
-        if (homeRefreshTrigger > 0L || feedShuffleTrigger > 0L) {
+    LaunchedEffect(homeRefreshTrigger) {
+        if (homeRefreshTrigger > 0L) {
+            try {
+                listState.animateScrollToItem(0)
+            } catch (_: Exception) {}
+            viewModel.refreshVideos(randomize = false)
+            storyViewModel.refreshStories()
+        }
+    }
+    LaunchedEffect(feedShuffleTrigger) {
+        if (feedShuffleTrigger > 0L) {
             try {
                 listState.animateScrollToItem(0)
             } catch (_: Exception) {}
@@ -1989,6 +1998,19 @@ fun HomeVideoPostItem(
                 isPlayerError = false
                 isAutoRetrying = false
                 autoRetryCount = 0
+            } else if (!isImage && effectiveIsPlaying && !isExclusiveLocked && !isPlayerError && !hasRenderedFirstFrame && player != null && (playerState == androidx.media3.common.Player.STATE_READY || player.isPlaying)) {
+                kotlinx.coroutines.delay(1300L)
+                if (!hasRenderedFirstFrame && exoPlayer === player && !isPlayerError) {
+                    if (retryAttempt == 0) {
+                        // Auto-switch from stalled HW codec/surface to software decoder so video never stays black
+                        isAutoRetrying = false
+                        isPlayerError = false
+                        retryAttempt++
+                    } else if (player.videoSize.width > 0 && player.isPlaying) {
+                        hasRenderedFirstFrame = true
+                        isPlayerError = false
+                    }
+                }
             }
         }
 
@@ -2274,6 +2296,12 @@ fun HomeVideoPostItem(
                         }
                         if (playerView.player != exoPlayer) {
                             playerView.player = exoPlayer
+                            val attached = exoPlayer
+                            if (attached != null && attached.playbackState == androidx.media3.common.Player.STATE_READY && !hasRenderedFirstFrame && attached.videoSize.width > 0) {
+                                try {
+                                    attached.seekTo(attached.currentPosition.coerceAtLeast(0L))
+                                } catch (_: Exception) {}
+                            }
                         }
                         if (!video.isFilterBaked) {
                             com.example.filters.InstagramFilterPipeline.applyVideoRenderFilter(

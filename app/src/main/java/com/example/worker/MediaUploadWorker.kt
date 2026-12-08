@@ -309,7 +309,55 @@ class MediaUploadWorker(
             }
 
             specFile.delete()
-            GlobalUploadManager.updateWorkerSuccess(uploadId, firstUri, caption, isVideo)
+            val authorProfile = RepositoryManager.currentUserState.value
+            val instantUser = User(
+                id = resolvedUserId,
+                username = authorProfile?.username?.takeIf { it.isNotBlank() } ?: "You",
+                avatarUrl = authorProfile?.avatarUrl.orEmpty(),
+                isVerified = authorProfile?.isVerified ?: false,
+                verificationBadgeUrl = authorProfile?.verificationBadgeUrl.orEmpty()
+            )
+            val resolvedInstantThumb = generatedThumbnailUrl
+                ?.takeIf { it.isNotBlank() }
+                ?: if (!isVideo) mainMediaUrl else ""
+            val visibility = specJson.optString("visibility", "PUBLIC")
+            val publishedInstantVideo = if (visibility.equals("PUBLIC", ignoreCase = true) || visibility.isBlank()) {
+                com.example.model.Video(
+                    id = generatedPostId,
+                    userId = resolvedUserId,
+                    user = instantUser,
+                    videoUrl = mainMediaUrl,
+                    thumbnailUrl = resolvedInstantThumb,
+                    mediaType = if (isVideo) "video" else "image",
+                    description = caption,
+                    caption = caption,
+                    videoUrls = uploadedUrls,
+                    videoWidth = finalWidth,
+                    videoHeight = finalHeight,
+                    aspectRatio = finalRatio,
+                    timestamp = System.currentTimeMillis(),
+                    isPaidPost = isPaidPost,
+                    postUnlockPrice = postUnlockPrice,
+                    visibility = visibility.ifBlank { "PUBLIC" },
+                    blurredThumbnailUrl = blurredPreviewUrl.ifBlank { resolvedInstantThumb },
+                    teaserCaption = specJson.optString("teaserCaption", ""),
+                    filterId = specJson.optString("filterId", "normal"),
+                    filterIntensity = specJson.optDouble("filterIntensity", 1.0).toFloat(),
+                    isFilterBaked = specJson.optBoolean("isFilterBaked", false)
+                )
+            } else {
+                null
+            }
+            if (isVideo) {
+                com.example.utils.MediaPreloadManager.preloadVideoHead(applicationContext, mainMediaUrl)
+            }
+            GlobalUploadManager.updateWorkerSuccess(
+                uploadId = uploadId,
+                thumbnailUri = firstUri,
+                caption = caption,
+                isVideo = isVideo,
+                publishedVideo = publishedInstantVideo
+            )
 
             val deepLinkRoute = if (isVideo) "reel/$generatedPostId" else "post_detail/$generatedPostId"
             SocialIndiaNotificationManager.showUploadCompletedNotification(

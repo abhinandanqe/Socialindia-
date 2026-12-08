@@ -394,7 +394,13 @@ object GlobalUploadManager {
         )
     }
 
-    fun updateWorkerSuccess(uploadId: String, thumbnailUri: Uri?, caption: String, isVideo: Boolean) {
+    fun updateWorkerSuccess(
+        uploadId: String,
+        thumbnailUri: Uri?,
+        caption: String,
+        isVideo: Boolean,
+        publishedVideo: Video? = null
+    ) {
         _currentUpload.value = ActiveUpload(
             id = uploadId,
             thumbnailUri = thumbnailUri,
@@ -405,6 +411,10 @@ object GlobalUploadManager {
             status = UploadStatus.SUCCESS,
             canRetry = false
         )
+        if (publishedVideo != null) {
+            com.example.ui.GlobalState.latestPublishedVideo.value = publishedVideo
+        }
+        RepositoryManager.setCachedFeedVideos(emptyList())
         com.example.ui.GlobalState.homeFeedRefreshTrigger.value = System.currentTimeMillis()
         onUploadSuccessCallback?.invoke()
         managerScope.launch {

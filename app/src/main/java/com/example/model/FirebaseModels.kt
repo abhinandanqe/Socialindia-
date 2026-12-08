@@ -43,6 +43,7 @@ data class FirebasePost(
     val unlockCount: Int = 0,
     val exclusiveRevenue: Double = 0.0,
     val isRemovedByAdmin: Boolean = false,
+    val isAuthorBanned: Boolean = false,
     val isArchived: Boolean = false,
     val isDeleted: Boolean = false,
     val deletedAt: Long? = null,

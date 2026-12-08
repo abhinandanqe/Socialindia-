@@ -699,6 +699,48 @@ fun ProfileScreen(
                     }
                 }
             }
+        } else if (!isCurrentUser && profileUser != null && com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(
+                profileUser!!.isBanned,
+                profileUser!!.accountStatus,
+                profileUser!!.suspendedUntil
+            )
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(24.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Block,
+                        contentDescription = "Account Banned",
+                        modifier = Modifier.size(56.dp),
+                        tint = Color(0xFFEF4444)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Ye account ban ho chuka hai",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 18.sp,
+                        color = Color(0xFFEF4444)
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Is ID ko admin ne suspend ya ban kar diya hai, isliye yeh profile aur iske sabhi posts public se hide hain.",
+                        fontSize = 13.sp,
+                        color = profileSecondaryText,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(18.dp))
+                    OutlinedButton(onClick = onBack) {
+                        Text("Go Back")
+                    }
+                }
+            }
         } else if (userNotFound && profileUser == null && userPosts.isEmpty()) {
             Box(
                 modifier = Modifier

@@ -334,11 +334,17 @@ object AdminDriveStoragePoolManager {
                 val json = JSONObject(responseBody)
                 val fileId = json.getString("id")
 
-                // Make file public read and verify confirmation
-                val confirmed = GoogleDrivePermissionRepairManager.ensurePublicPermission(fileId, token)
+                // Make file public read and verify confirmation so other IDs/devices can play it immediately
+                var confirmed = GoogleDrivePermissionRepairManager.ensurePublicPermission(fileId, token, maxRetries = 4)
                 if (!confirmed) {
-                    Log.w(TAG, "Pool permission confirmation timed out for $fileId. Triggering async repair.")
+                    Log.w(TAG, "Pool permission confirmation failed for $fileId on ${account.email}; trying background repair fallback.")
                     GoogleDrivePermissionRepairManager.repairPermissionAsync(fileId)
+                    kotlinx.coroutines.delay(450L)
+                    confirmed = GoogleDrivePermissionRepairManager.ensurePublicPermission(fileId, token, maxRetries = 2)
+                }
+                if (!confirmed) {
+                    Log.w(TAG, "Skipping Drive file $fileId because public permission could not be confirmed for other IDs.")
+                    return@withContext null
                 }
 
                 val isImage = !isVid && (ext == ".jpg" || ext == ".png" || ext == ".webp" || ext == ".gif" || actualMime.startsWith("image/"))

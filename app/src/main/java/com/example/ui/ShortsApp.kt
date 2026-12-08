@@ -442,11 +442,14 @@ fun ShortsApp() {
                 ).await()
             }
             val isBanned = doc.data?.get("isBanned") as? Boolean ?: false
-            if (isBanned) {
-                com.google.firebase.auth.FirebaseAuth.getInstance().signOut()
-                navController.safeNavigate("auth") {
-                    popUpTo(0) { inclusive = true }
-                }
+            val accStatus = doc.data?.get("accountStatus")?.toString() ?: "ACTIVE"
+            val suspUntil = (doc.data?.get("suspendedUntil") as? Number)?.toLong() ?: 0L
+            if (com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(isBanned, accStatus, suspUntil)) {
+                com.example.security.AccountSuspensionManager.triggerBannedPopup(
+                    reason = doc.data?.get("suspensionReason")?.toString().orEmpty(),
+                    accountStatus = if (isBanned) "BANNED" else accStatus,
+                    username = doc.data?.get("username")?.toString().orEmpty()
+                )
             } else {
                 val fetchedAvatar = doc.data?.get("avatar_url")?.toString()
                     ?: doc.data?.get("profilePicUrl")?.toString()
@@ -1840,6 +1843,24 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
             }
         }
     }
+    }
+
+    val activeBannedPopup by com.example.security.AccountSuspensionManager.bannedPopupInfo.collectAsStateWithLifecycle()
+    if (activeBannedPopup != null) {
+        com.example.ui.security.BannedAccountRedAlertDialog(
+            info = activeBannedPopup!!,
+            onSwitchAccount = {
+                com.example.security.AccountSuspensionManager.dismissBannedPopup()
+                showAccountSwitcher = true
+            },
+            onLogout = {
+                com.example.security.AccountSuspensionManager.dismissBannedPopup()
+                com.example.auth.MultiAccountManager.logoutCurrentAccount(context)
+                navController.safeNavigate("auth") {
+                    popUpTo(0) { inclusive = true }
+                }
+            }
+        )
     }
 
     if (showAccountSwitcher) {
