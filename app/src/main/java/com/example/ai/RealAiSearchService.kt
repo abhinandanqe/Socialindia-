@@ -137,6 +137,12 @@ class RealAiSearchService(
                     .get()
                     .await()
                 userSnap.documents.forEach { doc ->
+                    if (com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(
+                            doc.getBoolean("isBanned") ?: false,
+                            doc.getString("accountStatus"),
+                            doc.getLong("suspendedUntil") ?: 0L
+                        )
+                    ) return@forEach
                     doc.toObject(User::class.java)?.let { u ->
                         val fixedUser = u.copy(id = doc.id)
                         matchedUsers.add(fixedUser)
@@ -162,7 +168,12 @@ class RealAiSearchService(
                     .map { it.lowercase(Locale.ROOT).trim() }
                     .filter { it.length > 1 }
 
+                val blockedSearchUids = matchedUsers.mapNotNull {
+                    if (com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(it.isBanned, it.accountStatus, it.suspendedUntil)) it.id else null
+                }.toSet()
                 postSnap.documents.forEach { doc ->
+                    val authorId = doc.getString("userId") ?: ""
+                    if (doc.getBoolean("isAuthorBanned") == true || blockedSearchUids.contains(authorId)) return@forEach
                     val caption = (doc.getString("caption") ?: "").lowercase(Locale.ROOT)
                     val musicTitle = (doc.getString("music_title") ?: doc.getString("audioTitle") ?: "").lowercase(Locale.ROOT)
                     val creator = (doc.getString("username") ?: "").lowercase(Locale.ROOT)

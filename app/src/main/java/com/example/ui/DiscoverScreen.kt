@@ -122,7 +122,7 @@ fun DiscoverScreen(
                 val posts = snapshot.documents.mapNotNull { doc ->
                     val postUserId = doc.getString("userId") ?: ""
                     if (postUserId.isBlank() || postUserId == "anonymous_user") return@mapNotNull null
-                    if (doc.getBoolean("isDeleted") == true || doc.getBoolean("isArchived") == true || doc.getBoolean("isRemovedByAdmin") == true) return@mapNotNull null
+                    if (doc.getBoolean("isDeleted") == true || doc.getBoolean("isArchived") == true || doc.getBoolean("isRemovedByAdmin") == true || doc.getBoolean("isAuthorBanned") == true) return@mapNotNull null
                     val caption = doc.getString("caption") ?: doc.getString("description") ?: ""
                     hashtagRegex.findAll(caption).forEach { match ->
                         val tag = match.value

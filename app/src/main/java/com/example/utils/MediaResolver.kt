@@ -43,6 +43,10 @@ object MediaResolver {
         }
     }
 
+    fun clearAllDeadUrls() {
+        knownDeadUrls.clear()
+    }
+
     fun isDeadUrl(url: String?): Boolean {
         if (url.isNullOrBlank()) return true
         return knownDeadUrls.contains(url.trim())

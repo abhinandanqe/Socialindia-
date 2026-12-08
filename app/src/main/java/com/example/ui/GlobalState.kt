@@ -16,6 +16,7 @@ object GlobalState {
     var preselectedMusicTrack = mutableStateOf<com.example.api.ITunesTrack?>(null)
     val isPostingStory = MutableStateFlow(false)
     val homeFeedRefreshTrigger = MutableStateFlow(0L)
+    val latestPublishedVideo = MutableStateFlow<com.example.model.Video?>(null)
     val reelsRandomShuffleTrigger = MutableStateFlow(0L)
     val feedRandomShuffleTrigger = MutableStateFlow(0L)
     val showAccountSwitcher = MutableStateFlow(false)

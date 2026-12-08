@@ -114,11 +114,26 @@ class VideoViewModel : ViewModel() {
             com.example.auth.MultiAccountManager.activeAccount
                 .drop(1)
                 .collect {
+                    userCache.clear()
                     refreshVideos()
                     fetchStories()
                 }
         }
+        viewModelScope.launch {
+            com.example.ui.GlobalState.latestPublishedVideo
+                .collect { newlyPublished ->
+                    if (newlyPublished != null && !bannedUserIds.contains(newlyPublished.userId)) {
+                        _shuffleSeed.value = 0L
+                        val updated = (listOf(newlyPublished) + _videos.value).distinctBy { it.id }
+                        _videos.value = updated
+                        _isLoading.value = false
+                        com.example.model.RepositoryManager.setCachedFeedVideos(updated)
+                    }
+                }
+        }
     }
+
+    private val bannedUserIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     private var feedProcessJob: kotlinx.coroutines.Job? = null
 
@@ -133,50 +148,77 @@ class VideoViewModel : ViewModel() {
                 }
 
                 if (snapshot != null) {
-                    val currentTime = System.currentTimeMillis()
-                    val twentyFourHours = 24 * 60 * 60 * 1000L
-                    
-                    val list = snapshot.documents.mapNotNull { doc ->
-                        try {
-                            val userId = doc.getString("userId") ?: ""
-                            if (userId.isEmpty() || userId == "anonymous_user") return@mapNotNull null
-                            
-                            val timestamp = doc.getDate("timestamp") 
-                                ?: doc.getLong("timestampMillis")?.let { java.util.Date(it) }
-                                ?: doc.getLong("expiryTime")?.let { java.util.Date(it - twentyFourHours) }
-                                ?: java.util.Date()
-                            
-                            // Check if story is older than 24 hours (with some grace period for clock skew)
-                            if ((currentTime - timestamp.time) > (twentyFourHours + 300000)) return@mapNotNull null
-                            
-                            val imageUrl = doc.getString("mediaUrl") ?: doc.getString("fileUrl") ?: doc.getString("imageUrl") ?: ""
-                            val blurredThumb = doc.getString("blurredThumbnailUrl") ?: ""
-                            val isExStory = (doc.getBoolean("isExclusiveContent") == true) || (doc.getBoolean("isPremium") == true)
-                            val exPrice = doc.getDouble("exclusivePrice") ?: doc.getDouble("premiumPrice") ?: 0.0
-                            val hasVault = doc.getBoolean("hasVaultMedia") ?: false
-                            if (imageUrl.isEmpty() && blurredThumb.isEmpty() && !hasVault && (doc.getString("textOverlay") ?: "").isEmpty()) return@mapNotNull null
+                    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        val currentTime = System.currentTimeMillis()
+                        val twentyFourHours = 24 * 60 * 60 * 1000L
 
-                            StoryUiModel(
-                                id = doc.id,
-                                username = doc.getString("username") ?: "Creator",
-                                avatarUrl = doc.getString("avatarUrl") ?: doc.getString("profilePicUrl") ?: "",
-                                imageUrl = imageUrl.ifBlank { blurredThumb },
-                                textOverlay = doc.getString("textOverlay") ?: "",
-                                userId = userId,
-                                timestamp = timestamp.time,
-                                isLive = doc.getBoolean("isLive") ?: false,
-                                isExclusiveContent = isExStory && exPrice > 0.0,
-                                exclusivePrice = exPrice,
-                                teaserCaption = doc.getString("teaserCaption") ?: "",
-                                blurredThumbnailUrl = blurredThumb.ifBlank { imageUrl },
-                                hasVaultMedia = hasVault,
-                                unlockCount = (doc.getLong("unlockCount") ?: 0L).toInt()
-                            )
-                        } catch (e: Exception) {
-                            null
+                        val blockedStoryUids = bannedUserIds.toMutableSet()
+                        val candidateUids = snapshot.documents.mapNotNull { it.getString("userId") }.filter { it.isNotBlank() && !userCache.containsKey(it) }.distinct()
+                        candidateUids.chunked(10).forEach { chunk ->
+                            try {
+                                val uSnap = com.example.model.RepositoryManager.firestore.collection("users")
+                                    .whereIn(com.google.firebase.firestore.FieldPath.documentId(), chunk)
+                                    .get()
+                                    .await()
+                                uSnap.documents.forEach { uDoc ->
+                                    val uBanned = uDoc.getBoolean("isBanned") ?: false
+                                    val uStatus = uDoc.getString("accountStatus")
+                                    val uUntil = uDoc.getLong("suspendedUntil") ?: 0L
+                                    if (com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(uBanned, uStatus, uUntil)) {
+                                        bannedUserIds.add(uDoc.id)
+                                        blockedStoryUids.add(uDoc.id)
+                                    }
+                                }
+                            } catch (_: Exception) {}
                         }
-                    }.sortedByDescending { it.timestamp }
-                    _stories.value = list.distinctBy { it.id }
+                        val list = snapshot.documents.mapNotNull { doc ->
+                            try {
+                                val userId = doc.getString("userId") ?: ""
+                                if (userId.isNotEmpty() && (blockedStoryUids.contains(userId) || bannedUserIds.contains(userId))) {
+                                    return@mapNotNull null
+                                }
+                                if (doc.getBoolean("isAuthorBanned") == true) {
+                                    return@mapNotNull null
+                                }
+                                if (userId.isEmpty() || userId == "anonymous_user") return@mapNotNull null
+
+                                val timestamp = doc.getDate("timestamp")
+                                    ?: doc.getLong("timestampMillis")?.let { java.util.Date(it) }
+                                    ?: doc.getLong("expiryTime")?.let { java.util.Date(it - twentyFourHours) }
+                                    ?: java.util.Date()
+
+                                // Check if story is older than 24 hours (with some grace period for clock skew)
+                                if ((currentTime - timestamp.time) > (twentyFourHours + 300000)) return@mapNotNull null
+
+                                val imageUrl = doc.getString("mediaUrl") ?: doc.getString("fileUrl") ?: doc.getString("imageUrl") ?: ""
+                                val blurredThumb = doc.getString("blurredThumbnailUrl") ?: ""
+                                val isExStory = (doc.getBoolean("isExclusiveContent") == true) || (doc.getBoolean("isPremium") == true)
+                                val exPrice = doc.getDouble("exclusivePrice") ?: doc.getDouble("premiumPrice") ?: 0.0
+                                val hasVault = doc.getBoolean("hasVaultMedia") ?: false
+                                if (imageUrl.isEmpty() && blurredThumb.isEmpty() && !hasVault && (doc.getString("textOverlay") ?: "").isEmpty()) return@mapNotNull null
+
+                                StoryUiModel(
+                                    id = doc.id,
+                                    username = doc.getString("username") ?: "Creator",
+                                    avatarUrl = doc.getString("avatarUrl") ?: doc.getString("profilePicUrl") ?: "",
+                                    imageUrl = imageUrl.ifBlank { blurredThumb },
+                                    textOverlay = doc.getString("textOverlay") ?: "",
+                                    userId = userId,
+                                    timestamp = timestamp.time,
+                                    isLive = doc.getBoolean("isLive") ?: false,
+                                    isExclusiveContent = isExStory && exPrice > 0.0,
+                                    exclusivePrice = exPrice,
+                                    teaserCaption = doc.getString("teaserCaption") ?: "",
+                                    blurredThumbnailUrl = blurredThumb.ifBlank { imageUrl },
+                                    hasVaultMedia = hasVault,
+                                    unlockCount = (doc.getLong("unlockCount") ?: 0L).toInt()
+                                )
+                            } catch (e: Exception) {
+                                null
+                            }
+                        }.sortedByDescending { it.timestamp }
+                        _stories.value = list.distinctBy { it.id }
+                    }
                 }
             }
     }
@@ -235,6 +277,8 @@ class VideoViewModel : ViewModel() {
         } else {
             _shuffleSeed.value = 0L
         }
+        userCache.clear()
+        bannedUserIds.clear()
         _isRefreshing.value = true
         setupFollowingObserver()
         fetchVideos()
@@ -413,9 +457,14 @@ class VideoViewModel : ViewModel() {
                             
                             // Step 1: Instant emission to eliminate UI freeze
                             val fastVideoList = posts
-                                .filter { !it.closeFriendsOnly || it.userId == currentUserId || (userCache[it.userId]?.closeFriends?.contains(currentUserId) == true) }
-                                .map { post ->
+                                .filter { !bannedUserIds.contains(it.userId) && (!it.closeFriendsOnly || it.userId == currentUserId || (userCache[it.userId]?.closeFriends?.contains(currentUserId) == true)) }
+                                .mapNotNull { post ->
                                 val uId = if (post.userId.isNullOrEmpty()) "unknown" else post.userId
+                                if (bannedUserIds.contains(uId)) return@mapNotNull null
+                                if (post.isAuthorBanned || post.isRemovedByAdmin) {
+                                    bannedUserIds.add(uId)
+                                    return@mapNotNull null
+                                }
                                 val currentUserRealtime = com.example.model.RepositoryManager.currentUserState.value
                                 val activeAcc = com.example.auth.MultiAccountManager.activeAccount.value
                                 val postAuthorName = post.username?.takeIf { it.isNotBlank() }
@@ -560,13 +609,24 @@ class VideoViewModel : ViewModel() {
                                                     )
                                                     val badge = userDoc.getString("verificationBadgeUrl") ?: ""
                                                     val cfList = (userDoc.get("closeFriends") as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
+                                                    val isUserBannedFlag = userDoc.getBoolean("isBanned") ?: false
+                                                    val accStatus = userDoc.getString("accountStatus") ?: "ACTIVE"
+                                                    val suspUntil = userDoc.getLong("suspendedUntil") ?: 0L
+                                                    if (com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(isUserBannedFlag, accStatus, suspUntil)) {
+                                                        bannedUserIds.add(uid)
+                                                    } else {
+                                                        bannedUserIds.remove(uid)
+                                                    }
                                                     userCache[uid] = User(
                                                         id = uid,
                                                         username = uname,
                                                         avatarUrl = avatar,
                                                         isVerified = verif,
                                                         verificationBadgeUrl = badge,
-                                                        closeFriends = cfList
+                                                        closeFriends = cfList,
+                                                        isBanned = isUserBannedFlag,
+                                                        accountStatus = accStatus,
+                                                        suspendedUntil = suspUntil
                                                     )
                                                 }
                                             } catch (e: CancellationException) {
@@ -581,7 +641,15 @@ class VideoViewModel : ViewModel() {
                             val activeAcc = com.example.auth.MultiAccountManager.activeAccount.value
 
                             val videoList = posts
-                                .filter { !it.closeFriendsOnly || it.userId == currentUserId || (userCache[it.userId]?.closeFriends?.contains(currentUserId) == true) }
+                                .filter { post ->
+                                    !bannedUserIds.contains(post.userId) &&
+                                    !com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(
+                                        userCache[post.userId]?.isBanned ?: false,
+                                        userCache[post.userId]?.accountStatus,
+                                        userCache[post.userId]?.suspendedUntil ?: 0L
+                                    ) &&
+                                    (!post.closeFriendsOnly || post.userId == currentUserId || (userCache[post.userId]?.closeFriends?.contains(currentUserId) == true))
+                                }
                                 .map { post ->
                                 val reposterId = post.repostedByUserIds.firstOrNull { it == currentUserId || followingSet.contains(it) }
                                 val isReposted = reposterId != null

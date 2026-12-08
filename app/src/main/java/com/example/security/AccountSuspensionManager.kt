@@ -21,6 +21,14 @@ data class SuspensionInfo(
     val caseId: String = ""
 )
 
+data class BannedPopupInfo(
+    val title: String = "Ye account ban ho chuka hai",
+    val reason: String = "Admin dwara aapka account ban ya suspend kar diya gaya hai.",
+    val accountStatus: String = "BANNED",
+    val username: String = "",
+    val triggeredAt: Long = System.currentTimeMillis()
+)
+
 object AccountSuspensionManager {
     private var listenerRegistration: ListenerRegistration? = null
     private var currentObservedUid: String = ""
@@ -30,6 +38,47 @@ object AccountSuspensionManager {
 
     private val _isSuspended = MutableStateFlow(false)
     val isSuspended: StateFlow<Boolean> = _isSuspended.asStateFlow()
+
+    private val _bannedPopupInfo = MutableStateFlow<BannedPopupInfo?>(null)
+    val bannedPopupInfo: StateFlow<BannedPopupInfo?> = _bannedPopupInfo.asStateFlow()
+
+    fun triggerBannedPopup(
+        reason: String = "",
+        accountStatus: String = "BANNED",
+        username: String = ""
+    ) {
+        val cleanReason = reason.trim().ifBlank {
+            if (accountStatus.equals("SUSPENDED", ignoreCase = true)) {
+                "Admin ne aapke account ko suspend kar diya hai. Is ID ke sabhi posts aur profile public se hide kar diye gaye hain."
+            } else {
+                "Admin ne aapke account ko ban kar diya hai. Is ID ke sabhi posts aur profile public se hide kar diye gaye hain."
+            }
+        }
+        _bannedPopupInfo.value = BannedPopupInfo(
+            title = "Ye account ban ho chuka hai",
+            reason = cleanReason,
+            accountStatus = accountStatus.ifBlank { "BANNED" },
+            username = username,
+            triggeredAt = System.currentTimeMillis()
+        )
+    }
+
+    fun dismissBannedPopup() {
+        _bannedPopupInfo.value = null
+    }
+
+    fun isPubliclyHiddenStatus(
+        isBanned: Boolean,
+        accountStatus: String?,
+        suspendedUntil: Long = 0L,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        val cleanStatus = accountStatus?.trim().orEmpty()
+        if (isBanned || cleanStatus.equals("BANNED", ignoreCase = true)) return true
+        val isTempExpired = suspendedUntil > 0L && nowMs > suspendedUntil
+        if (!isTempExpired && cleanStatus.equals("SUSPENDED", ignoreCase = true)) return true
+        return false
+    }
 
     /**
      * Attaches a real-time Firestore listener to the active Firebase user document.
@@ -127,6 +176,13 @@ object AccountSuspensionManager {
                         )
 
                         _isSuspended.value = isStatusSuspended
+                        if (isStatusSuspended && (isBanned || rawStatus.equals("BANNED", ignoreCase = true) || rawStatus.equals("SUSPENDED", ignoreCase = true))) {
+                            triggerBannedPopup(
+                                reason = reason,
+                                accountStatus = if (isBanned) "BANNED" else rawStatus.ifBlank { "SUSPENDED" },
+                                username = str("username")
+                            )
+                        }
                     } catch (_: Exception) {}
                 }
         } catch (_: Exception) {

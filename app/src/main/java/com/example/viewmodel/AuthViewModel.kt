@@ -322,9 +322,16 @@ class AuthViewModel(
                         val docRef = RepositoryManager.firestore.collection("users").document(userId)
                         val doc = docRef.get().await()
                         val isBanned = doc.getBoolean("isBanned") ?: false
-                        if (isBanned) {
+                        val accStatus = doc.getString("accountStatus") ?: "ACTIVE"
+                        val suspUntil = doc.getLong("suspendedUntil") ?: 0L
+                        if (com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(isBanned, accStatus, suspUntil)) {
+                            com.example.security.AccountSuspensionManager.triggerBannedPopup(
+                                reason = doc.getString("suspensionReason").orEmpty(),
+                                accountStatus = if (isBanned) "BANNED" else accStatus,
+                                username = doc.getString("username").orEmpty()
+                            )
                             auth.signOut()
-                            _authState.value = AuthState.Error("This account has been banned.")
+                            _authState.value = AuthState.Error("Ye account ban ho chuka hai")
                             return@launch
                         }
                     } catch (e: Exception) {
@@ -411,6 +418,19 @@ class AuthViewModel(
                                 )
                             }
                         } else {
+                            val isBanned = doc.getBoolean("isBanned") ?: false
+                            val accStatus = doc.getString("accountStatus") ?: "ACTIVE"
+                            val suspUntil = doc.getLong("suspendedUntil") ?: 0L
+                            if (com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(isBanned, accStatus, suspUntil)) {
+                                com.example.security.AccountSuspensionManager.triggerBannedPopup(
+                                    reason = doc.getString("suspensionReason").orEmpty(),
+                                    accountStatus = if (isBanned) "BANNED" else accStatus,
+                                    username = doc.getString("username").orEmpty()
+                                )
+                                auth.signOut()
+                                _authState.value = AuthState.Error("Ye account ban ho chuka hai")
+                                return@launch
+                            }
                             resolvedUsername = doc.getString("username")?.takeIf { it.isNotBlank() } ?: resolvedUsername
                             if (isMasterAdmin) {
                                 docRef.update(mapOf("isAdmin" to true, "isVerified" to true)).await()

@@ -121,6 +121,12 @@ fun FlagshipSearchScreen(
                             .get()
                             .await()
                         val parsedCreators = creatorsSnap.documents.mapNotNull { doc ->
+                            val isBanned = doc.getBoolean("isBanned") ?: false
+                            val accStatus = doc.getString("accountStatus")
+                            val suspUntil = doc.getLong("suspendedUntil") ?: 0L
+                            if (com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(isBanned, accStatus, suspUntil)) {
+                                return@mapNotNull null
+                            }
                             val uname = doc.getString("username") ?: return@mapNotNull null
                             if (uname.isBlank()) return@mapNotNull null
                             val followers = (doc.getLong("followerCount") ?: doc.getLong("followersCount") ?: 0L).toInt()
@@ -156,8 +162,29 @@ fun FlagshipSearchScreen(
                             .get()
                             .await()
 
+                        val bannedAuthorIds = runCatching {
+                            val authors = postSnapshot.documents.mapNotNull { it.getString("userId") }.filter { it.isNotBlank() }.distinct()
+                            val bannedSet = mutableSetOf<String>()
+                            authors.chunked(10).forEach { chunk ->
+                                val uSnap = RepositoryManager.firestore.collection("users")
+                                    .whereIn(com.google.firebase.firestore.FieldPath.documentId(), chunk)
+                                    .get().await()
+                                uSnap.documents.forEach { u ->
+                                    if (com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(
+                                            u.getBoolean("isBanned") ?: false,
+                                            u.getString("accountStatus"),
+                                            u.getLong("suspendedUntil") ?: 0L
+                                        )
+                                    ) bannedSet.add(u.id)
+                                }
+                            }
+                            bannedSet
+                        }.getOrDefault(emptySet())
+
                         val hashtags = mutableMapOf<String, Int>()
                         val parsedVideos = postSnapshot.documents.mapNotNull { doc ->
+                            val docUid = doc.getString("userId") ?: ""
+                            if (doc.getBoolean("isAuthorBanned") == true || bannedAuthorIds.contains(docUid)) return@mapNotNull null
                             val caption = doc.getString("caption") ?: doc.getString("description") ?: ""
                             caption.split(Regex("\\s+"))
                                 .filter { it.startsWith("#") && it.length > 1 }
@@ -257,6 +284,12 @@ fun FlagshipSearchScreen(
                         .await()
 
                     userSnapshot.documents.mapNotNull { doc ->
+                        if (com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(
+                                doc.getBoolean("isBanned") ?: false,
+                                doc.getString("accountStatus"),
+                                doc.getLong("suspendedUntil") ?: 0L
+                            )
+                        ) return@mapNotNull null
                         User(
                             id = doc.id,
                             username = doc.getString("username") ?: "Unknown",

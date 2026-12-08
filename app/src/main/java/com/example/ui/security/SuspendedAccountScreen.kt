@@ -206,13 +206,13 @@ fun SuspendedAccountScreen(
 
             Text(
                 text = when {
-                    suspensionInfo.accountStatus.equals("BANNED", ignoreCase = true) -> "Account Permanently Disabled"
+                    suspensionInfo.accountStatus.equals("BANNED", ignoreCase = true) -> "Ye account ban ho chuka hai"
                     suspensionInfo.restrictionType.startsWith("RESTRICT", ignoreCase = true) -> "Your Account Is Temporarily Restricted"
-                    else -> "Your Account Has Been Suspended"
+                    else -> "Ye account ban/suspend ho chuka hai"
                 },
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 22.sp,
-                color = textColor,
+                color = if (suspensionInfo.accountStatus.equals("BANNED", ignoreCase = true)) Color(0xFFEF4444) else textColor,
                 textAlign = TextAlign.Center
             )
 
@@ -563,4 +563,124 @@ fun SuspendedAccountScreen(
             }
         )
     }
+}
+
+@Composable
+fun BannedAccountRedAlertDialog(
+    info: com.example.security.BannedPopupInfo,
+    onSwitchAccount: () -> Unit,
+    onLogout: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = {},
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false
+        ),
+        containerColor = Color(0xFF1A090B),
+        icon = {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFDC2626).copy(alpha = 0.22f))
+                    .border(2.dp, Color(0xFFEF4444), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = "Account Banned",
+                    tint = Color(0xFFFF453A),
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+        },
+        title = {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Surface(
+                    color = Color(0xFFDC2626),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = if (info.accountStatus.equals("SUSPENDED", ignoreCase = true)) "ACCOUNT SUSPENDED" else "ACCOUNT BANNED",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.sp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "Ye account ban ho chuka hai",
+                    color = Color(0xFFFF6B6B),
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (info.username.isNotBlank()) {
+                    Text(
+                        text = "@${info.username}",
+                        color = Color.White,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+                Surface(
+                    color = Color(0xFFEF4444).copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = info.reason,
+                        color = Color(0xFFFEE2E2),
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onLogout,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Log Out / Dusri ID Chalayein",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = onSwitchAccount,
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.6f)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Switch Account",
+                    color = Color(0xFFFCA5A5),
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    )
 }

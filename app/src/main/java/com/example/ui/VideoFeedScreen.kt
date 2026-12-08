@@ -172,12 +172,12 @@ fun VideoFeedScreen(
     LaunchedEffect(Unit) {
         GlobalState.homeFeedRefreshTrigger.collect { triggerTime ->
             if (triggerTime > 0L) {
+                viewModel.refreshVideos(randomize = false)
                 if (videos.isNotEmpty()) {
                     try {
-                        pagerState.animateScrollToPage(0)
+                        pagerState.scrollToPage(0)
                     } catch (_: Exception) {}
                 }
-                viewModel.refreshVideos(randomize = true)
             }
         }
     }
@@ -1248,6 +1248,20 @@ fun VideoPlayerItem(
             isPlayerErrorFallback = false
             isReelAutoRetrying = false
             reelAutoRetryCount = 0
+        } else if (!isImage && isVisible && !isExclusiveReelLocked && !isPlayerErrorFallback && !hasRenderedFirstFrame && player != null && (exoPlayerState == androidx.media3.common.Player.STATE_READY || player.isPlaying)) {
+            kotlinx.coroutines.delay(1300L)
+            if (!hasRenderedFirstFrame && exoPlayer === player && !isPlayerErrorFallback) {
+                if (reelRetryAttempt == 0) {
+                    com.example.utils.ExoPlayerUtils.releaseToPool(player)
+                    exoPlayer = null
+                    isReelAutoRetrying = false
+                    isPlayerErrorFallback = false
+                    reelRetryAttempt++
+                } else if (player.videoSize.width > 0 && player.isPlaying) {
+                    hasRenderedFirstFrame = true
+                    isPlayerErrorFallback = false
+                }
+            }
         }
     }
 
@@ -1761,6 +1775,12 @@ fun VideoPlayerItem(
                             update = { playerView ->
                                 if (playerView.player != exoPlayer) {
                                     playerView.player = exoPlayer
+                                    val attached = exoPlayer
+                                    if (attached != null && attached.playbackState == androidx.media3.common.Player.STATE_READY && !hasRenderedFirstFrame && attached.videoSize.width > 0) {
+                                        try {
+                                            attached.seekTo(attached.currentPosition.coerceAtLeast(0L))
+                                        } catch (_: Exception) {}
+                                    }
                                 }
                                 val targetResizeMode = if (userFitMode == "zoom") {
                                     androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
