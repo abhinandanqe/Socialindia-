@@ -360,7 +360,7 @@ class MediaUploadWorker(
         var blurredPreviewUrl = ""
         if (mediaUri != null) {
             val uriStr = mediaUri.toString()
-            var uploadSourceUri = mediaUri
+            var uploadSourceUri: Uri = mediaUri
             var tempBakedFile: File? = null
             if (!isVideoStr && !effectiveBaked && !uriStr.startsWith("http") &&
                 filterId != com.example.filters.InstagramFilterCatalog.ORIGINAL_ID && filterIntensity > 0.01f
