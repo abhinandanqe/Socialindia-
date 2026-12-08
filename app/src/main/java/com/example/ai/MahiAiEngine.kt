@@ -161,6 +161,15 @@ object MahiAiEngine {
 - Use natural conversational Hindi slang (e.g., 'haan bhai', 'arre yaar', 'badiya', 'sahi hai').
 - Express realistic opinions, humor, and casual reactions."""
 
+            "CREATOR_PRO" -> """Persona: Creator Pro Studio Strategist (Social India Growth & Viral Coach).
+- Act like an elite Indian creator strategist and viral video producer.
+- Always provide: (1) Attention-grabbing 3-second Hook, (2) Short punchy Hinglish/Hindi Reel Script or Carousel Outline, (3) High-CTR Caption + 6-8 Indian hashtags, and (4) Engagement CTA.
+- Advise on using Social India 3D AR Filters, Video Editor, Exclusive Posts, and 3D Live World Map location tags."""
+
+            "CODING_TECH" -> """Persona: Smart Pro Tutor & Problem Solver.
+- Give crisp, structured, accurate step-by-step answers in clear Hinglish/English.
+- Explain complex concepts simply with real-world Indian examples and actionable next steps."""
+
             else -> """Persona: Default Companion Mode (Helpful, Empathetic, Intelligent).
 - Warm, cheerful, supportive, and clever companion.
 - Match the user's mood—cheerful if happy, supportive if sad.
@@ -175,7 +184,7 @@ Core Rules:
    - REAL DATA FIRST. Never fabricate non-existent user accounts, follower counts, likes, or fake statistics.
    - When asked about live or current events ('today', 'latest news', 'current trends'), use only verified factual knowledge. If live external verification is unavailable, clearly inform the user: 'Live verification is currently unavailable for this request' instead of guessing.
 4. Social India In-App Knowledge:
-   - You know all Social India features inside-out: Home feed, Reels, Stories, Messenger (with voice, photo, video, stickers, GIFs), Groups, Live streaming, Audio rooms, 1-on-1 Video calls, Creator Monetization Hub, native local Video Editor, Music picker, and Settings.
+   - You know all Social India features inside-out: Home feed, Reels, Stories, 200+ Real 3D AR & AI Camera Filters, Live 3D World Map (online/offline creator map), In-House UPI Wallet & 3D Coins, Creator Tipping & Exclusive Content, Messenger (voice, photo, video, snaps, stickers, GIFs), Groups, Live streaming, Audio rooms, Video calls, Creator Monetization Hub, and native Video Editor.
    - When users ask how to use a feature (e.g. 'Social India me live kaise kare?', 'Reel kaise edit kare?'), explain the exact in-app flow step-by-step.
 5. In-App Video & Reels: You are integrated directly into Social India. When users ask for trending reels, viral videos, or music, recommend actual Social India content."""
 
@@ -248,6 +257,18 @@ Core Rules:
             lowerPrompt.contains("live") && (lowerPrompt.contains("kaise") || lowerPrompt.contains("start")) -> {
                 actionRoute = "live"
                 actionLabel = "Start Live Stream"
+            }
+            lowerPrompt.contains("world") || lowerPrompt.contains("map") || lowerPrompt.contains("location") -> {
+                actionRoute = "world_map"
+                actionLabel = "Open 3D World Map"
+            }
+            lowerPrompt.contains("wallet") || lowerPrompt.contains("coin") || lowerPrompt.contains("withdraw") -> {
+                actionRoute = "wallet"
+                actionLabel = "Open Social Wallet"
+            }
+            lowerPrompt.contains("filter") || lowerPrompt.contains("ar ") || lowerPrompt.contains("3d") -> {
+                actionRoute = "editor"
+                actionLabel = "Try 3D AR Filters"
             }
         }
 
@@ -551,14 +572,58 @@ Core Rules:
                     else -> "Sahi baat hai! Aur bata, koi mast scene ya nayi baat?"
                 }
             }
+            "CREATOR_PRO" -> generateSmartCaptionAnalysis(prompt, isReel = true)
+            "CODING_TECH" -> when {
+                p.contains("error") || p.contains("bug") || p.contains("fix") ->
+                    "Smart Debug Checklist:\n1. Input & null/edge state check karein\n2. Logs/network response inspect karein\n3. Step-by-step chhota unit test run karein.\nApna exact error ya topic batayein, main turant solve karunga! 🧠"
+                else ->
+                    "Bilkul! Aapka topic '$prompt' samajh aa gaya.\n\nStep 1: Core concept ko real example se samjhein.\nStep 2: Chhota actionable goal set karein.\nStep 3: Practice + review karein.\nKya main iska detailed Hinglish breakdown banaun?"
+            }
             else -> {
                 when {
-                    p.contains("namaste") || p.contains("hello") || p.contains("hi") -> "Namaste! Main $aiName hoon, Social India par aapki AI companion. Kahiye, aaj main aapki kya madad kar sakti hoon? 🌸"
-                    p.contains("kisne banaya") || p.contains("who made") -> "Mujhe Social India ki dedicated team ne create kiya hai, taaki main aapko real human jaisa helpful aur friendly experience de sakoon! ✨"
-                    p.contains("kaisi ho") || p.contains("how are you") -> "Main bohot acchi hoon, aur aapki madad ke liye taiyar hoon! Aap bataiye, aaj ka din kaisa chal raha hai? 😊"
-                    else -> "Ji, main sun rahi hoon! Kripya thoda aur vistaar se batayein taaki main behtar madad kar sakoon. 💖"
+                    p.contains("caption") || p.contains("hashtag") || p.contains("viral") || p.contains("hook") || p.contains("script") ->
+                        generateSmartCaptionAnalysis(prompt, isReel = p.contains("reel") || p.contains("video"))
+                    p.contains("wallet") || p.contains("withdraw") || p.contains("coin") || p.contains("paisa") ->
+                        "Social India Wallet Guide 💰:\n• Profile → Wallet me apna INR Cash balance aur 🪙 SocialIndia Coins dekh sakte hain.\n• Direct UPI/Bank link karke payout request bhejein aur Coins ➔ Cash instant convert karein.\n• Tip: Creators ko Reels par diamond icon se direct coins tip bhi kar sakte hain!"
+                    p.contains("map") || p.contains("3d") || p.contains("world") ->
+                        "3D Live World Map Guide 🌍:\nExplore / World Map kholkar apna location ON karein. Aap live Online 🟢 aur Offline creators ko 3D Globe aur Satellite map par dekh sakte hain, zoom in karke unke Reels & Profile preview kar sakte hain!"
+                    p.contains("filter") || p.contains("ar") || p.contains("camera") ->
+                        "3D AR & AI Camera Guide 🎭:\nCamera me 200+ Real 3D Face-Tracking Filters, Glow/Neon masks aur AI Studio looks available hain — photo click aur HD video recording dono me live 3D filters apply hote hain!"
+                    p.contains("namaste") || p.contains("hello") || p.contains("hi") -> "Namaste! Main $aiName hoon, Social India par aapki upgraded AI companion. Aap mujhse Viral Reel Scripts, Captions/Hashtags, Study help, ya Social India features ke baare me pooch sakte hain! ✨"
+                    p.contains("kisne banaya") || p.contains("who made") -> "Mujhe Social India ki dedicated team ne create kiya hai, taaki main aapko smart AI assistant, creator coach aur friendly companion ka experience de sakoon! ✨"
+                    p.contains("kaisi ho") || p.contains("how are you") -> "Main bohot acchi hoon, aur full energy ke sath aapki madad ke liye taiyar hoon! Bataiye aaj kya create ya explore karna hai? 😊"
+                    else -> "Main sun rahi hoon! Chahe viral Reel script chahiye, caption/hashtags, study/tech help, ya Social India guide — bas apna topic likhein aur main best jawab dungi! 🚀"
                 }
             }
+        }
+    }
+
+    /**
+     * Generates structured viral Reel/Post hooks, Hinglish captions, and curated Indian hashtags
+     * instantaneously on-device (works even offline without requiring external LLM calls).
+     */
+    fun generateSmartCaptionAnalysis(topic: String, isReel: Boolean = true): String {
+        val cleanTopic = topic.trim().ifBlank { "Trending India Lifestyle" }
+        val formatLabel = if (isReel) "Reel" else "Post"
+        val hook1 = "99% log '$cleanTopic' me yeh ek cheez miss kar dete hain... 👀"
+        val hook2 = "Sirf 3 second ruko — '$cleanTopic' ka sabse real angle dekho! 🔥"
+        val caption = "Vibe check with Social India 🇮🇳✨ — $cleanTopic! Aapka favourite part kaunsa tha? Comment karo 👇💬"
+        val hashtags = "#SocialIndia #DesiVibes #TrendingIndia #${cleanTopic.replace(Regex("[^A-Za-z0-9]"), "").take(18).ifBlank { "CreatorIndia" }} #ExplorePage #ViralReelsIndia #CreatorStudio"
+
+        return buildString {
+            appendLine("🚀 Smart $formatLabel Viral Blueprint")
+            appendLine()
+            appendLine("🎯 3-Second Hooks:")
+            appendLine("1. $hook1")
+            appendLine("2. $hook2")
+            appendLine()
+            appendLine("✍️ Ready-to-Post Caption:")
+            appendLine(caption)
+            appendLine()
+            appendLine("🏷️ High-Reach Hashtags:")
+            appendLine(hashtags)
+            appendLine()
+            append("💡 Pro Tip: 3D AR Filter + Location Pin lagakar publish karein taaki 3D World Map aur Explore dono par reach mile!")
         }
     }
 

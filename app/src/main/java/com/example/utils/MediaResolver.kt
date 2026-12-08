@@ -123,7 +123,8 @@ object MediaResolver {
             GoogleDrivePermissionRepairManager.repairPermissionAsync(fileId)
             return listOf(
                 "https://drive.usercontent.google.com/download?id=$fileId&export=download&confirm=t",
-                "https://drive.google.com/uc?id=$fileId&export=download&confirm=t"
+                "https://drive.google.com/uc?id=$fileId&export=download&confirm=t",
+                "https://drive.google.com/uc?export=download&id=$fileId&confirm=t"
             ).distinct()
         }
         return listOf(primary)

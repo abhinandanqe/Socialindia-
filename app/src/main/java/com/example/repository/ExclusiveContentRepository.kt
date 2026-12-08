@@ -610,6 +610,15 @@ object ExclusiveContentRepository {
                 val buyerSnap = txn.get(buyerUserRef)
                 val buyerWalletSnap = txn.get(buyerWalletRef)
 
+                val buyerWalletLocked = (buyerSnap.getBoolean("walletLocked") == true) ||
+                    (buyerWalletSnap.exists() && buyerWalletSnap.getBoolean("walletLocked") == true)
+                if (buyerWalletLocked) {
+                    val lockReason = buyerSnap.getString("walletLockReason")?.ifBlank { null }
+                        ?: buyerWalletSnap.getString("walletLockReason")?.ifBlank { null }
+                        ?: "Wallet locked by Admin"
+                    throw IllegalStateException("Wallet Locked: $lockReason")
+                }
+
                 val uWallet = buyerSnap.getDouble("walletBalance") ?: (buyerSnap.getDouble("earnings") ?: 0.0)
                 val wWallet = if (buyerWalletSnap.exists()) (buyerWalletSnap.getDouble("availableBalance") ?: 0.0) else 0.0
                 val currentWalletInr = maxOf(uWallet, wWallet).coerceAtLeast(0.0)

@@ -107,6 +107,8 @@ fun WalletScreen(
     var currentUsername by remember { mutableStateOf("") }
     var isBankLinked by remember { mutableStateOf(false) }
     var isUpiLinked by remember { mutableStateOf(false) }
+    var isWalletLocked by remember { mutableStateOf(false) }
+    var walletLockReason by remember { mutableStateOf("") }
 
     // History and Lists
     var allTransactions by remember { mutableStateOf<List<UniversalTransaction>>(emptyList()) }
@@ -207,6 +209,8 @@ fun WalletScreen(
                     monetizationStatus = userDoc.getString("monetizationStatus") ?: if (isUserMonetized) "ACTIVE" else "NOT_ELIGIBLE"
                     monetizationRequested = userDoc.getBoolean("monetizationRequested") ?: false
                     currentUsername = userDoc.getString("username") ?: (userDoc.getString("name") ?: "")
+                    isWalletLocked = userDoc.getBoolean("walletLocked") ?: false
+                    walletLockReason = userDoc.getString("walletLockReason") ?: ""
                     val savedBankName = userDoc.getString("bankName") ?: ""
                     bankAccountNumber = userDoc.getString("bankAccountNumber") ?: ""
                     bankIfscCode = userDoc.getString("bankIfscCode") ?: ""
@@ -512,6 +516,8 @@ fun WalletScreen(
                         isUserMonetized = snap.getBoolean("isMonetized") ?: false
                         monetizationStatus = snap.getString("monetizationStatus") ?: if (isUserMonetized) "ACTIVE" else "NOT_ELIGIBLE"
                         monetizationRequested = snap.getBoolean("monetizationRequested") ?: false
+                        isWalletLocked = snap.getBoolean("walletLocked") ?: false
+                        walletLockReason = snap.getString("walletLockReason") ?: ""
                     }
                 }
             walletReg = RepositoryManager.firestore.collection("wallets").document(effectiveUid)
@@ -519,7 +525,16 @@ fun WalletScreen(
                     if (err == null && snap != null && snap.exists()) {
                         snap.getDouble("pendingBalance")?.let { pendingBalance = it }
                         snap.getDouble("availableBalance")?.let { avail ->
-                            if (avail > 0.0) inrBalance = maxOf(inrBalance, avail)
+                            inrBalance = avail
+                        }
+                        snap.getLong("coinsBalance")?.let { cBal ->
+                            coinsBalance = cBal
+                        }
+                        snap.getBoolean("walletLocked")?.let { locked ->
+                            isWalletLocked = locked
+                        }
+                        snap.getString("walletLockReason")?.let { r ->
+                            walletLockReason = r
                         }
                     }
                 }
@@ -609,7 +624,7 @@ fun WalletScreen(
     ) { padding ->
         if (isLoading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = Color(0xFFEE1D52))
+                com.example.ui.components.TikTokOrbitLoadingSpinner()
             }
         } else {
             LazyColumn(
@@ -620,6 +635,44 @@ fun WalletScreen(
                     .padding(horizontal = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                if (isWalletLocked) {
+                    item(key = "wallet_locked_alert") {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0xFF450A0A),
+                            border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFFEF4444))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Lock,
+                                    contentDescription = "Wallet Locked",
+                                    tint = Color(0xFFFCA5A5),
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        text = "Wallet Temporarily Locked by Admin",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 13.5.sp
+                                    )
+                                    Text(
+                                        text = walletLockReason.ifBlank { "Withdrawals, conversions & wallet spending are paused until Admin unlocks your wallet." },
+                                        color = Color(0xFFFECACA),
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // 1. DUAL WALLET DISPLAY CARDS
                 item(key = "header_cards") {
                     Spacer(modifier = Modifier.height(8.dp))
@@ -844,10 +897,14 @@ fun WalletScreen(
                             Button(
                                 onClick = {
                                     SoundManager.playClickSound()
-                                    showConvertCoinsDialog = true
+                                    if (isWalletLocked) {
+                                        Toast.makeText(context, "🔒 Wallet locked: ${walletLockReason.ifBlank { "Contact Admin" }}", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        showConvertCoinsDialog = true
+                                    }
                                 },
                                 modifier = Modifier.weight(1f).height(48.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B)),
+                                colors = ButtonDefaults.buttonColors(containerColor = if (isWalletLocked) Color(0xFF475569) else Color(0xFFF59E0B)),
                                 shape = RoundedCornerShape(12.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp)
                             ) {
@@ -856,10 +913,14 @@ fun WalletScreen(
                             Button(
                                 onClick = {
                                     SoundManager.playClickSound()
-                                    showConvertInrToCoinsDialog = true
+                                    if (isWalletLocked) {
+                                        Toast.makeText(context, "🔒 Wallet locked: ${walletLockReason.ifBlank { "Contact Admin" }}", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        showConvertInrToCoinsDialog = true
+                                    }
                                 },
                                 modifier = Modifier.weight(1f).height(48.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0EA5E9)),
+                                colors = ButtonDefaults.buttonColors(containerColor = if (isWalletLocked) Color(0xFF475569) else Color(0xFF0EA5E9)),
                                 shape = RoundedCornerShape(12.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp)
                             ) {
@@ -873,10 +934,14 @@ fun WalletScreen(
                             Button(
                                 onClick = {
                                     SoundManager.playClickSound()
-                                    showDepositDialog = true
+                                    if (isWalletLocked) {
+                                        Toast.makeText(context, "🔒 Wallet locked: ${walletLockReason.ifBlank { "Contact Admin" }}", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        showDepositDialog = true
+                                    }
                                 },
                                 modifier = Modifier.weight(1f).height(48.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                                colors = ButtonDefaults.buttonColors(containerColor = if (isWalletLocked) Color(0xFF475569) else Color(0xFF16A34A)),
                                 shape = RoundedCornerShape(12.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp)
                             ) {
@@ -885,14 +950,18 @@ fun WalletScreen(
                             Button(
                                 onClick = {
                                     SoundManager.playClickSound()
-                                    showWithdrawDialog = true
+                                    if (isWalletLocked) {
+                                        Toast.makeText(context, "🔒 Wallet locked: ${walletLockReason.ifBlank { "Contact Admin" }}", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        showWithdrawDialog = true
+                                    }
                                 },
                                 modifier = Modifier.weight(1f).height(48.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEE1D52)),
+                                colors = ButtonDefaults.buttonColors(containerColor = if (isWalletLocked) Color(0xFF475569) else Color(0xFFEE1D52)),
                                 shape = RoundedCornerShape(12.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp)
                             ) {
-                                Text("Withdraw", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text(if (isWalletLocked) "🔒 Locked" else "Withdraw", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
                             }
                         }
                     }
@@ -1846,7 +1915,9 @@ fun WalletScreen(
                 Button(
                     onClick = {
                         val amt = withdrawAmountText.toDoubleOrNull() ?: 0.0
-                        if (!isBankLinked && !isUpiLinked) {
+                        if (isWalletLocked) {
+                            Toast.makeText(context, "🔒 Wallet is locked: ${walletLockReason.ifBlank { "Contact Admin" }}", Toast.LENGTH_LONG).show()
+                        } else if (!isBankLinked && !isUpiLinked) {
                             Toast.makeText(context, "Please link your UPI ID or Bank Account first", Toast.LENGTH_SHORT).show()
                         } else if (amt < monetizationSettings.minWithdrawalInr) {
                             Toast.makeText(context, "Minimum withdrawal is ₹${monetizationSettings.minWithdrawalInr.toInt()}", Toast.LENGTH_SHORT).show()

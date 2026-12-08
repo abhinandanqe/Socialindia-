@@ -96,8 +96,17 @@ fun DiscoverPeopleScreen(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
+        val discoverPullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
         PullToRefreshBox(
             isRefreshing = isRefreshing,
+            state = discoverPullState,
+            indicator = {
+                com.example.ui.components.SocialIndiaBrandPullToRefreshIndicator(
+                    state = discoverPullState,
+                    isRefreshing = isRefreshing,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            },
             onRefresh = {
                 isRefreshing = true
                 loadSuggestions()
@@ -112,7 +121,7 @@ fun DiscoverPeopleScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    com.example.ui.components.TikTokOrbitLoadingSpinner()
                 }
             } else if (suggestedUsers.isEmpty()) {
                 Box(

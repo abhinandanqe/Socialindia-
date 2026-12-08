@@ -1120,6 +1120,8 @@ fun AdminUserCard(
 ) {
     var showStatsManager by remember { mutableStateOf(false) }
     var showModerationManager by remember { mutableStateOf(false) }
+    var showWalletAdjustDialog by remember { mutableStateOf(false) }
+    var showWalletLockDialog by remember { mutableStateOf(false) }
     var moderationReasonText by remember { mutableStateOf(user.suspensionReason.ifBlank { "Community Guidelines Violation" }) }
     var customAmountText by remember { mutableStateOf("") }
     var selectedMetricType by remember { mutableStateOf("Followers") } // "Followers", "Likes", "Views"
@@ -1176,8 +1178,17 @@ fun AdminUserCard(
                         if (user.kycVideoVerified) {
                             Text("✓ Video KYC", color = Color(0xFF10B981), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
+                        if (user.walletLocked) {
+                            Text("🔒 WALLET LOCKED", color = Color(0xFFF59E0B), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                        }
                     }
                     Text("👥 Followers: ${com.example.utils.NumberFormatUtils.formatCount(user.followerCount)} (${user.followerCount})", color = Color.LightGray, fontSize = 12.sp)
+                    Text(
+                        text = "💰 Wallet: ₹${String.format(java.util.Locale.US, "%.2f", user.walletBalance)}  •  🪙 ${user.coins} Coins",
+                        color = Color(0xFF4ADE80),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     Text(user.id, color = Color.Gray, fontSize = 10.sp)
                 }
             }
@@ -1234,6 +1245,40 @@ fun AdminUserCard(
                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
                 ) {
                     Text(if (user.isBanned) "Unban ID" else "Ban ID", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Admin Wallet Credit/Debit & Wallet Lock Controls
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = { showWalletAdjustDialog = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0EA5E9)),
+                    modifier = Modifier.weight(1f).height(38.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp)
+                ) {
+                    Text("💳 Wallet +/-", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                }
+                Button(
+                    onClick = { showWalletLockDialog = true },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (user.walletLocked) Color(0xFF10B981) else Color(0xFFF59E0B)
+                    ),
+                    modifier = Modifier.weight(1f).height(38.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp)
+                ) {
+                    Text(
+                        text = if (user.walletLocked) "🔓 Unlock Wallet" else "🔒 Lock Wallet",
+                        color = if (user.walletLocked) Color.White else Color.Black,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
                 }
             }
 
@@ -1533,9 +1578,9 @@ fun AdminUserCard(
                         
                         TextField(
                             value = amountText,
-                            onValueChange = { text -> if (text.all { it.isDigit() }) amountText = text },
-                            placeholder = { Text("Amount ($)", color = Color.Gray, fontSize = 12.sp) },
-                            modifier = Modifier.weight(1.5f).heightIn(min = 54.dp),
+                            onValueChange = { text -> if (text.all { it.isDigit() || it == '.' }) amountText = text },
+                            placeholder = { Text("Amount (₹)", color = Color.Gray, fontSize = 12.sp) },
+                            modifier = Modifier.weight(1.4f).heightIn(min = 54.dp),
                             shape = RoundedCornerShape(8.dp),
                             colors = TextFieldDefaults.colors(
                                 focusedContainerColor = Color(0xFF2A2A2A),
@@ -1547,7 +1592,7 @@ fun AdminUserCard(
                             ),
                             singleLine = true,
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                                keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
                             )
                         )
                         
@@ -1555,22 +1600,53 @@ fun AdminUserCard(
                             onClick = {
                                 val amount = amountText.toDoubleOrNull() ?: 0.0
                                 if (amount > 0) {
-                                    val newBal = (user.walletBalance ?: 0.0) + amount
-                                    com.example.model.RepositoryManager.firestore.collection("users").document(user.id)
-                                        .update("walletBalance", newBal)
+                                    adminViewModel.adjustUserWallet(
+                                        userId = user.id,
+                                        amountInr = amount,
+                                        coinsDelta = 0L,
+                                        isCredit = true,
+                                        reason = "Admin Quick Wallet Credit"
+                                    ) { ok, msg ->
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                    }
                                     amountText = ""
                                 }
                             },
-                            modifier = Modifier.weight(1f).height(48.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50)),
-                            shape = RoundedCornerShape(8.dp)
+                            modifier = Modifier.weight(0.8f).height(48.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(0.dp)
                         ) {
-                            Text("Add Funds", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("+₹ Add", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+
+                        Button(
+                            onClick = {
+                                val amount = amountText.toDoubleOrNull() ?: 0.0
+                                if (amount > 0) {
+                                    adminViewModel.adjustUserWallet(
+                                        userId = user.id,
+                                        amountInr = amount,
+                                        coinsDelta = 0L,
+                                        isCredit = false,
+                                        reason = "Admin Quick Wallet Debit"
+                                    ) { ok, msg ->
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                    }
+                                    amountText = ""
+                                }
+                            },
+                            modifier = Modifier.weight(0.8f).height(48.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Text("-₹ Cut", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                     
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text("Current Balance: $${String.format("%.2f", user.walletBalance ?: 0.0)}", color = Color.LightGray, fontSize = 12.sp)
+                    Text("Current Balance: ₹${String.format(java.util.Locale.US, "%.2f", user.walletBalance)} • 🪙 ${user.coins} Coins", color = Color.LightGray, fontSize = 12.sp)
                     
                     Spacer(modifier = Modifier.height(12.dp))
                     Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.1f)))
@@ -1652,6 +1728,243 @@ fun AdminUserCard(
                 }
             }
         }
+    }
+
+    if (showWalletAdjustDialog) {
+        var isCreditMode by remember { mutableStateOf(true) }
+        var inrInput by remember { mutableStateOf("") }
+        var coinsInput by remember { mutableStateOf("") }
+        var reasonInput by remember { mutableStateOf("") }
+        var isSavingWallet by remember { mutableStateOf(false) }
+
+        val parsedInr = inrInput.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+        val parsedCoins = coinsInput.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+        val projectedInr = if (isCreditMode) user.walletBalance + parsedInr else (user.walletBalance - parsedInr).coerceAtLeast(0.0)
+        val projectedCoins = if (isCreditMode) user.coins + parsedCoins else (user.coins - parsedCoins).coerceAtLeast(0L)
+
+        AlertDialog(
+            onDismissRequest = { if (!isSavingWallet) showWalletAdjustDialog = false },
+            containerColor = Color(0xFF121826),
+            title = {
+                Text(
+                    text = "Manage Wallet • @${user.username}",
+                    color = Color.White,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Current: ₹${String.format(java.util.Locale.US, "%.2f", user.walletBalance)}  •  🪙 ${user.coins} Coins",
+                        color = Color(0xFF4ADE80),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { isCreditMode = true },
+                            modifier = Modifier.weight(1f).height(38.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isCreditMode) Color(0xFF16A34A) else Color(0xFF1E293B)
+                            ),
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Text("➕ Credit (+ Add)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            onClick = { isCreditMode = false },
+                            modifier = Modifier.weight(1f).height(38.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (!isCreditMode) Color(0xFFDC2626) else Color(0xFF1E293B)
+                            ),
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Text("➖ Debit (- Cut)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("50", "100", "500", "1000", "5000").forEach { preset ->
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { inrInput = preset },
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFF1E293B),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.4f))
+                            ) {
+                                Text(
+                                    text = "₹$preset",
+                                    color = Color(0xFF38BDF8),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(vertical = 6.dp),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = inrInput,
+                        onValueChange = { txt -> if (txt.all { it.isDigit() || it == '.' }) inrInput = txt },
+                        label = { Text("Cash Amount (₹ INR)") },
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = coinsInput,
+                        onValueChange = { txt -> if (txt.all { it.isDigit() }) coinsInput = txt },
+                        label = { Text("Coins Amount (🪙 Optional)") },
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = reasonInput,
+                        onValueChange = { reasonInput = it },
+                        label = { Text("Reason / Note for User History") },
+                        placeholder = { Text(if (isCreditMode) "Pre-loaded bonus / Refund" else "Policy adjustment / Deduction") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF0F172A),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
+                    ) {
+                        Text(
+                            text = "After Update: ₹${String.format(java.util.Locale.US, "%.2f", projectedInr)}  •  🪙 $projectedCoins Coins",
+                            color = if (isCreditMode) Color(0xFF4ADE80) else Color(0xFFFCA5A5),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isSavingWallet && (parsedInr > 0.0 || parsedCoins > 0L),
+                    onClick = {
+                        isSavingWallet = true
+                        adminViewModel.adjustUserWallet(
+                            userId = user.id,
+                            amountInr = parsedInr,
+                            coinsDelta = parsedCoins,
+                            isCredit = isCreditMode,
+                            reason = reasonInput
+                        ) { ok, msg ->
+                            isSavingWallet = false
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            if (ok) showWalletAdjustDialog = false
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isCreditMode) Color(0xFF16A34A) else Color(0xFFDC2626)
+                    )
+                ) {
+                    Text(
+                        text = if (isSavingWallet) "Saving..." else if (isCreditMode) "Confirm Credit" else "Confirm Debit",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !isSavingWallet, onClick = { showWalletAdjustDialog = false }) {
+                    Text("Cancel", color = Color.LightGray)
+                }
+            }
+        )
+    }
+
+    if (showWalletLockDialog) {
+        val targetLock = !user.walletLocked
+        var lockReasonInput by remember {
+            mutableStateOf(
+                if (targetLock) "Wallet locked by Admin for security verification" else ""
+            )
+        }
+        var isLockSaving by remember { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = { if (!isLockSaving) showWalletLockDialog = false },
+            containerColor = Color(0xFF121826),
+            title = {
+                Text(
+                    text = if (targetLock) "🔒 Lock @${user.username}'s Wallet?" else "🔓 Unlock @${user.username}'s Wallet?",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (targetLock) {
+                            "User will be blocked from withdrawing, converting coins, adding funds, or spending wallet balance until unlocked."
+                        } else {
+                            "User will immediately regain full access to withdrawals, coins conversions, and wallet payments."
+                        },
+                        color = Color(0xFFCBD5E1),
+                        fontSize = 12.sp
+                    )
+                    if (targetLock) {
+                        OutlinedTextField(
+                            value = lockReasonInput,
+                            onValueChange = { lockReasonInput = it },
+                            label = { Text("Lock Reason (shown on Wallet screen)") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isLockSaving,
+                    onClick = {
+                        isLockSaving = true
+                        adminViewModel.toggleWalletLock(
+                            userId = user.id,
+                            lock = targetLock,
+                            reason = lockReasonInput
+                        ) { ok, msg ->
+                            isLockSaving = false
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            if (ok) showWalletLockDialog = false
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (targetLock) Color(0xFFEF4444) else Color(0xFF10B981)
+                    )
+                ) {
+                    Text(
+                        text = if (isLockSaving) "Updating..." else if (targetLock) "Lock Wallet" else "Unlock Wallet",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !isLockSaving, onClick = { showWalletLockDialog = false }) {
+                    Text("Cancel", color = Color.LightGray)
+                }
+            }
+        )
     }
 }
 

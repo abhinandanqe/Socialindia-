@@ -476,8 +476,19 @@ fun HomeFeedScreen(
                 }
             }
 
+            val homePullRefreshState = rememberPullToRefreshState()
+            val dismissedUpdateInfo by GlobalState.dismissedUpdateBannerInfo.collectAsStateWithLifecycle()
+
             PullToRefreshBox(
                 isRefreshing = isRefreshing,
+                state = homePullRefreshState,
+                indicator = {
+                    com.example.ui.components.SocialIndiaBrandPullToRefreshIndicator(
+                        state = homePullRefreshState,
+                        isRefreshing = isRefreshing,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                },
                 onRefresh = {
                     viewModel.refreshVideos(randomize = true)
                     storyViewModel.refreshStories()
@@ -496,7 +507,17 @@ fun HomeFeedScreen(
                     ),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    // removed banner
+                    dismissedUpdateInfo?.let { pendingBanner ->
+                        item(key = "dismissed_update_banner", contentType = "update_banner") {
+                            com.example.ui.components.AnimatedHomeUpdateBanner(
+                                versionName = pendingBanner.versionName,
+                                releaseNotes = pendingBanner.releaseNotes,
+                                onUpdateClick = {
+                                    GlobalState.forceReopenUpdateDialog.value = true
+                                }
+                            )
+                        }
+                    }
 
                     // Original Story Module Tray
                     item(key = "story_tray_header", contentType = "story_tray") {
@@ -1961,15 +1982,13 @@ fun HomeVideoPostItem(
             }
         }
 
-        LaunchedEffect(exoPlayer, playerState, effectiveIsPlaying, isPlayerError, hasRenderedFirstFrame) {
+        LaunchedEffect(exoPlayer, playerState, effectiveIsPlaying, isPlayerError, hasRenderedFirstFrame, isImage) {
             val player = exoPlayer
-            if (effectiveIsPlaying && player != null && playerState == androidx.media3.common.Player.STATE_READY && !hasRenderedFirstFrame) {
-                if (isImage || player.isPlaying || player.videoSize.width > 0) {
-                    hasRenderedFirstFrame = true
-                    isPlayerError = false
-                    isAutoRetrying = false
-                    autoRetryCount = 0
-                }
+            if (isImage && effectiveIsPlaying && player != null && playerState == androidx.media3.common.Player.STATE_READY && !hasRenderedFirstFrame) {
+                hasRenderedFirstFrame = true
+                isPlayerError = false
+                isAutoRetrying = false
+                autoRetryCount = 0
             }
         }
 
@@ -2030,7 +2049,8 @@ fun HomeVideoPostItem(
                             val player = (if (isImage) {
                                 com.example.utils.ExoPlayerUtils.createExoPlayer(context, isMusic = true)
                             } else if (retryAttempt > 0) {
-                                com.example.utils.ExoPlayerUtils.createExoPlayer(context)
+                                // Use software-decoder-preferred fallback when hardware codec failed/stalled on legacy videos
+                                com.example.utils.ExoPlayerUtils.createExoPlayer(context, isMusic = false, forceSoftwareDecoder = true)
                             } else {
                                 com.example.utils.ExoPlayerUtils.acquireRecycledPlayer(context)
                             }).apply {
@@ -2054,12 +2074,6 @@ fun HomeVideoPostItem(
                                     override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
                                         if (videoSize.width > 0 && videoSize.height > 0) {
                                             detectedVideoRatio = videoSize.width.toFloat() / videoSize.height.toFloat()
-                                            if (playbackState == androidx.media3.common.Player.STATE_READY) {
-                                                hasRenderedFirstFrame = true
-                                                isPlayerError = false
-                                                isAutoRetrying = false
-                                                autoRetryCount = 0
-                                            }
                                         }
                                     }
                                     override fun onPlaybackStateChanged(state: Int) {
@@ -2067,7 +2081,7 @@ fun HomeVideoPostItem(
                                         if (state == androidx.media3.common.Player.STATE_READY) {
                                             isPlayerError = false
                                             isAutoRetrying = false
-                                            if (isImage || videoSize.width > 0 || isPlaying) {
+                                            if (isImage) {
                                                 hasRenderedFirstFrame = true
                                                 autoRetryCount = 0
                                             }
@@ -2230,7 +2244,7 @@ fun HomeVideoPostItem(
             val hasMedia = video.videoUrl.isNotEmpty() || video.videoUrls.isNotEmpty() || video.thumbnailUrl.isNotEmpty()
 
             // LAYER 1 (BOTTOM): Video Player Surface (attached immediately so frame decodes underneath poster)
-            if (video.videoUrl.isNotEmpty() && !isImage && exoPlayer != null && !isPlayerError) {
+            if (activeMediaUrl.isNotEmpty() && !isImage && exoPlayer != null && !isPlayerError) {
                 val targetResizeMode = if (selectedAspectMode == "Original" || selectedAspectMode == "16:9" || detectedVideoRatio >= 1.1f) {
                     androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                 } else {
@@ -2534,10 +2548,19 @@ fun HomeVideoPostItem(
                     }
                 } else {
                     val primaryPoster = remember(activeMediaUrl, activeThumbUrl) {
-                        com.example.utils.MediaResolver.resolveVideoPosterUrl(activeMediaUrl, activeThumbUrl)
+                        com.example.utils.ExoPlayerUtils.peekExtractedPosterUri(activeMediaUrl)
+                            ?: com.example.utils.MediaResolver.resolveVideoPosterUrl(activeMediaUrl, activeThumbUrl)
                     }
-                    val posterUrl = remember(primaryPoster, video.musicTrackImageUrl, video.user.avatarUrl, video.id) {
-                        primaryPoster.ifBlank {
+                    var extractedLegacyPoster by remember(video.id, activeMediaUrl, primaryPoster) {
+                        mutableStateOf<String?>(null)
+                    }
+                    LaunchedEffect(video.id, activeMediaUrl, primaryPoster) {
+                        if (primaryPoster.isBlank() && activeMediaUrl.isNotBlank()) {
+                            extractedLegacyPoster = com.example.utils.ExoPlayerUtils.getOrExtractRemoteVideoPoster(context, activeMediaUrl)
+                        }
+                    }
+                    val posterUrl = remember(primaryPoster, extractedLegacyPoster, video.musicTrackImageUrl, video.user.avatarUrl, video.id) {
+                        primaryPoster.ifBlank { extractedLegacyPoster.orEmpty() }.ifBlank {
                             video.musicTrackImageUrl?.takeIf { it.isNotBlank() }
                                 ?: video.user.avatarUrl.ifBlank {
                                     "https://ui-avatars.com/api/?name=${android.net.Uri.encode(video.user.username.ifBlank { "S" })}&background=1E2235&color=fff&bold=true"
@@ -2604,10 +2627,10 @@ fun HomeVideoPostItem(
                                     .alpha(0.35f),
                                 cornerRadius = 0
                             )
-                            CircularProgressIndicator(
-                                color = Color.White,
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier.align(Alignment.Center).size(34.dp)
+                            com.example.ui.components.TikTokOrbitLoadingSpinner(
+                                modifier = Modifier.align(Alignment.Center),
+                                dotSize = 11.dp,
+                                orbitRadius = 11.dp
                             )
                         }
                     }
@@ -2879,16 +2902,15 @@ fun HomeVideoPostItem(
                 }
             }
 
-            // Buffering Spinner
+            // Buffering Spinner (TikTok-style orbiting dual spheres)
             if (playerState == androidx.media3.common.Player.STATE_BUFFERING && !isImage && isPlaying) {
                 Box(
                     modifier = Modifier.align(Alignment.Center),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(
-                        color = Color.White,
-                        strokeWidth = 2.5.dp,
-                        modifier = Modifier.size(36.dp)
+                    com.example.ui.components.TikTokOrbitLoadingSpinner(
+                        dotSize = 12.dp,
+                        orbitRadius = 12.dp
                     )
                 }
             }

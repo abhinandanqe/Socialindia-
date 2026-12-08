@@ -1770,6 +1770,23 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
         }
             
         val activeUpdate = effectiveUpdateConfig
+        val forceReopenUpdate by GlobalState.forceReopenUpdateDialog.collectAsStateWithLifecycle()
+        LaunchedEffect(forceReopenUpdate, activeUpdate?.versionCode) {
+            if (forceReopenUpdate) {
+                dismissedForCurrentSessionVersion = -1
+                GlobalState.forceReopenUpdateDialog.value = false
+            }
+        }
+        LaunchedEffect(activeUpdate, installedVersionCode, dismissedForCurrentSessionVersion) {
+            val pendingUpdate = activeUpdate?.takeIf {
+                it.popupEnabled && it.url.isNotBlank() && it.versionCode > installedVersionCode
+            }
+            if (pendingUpdate == null) {
+                GlobalState.dismissedUpdateBannerInfo.value = null
+            } else if (dismissedForCurrentSessionVersion == pendingUpdate.versionCode) {
+                GlobalState.dismissedUpdateBannerInfo.value = pendingUpdate
+            }
+        }
         if (activeUpdate != null &&
             activeUpdate.popupEnabled &&
             activeUpdate.url.isNotBlank() &&
@@ -1780,10 +1797,12 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                 updateInfo = activeUpdate,
                 onDismissRequest = {
                     dismissedForCurrentSessionVersion = activeUpdate.versionCode
+                    GlobalState.dismissedUpdateBannerInfo.value = activeUpdate
                 },
                 onUpdateVerifiedInstalled = {
                     installedVersionCode = com.example.utils.AppUpdateManager.getInstalledVersionCode(appContext)
                     dismissedForCurrentSessionVersion = activeUpdate.versionCode
+                    GlobalState.dismissedUpdateBannerInfo.value = null
                 }
             )
         }

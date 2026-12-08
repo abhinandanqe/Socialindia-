@@ -72,6 +72,20 @@ enum class MahiPersonaMode(
         subtitle = "Authentic & Street-Smart",
         icon = "🧑",
         description = "Talks exactly like a real, grounded everyday Indian person with natural slang, zero robotic tone."
+    ),
+    CREATOR_PRO(
+        id = "CREATOR_PRO",
+        title = "Creator Pro Studio AI",
+        subtitle = "Viral Hooks, Scripts & Growth",
+        icon = "🚀",
+        description = "Crafts 3-second viral Reel hooks, Hindi/Hinglish scripts, trending hashtags, monetization & thumbnail ideas."
+    ),
+    CODING_TECH(
+        id = "CODING_TECH",
+        title = "Smart Tech & Pro Tutor",
+        subtitle = "Study, Career & Problem Solver",
+        icon = "🧠",
+        description = "Step-by-step smart explanations, study notes, career advice, tech troubleshooting, and productivity plans."
     );
 
     companion object {

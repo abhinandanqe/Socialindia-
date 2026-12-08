@@ -162,6 +162,11 @@ object MediaPreloadManager {
     }
 
     fun buildCachedMediaSource(context: Context, url: String): MediaSource {
+        val localFast = ExoPlayerUtils.getFastLocalVideoUri(url)
+        if (!localFast.isNullOrBlank()) {
+            val localItem = MediaItem.Builder().setUri(Uri.parse(localFast)).build()
+            return DefaultMediaSourceFactory(DefaultDataSource.Factory(context)).createMediaSource(localItem)
+        }
         val resolved = MediaResolver.resolveVideoUrl(url).ifBlank { url }
         val factory = getCacheDataSourceFactory(context)
         val mediaItem = MediaItem.Builder()

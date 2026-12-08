@@ -533,8 +533,17 @@ fun VideoFeedScreen(
                 trackColor = Color.Transparent
             )
         }
+        val reelsPullRefreshState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(
             isRefreshing = isRefreshing,
+            state = reelsPullRefreshState,
+            indicator = {
+                com.example.ui.components.SocialIndiaBrandPullToRefreshIndicator(
+                    state = reelsPullRefreshState,
+                    isRefreshing = isRefreshing,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            },
             onRefresh = {
                 viewModel.refreshVideos(randomize = true)
                 scope.launch {
@@ -1232,15 +1241,13 @@ fun VideoPlayerItem(
         }
     }
 
-    LaunchedEffect(exoPlayer, exoPlayerState, isVisible, isPlayerErrorFallback, hasRenderedFirstFrame) {
+    LaunchedEffect(exoPlayer, exoPlayerState, isVisible, isPlayerErrorFallback, hasRenderedFirstFrame, isImage) {
         val player = exoPlayer
-        if (isVisible && player != null && exoPlayerState == androidx.media3.common.Player.STATE_READY && !hasRenderedFirstFrame) {
-            if (player.isPlaying || player.videoSize.width > 0) {
-                hasRenderedFirstFrame = true
-                isPlayerErrorFallback = false
-                isReelAutoRetrying = false
-                reelAutoRetryCount = 0
-            }
+        if (isImage && isVisible && player != null && exoPlayerState == androidx.media3.common.Player.STATE_READY && !hasRenderedFirstFrame) {
+            hasRenderedFirstFrame = true
+            isPlayerErrorFallback = false
+            isReelAutoRetrying = false
+            reelAutoRetryCount = 0
         }
     }
 
@@ -1271,7 +1278,7 @@ fun VideoPlayerItem(
                     } else {
                         var fallbackUrlIndex = 0
                         val player = (if (reelRetryAttempt > 0) {
-                            com.example.utils.ExoPlayerUtils.createExoPlayer(context)
+                            com.example.utils.ExoPlayerUtils.createExoPlayer(context, isMusic = false, forceSoftwareDecoder = true)
                         } else {
                             com.example.utils.ExoPlayerUtils.acquireRecycledPlayer(context)
                         }).apply {
@@ -1298,21 +1305,17 @@ fun VideoPlayerItem(
                                         if (ratio >= 0.70f) {
                                             userFitMode = "fit"
                                         }
-                                        if (playbackState == androidx.media3.common.Player.STATE_READY) {
-                                            hasRenderedFirstFrame = true
-                                            isPlayerErrorFallback = false
-                                            isReelAutoRetrying = false
-                                            reelAutoRetryCount = 0
-                                        }
                                     }
                                 }
                                 override fun onPlaybackStateChanged(state: Int) {
                                     exoPlayerState = state
-                                    if (state == androidx.media3.common.Player.STATE_READY && (videoSize.width > 0 || isPlaying)) {
-                                        hasRenderedFirstFrame = true
+                                    if (state == androidx.media3.common.Player.STATE_READY) {
                                         isPlayerErrorFallback = false
                                         isReelAutoRetrying = false
-                                        reelAutoRetryCount = 0
+                                        if (isImage) {
+                                            hasRenderedFirstFrame = true
+                                            reelAutoRetryCount = 0
+                                        }
                                     }
                                     if (state == androidx.media3.common.Player.STATE_ENDED) {
                                         if (autoScrollEnabled) {
@@ -1350,7 +1353,7 @@ fun VideoPlayerItem(
                             val videoSource = if (reelRetryAttempt > 0) {
                                 com.example.utils.VideoCacheManager.buildUncachedMediaSource(context, playUrl)
                             } else {
-                                com.example.utils.VideoCacheManager.buildCachedMediaSource(context, playUrl)
+                                com.example.utils.MediaPreloadManager.buildCachedMediaSource(context, playUrl)
                             }
                             setMediaSource(videoSource)
                             volume = if (isVisible && !isMuted) 1.0f else 0f
@@ -1796,11 +1799,20 @@ fun VideoPlayerItem(
                     val effectiveThumbForPoster = reelVaultPayload?.thumbnailUrl?.takeIf { it.isNotBlank() }
                         ?: video.thumbnailUrl.ifBlank { video.blurredThumbnailUrl }
                     val primaryPoster = remember(effectiveReelMediaUrl, effectiveThumbForPoster) {
-                        com.example.utils.MediaResolver.resolveVideoPosterUrl(effectiveReelMediaUrl, effectiveThumbForPoster)
-                            .ifBlank { com.example.utils.MediaResolver.resolveImageUrl(effectiveThumbForPoster) }
+                        com.example.utils.ExoPlayerUtils.peekExtractedPosterUri(effectiveReelMediaUrl)
+                            ?: com.example.utils.MediaResolver.resolveVideoPosterUrl(effectiveReelMediaUrl, effectiveThumbForPoster)
+                                .ifBlank { com.example.utils.MediaResolver.resolveImageUrl(effectiveThumbForPoster) }
                     }
-                    val resolvedPoster = remember(primaryPoster, video.musicTrackImageUrl, video.user.avatarUrl, video.id) {
-                        primaryPoster.ifBlank {
+                    var extractedReelPoster by remember(video.id, effectiveReelMediaUrl, primaryPoster) {
+                        mutableStateOf<String?>(null)
+                    }
+                    LaunchedEffect(video.id, effectiveReelMediaUrl, primaryPoster) {
+                        if (primaryPoster.isBlank() && effectiveReelMediaUrl.isNotBlank()) {
+                            extractedReelPoster = com.example.utils.ExoPlayerUtils.getOrExtractRemoteVideoPoster(context, effectiveReelMediaUrl)
+                        }
+                    }
+                    val resolvedPoster = remember(primaryPoster, extractedReelPoster, video.musicTrackImageUrl, video.user.avatarUrl, video.id) {
+                        primaryPoster.ifBlank { extractedReelPoster.orEmpty() }.ifBlank {
                             video.musicTrackImageUrl?.takeIf { it.isNotBlank() }
                                 ?: video.user.avatarUrl.ifBlank { "" }
                         }
@@ -1894,10 +1906,10 @@ fun VideoPlayerItem(
                                     .alpha(0.35f),
                                 cornerRadius = 0
                             )
-                            CircularProgressIndicator(
-                                color = Color.White,
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier.align(Alignment.Center).size(36.dp)
+                            com.example.ui.components.TikTokOrbitLoadingSpinner(
+                                modifier = Modifier.align(Alignment.Center),
+                                dotSize = 12.dp,
+                                orbitRadius = 12.dp
                             )
                         }
                     }

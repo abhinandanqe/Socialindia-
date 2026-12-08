@@ -73,7 +73,11 @@ object ExoPlayerUtils {
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    fun createExoPlayer(context: Context, isMusic: Boolean = false): ExoPlayer {
+    fun createExoPlayer(
+        context: Context,
+        isMusic: Boolean = false,
+        forceSoftwareDecoder: Boolean = false
+    ): ExoPlayer {
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(if (isMusic) C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -81,8 +85,8 @@ object ExoPlayerUtils {
 
         // Hardware acceleration: Use MediaCodecSelector.DEFAULT on physical mobile devices so Qualcomm, MediaTek,
         // and Exynos hardware video decoders run at full 60fps with zero lag.
-        // Only on emulators/virtual environments do we prioritize software/goldfish decoders to prevent Codec2 crash.
-        val safeCodecSelector = if (isEmulator()) {
+        // Fall back to software decoders on emulators or after a hardware decoder failure (prevents black video screen).
+        val safeCodecSelector = if (forceSoftwareDecoder || isEmulator()) {
             MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
                 val systemDecoders = try {
                     MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
@@ -438,6 +442,158 @@ object ExoPlayerUtils {
             .diskCachePolicy(coil.request.CachePolicy.ENABLED)
             .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
             .build()
+    }
+
+    private val localFastMediaMap = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val extractedPosterMap = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val failedPosterUrls = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val posterExtractSemaphore = kotlinx.coroutines.sync.Semaphore(2)
+
+    private fun normalizeMediaKey(url: String): String {
+        val trimmed = url.trim()
+        val driveId = MediaResolver.extractGoogleDriveFileId(trimmed)
+        return if (!driveId.isNullOrBlank()) "drive:$driveId" else MediaResolver.stripExtParam(trimmed)
+    }
+
+    /**
+     * Registers a freshly uploaded video/poster locally and warms Coil's memory cache so the user gets
+     * instant 0ms playback & thumbnail preview right after publishing a public post or reel.
+     */
+    fun registerLocalFastPreview(
+        context: Context,
+        remoteMediaUrl: String,
+        remoteThumbUrl: String?,
+        localMediaUriString: String?,
+        localPosterFile: java.io.File?
+    ) {
+        try {
+            val appCtx = context.applicationContext
+            if (!localMediaUriString.isNullOrBlank() && remoteMediaUrl.isNotBlank()) {
+                if (localFastMediaMap.size > 20) localFastMediaMap.clear()
+                localFastMediaMap[normalizeMediaKey(remoteMediaUrl)] = localMediaUriString
+                val resolved = MediaResolver.resolveVideoUrl(remoteMediaUrl)
+                if (resolved.isNotBlank()) {
+                    localFastMediaMap[normalizeMediaKey(resolved)] = localMediaUriString
+                }
+            }
+            if (localPosterFile != null && localPosterFile.exists() && localPosterFile.length() > 0L) {
+                val posterDir = java.io.File(appCtx.cacheDir, "fast_video_posters").apply { mkdirs() }
+                val hashKey = normalizeMediaKey(remoteMediaUrl.ifBlank { remoteThumbUrl.orEmpty() }).hashCode().toString()
+                val cachedPoster = java.io.File(posterDir, "poster_$hashKey.jpg")
+                if (localPosterFile.absolutePath != cachedPoster.absolutePath) {
+                    localPosterFile.copyTo(cachedPoster, overwrite = true)
+                }
+                val fileUri = android.net.Uri.fromFile(cachedPoster).toString()
+                if (extractedPosterMap.size > 60) extractedPosterMap.clear()
+                if (remoteMediaUrl.isNotBlank()) {
+                    extractedPosterMap[normalizeMediaKey(remoteMediaUrl)] = fileUri
+                }
+                if (!remoteThumbUrl.isNullOrBlank()) {
+                    extractedPosterMap[normalizeMediaKey(remoteThumbUrl)] = fileUri
+                    val resolvedRemoteThumb = MediaResolver.resolveImageUrl(remoteThumbUrl).ifBlank { remoteThumbUrl }
+                    val req = coil.request.ImageRequest.Builder(appCtx)
+                        .data(cachedPoster)
+                        .memoryCacheKey(resolvedRemoteThumb)
+                        .diskCacheKey(resolvedRemoteThumb)
+                        .allowRgb565(true)
+                        .build()
+                    coil.Coil.imageLoader(appCtx).enqueue(req)
+                }
+            }
+        } catch (_: Throwable) {}
+    }
+
+    fun getFastLocalVideoUri(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        val candidate = localFastMediaMap[normalizeMediaKey(url)] ?: return null
+        if (candidate.startsWith("file://") || candidate.startsWith("/")) {
+            val path = candidate.removePrefix("file://")
+            val f = java.io.File(path)
+            if (f.exists() && f.length() > 0L) return android.net.Uri.fromFile(f).toString()
+            localFastMediaMap.remove(normalizeMediaKey(url))
+            return null
+        }
+        return candidate
+    }
+
+    fun peekExtractedPosterUri(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        return extractedPosterMap[normalizeMediaKey(url)]
+    }
+
+    suspend fun getOrExtractRemoteVideoPoster(context: Context, rawVideoUrl: String?): String? {
+        if (rawVideoUrl.isNullOrBlank()) return null
+        val key = normalizeMediaKey(rawVideoUrl)
+        extractedPosterMap[key]?.let { existing ->
+            val path = existing.removePrefix("file://")
+            if (java.io.File(path).exists()) return existing
+        }
+        if (failedPosterUrls.contains(key)) return null
+
+        val resolvedUrl = getFastLocalVideoUri(rawVideoUrl)
+            ?: MediaResolver.resolveVideoUrl(rawVideoUrl).ifBlank { rawVideoUrl }
+        if (resolvedUrl.isBlank() || MediaResolver.isImage(resolvedUrl)) return null
+
+        val appCtx = context.applicationContext
+        val posterDir = java.io.File(appCtx.cacheDir, "fast_video_posters").apply { mkdirs() }
+        val cachedFile = java.io.File(posterDir, "poster_${key.hashCode()}.jpg")
+        if (cachedFile.exists() && cachedFile.length() > 0L) {
+            val uriStr = android.net.Uri.fromFile(cachedFile).toString()
+            extractedPosterMap[key] = uriStr
+            return uriStr
+        }
+
+        if (!posterExtractSemaphore.tryAcquire()) return null
+        return try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                kotlinx.coroutines.withTimeoutOrNull(6500L) {
+                    val retriever = android.media.MediaMetadataRetriever()
+                    try {
+                        when {
+                            resolvedUrl.startsWith("content://") -> {
+                                retriever.setDataSource(appCtx, android.net.Uri.parse(resolvedUrl))
+                            }
+                            resolvedUrl.startsWith("file://") || resolvedUrl.startsWith("/") -> {
+                                retriever.setDataSource(resolvedUrl.removePrefix("file://"))
+                            }
+                            else -> {
+                                retriever.setDataSource(resolvedUrl, emptyMap())
+                            }
+                        }
+                        val rawBmp = retriever.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                            ?: retriever.frameAtTime
+                            ?: return@withTimeoutOrNull null
+                        val maxSide = 720
+                        val scale = minOf(1f, maxSide.toFloat() / maxOf(rawBmp.width, rawBmp.height).coerceAtLeast(1))
+                        val finalBmp = if (scale < 0.99f) {
+                            android.graphics.Bitmap.createScaledBitmap(
+                                rawBmp,
+                                (rawBmp.width * scale).toInt().coerceAtLeast(1),
+                                (rawBmp.height * scale).toInt().coerceAtLeast(1),
+                                true
+                            )
+                        } else {
+                            rawBmp
+                        }
+                        java.io.FileOutputStream(cachedFile).use { out ->
+                            finalBmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+                        }
+                        if (finalBmp != rawBmp) finalBmp.recycle()
+                        rawBmp.recycle()
+                        val uriStr = android.net.Uri.fromFile(cachedFile).toString()
+                        extractedPosterMap[key] = uriStr
+                        uriStr
+                    } catch (_: Throwable) {
+                        failedPosterUrls.add(key)
+                        null
+                    } finally {
+                        runCatching { retriever.release() }
+                    }
+                }
+            }
+        } finally {
+            posterExtractSemaphore.release()
+        }
     }
 
     fun safeRelease(player: Player?) {

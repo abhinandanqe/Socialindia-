@@ -19,6 +19,8 @@ object GlobalState {
     val reelsRandomShuffleTrigger = MutableStateFlow(0L)
     val feedRandomShuffleTrigger = MutableStateFlow(0L)
     val showAccountSwitcher = MutableStateFlow(false)
+    val dismissedUpdateBannerInfo = MutableStateFlow<com.example.model.UpdateInfo?>(null)
+    val forceReopenUpdateDialog = MutableStateFlow(false)
     var pendingTemplateToOpen = mutableStateOf<com.example.ui.templates.ContentTemplate?>(null)
     var pendingTemplateSourcePostId = mutableStateOf<String?>(null)
     var pendingReadyTemplateSnapshot = mutableStateOf<com.example.ui.editor.EditorProjectSnapshot?>(null)

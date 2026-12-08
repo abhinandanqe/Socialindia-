@@ -25,8 +25,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -173,6 +174,27 @@ fun World3DMapScreen(
     var useCanvasFallback by remember { mutableStateOf(false) }
     var mapReady by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    // Watchdog: if MapLibre WebView hasn't loaded within 4.5s (slow/offline network or WebView GL issue),
+    // automatically activate the native interactive 3D Earth Globe so the map never appears stuck/empty.
+    LaunchedEffect(useCanvasFallback, mapReady) {
+        if (!useCanvasFallback && !mapReady) {
+            kotlinx.coroutines.delay(4500L)
+            if (!mapReady) {
+                useCanvasFallback = true
+            }
+        }
+    }
+
+    // Smooth gentle globe auto-rotation when enabled on 3D Globe view
+    LaunchedEffect(useCanvasFallback, autoRotate, reducedMotion) {
+        if (useCanvasFallback && autoRotate && !reducedMotion) {
+            while (true) {
+                kotlinx.coroutines.delay(32L)
+                centerLonDeg = ((centerLonDeg + 0.22f + 180f) % 360f) - 180f
+            }
+        }
+    }
 
     var myLocationLat by remember { mutableStateOf<Double?>(null) }
     var myLocationLon by remember { mutableStateOf<Double?>(null) }
@@ -474,6 +496,8 @@ fun World3DMapScreen(
                             settings.cacheMode = WebSettings.LOAD_DEFAULT
                             settings.useWideViewPort = true
                             settings.loadWithOverviewMode = true
+                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            settings.allowContentAccess = true
                             webChromeClient = WebChromeClient()
                             addJavascriptInterface(
                                 object {
@@ -540,8 +564,11 @@ fun World3DMapScreen(
                     posts = filteredPosts,
                     myLocationLat = myLocationLat,
                     myLocationLon = myLocationLon,
-                    onPan = { dx, dy ->
+                    onPan = { dx, dy, zoomFactor ->
                         autoRotate = false
+                        if (zoomFactor != 1f) {
+                            globeZoom = (globeZoom * zoomFactor).coerceIn(0.72f, 2.8f)
+                        }
                         val sens = 0.24f / globeZoom
                         centerLonDeg = ((centerLonDeg - dx * sens + 180f) % 360f) - 180f
                         centerLatDeg = (centerLatDeg + dy * sens).coerceIn(-75f, 75f)
@@ -606,6 +633,25 @@ fun World3DMapScreen(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FilledTonalIconButton(
+                                onClick = {
+                                    useCanvasFallback = !useCanvasFallback
+                                    if (!useCanvasFallback) {
+                                        mapReady = false
+                                    }
+                                },
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = if (useCanvasFallback) Color(0xFF9933FF).copy(alpha = 0.34f) else Color(0xFF10B981).copy(alpha = 0.26f)
+                                ),
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    if (useCanvasFallback) Icons.Default.Public else Icons.Default.TravelExplore,
+                                    contentDescription = "Switch 3D Globe / Live 3D Map",
+                                    tint = if (useCanvasFallback) Color(0xFFE9D5FF) else Color(0xFF6EE7B7),
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
                             IconButton(
                                 onClick = { showSearchBar = !showSearchBar },
                                 modifier = Modifier.size(34.dp)
@@ -1101,9 +1147,9 @@ private fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
 <html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<link href="https://unpkg.com/maplibre-gl@5.1.0/dist/maplibre-gl.css" rel="stylesheet" />
+<link href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
 <style>
-  html, body, #map { margin:0; padding:0; width:100%; height:100%; background:#040914; overflow:hidden; font-family:sans-serif; }
+  html, body, #map { margin:0; padding:0; width:100%; height:100%; background:#040914; overflow:hidden; font-family:sans-serif; touch-action:none; }
   .si-user-pin { display:flex; align-items:center; gap:5px; background:rgba(10,16,32,0.92); color:#fff; border-radius:20px; padding:3px 8px 3px 4px; border:1.5px solid #94A3B8; box-shadow:0 4px 12px rgba(0,0,0,0.45); cursor:pointer; }
   .si-user-pin.online { border-color:#00E676; }
   .si-dot { width:8px; height:8px; border-radius:50%; background:#94A3B8; flex-shrink:0; }
@@ -1116,32 +1162,36 @@ private fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
 </head>
 <body>
 <div id="map"></div>
-<script src="https://unpkg.com/maplibre-gl@5.1.0/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js" onerror="window._siMlFailed=true;"></script>
 <script>
+  function hasWebGL() {
+    try {
+      var c = document.createElement('canvas');
+      return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl')));
+    } catch (e) { return false; }
+  }
   try {
-    if (typeof maplibregl === 'undefined') {
+    if (window._siMlFailed || typeof maplibregl === 'undefined' || !hasWebGL()) {
       AndroidMapBridge.onMapError();
     } else {
       const satStyle = {
         version: 8,
-        projection: { type: 'globe' },
         sources: {
           esri: {
             type: 'raster',
             tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
             tileSize: 256
           },
-          osmLabels: {
+          esriLabels: {
             type: 'raster',
-            tiles: ['https://a.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}@2x.png'],
+            tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'],
             tileSize: 256
           }
         },
         layers: [
           { id: 'esri-sat', type: 'raster', source: 'esri' },
-          { id: 'carto-labels', type: 'raster', source: 'osmLabels' }
-        ],
-        sky: { 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 1, 7, 0] }
+          { id: 'esri-labels', type: 'raster', source: 'esriLabels' }
+        ]
       };
 
       const street3DStyle = 'https://tiles.openfreemap.org/styles/liberty';
@@ -1149,16 +1199,24 @@ private fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
         container: 'map',
         style: ${if (isSatellite) "satStyle" else "street3DStyle"},
         center: [78.96, 20.59],
-        zoom: 3.8,
+        zoom: 4.1,
+        minZoom: 1.4,
+        maxZoom: 18.5,
         pitch: $initialPitch,
-        bearing: 0,
+        bearing: -10,
         attributionControl: false
       });
 
-      map.on('style.load', () => {
-        try { map.setProjection({ type: 'globe' }); } catch (e) {}
-      });
       map.on('load', () => { AndroidMapBridge.onMapLoaded(); });
+      let glErrCount = 0;
+      map.on('error', (ev) => {
+        if (ev && ev.error && /webgl|shader|context/i.test(String(ev.error))) {
+          AndroidMapBridge.onMapError();
+        } else {
+          glErrCount++;
+          if (glErrCount > 12) AndroidMapBridge.onMapError();
+        }
+      });
 
       let activeMarkers = [];
       function clearMarkers() {
@@ -1169,7 +1227,6 @@ private fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
       window.setMapStyle = function(isSat, tilt3d) {
         map.setStyle(isSat ? satStyle : street3DStyle);
         map.once('style.load', () => {
-          try { map.setProjection({ type: 'globe' }); } catch (e) {}
           map.easeTo({ pitch: tilt3d ? 52 : 0, duration: 500 });
         });
       };
@@ -1179,11 +1236,11 @@ private fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
       };
 
       window.zoomMapBy = function(delta) {
-        map.easeTo({ zoom: Math.min(18.5, Math.max(1.2, map.getZoom() + delta)), duration: 350 });
+        map.easeTo({ zoom: Math.min(18.5, Math.max(1.4, map.getZoom() + delta)), duration: 350 });
       };
 
       window.flyToLocation = function(lat, lon, z) {
-        map.flyTo({ center: [lon, lat], zoom: z || 14.5, pitch: 55, speed: 1.4, curve: 1.4 });
+        map.flyTo({ center: [lon, lat], zoom: z || 14.2, pitch: 55, speed: 1.4, curve: 1.4 });
       };
 
       window.updateWorldMarkers = function(users, posts, myLat, myLon) {
@@ -1198,7 +1255,9 @@ private fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
           el.className = 'si-user-pin ' + (u.isOnline ? 'online' : 'offline');
           const img = document.createElement('img');
           img.className = 'si-avatar';
-          img.src = u.avatarUrl || ('https://api.dicebear.com/7.x/avataaars/svg?seed=' + encodeURIComponent(u.username || 'u'));
+          const fallbackAvatar = 'https://ui-avatars.com/api/?name=' + encodeURIComponent(u.username || 'U') + '&background=1E293B&color=fff&bold=true';
+          img.src = u.avatarUrl || fallbackAvatar;
+          img.onerror = function() { this.onerror = null; this.src = fallbackAvatar; };
           const dot = document.createElement('span');
           dot.className = 'si-dot';
           const lbl = document.createElement('span');
@@ -1243,112 +1302,207 @@ private fun CanvasFallbackEarthGlobe(
     posts: List<CreatorMapPin>,
     myLocationLat: Double?,
     myLocationLon: Double?,
-    onPan: (Float, Float) -> Unit,
+    onPan: (Float, Float, Float) -> Unit,
     onSelectUser: (WorldMapUserMarker) -> Unit,
     onSelectPin: (CreatorMapPin) -> Unit
 ) {
-    var projectedUsers by remember { mutableStateOf<List<Pair<WorldMapUserMarker, Offset>>>(emptyList()) }
-    var projectedPosts by remember { mutableStateOf<List<Pair<CreatorMapPin, Offset>>>(emptyList()) }
+    val stars = remember {
+        List(75) { idx ->
+            val h = abs((idx * 2654435761L).toInt())
+            Triple((h % 1000) / 1000f, ((h / 13) % 1000) / 1000f, 1.2f + (h % 3) * 0.8f)
+        }
+    }
 
-    Canvas(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(globeZoom) {
-                detectDragGestures { change, dragAmount ->
-                    change.consume()
-                    onPan(dragAmount.x, dragAmount.y)
-                }
-            }
-            .pointerInput(projectedUsers, projectedPosts) {
-                detectTapGestures { tap ->
-                    val hitUser = projectedUsers.minByOrNull { hypot(it.second.x - tap.x, it.second.y - tap.y) }
-                    if (hitUser != null && hypot(hitUser.second.x - tap.x, hitUser.second.y - tap.y) < 52f) {
-                        onSelectUser(hitUser.first)
-                        return@detectTapGestures
-                    }
-                    val hitPost = projectedPosts.minByOrNull { hypot(it.second.x - tap.x, it.second.y - tap.y) }
-                    if (hitPost != null && hypot(hitPost.second.x - tap.x, hitPost.second.y - tap.y) < 52f) {
-                        onSelectPin(hitPost.first)
-                    }
+            .pointerInput(Unit) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    onPan(pan.x, pan.y, zoom)
                 }
             }
     ) {
-        val cx = size.width / 2f
-        val cy = size.height * 0.47f
-        val radius = minOf(size.width, size.height) * 0.36f * globeZoom
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val widthPx = with(density) { maxWidth.toPx() }
+        val heightPx = with(density) { maxHeight.toPx() }
+        val cx = widthPx / 2f
+        val cy = heightPx * 0.47f
+        val radius = minOf(widthPx, heightPx) * 0.38f * globeZoom
 
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0xFF00E5FF).copy(alpha = 0.28f), Color.Transparent),
-                center = Offset(cx, cy),
-                radius = radius * 1.24f
-            ),
-            radius = radius * 1.24f,
-            center = Offset(cx, cy)
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0xFF1D4ED8), Color(0xFF0F294D), Color(0xFF040B1A)),
-                center = Offset(cx - radius * 0.25f, cy - radius * 0.25f),
-                radius = radius * 1.45f
-            ),
-            radius = radius,
-            center = Offset(cx, cy)
-        )
-
-        for (latGrid in -60..60 step 30) {
-            val gridPath = Path()
-            var started = false
-            for (lonStep in -180..180 step 10) {
-                val p = projectEarthPoint(latGrid.toDouble(), lonStep.toDouble(), centerLatDeg, centerLonDeg, cx, cy, radius)
-                if (p != null) {
-                    if (!started) { gridPath.moveTo(p.x, p.y); started = true } else gridPath.lineTo(p.x, p.y)
-                } else started = false
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            // Deep space starfield
+            stars.forEach { (sx, sy, sr) ->
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.25f + (sr / 4f) * 0.45f),
+                    radius = sr,
+                    center = Offset(sx * size.width, sy * size.height)
+                )
             }
-            drawPath(gridPath, color = Color(0xFF38BDF8).copy(alpha = 0.16f), style = Stroke(width = 1f))
-        }
 
-        WORLD_CONTINENT_POLYGONS.forEach { (poly, isIndia) ->
-            val path = Path()
-            var moved = false
-            poly.forEach { (pLat, pLon) ->
-                val proj = projectEarthPoint(pLat, pLon, centerLatDeg, centerLonDeg, cx, cy, radius)
-                if (proj != null) {
-                    if (!moved) { path.moveTo(proj.x, proj.y); moved = true } else path.lineTo(proj.x, proj.y)
+            // Outer 3D atmosphere halo
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF00E5FF).copy(alpha = 0.36f), Color(0xFF3B82F6).copy(alpha = 0.14f), Color.Transparent),
+                    center = Offset(cx, cy),
+                    radius = radius * 1.28f
+                ),
+                radius = radius * 1.28f,
+                center = Offset(cx, cy)
+            )
+            // Spherical Earth Ocean with sun specular highlight
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF2563EB), Color(0xFF1E3A8A), Color(0xFF091B3A), Color(0xFF030816)),
+                    center = Offset(cx - radius * 0.28f, cy - radius * 0.26f),
+                    radius = radius * 1.48f
+                ),
+                radius = radius,
+                center = Offset(cx, cy)
+            )
+
+            // Latitude & longitude 3D wireframe grid
+            for (latGrid in -60..60 step 30) {
+                val gridPath = Path()
+                var started = false
+                for (lonStep in -180..180 step 10) {
+                    val p = projectEarthPoint(latGrid.toDouble(), lonStep.toDouble(), centerLatDeg, centerLonDeg, cx, cy, radius)
+                    if (p != null) {
+                        if (!started) { gridPath.moveTo(p.x, p.y); started = true } else gridPath.lineTo(p.x, p.y)
+                    } else started = false
+                }
+                drawPath(gridPath, color = Color(0xFF38BDF8).copy(alpha = 0.18f), style = Stroke(width = 1.2f))
+            }
+            for (lonGrid in -150..180 step 30) {
+                val meridianPath = Path()
+                var started = false
+                for (latStep in -80..80 step 8) {
+                    val p = projectEarthPoint(latStep.toDouble(), lonGrid.toDouble(), centerLatDeg, centerLonDeg, cx, cy, radius)
+                    if (p != null) {
+                        if (!started) { meridianPath.moveTo(p.x, p.y); started = true } else meridianPath.lineTo(p.x, p.y)
+                    } else started = false
+                }
+                drawPath(meridianPath, color = Color(0xFF38BDF8).copy(alpha = 0.14f), style = Stroke(width = 1f))
+            }
+
+            WORLD_CONTINENT_POLYGONS.forEach { (poly, isIndia) ->
+                val path = Path()
+                var moved = false
+                poly.forEach { (pLat, pLon) ->
+                    val proj = projectEarthPoint(pLat, pLon, centerLatDeg, centerLonDeg, cx, cy, radius)
+                    if (proj != null) {
+                        if (!moved) { path.moveTo(proj.x, proj.y); moved = true } else path.lineTo(proj.x, proj.y)
+                    }
+                }
+                if (moved) {
+                    path.close()
+                    drawPath(
+                        path,
+                        color = if (isIndia) Color(0xFFFF9933).copy(alpha = 0.88f) else Color(0xFF15803D).copy(alpha = 0.72f)
+                    )
+                    drawPath(
+                        path,
+                        color = if (isIndia) Color(0xFFFFD54F) else Color(0xFF4ADE80).copy(alpha = 0.45f),
+                        style = Stroke(width = if (isIndia) 2.5f else 1.2f)
+                    )
                 }
             }
-            if (moved) {
-                path.close()
-                drawPath(path, color = if (isIndia) Color(0xFFFF9933).copy(alpha = 0.8f) else Color(0xFF1E5631).copy(alpha = 0.7f))
-                drawPath(path, color = if (isIndia) Color(0xFFFFD54F) else Color(0xFF4ADE80).copy(alpha = 0.45f), style = Stroke(width = if (isIndia) 2f else 1f))
+
+            // Crisp atmospheric rim border
+            drawCircle(
+                color = Color(0xFF38BDF8).copy(alpha = 0.45f),
+                radius = radius,
+                center = Offset(cx, cy),
+                style = Stroke(width = 2f)
+            )
+
+            if (myLocationLat != null && myLocationLon != null) {
+                projectEarthPoint(myLocationLat, myLocationLon, centerLatDeg, centerLonDeg, cx, cy, radius)?.let { mePt ->
+                    drawCircle(color = Color(0xFF00E5FF).copy(alpha = 0.28f), radius = 24f, center = mePt)
+                    drawCircle(color = Color(0xFF00E5FF), radius = 11f, center = mePt)
+                    drawCircle(color = Color.White, radius = 5f, center = mePt)
+                }
             }
         }
 
-        if (myLocationLat != null && myLocationLon != null) {
-            projectEarthPoint(myLocationLat, myLocationLon, centerLatDeg, centerLonDeg, cx, cy, radius)?.let { mePt ->
-                drawCircle(color = Color(0xFF00E5FF), radius = 12f, center = mePt)
-                drawCircle(color = Color.White, radius = 5f, center = mePt)
+        // Compose overlay markers with real avatars + Online/Offline @username IDs on visible hemisphere
+        users.take(28).forEach { u ->
+            val pt = projectEarthPoint(u.lat, u.lon, centerLatDeg, centerLonDeg, cx, cy, radius)
+            if (pt != null) {
+                Surface(
+                    onClick = { onSelectUser(u) },
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color(0xFF0A1020).copy(alpha = 0.92f),
+                    border = BorderStroke(
+                        1.3.dp,
+                        if (u.isOnline) Color(0xFF00E676) else Color(0xFF64748B)
+                    ),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.offset {
+                        IntOffset((pt.x - 42).roundToInt(), (pt.y - 26).roundToInt())
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF1E293B))
+                        ) {
+                            coil.compose.AsyncImage(
+                                model = u.avatarUrl.ifBlank {
+                                    "https://ui-avatars.com/api/?name=${android.net.Uri.encode(u.username)}&background=1E293B&color=fff"
+                                },
+                                contentDescription = u.username,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(if (u.isOnline) Color(0xFF00E676) else Color(0xFF94A3B8))
+                        )
+                        Text(
+                            text = "@${u.username.take(10)}",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
 
-        val uProj = mutableListOf<Pair<WorldMapUserMarker, Offset>>()
-        users.forEach { u ->
-            projectEarthPoint(u.lat, u.lon, centerLatDeg, centerLonDeg, cx, cy, radius)?.let { pt ->
-                uProj.add(u to pt)
-                drawCircle(color = if (u.isOnline) Color(0xFF00E676) else Color(0xFF94A3B8), radius = 11f, center = pt)
-                drawCircle(color = Color.White, radius = 4f, center = pt)
+        posts.take(18).forEach { p ->
+            val pt = projectEarthPoint(p.lat, p.lon, centerLatDeg, centerLonDeg, cx, cy, radius)
+            if (pt != null) {
+                Surface(
+                    onClick = { onSelectPin(p) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFEE1D52),
+                    border = BorderStroke(1.dp, Color.White),
+                    shadowElevation = 5.dp,
+                    modifier = Modifier.offset {
+                        IntOffset((pt.x - 28).roundToInt(), (pt.y + 4).roundToInt())
+                    }
+                ) {
+                    Text(
+                        text = if (p.isVideo) "🎬 @${p.username.take(8)}" else "📷 @${p.username.take(8)}",
+                        color = Color.White,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
         }
-        projectedUsers = uProj
-
-        val pProj = mutableListOf<Pair<CreatorMapPin, Offset>>()
-        posts.forEach { p ->
-            projectEarthPoint(p.lat, p.lon, centerLatDeg, centerLonDeg, cx, cy, radius)?.let { pt ->
-                pProj.add(p to pt)
-                drawCircle(color = Color(0xFFEE1D52), radius = 9f, center = pt)
-            }
-        }
-        projectedPosts = pProj
     }
 }
 

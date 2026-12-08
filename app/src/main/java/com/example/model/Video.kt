@@ -91,7 +91,9 @@ data class User(
     val creatorBadgeTier: String = "", // "GOLD", "SILVER", "BRONZE", "VERIFIED_STAR"
     val weeklyScore: Long = 0L,
     val dmStreakCount: Int = 0,
-    val liveActivityStatus: String = ""
+    val liveActivityStatus: String = "",
+    val walletLocked: Boolean = false,
+    val walletLockReason: String = ""
 )
 
 @Immutable

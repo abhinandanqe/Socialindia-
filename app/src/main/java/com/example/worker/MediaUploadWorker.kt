@@ -202,9 +202,24 @@ class MediaUploadWorker(
                     val thumbFile = MediaDimensionHelper.extractVideoThumbnail(applicationContext, mediaUris.first())
                     if (thumbFile != null && thumbFile.exists()) {
                         generatedThumbnailUrl = RepositoryManager.mediaRepository.uploadMedia(Uri.fromFile(thumbFile))
+                        com.example.utils.ExoPlayerUtils.registerLocalFastPreview(
+                            context = applicationContext,
+                            remoteMediaUrl = mainMediaUrl,
+                            remoteThumbUrl = generatedThumbnailUrl,
+                            localMediaUriString = mediaUris.first().toString(),
+                            localPosterFile = thumbFile
+                        )
                         runCatching { thumbFile.delete() }
                     }
                 }
+            } else {
+                com.example.utils.ExoPlayerUtils.registerLocalFastPreview(
+                    context = applicationContext,
+                    remoteMediaUrl = mainMediaUrl,
+                    remoteThumbUrl = generatedThumbnailUrl ?: mainMediaUrl,
+                    localMediaUriString = if (isVideo) mediaUris.first().toString() else null,
+                    localPosterFile = null
+                )
             }
 
             val isPaidPost = specJson.optBoolean("isPaidPost", false)

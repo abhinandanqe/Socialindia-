@@ -787,9 +787,18 @@ fun ProfileScreen(
                 }
             }
         } else {
-            // Instagram-style coordinated container with Pull-to-refresh
+            // Instagram-style coordinated container with Social India Pull-to-refresh
+            val profilePullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
             PullToRefreshBox(
                 isRefreshing = isRefreshing,
+                state = profilePullState,
+                indicator = {
+                    com.example.ui.components.SocialIndiaBrandPullToRefreshIndicator(
+                        state = profilePullState,
+                        isRefreshing = isRefreshing,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                },
                 onRefresh = {
                     profileViewModel.refreshProfile(profileUserId)
                 },
