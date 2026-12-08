@@ -121,8 +121,8 @@ class V117FeaturesTest {
         assertNull(pacificAntipode)
 
         val now = 1_700_000_000_000L
-        assertTrue(resolveUserOnlineState("online", now - 30_000L, isOnlineField = null, nowMs = now))
-        assertFalse(resolveUserOnlineState("offline", now - 600_000L, isOnlineField = null, nowMs = now))
+        assertTrue(resolveUserOnlineState("online", isOnlineFlag = true, lastSeenMs = now - 30_000L, nowMs = now))
+        assertFalse(resolveUserOnlineState("offline", isOnlineFlag = false, lastSeenMs = now - 600_000L, nowMs = now))
         assertTrue(formatLastSeenLabel(true, now, now).contains("Online"))
         assertTrue(formatLastSeenLabel(false, now - 180_000L, now).contains("Offline"))
     }
