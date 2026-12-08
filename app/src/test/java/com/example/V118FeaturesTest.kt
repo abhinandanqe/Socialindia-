@@ -131,4 +131,30 @@ class V118FeaturesTest {
         val bannedPost = cleanPost.copy(isAuthorBanned = true)
         assertTrue(bannedPost.isAuthorBanned)
     }
+
+    @Test
+    fun `videoViewModel initializes without NPE when latestPublishedVideo is already populated`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+            com.google.firebase.FirebaseApp.initializeApp(
+                context,
+                com.google.firebase.FirebaseOptions.Builder()
+                    .setApplicationId("1:123456789012:android:abcdef123456")
+                    .setApiKey("AIzaSyDummyKeyForUnitTestingOnly12345")
+                    .setProjectId("socialindia-test")
+                    .build()
+            )
+        }
+        GlobalState.latestPublishedVideo.value = Video(
+            id = "preloaded_post_119",
+            userId = "user_119",
+            videoUrl = "https://firebasestorage.googleapis.com/v0/b/app/o/media%2Ftest.mp4?alt=media",
+            mediaType = "video",
+            caption = "Init order regression check"
+        )
+        val vm = com.example.viewmodel.VideoViewModel()
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        assertNotNull(vm)
+        GlobalState.latestPublishedVideo.value = null
+    }
 }

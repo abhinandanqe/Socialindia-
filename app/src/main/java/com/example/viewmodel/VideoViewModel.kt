@@ -93,6 +93,10 @@ class VideoViewModel : ViewModel() {
     private var isFetchingMore = false
 
     private var storiesSnapshotListener: com.google.firebase.firestore.ListenerRegistration? = null
+    private val bannedUserIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val userCache = java.util.concurrent.ConcurrentHashMap<String, com.example.model.User>()
+    private var feedProcessJob: kotlinx.coroutines.Job? = null
+    private var followingObserverJob: kotlinx.coroutines.Job? = null
 
     init {
         val cached = com.example.model.RepositoryManager.getCachedFeedVideos()
@@ -132,10 +136,6 @@ class VideoViewModel : ViewModel() {
                 }
         }
     }
-
-    private val bannedUserIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-
-    private var feedProcessJob: kotlinx.coroutines.Job? = null
 
     private fun fetchStories() {
         storiesSnapshotListener?.remove()
@@ -222,8 +222,6 @@ class VideoViewModel : ViewModel() {
                 }
             }
     }
-    
-    private var followingObserverJob: kotlinx.coroutines.Job? = null
 
     private fun setupFollowingObserver() {
         followingObserverJob?.cancel()
@@ -284,8 +282,6 @@ class VideoViewModel : ViewModel() {
         fetchVideos()
         fetchStories()
     }
-    
-    private val userCache = java.util.concurrent.ConcurrentHashMap<String, com.example.model.User>()
     
     private fun clearPageListeners() {
         pageListeners.forEach { listener ->
