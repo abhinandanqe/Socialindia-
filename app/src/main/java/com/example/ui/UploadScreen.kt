@@ -1898,47 +1898,7 @@ fun UploadScreen(
                 }
                 
                 LaunchedEffect(lensFacing, captureMode) {
-                    if (isArScanActive) {
-                val activeFace = trackedFaces3D.firstOrNull()
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color.Black.copy(alpha = 0.68f),
-                    border = BorderStroke(1.dp, if (activeFace != null) Color(0xFF00E676) else Color(0xFF00E5FF)),
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .statusBarsPadding()
-                        .padding(top = 64.dp)
-                        .clickable {
-                            showEffectsDiscoverySheet = true
-                        }
-                        .testTag("camera_ar_scan_hud_pill")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.FaceRetouchingNatural,
-                            contentDescription = null,
-                            tint = if (activeFace != null) Color(0xFF00E676) else Color(0xFF00E5FF),
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = if (activeFace != null) {
-                                val pts = activeFace.meshPoints.size
-                                "3D Mesh Locked (${if (pts > 0) "$pts pts" else "Pose"}) • Yaw ${activeFace.yawDeg.toInt()}°"
-                            } else {
-                                "Point camera at face to scan 3D Mesh..."
-                            },
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-            if (isRecording) {
+                    if (isRecording) {
                         try { recording?.stop() } catch (_: Exception) {}
                         isRecording = false
                         recording = null
