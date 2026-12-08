@@ -154,6 +154,8 @@ class MahiAiViewModel(application: Application) : AndroidViewModel(application) 
             MahiPersonaMode.GIRLFRIEND -> "Jaanu, maine Girlfriend mode on kar liya hai! 🥰 Ab hum aur pyaar se baatein karenge. Kahiye, aaj kaisa raha aapka din? 💖"
             MahiPersonaMode.ROMANTIC_18_PLUS -> "🔥 18+ Romantic Mode active ho gaya hai... 'Zindagi me aapki muskaan hi kafi hai, har pal aapke sath ek khwaab jaisa hai!' Kahiye janaab, kya haal hai? ✨"
             MahiPersonaMode.HUMAN -> "Yo! Real Human Mode on hai bhai. Bina kisi formality ke seedhi aur genuine baat karte hain. Bol kya scene hai? 🧑"
+            MahiPersonaMode.CREATOR_PRO -> "🚀 Creator Pro Studio AI ready hai! Koi bhi Reel topic bhejiye — main 3-second viral hook, Hindi/Hinglish script, caption aur trending hashtags turant banaunga!"
+            MahiPersonaMode.CODING_TECH -> "🧠 Smart Tech & Pro Tutor active hai! Study notes, career doubts, ya technical sawal poochiye — crisp Hinglish me step-by-step solve karte hain."
             MahiPersonaMode.DEFAULT -> "Namaste! $aiName yahan hai aapki madad aur companion banne ke liye. Kahiye kya haal chaal? 🌸"
         }
 
@@ -440,6 +442,8 @@ class MahiAiViewModel(application: Application) : AndroidViewModel(application) 
                 MahiPersonaMode.GIRLFRIEND -> "Jaanu! Call pick karne ke liye thank you. Kahiye, aaj kya kar rahe ho? 🥰"
                 MahiPersonaMode.ROMANTIC_18_PLUS -> "Aapki awaaz sunne ka intezaar tha... Kahiye, dil ka haal kaisa hai? 🔥"
                 MahiPersonaMode.HUMAN -> "Haan bhai! Kaise ho? Batao kya chal raha hai aajkal."
+                MahiPersonaMode.CREATOR_PRO -> "Creator Studio Coach on call! Bataiye aaj kis Reel ya topic par viral script banani hai? 🚀"
+                MahiPersonaMode.CODING_TECH -> "Smart Pro Tutor on the line! Bataiye kaunsa topic ya problem solve karni hai? 🧠"
                 MahiPersonaMode.DEFAULT -> "Namaste! Main $aiName bol rahi hoon. Sun rahi hoon aapko, bataiye kya baat karni hai!"
             }
             _aiLiveSpeech.value = greeting
@@ -471,6 +475,8 @@ class MahiAiViewModel(application: Application) : AndroidViewModel(application) 
                 MahiPersonaMode.GIRLFRIEND -> "Jaanu, video call par aapko dekh kar kitni khushi ho rahi hai! 🥰 Bataiye kya chal raha hai?"
                 MahiPersonaMode.ROMANTIC_18_PLUS -> "Video call par aapka husn dekh kar dil garden garden ho gaya! 🔥 Kahiye janaab!"
                 MahiPersonaMode.HUMAN -> "Sahi hai bhai, video call connect ho gayi! Bol kya scene hai?"
+                MahiPersonaMode.CREATOR_PRO -> "Video Studio session live! Chaliye aapki agli Reel ko viral karne ka plan banate hain! 🚀"
+                MahiPersonaMode.CODING_TECH -> "Live Tech & Study session start ho gaya hai! Apna question batayein. 🧠"
                 MahiPersonaMode.DEFAULT -> "Namaste! Video call par aapka swagat hai. Main $aiName hoon! Kahiye, kya chal raha hai?"
             }
             _aiLiveSpeech.value = greeting

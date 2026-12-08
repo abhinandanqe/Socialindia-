@@ -511,7 +511,7 @@ fun HomeFeedScreen(
                         item(key = "dismissed_update_banner", contentType = "update_banner") {
                             com.example.ui.components.AnimatedHomeUpdateBanner(
                                 versionName = pendingBanner.versionName,
-                                releaseNotes = pendingBanner.releaseNotes,
+                                releaseNotes = pendingBanner.notes.ifBlank { pendingBanner.updateMessage },
                                 onUpdateClick = {
                                     GlobalState.forceReopenUpdateDialog.value = true
                                 }
