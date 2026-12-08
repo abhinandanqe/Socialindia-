@@ -269,13 +269,13 @@ class AppCrashAuditTest {
 
     @Test
     fun uploadScreen_renders_without_crash() {
+        composeTestRule.mainClock.autoAdvance = false
         composeTestRule.setContent {
             MyApplicationTheme {
                 com.example.ui.UploadScreen()
             }
         }
         composeTestRule.mainClock.advanceTimeBy(1500)
-        composeTestRule.waitForIdle()
     }
 
     @Test

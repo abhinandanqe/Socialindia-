@@ -41,6 +41,7 @@ class V117FeaturesTest {
     @Test
     fun `dismissed update banner renders animated prompt and reopens update dialog`() {
         var clicked = false
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             AnimatedHomeUpdateBanner(
                 versionName = "11.7.0",
@@ -48,8 +49,10 @@ class V117FeaturesTest {
                 onUpdateClick = { clicked = true }
             )
         }
+        composeRule.mainClock.advanceTimeBy(250)
         composeRule.onNodeWithText("Please update app • v11.7.0 Ready!").assertIsDisplayed()
         composeRule.onNodeWithText("Update").assertIsDisplayed().performClick()
+        composeRule.mainClock.advanceTimeBy(150)
         assertTrue(clicked)
 
         val sampleUpdate = UpdateInfo(versionCode = 117, versionName = "11.7.0", url = "https://example.com/app.apk")
@@ -61,10 +64,11 @@ class V117FeaturesTest {
 
     @Test
     fun `tiktok orbiting loading spinner mounts cleanly`() {
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             TikTokOrbitLoadingSpinner()
         }
-        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(300)
     }
 
     @Test
