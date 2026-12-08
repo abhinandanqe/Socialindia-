@@ -313,7 +313,7 @@ fun UploadScreen(
     var showPublishingOverlay by remember { mutableStateOf(false) }
     val activeGlobalUpload by com.example.model.GlobalUploadManager.currentUpload.collectAsStateWithLifecycle()
     var showEffectsDiscoverySheet by remember { mutableStateOf(false) }
-    var showCreate3DLensDialog by remember { mutableStateOf(false) }
+    var isArScanActive by remember { mutableStateOf(false) }
 
     LaunchedEffect(showPublishingOverlay, activeGlobalUpload?.status) {
         if (showPublishingOverlay && activeGlobalUpload?.status == com.example.model.UploadStatus.SUCCESS) {
@@ -1898,7 +1898,47 @@ fun UploadScreen(
                 }
                 
                 LaunchedEffect(lensFacing, captureMode) {
-                    if (isRecording) {
+                    if (isArScanActive) {
+                val activeFace = trackedFaces3D.firstOrNull()
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color.Black.copy(alpha = 0.68f),
+                    border = BorderStroke(1.dp, if (activeFace != null) Color(0xFF00E676) else Color(0xFF00E5FF)),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 64.dp)
+                        .clickable {
+                            showEffectsDiscoverySheet = true
+                        }
+                        .testTag("camera_ar_scan_hud_pill")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.FaceRetouchingNatural,
+                            contentDescription = null,
+                            tint = if (activeFace != null) Color(0xFF00E676) else Color(0xFF00E5FF),
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = if (activeFace != null) {
+                                val pts = activeFace.meshPoints.size
+                                "3D Mesh Locked (${if (pts > 0) "$pts pts" else "Pose"}) • Yaw ${activeFace.yawDeg.toInt()}°"
+                            } else {
+                                "Point camera at face to scan 3D Mesh..."
+                            },
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+            if (isRecording) {
                         try { recording?.stop() } catch (_: Exception) {}
                         isRecording = false
                         recording = null
@@ -2063,10 +2103,11 @@ fun UploadScreen(
                 } else {
                     selected3DLens
                 }
-                if (effectiveCameraLens.id != "none") {
+                if (effectiveCameraLens.id != "none" || isArScanActive) {
                     com.example.ui.filters.Snapchat3DFilterOverlay(
                         lens = effectiveCameraLens,
                         faces = trackedFaces3D,
+                        isArScanActive = isArScanActive,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -2210,7 +2251,7 @@ fun UploadScreen(
                             ) {
                                 Icon(Icons.Default.AutoFixHigh, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(15.dp))
                                 Text(
-                                    text = "Color Filters (30) & 3D",
+                                    text = "Color (30) & 3D AR (${all3DLenses.size})",
                                     color = Color.White,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
@@ -2250,9 +2291,9 @@ fun UploadScreen(
                                         modifier = Modifier.testTag("camera_tab_color_filters")
                                     )
                                     CameraDrawerTabChip(
-                                        label = "3D Effects",
+                                        label = "3D AR (${all3DLenses.size})",
                                         isSelected = cameraFilterTab == "3d",
-                                        hasActiveIndicator = hasActive3D,
+                                        hasActiveIndicator = hasActive3D || isArScanActive,
                                         onClick = {
                                             com.example.utils.SoundManager.playClickSound()
                                             cameraFilterTab = "3d"
@@ -2260,6 +2301,38 @@ fun UploadScreen(
                                         modifier = Modifier.testTag("camera_tab_3d_effects")
                                     )
                                     Spacer(modifier = Modifier.weight(1f))
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (isArScanActive) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.14f),
+                                        modifier = Modifier
+                                            .clickable {
+                                                com.example.utils.SoundManager.playClickSound()
+                                                isArScanActive = !isArScanActive
+                                                if (isArScanActive) {
+                                                    cameraFilterTab = "3d"
+                                                }
+                                            }
+                                            .testTag("camera_ar_scan_chip")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.CenterFocusStrong,
+                                                contentDescription = "3D AR Scan",
+                                                tint = if (isArScanActive) Color.Black else Color(0xFF00E5FF),
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Text(
+                                                if (isArScanActive) "3D Scan On" else "AR Scan",
+                                                color = if (isArScanActive) Color.Black else Color.White,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
                                         color = Color.White.copy(alpha = 0.12f),
@@ -2320,7 +2393,7 @@ fun UploadScreen(
                                             lenses = all3DLenses,
                                             selectedLens = selected3DLens,
                                             onSelectLens = { selected3DLens = it },
-                                            onOpenCreator = { showCreate3DLensDialog = true }
+                                            onOpenBrowser = { showEffectsDiscoverySheet = true }
                                         )
                                     }
                                 }
@@ -2549,6 +2622,46 @@ fun UploadScreen(
                 }
             }
 
+            if (isArScanActive) {
+                val activeFace = trackedFaces3D.firstOrNull()
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color.Black.copy(alpha = 0.68f),
+                    border = BorderStroke(1.dp, if (activeFace != null) Color(0xFF00E676) else Color(0xFF00E5FF)),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 64.dp)
+                        .clickable {
+                            showEffectsDiscoverySheet = true
+                        }
+                        .testTag("camera_ar_scan_hud_pill")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.FaceRetouchingNatural,
+                            contentDescription = null,
+                            tint = if (activeFace != null) Color(0xFF00E676) else Color(0xFF00E5FF),
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = if (activeFace != null) {
+                                val pts = activeFace.meshPoints.size
+                                "3D Mesh Locked (${if (pts > 0) "$pts pts" else "Pose"}) • Yaw ${activeFace.yawDeg.toInt()}°"
+                            } else {
+                                "Point camera at face to scan 3D Mesh..."
+                            },
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
             if (isRecording) {
                 Text(
                     text = "Recording...",
@@ -2580,18 +2693,12 @@ fun UploadScreen(
             lenses = all3DLenses,
             selectedLens = selected3DLens,
             onSelectLens = { selected3DLens = it },
-            onOpenCreator = { showCreate3DLensDialog = true },
-            onDismiss = { showEffectsDiscoverySheet = false }
-        )
-    }
-    if (showCreate3DLensDialog) {
-        com.example.ui.filters.CreateUnlimited3DFilterDialog(
-            onCreate = { newLens ->
-                com.example.ui.filters.Snapchat3DFilterStore.saveCustomLens(context, newLens)
-                selected3DLens = newLens
-                showCreate3DLensDialog = false
+            isArScanActive = isArScanActive,
+            onToggleArScan = {
+                isArScanActive = !isArScanActive
+                if (isArScanActive) cameraFilterTab = "3d"
             },
-            onDismiss = { showCreate3DLensDialog = false }
+            onDismiss = { showEffectsDiscoverySheet = false }
         )
     }
 }

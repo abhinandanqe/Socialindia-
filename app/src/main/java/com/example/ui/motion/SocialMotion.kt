@@ -42,10 +42,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -373,5 +376,85 @@ fun FeedItemReveal(
         }
     ) {
         content()
+    }
+}
+
+/**
+ * Staggered GPU-only slide-up + fade entrance for feed cards, discovery tiles & modal items.
+ */
+@Composable
+fun AnimatedStaggerReveal(
+    index: Int,
+    key: Any,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val reducedMotion = rememberReducedMotionEnabled()
+    val alphaAnim = remember(key) { Animatable(if (reducedMotion) 1f else 0.01f) }
+    val translateY = remember(key) { Animatable(if (reducedMotion) 0f else 22f) }
+    LaunchedEffect(key, reducedMotion) {
+        if (reducedMotion) {
+            alphaAnim.snapTo(1f)
+            translateY.snapTo(0f)
+        } else {
+            val delayMs = ((index % 6) * 28).toLong()
+            if (delayMs > 0L) kotlinx.coroutines.delay(delayMs)
+            alphaAnim.animateTo(1f, SocialMotion.floatSpec(SocialMotion.DurationMedium))
+        }
+    }
+    LaunchedEffect(key, reducedMotion) {
+        if (!reducedMotion) {
+            val delayMs = ((index % 6) * 28).toLong()
+            if (delayMs > 0L) kotlinx.coroutines.delay(delayMs)
+            translateY.animateTo(0f, SocialMotion.springSheet())
+        }
+    }
+    Box(
+        modifier = modifier.graphicsLayer {
+            alpha = alphaAnim.value
+            translationY = translateY.value
+        }
+    ) {
+        content()
+    }
+}
+
+/**
+ * Subtle 60fps diagonal sheen shimmer sweep for active badges, hero buttons & selected filter highlights.
+ */
+fun Modifier.shimmerSweep(
+    enabled: Boolean = true,
+    durationMs: Int = 2200
+): Modifier = composed {
+    val reducedMotion = rememberReducedMotionEnabled()
+    if (!enabled || reducedMotion) return@composed this
+    val transition = rememberInfiniteTransition(label = "shimmer_sweep")
+    val sweep by transition.animateFloat(
+        initialValue = -0.6f,
+        targetValue = 1.6f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = durationMs, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "sweep_x"
+    )
+    this.drawWithContent {
+        drawContent()
+        val w = size.width
+        val h = size.height
+        if (w > 0f && h > 0f) {
+            val startX = sweep * w
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color.White.copy(alpha = 0.22f),
+                        Color.Transparent
+                    ),
+                    start = Offset(startX - w * 0.25f, 0f),
+                    end = Offset(startX + w * 0.25f, h)
+                )
+            )
+        }
     }
 }

@@ -196,12 +196,12 @@ fun InstagramFilterStrip(
                 }
 
                 val scale by animateFloatAsState(
-                    targetValue = if (isSelected) 1.04f else 1f,
-                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                    targetValue = if (isSelected) 1.07f else 1f,
+                    animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
                     label = "filter_tile_scale_${preset.id}"
                 )
                 val borderColor by animateColorAsState(
-                    targetValue = if (isSelected) Color.White else Color.White.copy(alpha = 0.16f),
+                    targetValue = if (isSelected) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.16f),
                     animationSpec = tween(160),
                     label = "filter_tile_border_${preset.id}"
                 )

@@ -781,7 +781,7 @@ fun MediaSendPreviewDialog(
     var selectedFilter by remember { mutableStateOf(DM_PHOTO_FILTERS.first()) }
     var selected3DLens by remember { mutableStateOf(com.example.ui.filters.BUILTIN_3D_LENSES.first()) }
     var use3DMode by remember { mutableStateOf(false) }
-    var showCreate3DDialog by remember { mutableStateOf(false) }
+    var showAllEffectsSheet by remember { mutableStateOf(false) }
     var showFilterTray by remember { mutableStateOf(!isVideo) }
     var isBakingFilter by remember { mutableStateOf(false) }
 
@@ -942,7 +942,7 @@ fun MediaSendPreviewDialog(
                             FilterChip(
                                 selected = use3DMode,
                                 onClick = { use3DMode = true },
-                                label = { Text("🪄 3D Lenses (Unlimited)", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                label = { Text("🪄 3D AR & AI (${all3DLenses.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                             )
                         }
                         if (use3DMode) {
@@ -950,7 +950,7 @@ fun MediaSendPreviewDialog(
                                 lenses = all3DLenses,
                                 selectedLens = selected3DLens,
                                 onSelectLens = { selected3DLens = it },
-                                onOpenCreator = { showCreate3DDialog = true }
+                                onOpenBrowser = { showAllEffectsSheet = true }
                             )
                         } else {
                             LazyRow(
@@ -1090,15 +1090,15 @@ fun MediaSendPreviewDialog(
                     }
                 }
             }
-            if (showCreate3DDialog) {
-                com.example.ui.filters.CreateUnlimited3DFilterDialog(
-                    onCreate = { newLens ->
-                        com.example.ui.filters.Snapchat3DFilterStore.saveCustomLens(context, newLens)
-                        selected3DLens = newLens
+            if (showAllEffectsSheet) {
+                com.example.ui.filters.InstagramEffectsDiscoverySheet(
+                    lenses = all3DLenses,
+                    selectedLens = selected3DLens,
+                    onSelectLens = {
+                        selected3DLens = it
                         use3DMode = true
-                        showCreate3DDialog = false
                     },
-                    onDismiss = { showCreate3DDialog = false }
+                    onDismiss = { showAllEffectsSheet = false }
                 )
             }
         }

@@ -18,7 +18,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -126,13 +128,27 @@ private fun CameraToolItem(
     isActive: Boolean = false,
     onClick: () -> Unit
 ) {
+    val reducedMotion = com.example.ui.motion.rememberReducedMotionEnabled()
+    val tintColor by animateColorAsState(
+        targetValue = if (isActive) Color(0xFFFE2C55) else Color.White,
+        animationSpec = com.example.ui.motion.SocialMotion.colorSpec(reducedMotion = reducedMotion),
+        label = "tool_tint"
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (isActive) 1.12f else 1f,
+        animationSpec = com.example.ui.motion.SocialMotion.springPop(reducedMotion),
+        label = "tool_scale"
+    )
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .clickable { onClick() }
             .bounceClick()
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale }
+        ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
@@ -144,14 +160,14 @@ private fun CameraToolItem(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (isActive) Color(0xFFFE2C55) else Color.White,
+                tint = tintColor,
                 modifier = Modifier.size(26.dp)
             )
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = label,
-            color = if (isActive) Color(0xFFFE2C55) else Color.White,
+            color = tintColor,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold
         )
@@ -165,30 +181,58 @@ fun FlagshipCaptureButton(
     onClick: () -> Unit,
     onLongPress: () -> Unit = {}
 ) {
-    val infiniteTransition = rememberInfiniteTransition()
+    val reducedMotion = com.example.ui.motion.rememberReducedMotionEnabled()
+    val infiniteTransition = rememberInfiniteTransition(label = "shutter_halo")
     val pulse by infiniteTransition.animateFloat(
         initialValue = 1f,
-        targetValue = if (isRecording) 1.15f else 1f,
+        targetValue = if (isRecording && !reducedMotion) 1.14f else 1.02f,
         animationSpec = infiniteRepeatable(
-            animation = tween(800, easing = LinearEasing),
+            animation = tween(if (isRecording) 700 else 1600, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
-        )
+        ),
+        label = "pulse"
+    )
+    val ringRotation by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = if (!reducedMotion) 360f else 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = if (isRecording) 1600 else 4200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "halo_rot"
     )
 
-    val innerSize by animateDpAsState(targetValue = if (isRecording) 30.dp else 60.dp)
-    val innerRadius by animateDpAsState(targetValue = if (isRecording) 8.dp else 30.dp)
+    val innerSize by animateDpAsState(
+        targetValue = if (isRecording) 30.dp else 60.dp,
+        animationSpec = com.example.ui.motion.SocialMotion.springPop(reducedMotion),
+        label = "inner_size"
+    )
+    val innerRadius by animateDpAsState(
+        targetValue = if (isRecording) 8.dp else 30.dp,
+        animationSpec = com.example.ui.motion.SocialMotion.springPop(reducedMotion),
+        label = "inner_radius"
+    )
     val outerColor = if (captureMode == "Live") Color(0xFF00E5FF) else Color(0xFFFE2C55)
+    val haloBrush = Brush.sweepGradient(
+        listOf(outerColor, Color(0xFFFF9100), Color(0xFF00E5FF), outerColor)
+    )
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(80.dp)
-            .clickable { onClick() } // Would use combinedClickable for long press in real app
+            .size(84.dp)
+            .bounceClick(pressedScale = 0.90f)
+            .clickable { onClick() }
     ) {
         Box(
             modifier = Modifier
-                .size(80.dp * pulse)
-                .border(6.dp, outerColor.copy(alpha = 0.5f), CircleShape)
+                .size(80.dp)
+                .graphicsLayer {
+                    scaleX = pulse
+                    scaleY = pulse
+                    rotationZ = ringRotation
+                }
+                .border(5.dp, haloBrush, CircleShape)
         )
         Box(
             modifier = Modifier
@@ -203,6 +247,7 @@ fun FlagshipCameraModeSelector(
     currentMode: String,
     onModeSelected: (String) -> Unit
 ) {
+    val reducedMotion = com.example.ui.motion.rememberReducedMotionEnabled()
     val modes = listOf("Post", "Story", "Reel", "Templates", "Live", "Audio Room")
     val scrollState = rememberScrollState()
     Row(
@@ -218,9 +263,21 @@ fun FlagshipCameraModeSelector(
             val isSelected = currentMode == mode ||
                 (mode == "Post" && currentMode == "Photo") ||
                 (mode == "Reel" && currentMode == "Video")
+            val indicatorWidth by animateDpAsState(
+                targetValue = if (isSelected) 20.dp else 0.dp,
+                animationSpec = com.example.ui.motion.SocialMotion.springPop(reducedMotion),
+                label = "mode_pill"
+            )
+            val textScale by animateFloatAsState(
+                targetValue = if (isSelected) 1.07f else 1.0f,
+                animationSpec = com.example.ui.motion.SocialMotion.springSnappy(reducedMotion),
+                label = "mode_scale"
+            )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
+                    .graphicsLayer { scaleX = textScale; scaleY = textScale }
+                    .bounceClick(pressedScale = 0.94f)
                     .clip(RoundedCornerShape(16.dp))
                     .background(if (isSelected && mode == "Templates") Color(0xFFEE1D52).copy(alpha = 0.28f) else Color.Transparent)
                     .clickable { onModeSelected(mode) }
@@ -236,7 +293,7 @@ fun FlagshipCameraModeSelector(
                 Spacer(Modifier.height(3.dp))
                 Box(
                     modifier = Modifier
-                        .size(width = if (isSelected) 18.dp else 0.dp, height = 2.5.dp)
+                        .size(width = indicatorWidth, height = 2.5.dp)
                         .clip(CircleShape)
                         .background(if (mode == "Templates") Color(0xFFFFD54F) else Color.White)
                 )

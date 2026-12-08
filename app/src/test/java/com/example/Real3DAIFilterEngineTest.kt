@@ -1,0 +1,163 @@
+package com.example
+
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.example.ui.filters.AiFilterMode
+import com.example.ui.filters.BUILTIN_3D_LENSES
+import com.example.ui.filters.Face3DMaskType
+import com.example.ui.filters.InstagramEffectsDiscoverySheet
+import com.example.ui.filters.LensCategory
+import com.example.ui.filters.Mesh3DRenderStyle
+import com.example.ui.filters.NormalizedFace3D
+import com.example.ui.filters.Perspective3DMath
+import com.example.ui.filters.Real3DAIFilterCatalog
+import com.example.ui.filters.Snapchat3DFilterBar
+import com.example.ui.filters.Snapchat3DFilterStore
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class Real3DAIFilterEngineTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun `curated 3D AR and AI filter catalog has at least 200 distinct real lenses`() {
+        val lenses = Real3DAIFilterCatalog.allCatalogLenses
+        assertTrue(
+            "Expected >= 200 distinct curated filters, got ${lenses.size}",
+            lenses.size >= 200
+        )
+        assertEquals("none", lenses.first().id)
+        assertEquals("Normal", lenses.first().name)
+        assertEquals(lenses.size, BUILTIN_3D_LENSES.size)
+
+        // All IDs unique & no user custom lenses in built-in catalog
+        val uniqueIds = lenses.map { it.id }.toSet()
+        assertEquals("Duplicate lens IDs found", lenses.size, uniqueIds.size)
+        assertTrue(lenses.none { it.isCustom })
+
+        // Verify genuine variety across 3D meshes, AI filters, masks & categories
+        val meshCount = lenses.count { it.meshStyle != Mesh3DRenderStyle.NONE }
+        val aiCount = lenses.count { it.aiMode != AiFilterMode.NONE }
+        val maskCount = lenses.count { it.maskType != Face3DMaskType.NONE }
+        assertTrue("Expected >= 35 real 468-pt 3D Mesh lenses, got $meshCount", meshCount >= 35)
+        assertTrue("Expected >= 120 AI computational lenses, got $aiCount", aiCount >= 120)
+        assertTrue("Expected >= 90 3D AR Mask lenses, got $maskCount", maskCount >= 90)
+
+        val requiredCategories = listOf(
+            LensCategory.TRENDING,
+            LensCategory.MESH_3D,
+            LensCategory.AI_STUDIO,
+            LensCategory.BEAUTY,
+            LensCategory.CYBER_NEON,
+            LensCategory.INDIAN_FEST,
+            LensCategory.FILM_MOOD
+        )
+        requiredCategories.forEach { cat ->
+            val count = lenses.count { it.category == cat }
+            assertTrue("Category ${cat.label} has too few lenses ($count)", count >= 15)
+        }
+    }
+
+    @Test
+    fun `perspective 3D projection responds accurately to head yaw pitch roll and depth`() {
+        val front = Perspective3DMath.projectLocalPoint(
+            originX = 500f,
+            originY = 500f,
+            scale = 300f,
+            lx = 0f,
+            ly = -0.5f,
+            lz = -0.25f,
+            yawDeg = 0f,
+            pitchDeg = 0f,
+            rollDeg = 0f
+        )
+        val turnedRight = Perspective3DMath.projectLocalPoint(
+            originX = 500f,
+            originY = 500f,
+            scale = 300f,
+            lx = 0f,
+            ly = -0.5f,
+            lz = -0.25f,
+            yawDeg = 30f,
+            pitchDeg = 0f,
+            rollDeg = 0f
+        )
+        assertTrue("Right yaw should shift forward-offset point horizontally", turnedRight.x != front.x)
+        assertTrue("Shade intensity should remain clamped within [0.25, 1.15]", front.shade in 0.25f..1.15f)
+        assertFalse(front.x.isNaN() || front.y.isNaN() || turnedRight.depth.isNaN())
+    }
+
+    @Test
+    fun `expression triggers detect mouth open and wink states cleanly`() {
+        val neutral = NormalizedFace3D(
+            centerX = 0.5f, centerY = 0.5f, width = 0.4f, height = 0.4f,
+            leftEyeX = 0.4f, leftEyeY = 0.42f, rightEyeX = 0.6f, rightEyeY = 0.42f,
+            noseX = 0.5f, noseY = 0.52f, mouthX = 0.5f, mouthY = 0.64f,
+            yawDeg = 0f, pitchDeg = 0f, rollDeg = 0f, smileProb = 0.2f,
+            mouthOpenRatio = 0.03f, leftEyeOpenProb = 0.9f, rightEyeOpenProb = 0.9f
+        )
+        assertFalse(neutral.isMouthOpen)
+        assertFalse(neutral.isWinkingOrBlinking)
+
+        val expressive = neutral.copy(mouthOpenRatio = 0.22f, leftEyeOpenProb = 0.1f)
+        assertTrue(expressive.isMouthOpen)
+        assertTrue(expressive.isWinkingOrBlinking)
+    }
+
+    @Test
+    fun `public filter creation methods removed and discovery sheet exposes AR Scan without Create 3D`() {
+        // Ensure Snapchat3DFilterStore has zero public custom filter creator methods
+        val methodNames = Snapchat3DFilterStore::class.java.declaredMethods.map { it.name }
+        assertFalse(methodNames.contains("saveCustomLens"))
+        assertFalse(methodNames.contains("deleteCustomLens"))
+
+        var openedBrowser = false
+        var selectedId = "none"
+        var arScanToggled = false
+        val allLenses = BUILTIN_3D_LENSES
+
+        composeRule.setContent {
+            Snapchat3DFilterBar(
+                lenses = allLenses,
+                selectedLens = allLenses.first(),
+                onSelectLens = { selectedId = it.id },
+                onOpenBrowser = { openedBrowser = true }
+            )
+        }
+        composeRule.onNodeWithTag("open_all_filters_button").assertIsDisplayed().performClick()
+        assertTrue(openedBrowser)
+        composeRule.onNodeWithTag("ar_lens_ai_beauty_pro").assertIsDisplayed().performClick()
+        assertEquals("ai_beauty_pro", selectedId)
+
+        // Verify zero "Create 3D" button in Effects Discovery Sheet + AR Scan toggle present
+        composeRule.setContent {
+            InstagramEffectsDiscoverySheet(
+                lenses = allLenses,
+                selectedLens = allLenses.first(),
+                onSelectLens = { selectedId = it.id },
+                isArScanActive = false,
+                onToggleArScan = { arScanToggled = true },
+                onDismiss = {}
+            )
+        }
+        composeRule.onAllNodesWithText("Create 3D").assertCountEquals(0)
+        composeRule.onNodeWithText("3D AR & AI Studio (${allLenses.size})").assertIsDisplayed()
+        composeRule.onNodeWithTag("effects_sheet_ar_scan_button").assertIsDisplayed().performClick()
+        assertTrue(arScanToggled)
+    }
+}
