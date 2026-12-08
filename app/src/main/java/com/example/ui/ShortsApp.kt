@@ -815,6 +815,9 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                         },
                         onOpenProfile = { userId ->
                             if (userId.isNotBlank()) navController.safeNavigate("profile/$userId")
+                        },
+                        onOpenChat = { userId ->
+                            if (userId.isNotBlank()) navController.safeNavigate("inbox_chat/$userId")
                         }
                     )
                 }
@@ -1056,6 +1059,10 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                 composable("profile/{userId}") { backStackEntry ->
                     val rawTargetUserId = backStackEntry.arguments?.getString("userId")
                     val targetUserId = rawTargetUserId?.let { android.net.Uri.decode(it).trim() }?.takeIf { it.isNotEmpty() }
+                    val clearCtx = androidx.compose.ui.platform.LocalContext.current
+                    androidx.compose.runtime.LaunchedEffect(targetUserId) {
+                        com.example.notification.SocialIndiaNotificationManager.clearNotificationsForTarget(clearCtx, targetUserId)
+                    }
                     ProfileScreen(
                         profileUserId = targetUserId,
                         onNavigateToEditProfile = { navController.safeNavigate("edit_profile") },
@@ -1128,6 +1135,10 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                 }
                 composable("inbox_chat/{userId}") { backStackEntry ->
                     val targetUserId = backStackEntry.arguments?.getString("userId") ?: ""
+                    val clearCtx = androidx.compose.ui.platform.LocalContext.current
+                    androidx.compose.runtime.LaunchedEffect(targetUserId) {
+                        com.example.notification.SocialIndiaNotificationManager.clearNotificationsForTarget(clearCtx, targetUserId)
+                    }
                     InboxScreen(
                         initialTab = "messages",
                         initialTargetUserId = targetUserId,
@@ -1490,6 +1501,10 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                 }
                 composable("post_detail/{postId}") { backStackEntry ->
                     val postId = backStackEntry.arguments?.getString("postId") ?: ""
+                    val clearCtx = androidx.compose.ui.platform.LocalContext.current
+                    androidx.compose.runtime.LaunchedEffect(postId) {
+                        com.example.notification.SocialIndiaNotificationManager.clearNotificationsForTarget(clearCtx, postId)
+                    }
                     PostDetailScreen(
                         initialPostId = postId,
                         userId = null,

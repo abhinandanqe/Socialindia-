@@ -3,10 +3,16 @@ package com.example.model
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.util.Log
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
+import androidx.work.workDataOf
 import com.example.security.InputGuard
-import com.example.utils.NetworkMonitor
-import kotlinx.coroutines.CancellationException
+import com.example.worker.MediaUploadWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,7 +21,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 enum class UploadStatus {
     IDLE,
@@ -27,11 +38,11 @@ enum class UploadStatus {
 }
 
 data class ActiveUpload(
-    val id: String = java.util.UUID.randomUUID().toString(),
+    val id: String = UUID.randomUUID().toString(),
     val thumbnailUri: Uri? = null,
     val caption: String = "",
     val isVideo: Boolean = true,
-    val progress: Float = 0f, // 0.0 to 1.0
+    val progress: Float = 0f,
     val statusText: String = "Preparing upload...",
     val status: UploadStatus = UploadStatus.IDLE,
     val errorMessage: String? = null,
@@ -39,48 +50,14 @@ data class ActiveUpload(
     val itemCount: Int = 1
 )
 
-private data class UploadRequest(
-    val mediaUris: List<Uri>,
-    val caption: String,
-    val userId: String,
-    val musicTrack: String?,
-    val musicTrackUrl: String?,
-    val musicTrackImageUrl: String?,
-    val musicTrackId: String?,
-    val musicTrackArtist: String?,
-    val isVideo: Boolean,
-    val collaboratorIds: List<String>,
-    val isPremium: Boolean,
-    val premiumPrice: Double,
-    val isTrialReel: Boolean,
-    val trialAudience: String,
-    val addYoursPromptId: String?,
-    val addYoursPromptText: String?,
-    val videoWidth: Int,
-    val videoHeight: Int,
-    val aspectRatio: Float,
-    val mentionedUsers: List<com.example.model.User>,
-    val isPaidPost: Boolean,
-    val postUnlockPrice: Double,
-    val accessType: String,
-    val visibility: String,
-    val teaserCaption: String,
-    val customCoverUri: Uri?,
-    val hideLikes: Boolean = false,
-    val closeFriendsOnly: Boolean = false,
-    val filterId: String = "normal",
-    val filterIntensity: Float = 1f,
-    val isFilterBaked: Boolean = false,
-    val locationName: String = "",
-    val latitude: Double = 0.0,
-    val longitude: Double = 0.0
-)
-
+/**
+ * Resumable WorkManager-backed Global Upload Coordinator.
+ * Persists upload specs on disk and executes via FOREGROUND_SERVICE_TYPE_DATA_SYNC
+ * so uploads finish even when the app is closed or swiped away.
+ */
 object GlobalUploadManager {
-    private const val TAG = "GlobalUploadManager"
-    private const val MAX_VIDEO_BYTES = 250L * 1024L * 1024L // 250 MB
-    private const val MAX_IMAGE_BYTES = 25L * 1024L * 1024L  // 25 MB
-    private const val MAX_UPLOAD_RETRIES = 2
+    private const val MAX_VIDEO_BYTES = 250L * 1024L * 1024L
+    private const val MAX_IMAGE_BYTES = 25L * 1024L * 1024L
 
     private val managerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -88,10 +65,14 @@ object GlobalUploadManager {
     val currentUpload: StateFlow<ActiveUpload?> = _currentUpload.asStateFlow()
 
     @Volatile
-    private var lastUploadRequest: UploadRequest? = null
+    private var lastUploadId: String? = null
 
-    // Callback to trigger feed refresh across ViewModels
     var onUploadSuccessCallback: (() -> Unit)? = null
+
+    fun getSpecFile(context: Context, uploadId: String): File {
+        val dir = File(context.applicationContext.filesDir, "pending_uploads").apply { mkdirs() }
+        return File(dir, "$uploadId.json")
+    }
 
     private fun resolveFileSizeBytes(context: Context, uri: Uri): Long {
         return try {
@@ -102,15 +83,35 @@ object GlobalUploadManager {
                 context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
                     if (cursor.moveToFirst()) {
                         val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                        if (idx >= 0 && !cursor.isNull(idx)) {
-                            size = cursor.getLong(idx)
-                        }
+                        if (idx >= 0 && !cursor.isNull(idx)) size = cursor.getLong(idx)
                     }
                 }
                 size
             }
         } catch (_: Exception) {
             -1L
+        }
+    }
+
+    /**
+     * Copies content:// URIs into persistent app storage so WorkManager survives process death / gallery permission loss.
+     */
+    private fun copyUriToPersistentUploadCache(context: Context, uri: Uri, uploadId: String, idx: Int, isVideo: Boolean): Uri {
+        if (uri == Uri.EMPTY) return uri
+        val s = uri.scheme?.lowercase().orEmpty()
+        if (s == "http" || s == "https" || (s == "file" && !uri.path.isNullOrBlank() && File(uri.path!!).exists())) {
+            return uri
+        }
+        return try {
+            val dir = File(context.applicationContext.filesDir, "pending_uploads_media").apply { mkdirs() }
+            val ext = if (isVideo) "mp4" else "jpg"
+            val dest = File(dir, "${uploadId}_${idx}.$ext")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(dest).use { output -> input.copyTo(output) }
+            }
+            if (dest.exists() && dest.length() > 0L) Uri.fromFile(dest) else uri
+        } catch (_: Exception) {
+            uri
         }
     }
 
@@ -135,7 +136,7 @@ object GlobalUploadManager {
         videoWidth: Int = 0,
         videoHeight: Int = 0,
         aspectRatio: Float = 0f,
-        mentionedUsers: List<com.example.model.User> = emptyList(),
+        mentionedUsers: List<User> = emptyList(),
         isPaidPost: Boolean = false,
         postUnlockPrice: Double = 0.0,
         accessType: String = "PUBLIC",
@@ -158,63 +159,8 @@ object GlobalUploadManager {
         val appContext = context.applicationContext
         val safeCaption = InputGuard.sanitizeCaption(caption)
         val safeTeaserCaption = InputGuard.sanitizeCaption(teaserCaption)
-
-        val request = UploadRequest(
-            mediaUris = mediaUris,
-            caption = safeCaption,
-            userId = userId,
-            musicTrack = musicTrack,
-            musicTrackUrl = musicTrackUrl,
-            musicTrackImageUrl = musicTrackImageUrl,
-            musicTrackId = musicTrackId,
-            musicTrackArtist = musicTrackArtist,
-            isVideo = isVideo,
-            collaboratorIds = collaboratorIds,
-            isPremium = isPremium,
-            premiumPrice = premiumPrice,
-            isTrialReel = isTrialReel,
-            trialAudience = trialAudience,
-            addYoursPromptId = addYoursPromptId,
-            addYoursPromptText = addYoursPromptText,
-            videoWidth = videoWidth,
-            videoHeight = videoHeight,
-            aspectRatio = aspectRatio,
-            mentionedUsers = mentionedUsers,
-            isPaidPost = isPaidPost,
-            postUnlockPrice = postUnlockPrice,
-            accessType = accessType,
-            visibility = visibility,
-            teaserCaption = safeTeaserCaption,
-            customCoverUri = customCoverUri,
-            hideLikes = hideLikes,
-            closeFriendsOnly = closeFriendsOnly,
-            filterId = filterId,
-            filterIntensity = filterIntensity,
-            isFilterBaked = isFilterBaked,
-            locationName = locationName,
-            latitude = latitude,
-            longitude = longitude
-        )
-        lastUploadRequest = request
-
         val firstUri = mediaUris.first()
 
-        // Guard 1: Check connectivity before starting upload
-        if (!NetworkMonitor.recheck(appContext)) {
-            _currentUpload.value = ActiveUpload(
-                thumbnailUri = firstUri,
-                caption = safeCaption,
-                isVideo = isVideo,
-                progress = 0f,
-                statusText = "No internet connection. Tap Retry when online.",
-                status = UploadStatus.ERROR,
-                errorMessage = "Offline",
-                canRetry = true
-            )
-            return
-        }
-
-        // Guard 2: Validate file sizes to prevent OOM / timeout failures
         val maxBytes = if (isVideo) MAX_VIDEO_BYTES else MAX_IMAGE_BYTES
         val maxMbLabel = if (isVideo) "250 MB" else "25 MB"
         for (uri in mediaUris) {
@@ -234,305 +180,259 @@ object GlobalUploadManager {
             }
         }
 
-        // Auto-extract original dimensions if not passed
-        val (finalWidth, finalHeight, finalRatio) = if (videoWidth > 0 && videoHeight > 0) {
-            Triple(videoWidth, videoHeight, if (aspectRatio > 0f) aspectRatio else videoWidth.toFloat() / videoHeight.toFloat())
-        } else {
-            val dims = if (isVideo) {
-                com.example.utils.MediaDimensionHelper.getVideoDimensions(appContext, firstUri)
-            } else {
-                com.example.utils.MediaDimensionHelper.getImageDimensions(appContext, firstUri)
-            }
-            Triple(dims.width, dims.height, dims.aspectRatio)
+        val uploadId = UUID.randomUUID().toString()
+        lastUploadId = uploadId
+
+        val persistentUris = mediaUris.mapIndexed { idx, uri ->
+            copyUriToPersistentUploadCache(appContext, uri, uploadId, idx, isVideo)
+        }
+        val persistentCover = customCoverUri?.let {
+            copyUriToPersistentUploadCache(appContext, it, uploadId, 99, false)
         }
 
-        val uploadTask = ActiveUpload(
+        val specJson = JSONObject().apply {
+            put("uploadId", uploadId)
+            put("postId", UUID.randomUUID().toString())
+            put("isStory", false)
+            put("mediaUris", JSONArray(persistentUris.map { it.toString() }))
+            put("caption", safeCaption)
+            put("userId", userId)
+            put("musicTrack", musicTrack.orEmpty())
+            put("musicTrackUrl", musicTrackUrl.orEmpty())
+            put("musicTrackImageUrl", musicTrackImageUrl.orEmpty())
+            put("musicTrackId", musicTrackId.orEmpty())
+            put("musicTrackArtist", musicTrackArtist.orEmpty())
+            put("isVideo", isVideo)
+            put("collaboratorIds", JSONArray(collaboratorIds))
+            put("isPremium", isPremium)
+            put("premiumPrice", premiumPrice)
+            put("isTrialReel", isTrialReel)
+            put("trialAudience", trialAudience)
+            put("addYoursPromptId", addYoursPromptId.orEmpty())
+            put("addYoursPromptText", addYoursPromptText.orEmpty())
+            put("videoWidth", videoWidth)
+            put("videoHeight", videoHeight)
+            put("aspectRatio", aspectRatio.toDouble())
+            put(
+                "mentionedUsers",
+                JSONArray().apply {
+                    mentionedUsers.forEach { u ->
+                        put(JSONObject().apply {
+                            put("id", u.id)
+                            put("username", u.username)
+                            put("avatarUrl", u.avatarUrl)
+                        })
+                    }
+                }
+            )
+            put("isPaidPost", isPaidPost)
+            put("postUnlockPrice", postUnlockPrice)
+            put("accessType", accessType)
+            put("visibility", visibility)
+            put("teaserCaption", safeTeaserCaption)
+            put("customCoverUri", persistentCover?.toString().orEmpty())
+            put("hideLikes", hideLikes)
+            put("closeFriendsOnly", closeFriendsOnly)
+            put("filterId", filterId)
+            put("filterIntensity", filterIntensity.toDouble())
+            put("isFilterBaked", isFilterBaked)
+            put("locationName", locationName)
+            put("latitude", latitude)
+            put("longitude", longitude)
+        }
+        getSpecFile(appContext, uploadId).writeText(specJson.toString())
+
+        _currentUpload.value = ActiveUpload(
+            id = uploadId,
             thumbnailUri = firstUri,
             caption = safeCaption,
             isVideo = isVideo,
             progress = 0.05f,
-            statusText = "Preparing upload...",
+            statusText = "Uploading in background...",
             status = UploadStatus.PREPARING,
             canRetry = false,
             itemCount = mediaUris.size
         )
 
-        _currentUpload.value = uploadTask
+        enqueueWorkRequest(appContext, uploadId)
+    }
 
+    fun startStoryUpload(
+        context: Context,
+        mediaUri: Uri?,
+        isVideo: Boolean,
+        textOverlay: String,
+        userId: String,
+        musicTrackUrl: String? = null,
+        musicTrackName: String? = null,
+        musicTrackArtist: String? = null,
+        mentionedUserId: String? = null,
+        mentionedUsername: String? = null,
+        isReback: Boolean = false,
+        repostedPostId: String? = null,
+        isCloseFriendsOnly: Boolean = false,
+        stickersJson: String = "",
+        isExclusiveContent: Boolean = false,
+        exclusivePrice: Double = 0.0,
+        teaserCaption: String = "",
+        filterId: String = "normal",
+        filterIntensity: Float = 1f,
+        isFilterBaked: Boolean = false
+    ) {
+        val appContext = context.applicationContext
+        val uploadId = UUID.randomUUID().toString()
+        lastUploadId = uploadId
+        val persistentUri = mediaUri?.let { copyUriToPersistentUploadCache(appContext, it, uploadId, 0, isVideo) }
+
+        val specJson = JSONObject().apply {
+            put("uploadId", uploadId)
+            put("postId", UUID.randomUUID().toString())
+            put("isStory", true)
+            put("mediaUris", JSONArray().apply { if (persistentUri != null) put(persistentUri.toString()) })
+            put("caption", InputGuard.sanitizeCaption(textOverlay))
+            put("textOverlay", InputGuard.sanitizeCaption(textOverlay))
+            put("userId", userId)
+            put("musicTrack", musicTrackName.orEmpty())
+            put("musicTrackUrl", musicTrackUrl.orEmpty())
+            put("musicTrackArtist", musicTrackArtist.orEmpty())
+            put("mentionedUserId", mentionedUserId.orEmpty())
+            put("mentionedUsername", mentionedUsername.orEmpty())
+            put("isReback", isReback)
+            put("repostedPostId", repostedPostId.orEmpty())
+            put("closeFriendsOnly", isCloseFriendsOnly)
+            put("stickersJson", stickersJson)
+            put("isVideo", isVideo)
+            put("isPaidPost", isExclusiveContent)
+            put("postUnlockPrice", exclusivePrice)
+            put("teaserCaption", InputGuard.sanitizeCaption(teaserCaption))
+            put("filterId", filterId)
+            put("filterIntensity", filterIntensity.toDouble())
+            put("isFilterBaked", isFilterBaked)
+        }
+        getSpecFile(appContext, uploadId).writeText(specJson.toString())
+
+        _currentUpload.value = ActiveUpload(
+            id = uploadId,
+            thumbnailUri = persistentUri ?: mediaUri,
+            caption = teaserCaption.ifBlank { textOverlay }.ifBlank { "Story" },
+            isVideo = isVideo,
+            progress = 0.08f,
+            statusText = "Publishing story...",
+            status = UploadStatus.PREPARING,
+            canRetry = false,
+            itemCount = 1
+        )
+        enqueueWorkRequest(appContext, uploadId)
+    }
+
+    private fun enqueueWorkRequest(appContext: Context, uploadId: String) {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+
+        val request = OneTimeWorkRequestBuilder<MediaUploadWorker>()
+            .setInputData(workDataOf(MediaUploadWorker.KEY_UPLOAD_ID to uploadId))
+            .setConstraints(constraints)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15L, TimeUnit.SECONDS)
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .addTag("social_india_upload")
+            .build()
+
+        WorkManager.getInstance(appContext).enqueueUniqueWork(
+            "upload_$uploadId",
+            ExistingWorkPolicy.REPLACE,
+            request
+        )
+    }
+
+    fun retryUploadById(context: Context, uploadId: String) {
+        val appContext = context.applicationContext
+        val spec = getSpecFile(appContext, uploadId)
+        if (!spec.exists()) return
+        lastUploadId = uploadId
+        _currentUpload.value = (_currentUpload.value ?: ActiveUpload(id = uploadId)).copy(
+            id = uploadId,
+            progress = 0.08f,
+            statusText = "Retrying background upload...",
+            status = UploadStatus.PREPARING,
+            errorMessage = null,
+            canRetry = false
+        )
+        enqueueWorkRequest(appContext, uploadId)
+    }
+
+    fun retryLastUpload(context: Context) {
+        val id = lastUploadId ?: _currentUpload.value?.id ?: return
+        retryUploadById(context, id)
+    }
+
+    fun markCancelledByUser(context: Context, uploadId: String) {
+        runCatching { getSpecFile(context, uploadId).delete() }
+        if (_currentUpload.value?.id == uploadId) {
+            _currentUpload.value = null
+        }
+    }
+
+    fun updateWorkerProgress(
+        uploadId: String,
+        thumbnailUri: Uri?,
+        caption: String,
+        isVideo: Boolean,
+        progress: Float,
+        statusText: String,
+        status: UploadStatus
+    ) {
+        _currentUpload.value = ActiveUpload(
+            id = uploadId,
+            thumbnailUri = thumbnailUri,
+            caption = caption,
+            isVideo = isVideo,
+            progress = progress,
+            statusText = statusText,
+            status = status,
+            canRetry = false
+        )
+    }
+
+    fun updateWorkerSuccess(uploadId: String, thumbnailUri: Uri?, caption: String, isVideo: Boolean) {
+        _currentUpload.value = ActiveUpload(
+            id = uploadId,
+            thumbnailUri = thumbnailUri,
+            caption = caption,
+            isVideo = isVideo,
+            progress = 1f,
+            statusText = "Shared successfully! 🎉",
+            status = UploadStatus.SUCCESS,
+            canRetry = false
+        )
+        com.example.ui.GlobalState.homeFeedRefreshTrigger.value = System.currentTimeMillis()
+        onUploadSuccessCallback?.invoke()
         managerScope.launch {
-            try {
-                // Step 1: Smooth preparation animation
-                delay(300)
-                _currentUpload.value = _currentUpload.value?.copy(
-                    progress = 0.15f,
-                    statusText = "Optimizing media...",
-                    status = UploadStatus.UPLOADING
-                )
-
-                // Step 2: Upload media files with automatic transient retries
-                val uploadedUrls = mutableListOf<String>()
-                val totalCount = mediaUris.size
-
-                for ((index, uri) in mediaUris.withIndex()) {
-                    val baseProgress = 0.20f + (index.toFloat() / totalCount.toFloat()) * 0.60f
-                    _currentUpload.value = _currentUpload.value?.copy(
-                        progress = baseProgress,
-                        statusText = "Uploading (${(baseProgress * 100).toInt()}%)...",
-                        status = UploadStatus.UPLOADING
-                    )
-
-                    var secureUrl: String? = null
-                    var lastError: Exception? = null
-                    for (attempt in 0..MAX_UPLOAD_RETRIES) {
-                        try {
-                            if (attempt > 0) {
-                                val backoffMs = if (attempt == 1) 1200L else 2500L
-                                _currentUpload.value = _currentUpload.value?.copy(
-                                    statusText = "Retrying upload (${attempt}/$MAX_UPLOAD_RETRIES)..."
-                                )
-                                delay(backoffMs)
-                            }
-                            secureUrl = RepositoryManager.mediaRepository.uploadMedia(uri) { partProgress ->
-                                val currentTotal = baseProgress + ((partProgress / 100f) * (0.60f / totalCount))
-                                val stageLabel = if (isVideo && partProgress < 40) {
-                                    "Converting MP4 (${partProgress}%)..."
-                                } else {
-                                    "Uploading (${(currentTotal * 100).toInt().coerceIn(0, 100)}%)..."
-                                }
-                                _currentUpload.value = _currentUpload.value?.copy(
-                                    progress = currentTotal.coerceIn(0.15f, 0.85f),
-                                    statusText = stageLabel
-                                )
-                            }
-                            if (com.example.utils.VideoTranscoder.isValidRemoteMediaUrl(secureUrl)) {
-                                lastError = null
-                                break
-                            } else {
-                                secureUrl = null
-                                lastError = Exception("Upload did not return a valid download URL")
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            lastError = e
-                            Log.w(TAG, "Media upload attempt ${attempt + 1} failed: ${e.message}")
-                        }
-                    }
-
-                    if (com.example.utils.VideoTranscoder.isValidRemoteMediaUrl(secureUrl)) {
-                        uploadedUrls.add(secureUrl!!)
-                    } else {
-                        Log.e(TAG, "Media upload failed after retries", lastError)
-                        _currentUpload.value = _currentUpload.value?.copy(
-                            status = UploadStatus.ERROR,
-                            errorMessage = lastError?.message ?: "Network error",
-                            statusText = "Upload failed. Tap Retry to try again.",
-                            canRetry = true
-                        )
-                        return@launch
-                    }
-                }
-
-                if (uploadedUrls.isEmpty() || !com.example.utils.VideoTranscoder.isValidRemoteMediaUrl(uploadedUrls.first())) {
-                    _currentUpload.value = _currentUpload.value?.copy(
-                        status = UploadStatus.ERROR,
-                        errorMessage = "No valid download URL returned",
-                        statusText = "Upload failed. Tap Retry to try again.",
-                        canRetry = true
-                    )
-                    return@launch
-                }
-
-                // Step 3: Finalizing post in Firestore (only after verified downloadUrl)
-                _currentUpload.value = _currentUpload.value?.copy(
-                    progress = 0.92f,
-                    statusText = "Saving post...",
-                    status = UploadStatus.PROCESSING
-                )
-
-                val mainMediaUrl = uploadedUrls.first()
-
-                var generatedThumbnailUrl: String? = null
-                if (customCoverUri != null) {
-                    try {
-                        generatedThumbnailUrl = RepositoryManager.mediaRepository.uploadMedia(customCoverUri)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Failed to upload custom Reel cover frame: ${e.message}")
-                    }
-                }
-                if (generatedThumbnailUrl == null && isVideo && mediaUris.isNotEmpty()) {
-                    try {
-                        val thumbFile = com.example.utils.MediaDimensionHelper.extractVideoThumbnail(appContext, firstUri)
-                        if (thumbFile != null && thumbFile.exists()) {
-                            generatedThumbnailUrl = RepositoryManager.mediaRepository.uploadMedia(Uri.fromFile(thumbFile))
-                            try { thumbFile.delete() } catch (_: Exception) {}
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Failed to upload video thumbnail: ${e.message}")
-                    }
-                }
-
-                var blurredPreviewUrl = ""
-                if (isPaidPost && postUnlockPrice > 0.0 && mediaUris.isNotEmpty()) {
-                    try {
-                        _currentUpload.value = _currentUpload.value?.copy(
-                            progress = 0.88f,
-                            statusText = "Generating secure blurred preview...",
-                            status = UploadStatus.PROCESSING
-                        )
-                        val blurFile = com.example.utils.ExclusiveMediaHelper.generateBlurredPreviewFile(
-                            context = appContext,
-                            mediaUri = mediaUris.first(),
-                            isVideo = isVideo
-                        )
-                        if (blurFile != null && blurFile.exists()) {
-                            blurredPreviewUrl = RepositoryManager.mediaRepository.uploadMedia(Uri.fromFile(blurFile)) ?: ""
-                            try { blurFile.delete() } catch (_: Exception) {}
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Failed to generate/upload exclusive blurred preview: ${e.message}")
-                    }
-                    if (blurredPreviewUrl.isBlank()) {
-                        blurredPreviewUrl = generatedThumbnailUrl
-                            ?: com.example.utils.MediaResolver.resolveVideoPosterUrl(mainMediaUrl, generatedThumbnailUrl)
-                                .ifBlank { if (!isVideo) mainMediaUrl else "" }
-                    }
-                }
-
-                val resolvedUserId = userId.takeIf { it.isNotBlank() && it != "anonymous_user" }
-                    ?: RepositoryManager.getCurrentUserId().takeIf { it.isNotBlank() && it != "anonymous_user" }
-                    ?: com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid?.takeIf { it.isNotBlank() && it != "anonymous_user" }
-                    ?: ""
-
-                if (resolvedUserId.isBlank()) {
-                    _currentUpload.value = _currentUpload.value?.copy(
-                        status = UploadStatus.ERROR,
-                        errorMessage = "Please log in to share posts or reels",
-                        statusText = "Login required to upload",
-                        canRetry = false
-                    )
-                    return@launch
-                }
-
-                val createdOk = RepositoryManager.postRepository.createPost(
-                    userId = resolvedUserId,
-                    mediaUrl = mainMediaUrl,
-                    caption = safeCaption,
-                    musicTrack = musicTrack,
-                    musicTrackUrl = musicTrackUrl,
-                    musicTrackImageUrl = musicTrackImageUrl,
-                    postUrls = uploadedUrls,
-                    collaboratorIds = collaboratorIds,
-                    isSubscribersOnly = isPremium,
-                    premiumPrice = premiumPrice,
-                    isTrialReel = isTrialReel,
-                    trialAudience = trialAudience,
-                    addYoursPromptId = addYoursPromptId,
-                    addYoursPromptText = addYoursPromptText,
-                    videoWidth = finalWidth,
-                    videoHeight = finalHeight,
-                    aspectRatio = finalRatio,
-                    explicitMentions = mentionedUsers,
-                    thumbnailUrl = generatedThumbnailUrl,
-                    isPaidPost = isPaidPost,
-                    postUnlockPrice = postUnlockPrice,
-                    accessType = accessType,
-                    visibility = visibility,
-                    isVideoOverride = isVideo,
-                    blurredThumbnailUrl = blurredPreviewUrl,
-                    teaserCaption = safeTeaserCaption,
-                    hideLikes = hideLikes,
-                    closeFriendsOnly = closeFriendsOnly,
-                    filterId = filterId,
-                    filterIntensity = filterIntensity,
-                    isFilterBaked = isFilterBaked,
-                    locationName = locationName,
-                    latitude = latitude,
-                    longitude = longitude
-                )
-
-                if (!createdOk) {
-                    _currentUpload.value = _currentUpload.value?.copy(
-                        status = UploadStatus.ERROR,
-                        errorMessage = "Could not save post to feed",
-                        statusText = "Could not publish post. Tap Retry.",
-                        canRetry = true
-                    )
-                    return@launch
-                }
-
-                lastUploadRequest = null
-                _currentUpload.value = _currentUpload.value?.copy(
-                    progress = 1.0f,
-                    statusText = "Shared successfully! 🎉",
-                    status = UploadStatus.SUCCESS,
-                    canRetry = false
-                )
-
-                // Trigger UI feed refreshes across Home Feed, Reels, and Profile
-                com.example.ui.GlobalState.homeFeedRefreshTrigger.value = System.currentTimeMillis()
-                onUploadSuccessCallback?.invoke()
-
-                // Keep success banner visible briefly then dismiss with animation
-                delay(3000)
+            delay(2800L)
+            if (_currentUpload.value?.id == uploadId && _currentUpload.value?.status == UploadStatus.SUCCESS) {
                 _currentUpload.value = null
-
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Background upload error", e)
-                _currentUpload.value = _currentUpload.value?.copy(
-                    statusText = "Upload failed. Tap Retry to try again.",
-                    errorMessage = e.message,
-                    status = UploadStatus.ERROR,
-                    canRetry = true
-                )
             }
         }
     }
 
-    fun retryLastUpload(context: Context) {
-        val req = lastUploadRequest ?: return
-        _currentUpload.value = null
-        startUpload(
-            context = context,
-            mediaUris = req.mediaUris,
-            caption = req.caption,
-            userId = req.userId,
-            musicTrack = req.musicTrack,
-            musicTrackUrl = req.musicTrackUrl,
-            musicTrackImageUrl = req.musicTrackImageUrl,
-            musicTrackId = req.musicTrackId,
-            musicTrackArtist = req.musicTrackArtist,
-            isVideo = req.isVideo,
-            collaboratorIds = req.collaboratorIds,
-            isPremium = req.isPremium,
-            premiumPrice = req.premiumPrice,
-            isTrialReel = req.isTrialReel,
-            trialAudience = req.trialAudience,
-            addYoursPromptId = req.addYoursPromptId,
-            addYoursPromptText = req.addYoursPromptText,
-            videoWidth = req.videoWidth,
-            videoHeight = req.videoHeight,
-            aspectRatio = req.aspectRatio,
-            mentionedUsers = req.mentionedUsers,
-            isPaidPost = req.isPaidPost,
-            postUnlockPrice = req.postUnlockPrice,
-            accessType = req.accessType,
-            visibility = req.visibility,
-            teaserCaption = req.teaserCaption,
-            customCoverUri = req.customCoverUri,
-            hideLikes = req.hideLikes,
-            closeFriendsOnly = req.closeFriendsOnly,
-            filterId = req.filterId,
-            filterIntensity = req.filterIntensity,
-            isFilterBaked = req.isFilterBaked
+    fun updateWorkerError(
+        uploadId: String,
+        thumbnailUri: Uri?,
+        caption: String,
+        isVideo: Boolean,
+        errorMsg: String,
+        canRetry: Boolean
+    ) {
+        _currentUpload.value = ActiveUpload(
+            id = uploadId,
+            thumbnailUri = thumbnailUri,
+            caption = caption,
+            isVideo = isVideo,
+            progress = 0f,
+            statusText = errorMsg,
+            status = UploadStatus.ERROR,
+            errorMessage = errorMsg,
+            canRetry = canRetry
         )
     }
 

@@ -120,6 +120,9 @@ fun RealUpiPaymentBottomSheet(
     var qrBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var screenshotUri by remember { mutableStateOf<Uri?>(null) }
     var isUploadingScreenshot by remember { mutableStateOf(false) }
+    var isAwaitingLiveConfirmation by remember { mutableStateOf(false) }
+    var liveConfirmedCelebration by remember { mutableStateOf(false) }
+    var liveOrderStatus by remember { mutableStateOf("") }
     var hasAutoTriggeredApproval by remember { mutableStateOf(false) }
     var pendingReturnFromUpiApp by remember { mutableStateOf(false) }
     var lastLaunchedAppLabel by remember { mutableStateOf("UPI App") }
@@ -228,10 +231,26 @@ fun RealUpiPaymentBottomSheet(
         }
     }
 
-    // Observe real-time payments/{paymentId} verification state from Firestore
+    // Observe real-time payments/{paymentId} + payment_orders/{orderId} verification state from Firestore
     val livePaymentRecord by remember(activePaymentId) {
         InHousePaymentVerificationRepository.observePaymentVerification(activePaymentId)
     }.collectAsState(initial = null)
+
+    DisposableEffect(trackedOrderId) {
+        if (trackedOrderId.isBlank()) {
+            onDispose {}
+        } else {
+            val reg = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                .collection("payment_orders")
+                .document(trackedOrderId)
+                .addSnapshotListener { snap, _ ->
+                    if (snap != null && snap.exists()) {
+                        liveOrderStatus = snap.getString("status").orEmpty()
+                    }
+                }
+            onDispose { reg.remove() }
+        }
+    }
 
     // Live countdown timer to paymentDeadlineMs
     var remainingSeconds by remember { mutableLongStateOf(900L) }
@@ -246,14 +265,18 @@ fun RealUpiPaymentBottomSheet(
         }
     }
 
-    // Auto-fulfill when server decision becomes APPROVED
-    LaunchedEffect(livePaymentRecord?.decision, livePaymentRecord?.status) {
-        val rec = livePaymentRecord ?: return@LaunchedEffect
-        if ((rec.decision == "APPROVED" || rec.status == "APPROVED") && !hasAutoTriggeredApproval) {
+    // Auto-fulfill with animated confirmation banner & automatic dismiss when APPROVED / VERIFIED
+    LaunchedEffect(livePaymentRecord?.decision, livePaymentRecord?.status, liveOrderStatus) {
+        val rec = livePaymentRecord
+        val isApproved = (rec?.decision == "APPROVED" || rec?.status == "APPROVED" || liveOrderStatus == "VERIFIED")
+        if (isApproved && !hasAutoTriggeredApproval) {
             hasAutoTriggeredApproval = true
-            val verifiedUtr = rec.extractedUtr.ifBlank { rec.aiResponse.utr.ifBlank { rec.clientSubmittedUtr } }
-            val resolvedOrderId = activeOrder?.orderId?.ifBlank { rec.orderId.ifBlank { rec.id } }
-                ?: rec.orderId.ifBlank { rec.id }
+            isAwaitingLiveConfirmation = false
+            liveConfirmedCelebration = true
+            val verifiedUtr = rec?.extractedUtr?.ifBlank { rec.aiResponse.utr.ifBlank { rec.clientSubmittedUtr } }
+                ?.ifBlank { utrInput } ?: utrInput
+            val resolvedOrderId = activeOrder?.orderId?.ifBlank { rec?.orderId?.ifBlank { rec.id } ?: trackedOrderId }
+                ?: rec?.orderId?.ifBlank { rec.id } ?: trackedOrderId
             OnDevicePaymentTracker.recordVerified(
                 context = context,
                 orderId = resolvedOrderId,
@@ -276,14 +299,17 @@ fun RealUpiPaymentBottomSheet(
             )).copy(
                 status = PaymentOrderStatus.VERIFIED.name,
                 utrNumber = verifiedUtr,
-                providerTxnId = verifiedUtr.ifBlank { rec.id }
+                providerTxnId = verifiedUtr.ifBlank { rec?.id ?: resolvedOrderId }
             )
+            delay(1300L)
             Toast.makeText(
                 context,
-                "Social India Pay Verified! ₹${amountRupees.toInt()} unlocked.",
+                "Payment Confirmed! Unlocked automatically.",
                 Toast.LENGTH_LONG
             ).show()
             onPaymentVerified(fulfilledOrder)
+        } else if (rec?.decision == "REJECTED" || liveOrderStatus == "FAILED" || liveOrderStatus == "REJECTED") {
+            isAwaitingLiveConfirmation = false
         }
     }
 
@@ -586,7 +612,18 @@ fun RealUpiPaymentBottomSheet(
                 Spacer(Modifier.height(12.dp))
             }
 
-            // Real-Time Server & AI Verification Status Card
+            // Real-Time Live Animated Confirmation & AI Verification Status Card
+            AnimatedVisibility(visible = liveConfirmedCelebration || isAwaitingLiveConfirmation) {
+                LiveAnimatedPaymentMonitorCard(
+                    isConfirmed = liveConfirmedCelebration,
+                    utrNumber = utrInput.ifBlank { livePaymentRecord?.clientSubmittedUtr.orEmpty() },
+                    amountRupees = amountRupees
+                )
+            }
+            if (liveConfirmedCelebration || isAwaitingLiveConfirmation) {
+                Spacer(Modifier.height(12.dp))
+            }
+
             livePaymentRecord?.let { record ->
                 if (record.status != "PENDING_UPLOAD") {
                     InHouseAiVerificationResultCard(
@@ -598,6 +635,21 @@ fun RealUpiPaymentBottomSheet(
                                 onUtrSubmitted(ord, resolvedUtr)
                             } else {
                                 onDismiss()
+                            }
+                        },
+                        onRetryPayment = {
+                            screenshotUri = null
+                            utrInput = ""
+                            statusMessage = "Previous proof cleared. Enter fresh UTR or upload payment screenshot to retry."
+                            isErrorStatus = false
+                            isAwaitingLiveConfirmation = false
+                            hasAutoTriggeredApproval = false
+                            liveOrderStatus = ""
+                            if (activePaymentId.isNotBlank()) {
+                                com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                                    .collection("payments")
+                                    .document(activePaymentId)
+                                    .update(mapOf("status" to "PENDING_UPLOAD", "decision" to "", "decisionReason" to ""))
                             }
                         }
                     )
@@ -1061,8 +1113,9 @@ fun RealUpiPaymentBottomSheet(
                                 scope.launch {
                                     isProcessing = true
                                     isUploadingScreenshot = true
+                                    isAwaitingLiveConfirmation = true
                                     isErrorStatus = false
-                                    statusMessage = "Uploading screenshot & running Social India Pay AI verification..."
+                                    statusMessage = "Uploading screenshot & running Social India Pay live verification..."
                                     if (trackedOrderId.isNotBlank()) {
                                         OnDevicePaymentTracker.recordUtrSubmitted(
                                             context = context,
@@ -1150,6 +1203,7 @@ fun RealUpiPaymentBottomSheet(
                                     val ord = activeOrder ?: return@OutlinedButton
                                     scope.launch {
                                         isProcessing = true
+                                        isAwaitingLiveConfirmation = true
                                         isErrorStatus = false
                                         val res = SocialIndiaPaymentOrchestrator.submitUtrForVerification(
                                             order = ord,
@@ -1168,9 +1222,22 @@ fun RealUpiPaymentBottomSheet(
                                                 amount = amountRupees,
                                                 payeeUpi = activeUpiId
                                             )
-                                            statusMessage = "12-Digit UTR #$utrInput submitted to Admin Verification Queue."
-                                            onUtrSubmitted(updatedOrd, utrInput)
+                                            if (activePaymentId.isNotBlank()) {
+                                                com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                                                    .collection("payments")
+                                                    .document(activePaymentId)
+                                                    .update(
+                                                        mapOf(
+                                                            "status" to "MANUAL_REVIEW",
+                                                            "decision" to "MANUAL_REVIEW",
+                                                            "clientSubmittedUtr" to utrInput,
+                                                            "decisionReason" to "12-Digit UTR #$utrInput submitted. Live waiting for Admin confirmation."
+                                                        )
+                                                    )
+                                            }
+                                            statusMessage = "UTR #$utrInput submitted! Watching live confirmation — auto-closes when approved."
                                         }.onFailure { err ->
+                                            isAwaitingLiveConfirmation = false
                                             isErrorStatus = true
                                             statusMessage = err.localizedMessage ?: "Failed to submit UTR."
                                         }
@@ -1655,9 +1722,73 @@ private fun AccountSwitchChip(
 }
 
 @Composable
+private fun LiveAnimatedPaymentMonitorCard(
+    isConfirmed: Boolean,
+    utrNumber: String,
+    amountRupees: Double
+) {
+    val infinite = rememberInfiniteTransition(label = "live_pay_pulse")
+    val pulse by infinite.animateFloat(
+        initialValue = 0.85f,
+        targetValue = 1.15f,
+        animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
+        label = "pulse"
+    )
+    val accent = if (isConfirmed) Color(0xFF00E676) else Color(0xFF00E5FF)
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = accent.copy(alpha = 0.14f)),
+        border = BorderStroke(1.2.dp, accent.copy(alpha = 0.6f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .scale(if (isConfirmed) 1.05f else pulse)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.25f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isConfirmed) Icons.Default.CheckCircle else Icons.Default.Radar,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isConfirmed) "Payment Confirmed! Auto-Unlocking..." else "Live Checking Payment Confirmation...",
+                        color = accent,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.5.sp
+                    )
+                    Text(
+                        text = if (isConfirmed) "₹${amountRupees.toInt()} verified • Closing automatically"
+                        else "UTR ${utrNumber.ifBlank { "submitted" }} • Auto-closes once Admin/AI approves",
+                        color = Color.White.copy(alpha = 0.8f),
+                        fontSize = 11.5.sp
+                    )
+                }
+            }
+            if (!isConfirmed) {
+                LinearProgressIndicator(
+                    color = Color(0xFF00E5FF),
+                    trackColor = Color.White.copy(alpha = 0.12f),
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(4.dp))
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun InHouseAiVerificationResultCard(
     record: InHousePaymentRecord,
-    onCloseAfterManualReview: () -> Unit
+    onCloseAfterManualReview: () -> Unit,
+    onRetryPayment: () -> Unit = {}
 ) {
     val decision = record.decision.ifBlank { record.status }
     val (accentColor, titleText, iconVec) = when (decision) {
@@ -1744,15 +1875,31 @@ private fun InHouseAiVerificationResultCard(
             }
 
             if (decision == "MANUAL_REVIEW") {
-                Button(
+                OutlinedButton(
                     onClick = onCloseAfterManualReview,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB300)),
+                    border = BorderStroke(1.dp, Color(0xFFFFB300)),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Done • Notify Me When Admin Approves",
-                        color = Color.Black,
+                        text = "Keep Checking in Background",
+                        color = Color(0xFFFFD54F),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                }
+            } else if (decision == "REJECTED") {
+                Button(
+                    onClick = onRetryPayment,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEE1D52)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Retry Payment / Resubmit UTR & Screenshot",
+                        color = Color.White,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 12.5.sp
                     )

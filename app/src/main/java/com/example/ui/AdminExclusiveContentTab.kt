@@ -3,8 +3,10 @@ package com.example.ui
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,6 +32,8 @@ import com.example.model.RepositoryManager
 import com.example.repository.ExclusiveActionResult
 import com.example.repository.ExclusiveContentRepository
 import com.example.repository.ExclusivePurchaseRecord
+import com.example.repository.InHousePaymentRecord
+import com.example.repository.InHousePaymentVerificationRepository
 import com.example.utils.MediaResolver
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -60,9 +64,14 @@ fun AdminExclusiveContentTab() {
         ExclusiveContentRepository.observeAdminExclusivePayments()
     }.collectAsStateWithLifecycle(initialValue = emptyList())
 
+    val liveGatewayPayments by remember {
+        InHousePaymentVerificationRepository.observeAdminPaymentsQueue()
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
     var exclusiveItems by remember { mutableStateOf<List<AdminExclusiveItem>>(emptyList()) }
-    var subFilter by remember { mutableIntStateOf(0) } // 0 = Pending Purchases, 1 = All Purchases, 2 = Exclusive Posts & Stories
+    var subFilter by remember { mutableIntStateOf(0) } // 0 = Live Gateway UTR, 1 = Pending Orders, 2 = All Orders, 3 = Content
     var processingPurchaseId by remember { mutableStateOf<String?>(null) }
+    var previewScreenshotUrl by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
         val db = RepositoryManager.firestore
@@ -130,6 +139,20 @@ fun AdminExclusiveContentTab() {
         }
     }
 
+    val liveExclusiveGatewayRows = remember(liveGatewayPayments) {
+        liveGatewayPayments.filter {
+            it.status != "PENDING_UPLOAD" && (
+                it.productType.contains("EXCLUSIVE", ignoreCase = true) ||
+                    it.productType.contains("INDIVIDUAL_POST", ignoreCase = true) ||
+                    it.productType.contains("WALLET", ignoreCase = true) ||
+                    it.productType.contains("CREATOR_TIP", ignoreCase = true) ||
+                    it.contentId.isNotBlank()
+                )
+        }
+    }
+    val liveGatewayPendingCount = remember(liveExclusiveGatewayRows) {
+        liveExclusiveGatewayRows.count { it.decision != "APPROVED" && it.status != "APPROVED" && it.decision != "REJECTED" && it.status != "REJECTED" }
+    }
     val pendingPurchases = remember(purchases) {
         purchases.filter { it.adminPayoutStatus == "pending" || it.status == "pending_approval" || it.status == "PENDING" }
     }
@@ -137,6 +160,24 @@ fun AdminExclusiveContentTab() {
         purchases.filter { it.status == "approved" || it.status == "COMPLETED" }.sumOf { it.amount }
     }
     val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
+
+    if (previewScreenshotUrl != null) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { previewScreenshotUrl = null }) {
+            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF0E121E))) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AsyncImage(
+                        model = previewScreenshotUrl,
+                        contentDescription = "UTR Screenshot Proof",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(RoundedCornerShape(12.dp))
+                    )
+                    Button(onClick = { previewScreenshotUrl = null }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Close Preview")
+                    }
+                }
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -158,7 +199,7 @@ fun AdminExclusiveContentTab() {
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SummaryStatTile("Paid Items", "${exclusiveItems.size}", Color(0xFF60A5FA), Modifier.weight(1f))
-                        SummaryStatTile("Pending", "${pendingPurchases.size}", Color(0xFFFBBF24), Modifier.weight(1f))
+                        SummaryStatTile("Live UTR", "${liveGatewayPendingCount + pendingPurchases.size}", Color(0xFFFBBF24), Modifier.weight(1f))
                         SummaryStatTile("Revenue", "₹${totalGrossRevenue.toInt()}", Color(0xFF34D399), Modifier.weight(1f))
                     }
                 }
@@ -166,12 +207,14 @@ fun AdminExclusiveContentTab() {
         }
 
         item(key = "exclusive_admin_subtabs") {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
+            LazyRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val tabs = listOf(
+                    "Live UTR (${liveExclusiveGatewayRows.size})",
                     "Pending (${pendingPurchases.size})",
                     "All Orders (${purchases.size})",
                     "Content (${exclusiveItems.size})"
-                ).forEachIndexed { idx, label ->
+                )
+                itemsIndexed(tabs) { idx, label ->
                     val selected = subFilter == idx
                     FilterChip(
                         selected = selected,
@@ -182,8 +225,124 @@ fun AdminExclusiveContentTab() {
             }
         }
 
-        if (subFilter == 0 || subFilter == 1) {
-            val rows = if (subFilter == 0) pendingPurchases else purchases
+        if (subFilter == 0) {
+            if (liveExclusiveGatewayRows.isEmpty()) {
+                item(key = "no_live_gateway") {
+                    Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        Text("No real-time UTR / Screenshot proofs yet", color = Color(0xFF94A3B8))
+                    }
+                }
+            } else {
+                itemsIndexed(liveExclusiveGatewayRows, key = { idx, item -> "gw_${item.id}_$idx" }) { _, pay ->
+                    val isFinal = pay.decision == "APPROVED" || pay.status == "APPROVED" || pay.decision == "REJECTED" || pay.status == "REJECTED"
+                    val isBusy = processingPurchaseId == pay.id
+                    val displayUtr = pay.extractedUtr.ifBlank { pay.clientSubmittedUtr }.ifBlank { "Awaiting UTR" }
+                    Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E2230)),
+                        border = BorderStroke(1.dp, if (!isFinal) Color(0xFF00E5FF).copy(alpha = 0.4f) else Color.White.copy(alpha = 0.08f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (pay.screenshotUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = pay.screenshotUrl,
+                                        contentDescription = "Receipt Screenshot",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(54.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { previewScreenshotUrl = pay.screenshotUrl }
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "@${pay.userName.ifBlank { pay.userId.take(6) }} • ${pay.productType}",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "UTR: $displayUtr • ${pay.decision.ifBlank { pay.status }}",
+                                        color = Color(0xFF00E5FF),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = fmt.format(Date(maxOf(pay.uploadedAtMs, pay.createdAtMs))),
+                                        color = Color(0xFF94A3B8),
+                                        fontSize = 10.5.sp
+                                    )
+                                }
+                                Text(
+                                    text = "₹${pay.expectedAmount.toInt()}",
+                                    color = Color(0xFF34D399),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 16.sp
+                                )
+                            }
+                            if (!isFinal) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Button(
+                                        onClick = {
+                                            processingPurchaseId = pay.id
+                                            scope.launch {
+                                                val res = InHousePaymentVerificationRepository.adminResolveManualReviewPayment(
+                                                    payment = pay,
+                                                    newDecision = "APPROVED",
+                                                    reason = "Approved live by Admin"
+                                                )
+                                                processingPurchaseId = null
+                                                Toast.makeText(
+                                                    context,
+                                                    if (res.isSuccess) "Confirmed & unlocked live!" else (res.exceptionOrNull()?.message ?: "Failed"),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        },
+                                        enabled = !isBusy,
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                                        modifier = Modifier.weight(1f).height(36.dp)
+                                    ) {
+                                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Approve", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            processingPurchaseId = pay.id
+                                            scope.launch {
+                                                val res = InHousePaymentVerificationRepository.adminResolveManualReviewPayment(
+                                                    payment = pay,
+                                                    newDecision = "REJECTED",
+                                                    reason = "Rejected by Admin — please submit valid UTR/Screenshot"
+                                                )
+                                                processingPurchaseId = null
+                                                Toast.makeText(
+                                                    context,
+                                                    if (res.isSuccess) "Rejected — Retry shown to user" else "Failed",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        },
+                                        enabled = !isBusy,
+                                        modifier = Modifier.weight(1f).height(36.dp)
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = null, tint = Color(0xFFFF5252), modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Reject", color = Color(0xFFFF5252), fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (subFilter == 1 || subFilter == 2) {
+            val rows = if (subFilter == 1) pendingPurchases else purchases
             if (rows.isEmpty()) {
                 item(key = "no_exclusive_orders") {
                     Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {

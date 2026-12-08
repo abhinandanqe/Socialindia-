@@ -171,39 +171,59 @@ fun TemplateBrowserScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 IconButton(
                     onClick = onClose,
                     modifier = Modifier.testTag("templates_close_btn")
                 ) {
                     Icon(Icons.Default.ArrowBack, contentDescription = "Back to Camera", tint = Color.White)
                 }
-                Column {
-                    Text("Templates", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("India Packs • Reels, Stories & Carousels", color = Color.White.copy(alpha = 0.58f), fontSize = 11.sp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Templates",
+                        color = Color.White,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        "India Packs • Reels, Stories & Carousels",
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = Color(brandKit.primaryColorArgb).copy(alpha = 0.22f),
+                    color = Color(brandKit.primaryColorArgb).copy(alpha = 0.28f),
                     border = BorderStroke(1.dp, Color(brandKit.primaryColorArgb)),
                     modifier = Modifier
                         .clickable { showBrandKitSheet = true }
                         .testTag("templates_brand_kit_btn")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(Icons.Default.Palette, contentDescription = "Brand Kit", tint = Color.White, modifier = Modifier.size(14.dp))
-                        Text("Brand", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Brand", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
                 Surface(
@@ -214,12 +234,12 @@ fun TemplateBrowserScreen(
                         .testTag("templates_publish_btn")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(Icons.Default.Add, contentDescription = "Publish Template", tint = Color.White, modifier = Modifier.size(15.dp))
-                        Text("Create", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Create", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -229,24 +249,32 @@ fun TemplateBrowserScreen(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Search Diwali, Shaadi, Holi, Eid, Add Yours...", color = Color.White.copy(alpha = 0.45f), fontSize = 13.sp) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Color.White.copy(alpha = 0.65f)) },
+            placeholder = {
+                Text(
+                    "Search Diwali, Shaadi, Holi, Eid, Add Yours...",
+                    color = Color(0xFFB6BCD0),
+                    fontSize = 12.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFFD0D4E4)) },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
                     IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear Search", tint = Color.White.copy(alpha = 0.7f))
+                        Icon(Icons.Default.Close, contentDescription = "Clear Search", tint = Color.White.copy(alpha = 0.85f))
                     }
                 }
             },
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = Color(0xFF151522),
-                unfocusedContainerColor = Color(0xFF151522),
+                focusedContainerColor = Color(0xFF171926),
+                unfocusedContainerColor = Color(0xFF171926),
                 focusedTextColor = Color.White,
                 unfocusedTextColor = Color.White,
                 focusedBorderColor = Color(0xFFEE1D52),
-                unfocusedBorderColor = Color.White.copy(alpha = 0.12f)
+                unfocusedBorderColor = Color.White.copy(alpha = 0.22f)
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -742,8 +770,9 @@ private fun TemplateCardItem(
                 ) {
                     Text(
                         text = "${formatUsageCount(template.usageCount)} uses",
-                        color = Color.White.copy(alpha = 0.58f),
-                        fontSize = 11.sp
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 11.sp,
+                        maxLines = 1
                     )
                     Surface(
                         shape = RoundedCornerShape(10.dp),
@@ -757,7 +786,9 @@ private fun TemplateCardItem(
                             color = if (isLocked) Color.Black else Color.White,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                         )
                     }
                 }

@@ -904,15 +904,24 @@ object InHousePaymentVerificationRepository {
                         )
                     }
                 } else if (payment.productType.contains("WALLET", ignoreCase = true) ||
-                    payment.productType.contains("DEPOSIT", ignoreCase = true)
+                    payment.productType.contains("DEPOSIT", ignoreCase = true) ||
+                    payment.productType.contains("COIN", ignoreCase = true)
                 ) {
+                    val coinsPerInr = MonetizationRepository.getActiveCoinsPerInr().coerceAtLeast(1.0)
+                    val coinsToCredit = kotlin.math.ceil(payment.expectedAmount * coinsPerInr).toLong().coerceAtLeast(1L)
                     db.collection("users").document(payment.userId).update(
-                        "walletBalance", FieldValue.increment(payment.expectedAmount)
+                        mapOf(
+                            "walletBalance" to FieldValue.increment(payment.expectedAmount),
+                            "cashBalance" to FieldValue.increment(payment.expectedAmount),
+                            "coins" to FieldValue.increment(coinsToCredit),
+                            "coinBalance" to FieldValue.increment(coinsToCredit)
+                        )
                     ).await()
                     db.collection("wallets").document(payment.userId).set(
                         mapOf(
                             "userId" to payment.userId,
                             "availableBalance" to FieldValue.increment(payment.expectedAmount),
+                            "coinsBalance" to FieldValue.increment(coinsToCredit),
                             "updatedAt" to nowMs
                         ),
                         SetOptions.merge()

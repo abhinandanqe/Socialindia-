@@ -11,92 +11,90 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.model.RepositoryManager
+import com.example.notification.SocialIndiaNotificationManager
+import com.example.notification.model.SocialIndiaNotification
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
+/**
+ * Native Firebase Cloud Messaging Receiver for Social India.
+ * Builds rich Instagram-style notifications directly from data-only payloads
+ * even when the app is backgrounded or killed.
+ */
 class SocialIndiaMessagingService : FirebaseMessagingService() {
 
     private val TAG = "SocialIndiaFCM"
     private val CALL_CHANNEL_ID = "social_india_calls"
-    private val MSG_CHANNEL_ID = "social_india_messages"
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
-        Log.d(TAG, "New FCM Registration Token: $token")
-        
+        Log.d(TAG, "New FCM Registration Token received")
         try {
-            if (RepositoryManager.isRealUserLoggedIn()) {
-                val userId = RepositoryManager.getCurrentUserId()
-                if (userId.isNotEmpty()) {
-                    RepositoryManager.firestore.collection("users")
-                        .document(userId)
-                        .update("fcmToken", token)
-                        .addOnSuccessListener {
-                            Log.d(TAG, "FCM Token saved successfully to Firestore.")
-                        }
-                        .addOnFailureListener { e ->
-                            Log.e(TAG, "Failed to save FCM token to Firestore", e)
-                        }
-                }
+            val uid = RepositoryManager.getCurrentUserId()
+            if (RepositoryManager.isRealUserLoggedIn() && uid.isNotBlank()) {
+                SocialIndiaNotificationManager.saveTokenForUser(applicationContext, uid, token)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error updating FCM token", e)
+            Log.e(TAG, "Error saving new FCM token", e)
         }
     }
 
     override fun onMessageReceived(remoteMessage: RemoteMessage) {
         super.onMessageReceived(remoteMessage)
-        Log.d(TAG, "Received FCM Message from: ${remoteMessage.from}")
+        val data = remoteMessage.data
+        val notifBody = remoteMessage.notification
+        if (data.isEmpty() && notifBody == null) return
 
-        // 1. Check if message contains data payload
-        if (remoteMessage.data.isNotEmpty()) {
-            Log.d(TAG, "FCM Message Data payload: ${remoteMessage.data}")
-            val type = remoteMessage.data["type"] ?: ""
-            val peerName = remoteMessage.data["peerName"] ?: "Someone"
-            val messageText = remoteMessage.data["message"] ?: ""
+        val type = (data["type"] ?: data["notificationType"] ?: "").lowercase()
+        val actorName = data["actorUsername"] ?: data["peerName"] ?: data["senderName"] ?: notifBody?.title ?: "Someone"
+        val messageText = data["text"] ?: data["message"] ?: notifBody?.body ?: ""
 
-            if (type == "call") {
-                val isVideo = remoteMessage.data["mediaType"] == "video"
-                showCallNotification(peerName, isVideo)
-            } else {
-                showStandardNotification(
-                    title = peerName,
-                    messageText = messageText,
-                    thumbnailUrl = remoteMessage.data["thumbnailUrl"],
-                    deepLinkRoute = remoteMessage.data["deepLink"] ?: remoteMessage.data["deep_link_route"],
-                    type = type,
-                    targetId = remoteMessage.data["targetId"] ?: remoteMessage.data["postId"],
-                    senderId = remoteMessage.data["senderId"] ?: remoteMessage.data["actorUid"]
-                )
-            }
+        if (type == "call" || type == "incoming_call") {
+            val isVideo = data["mediaType"] == "video"
+            showCallNotification(actorName, isVideo)
+            return
         }
 
-        // 2. Check if message contains notification payload
-        remoteMessage.notification?.let {
-            Log.d(TAG, "FCM Message Notification Body: ${it.body}")
-            showStandardNotification(
-                title = it.title ?: "Social India",
-                messageText = it.body ?: "",
-                thumbnailUrl = remoteMessage.data["thumbnailUrl"],
-                deepLinkRoute = remoteMessage.data["deepLink"] ?: remoteMessage.data["deep_link_route"],
-                type = remoteMessage.data["type"],
-                targetId = remoteMessage.data["targetId"] ?: remoteMessage.data["postId"],
-                senderId = remoteMessage.data["senderId"] ?: remoteMessage.data["actorUid"]
-            )
-        }
+        val notif = SocialIndiaNotification(
+            id = data["eventId"] ?: data["notificationId"] ?: remoteMessage.messageId
+                ?: "${type}_${data["senderId"]}_${data["targetId"]}_${System.currentTimeMillis() / 2000L}",
+            recipientUid = data["recipientUid"] ?: RepositoryManager.getCurrentUserId(),
+            actorUid = data["actorUid"] ?: data["senderId"] ?: "",
+            actorUsername = actorName.removePrefix("@"),
+            actorDisplayName = data["actorDisplayName"] ?: actorName,
+            actorPhoto = data["actorPhoto"] ?: data["senderProfilePic"] ?: "",
+            type = type.ifBlank { "general" },
+            targetId = data["targetId"] ?: data["postId"] ?: data["storyId"],
+            targetType = data["targetType"],
+            text = messageText,
+            mediaUrl = data["mediaUrl"] ?: data["thumbnailUrl"],
+            createdAt = data["createdAtMs"]?.toLongOrNull() ?: System.currentTimeMillis(),
+            deepLink = data["deepLink"] ?: data["deep_link_route"] ?: ""
+        )
+
+        SocialIndiaNotificationManager.dispatchSystemNotification(applicationContext, notif)
     }
 
     private fun showCallNotification(peerName: String, isVideo: Boolean) {
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        createNotificationChannels(notificationManager)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            notificationManager.createNotificationChannel(
+                NotificationChannel(
+                    CALL_CHANNEL_ID,
+                    "Incoming Calls",
+                    NotificationManager.IMPORTANCE_HIGH
+                )
+            )
+        }
 
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            putExtra("nav_to", "inbox")
+            putExtra("deep_link_route", "inbox/messages")
         }
-        
         val pendingIntent = PendingIntent.getActivity(
-            this, 0, intent,
+            this,
+            0,
+            intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -113,100 +111,8 @@ class SocialIndiaMessagingService : FirebaseMessagingService() {
             .setSound(ringUri)
             .setVibrate(longArrayOf(1000, 1000, 1000, 1000, 1000))
             .setContentIntent(pendingIntent)
-            .setFullScreenIntent(pendingIntent, true) // Show high-priority heads-up notification
+            .setFullScreenIntent(pendingIntent, true)
 
         notificationManager.notify(101, notificationBuilder.build())
-    }
-
-    private fun showStandardNotification(
-        title: String,
-        messageText: String,
-        thumbnailUrl: String? = null,
-        deepLinkRoute: String? = null,
-        type: String? = null,
-        targetId: String? = null,
-        senderId: String? = null
-    ) {
-        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        createNotificationChannels(notificationManager)
-
-        val resolvedRoute = deepLinkRoute?.takeIf { it.isNotBlank() } ?: when (type) {
-            "reel", "video", "video_upload" -> if (!targetId.isNullOrBlank()) "reel/$targetId" else "reels"
-            "like", "comment", "post_like", "post_comment" -> if (!targetId.isNullOrBlank()) "post_detail/$targetId" else "inbox/notifications"
-            "follow" -> if (!senderId.isNullOrBlank()) "profile/$senderId" else "inbox/notifications"
-            "message", "snap", "photo", "voice", "chat" -> if (!senderId.isNullOrBlank()) "inbox_chat/$senderId" else "inbox/messages"
-            else -> null
-        }
-
-        val intent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            if (!resolvedRoute.isNullOrBlank()) putExtra("deep_link_route", resolvedRoute)
-            if (!type.isNullOrBlank()) putExtra("notification_type", type)
-            if (!targetId.isNullOrBlank()) putExtra("target_id", targetId)
-            if (!senderId.isNullOrBlank()) putExtra("sender_id", senderId)
-        }
-        val requestCode = (resolvedRoute ?: title).hashCode() and 0x7FFFFFFF
-        val pendingIntent = PendingIntent.getActivity(
-            this, requestCode, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val defaultSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-        
-        val notificationBuilder = NotificationCompat.Builder(this, MSG_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle(title)
-            .setContentText(messageText)
-            .setAutoCancel(true)
-            .setSound(defaultSoundUri)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setContentIntent(pendingIntent)
-            
-        // If a thumbnail URL is provided, try to load it and apply BigPictureStyle
-        if (!thumbnailUrl.isNullOrEmpty()) {
-            try {
-                val url = java.net.URL(thumbnailUrl)
-                val bitmap = android.graphics.BitmapFactory.decodeStream(url.openConnection().getInputStream())
-                if (bitmap != null) {
-                    notificationBuilder.setStyle(
-                        NotificationCompat.BigPictureStyle()
-                            .bigPicture(bitmap)
-                            .setBigContentTitle(title)
-                            .setSummaryText(messageText)
-                    )
-                    notificationBuilder.setLargeIcon(bitmap)
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to load thumbnail for BigPictureStyle", e)
-            }
-        }
-
-        notificationManager.notify(System.currentTimeMillis().toInt(), notificationBuilder.build())
-    }
-
-    private fun createNotificationChannels(notificationManager: NotificationManager) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            // Call Notification Channel
-            val callChannel = NotificationChannel(
-                CALL_CHANNEL_ID,
-                "Call Notifications",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Incoming Social India Audio & Video call alerts"
-                enableVibration(true)
-                vibrationPattern = longArrayOf(1000, 1000, 1000, 1000)
-            }
-            notificationManager.createNotificationChannel(callChannel)
-
-            // Message Notification Channel
-            val msgChannel = NotificationChannel(
-                MSG_CHANNEL_ID,
-                "New Messages",
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = "Social India new messages and comments feed updates"
-            }
-            notificationManager.createNotificationChannel(msgChannel)
-        }
     }
 }

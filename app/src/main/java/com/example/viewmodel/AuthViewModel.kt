@@ -334,6 +334,7 @@ class AuthViewModel(
                 _authState.value = AuthState.Success("Logged in successfully")
                 val context = try { com.example.myAppInstance } catch(e: Exception) { null }
                 if (context != null && userId != null) {
+                    com.example.notification.SocialIndiaNotificationManager.attachUserListener(context, userId)
                     com.example.auth.MultiAccountManager.recordSuccessfulLogin(
                         context = context,
                         uid = userId,
@@ -538,6 +539,7 @@ class AuthViewModel(
                         android.util.Log.w("AuthViewModel", "Profile sync warning for Google account", e)
                     }
 
+                    com.example.notification.SocialIndiaNotificationManager.attachUserListener(context, authedUserId)
                     com.example.auth.MultiAccountManager.recordSuccessfulLogin(
                         context = context,
                         uid = authedUserId,
@@ -558,6 +560,13 @@ class AuthViewModel(
     }
 
     fun logOut() {
+        val currentUid = auth.currentUser?.uid ?: RepositoryManager.getCurrentUserId()
+        val context = try { com.example.myAppInstance } catch (_: Exception) { null }
+        if (context != null && currentUid.isNotBlank()) {
+            com.example.notification.SocialIndiaNotificationManager.unregisterFcmToken(context, currentUid)
+        } else {
+            com.example.notification.SocialIndiaNotificationManager.detachUserListener()
+        }
         auth.signOut()
         _authState.value = AuthState.Idle
     }

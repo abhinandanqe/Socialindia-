@@ -217,4 +217,40 @@ class Real3DAIFilterEngineTest {
         )
         assertEquals("https://socialindia-2cdf0.web.app/?u=ananya_k", userPayload.canonicalUrl)
     }
+
+    @Test
+    fun `world map online presence distinguishes active and stale users`() {
+        val now = 1_700_000_000_000L
+        assertTrue(com.example.ui.resolveUserOnlineState("online", true, now - 30_000L, now))
+        assertTrue(com.example.ui.resolveUserOnlineState("offline", false, now - 120_000L, now))
+        assertFalse(com.example.ui.resolveUserOnlineState("offline", false, now - 900_000L, now))
+        assertEquals("Online now", com.example.ui.formatLastSeenLabel(true, now, now))
+        assertTrue(com.example.ui.formatLastSeenLabel(false, now - 600_000L, now).contains("10m ago"))
+    }
+
+    @Test
+    fun `instagram notification aggregation, channels and video guard work accurately`() {
+        assertEquals(
+            com.example.notification.SocialIndiaNotificationManager.CHANNEL_LIKES_V2 to "likes",
+            com.example.notification.SocialIndiaNotificationManager.resolveChannelAndCategory("like")
+        )
+        assertEquals(
+            com.example.notification.SocialIndiaNotificationManager.CHANNEL_MESSAGES_V2 to "messages",
+            com.example.notification.SocialIndiaNotificationManager.resolveChannelAndCategory("message")
+        )
+        assertEquals(
+            "@rahul liked your photo ❤️",
+            com.example.notification.SocialIndiaNotificationManager.formatAggregatedNotificationText("like", listOf("rahul"))
+        )
+        assertEquals(
+            "@priya and 4 others liked your post ❤️",
+            com.example.notification.SocialIndiaNotificationManager.formatAggregatedNotificationText(
+                "like",
+                listOf("rahul", "neha", "amit", "rohan", "priya")
+            )
+        )
+        assertTrue(com.example.notification.SocialIndiaNotificationManager.isVideoMediaUrl("https://cdn.example.com/clip.mp4?token=1"))
+        assertFalse(com.example.notification.SocialIndiaNotificationManager.isVideoMediaUrl("https://cdn.example.com/thumb.jpg"))
+        assertEquals(28, com.example.notification.SocialIndiaNotificationManager.tokenDocIdForToken("sample-device-token").length)
+    }
 }

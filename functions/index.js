@@ -743,49 +743,299 @@ async function settleExclusiveRefund({
   return result;
 }
 
-// Cloud Function triggered on new notification document creation
+/**
+ * Resolves all active device FCM tokens for a user (supports multi-device under users/{uid}/fcmTokens + legacy fcmToken),
+ * checks blockedUsers & self-notification rules, and dispatches data-only FCM v1 multicast pushes.
+ */
+async function sendInstagramDataPush({
+  receiverId,
+  actorId = "",
+  eventId = "",
+  type = "general",
+  actorUsername = "Someone",
+  actorDisplayName = "",
+  actorPhoto = "",
+  targetId = "",
+  targetType = "",
+  text = "",
+  mediaUrl = "",
+  deepLink = "",
+  highPriority = false,
+}) {
+  const db = admin.firestore();
+  if (!receiverId || (actorId && actorId === receiverId)) {
+    return null;
+  }
+
+  // Respect blocked users
+  if (actorId) {
+    try {
+      const blockedSnap = await db.collection("users").doc(receiverId).collection("blockedUsers").doc(actorId).get();
+      if (blockedSnap.exists) return null;
+    } catch (_) {}
+  }
+
+  const userDocRef = db.collection("users").doc(receiverId);
+  const userDocSnap = await userDocRef.get();
+  if (!userDocSnap.exists) return null;
+
+  const tokensSet = new Set();
+  const legacyToken = userDocSnap.data().fcmToken;
+  if (legacyToken && typeof legacyToken === "string" && legacyToken.trim()) {
+    tokensSet.add(legacyToken.trim());
+  }
+
+  try {
+    const tokenDocs = await userDocRef.collection("fcmTokens").get();
+    tokenDocs.forEach((doc) => {
+      const tok = doc.data()?.token;
+      if (tok && typeof tok === "string" && tok.trim()) tokensSet.add(tok.trim());
+    });
+  } catch (_) {}
+
+  const tokens = Array.from(tokensSet);
+  if (tokens.length === 0) return null;
+
+  const dataPayload = {
+    eventId: String(eventId || `${type}_${actorId}_${targetId}_${Date.now()}`),
+    recipientUid: String(receiverId),
+    type: String(type),
+    notificationType: String(type),
+    actorUid: String(actorId || ""),
+    senderId: String(actorId || ""),
+    actorUsername: String(actorUsername || "Someone"),
+    actorDisplayName: String(actorDisplayName || actorUsername || "Someone"),
+    actorPhoto: String(actorPhoto || ""),
+    targetId: String(targetId || ""),
+    postId: String(targetId || ""),
+    targetType: String(targetType || ""),
+    text: String(text || ""),
+    message: String(text || ""),
+    mediaUrl: String(mediaUrl || ""),
+    thumbnailUrl: String(mediaUrl || ""),
+    deepLink: String(deepLink || ""),
+    createdAtMs: String(Date.now()),
+  };
+
+  try {
+    const response = await admin.messaging().sendEachForMulticast({
+      tokens,
+      data: dataPayload,
+      android: {
+        priority: highPriority ? "high" : "normal",
+        ttl: 3600 * 1000,
+      },
+    });
+    // Prune invalid / unregistered tokens automatically
+    const badTokens = [];
+    response.responses.forEach((resp, idx) => {
+      if (!resp.success && resp.error && (
+        resp.error.code === "messaging/registration-token-not-registered" ||
+        resp.error.code === "messaging/invalid-registration-token"
+      )) {
+        badTokens.push(tokens[idx]);
+      }
+    });
+    if (badTokens.length > 0) {
+      const tokenSnap = await userDocRef.collection("fcmTokens").get();
+      const batch = db.batch();
+      tokenSnap.forEach((d) => {
+        if (badTokens.includes(d.data()?.token)) batch.delete(d.ref);
+      });
+      if (badTokens.includes(legacyToken)) {
+        batch.update(userDocRef, { fcmToken: "" });
+      }
+      await batch.commit();
+    }
+    return response;
+  } catch (error) {
+    console.error("Error sending multicast data push:", error);
+    return null;
+  }
+}
+
+// 1. Trigger on new Notification document (fallback + general system alerts)
 exports.sendNotificationOnNewEvent = functions.firestore
   .document("users/{userId}/notifications/{notificationId}")
   .onCreate(async (snap, context) => {
-    const notificationData = snap.data();
+    const n = snap.data() || {};
     const receiverId = context.params.userId;
-    const senderUsername = notificationData.actorUsername || "Someone";
-    const notificationType = notificationData.type || "INFO";
-    const messageBody = notificationData.message || notificationData.content || "You have a new notification";
+    const actorId = n.actorUid || n.actorId || n.senderId || "";
+    const type = String(n.type || "general").toLowerCase();
+    return sendInstagramDataPush({
+      receiverId,
+      actorId,
+      eventId: context.params.notificationId,
+      type,
+      actorUsername: n.actorUsername || n.senderName || "Someone",
+      actorDisplayName: n.actorDisplayName || n.actorUsername || "Someone",
+      actorPhoto: n.actorPhoto || n.actorAvatar || n.senderProfilePic || "",
+      targetId: n.targetId || n.postId || n.storyId || "",
+      targetType: n.targetType || "",
+      text: n.text || n.message || n.content || "",
+      mediaUrl: n.mediaUrl || n.postThumbnail || n.mediaThumbnail || "",
+      deepLink: n.deepLink || "",
+      highPriority: type.includes("message") || type.includes("chat") || type.includes("call"),
+    });
+  });
 
-    if (notificationData.actorId === receiverId) {
-      console.log("User triggered their own notification. Skipping push.");
-      return null;
-    }
+// 2. Native Trigger: Post / Reel Like
+exports.onPostLikePush = functions.firestore
+  .document("posts/{postId}/likes/{likeId}")
+  .onCreate(async (snap, context) => {
+    const db = admin.firestore();
+    const postId = context.params.postId;
+    const likeData = snap.data() || {};
+    const actorId = likeData.userId || context.params.likeId;
+    const postSnap = await db.collection("posts").doc(postId).get();
+    if (!postSnap.exists) return null;
+    const post = postSnap.data() || {};
+    const receiverId = post.userId || "";
+    if (!receiverId || receiverId === actorId) return null;
+    const actorSnap = await db.collection("users").doc(actorId).get();
+    const actor = actorSnap.data() || {};
+    const isVideo = String(post.mediaType || "").toLowerCase() === "video";
+    return sendInstagramDataPush({
+      receiverId,
+      actorId,
+      eventId: `like_${postId}_${actorId}`,
+      type: "like",
+      actorUsername: actor.username || "Someone",
+      actorDisplayName: actor.displayName || actor.username || "Someone",
+      actorPhoto: actor.avatarUrl || actor.profilePicUrl || "",
+      targetId: postId,
+      targetType: isVideo ? "REEL" : "POST",
+      text: "",
+      mediaUrl: post.thumbnailUrl || (isVideo ? "" : (post.postUrl || "")),
+      deepLink: isVideo ? `reel/${postId}` : `post_detail/${postId}`,
+      highPriority: false,
+    });
+  });
 
-    const userDocRef = admin.firestore().collection("users").doc(receiverId);
-    const userDocSnap = await userDocRef.get();
-    if (!userDocSnap.exists) return null;
+// 3. Native Trigger: Story Like
+exports.onStoryLikePush = functions.firestore
+  .document("stories/{storyId}/likes/{likeId}")
+  .onCreate(async (snap, context) => {
+    const db = admin.firestore();
+    const storyId = context.params.storyId;
+    const likeData = snap.data() || {};
+    const actorId = likeData.userId || context.params.likeId;
+    const storySnap = await db.collection("stories").doc(storyId).get();
+    if (!storySnap.exists) return null;
+    const story = storySnap.data() || {};
+    const receiverId = story.userId || "";
+    if (!receiverId || receiverId === actorId) return null;
+    const actorSnap = await db.collection("users").doc(actorId).get();
+    const actor = actorSnap.data() || {};
+    return sendInstagramDataPush({
+      receiverId,
+      actorId,
+      eventId: `story_like_${storyId}_${actorId}`,
+      type: "story_like",
+      actorUsername: actor.username || "Someone",
+      actorDisplayName: actor.displayName || actor.username || "Someone",
+      actorPhoto: actor.avatarUrl || actor.profilePicUrl || "",
+      targetId: storyId,
+      targetType: "STORY",
+      mediaUrl: story.blurredThumbnailUrl || "",
+      deepLink: "home",
+      highPriority: false,
+    });
+  });
 
-    const fcmToken = userDocSnap.data().fcmToken;
-    if (!fcmToken) return null;
+// 4. Native Trigger: Post / Reel Comment
+exports.onPostCommentPush = functions.firestore
+  .document("posts/{postId}/comments/{commentId}")
+  .onCreate(async (snap, context) => {
+    const db = admin.firestore();
+    const postId = context.params.postId;
+    const c = snap.data() || {};
+    const actorId = c.userId || "";
+    const postSnap = await db.collection("posts").doc(postId).get();
+    if (!postSnap.exists) return null;
+    const post = postSnap.data() || {};
+    const receiverId = post.userId || "";
+    if (!receiverId || receiverId === actorId) return null;
+    const actorSnap = await db.collection("users").doc(actorId).get();
+    const actor = actorSnap.data() || {};
+    const isVideo = String(post.mediaType || "").toLowerCase() === "video";
+    return sendInstagramDataPush({
+      receiverId,
+      actorId,
+      eventId: `comment_${context.params.commentId}`,
+      type: "comment",
+      actorUsername: c.username || actor.username || "Someone",
+      actorDisplayName: actor.displayName || c.username || "Someone",
+      actorPhoto: c.avatarUrl || actor.avatarUrl || "",
+      targetId: postId,
+      targetType: isVideo ? "REEL" : "POST",
+      text: c.text || "",
+      mediaUrl: post.thumbnailUrl || (isVideo ? "" : (post.postUrl || "")),
+      deepLink: `post_detail/${postId}`,
+      highPriority: false,
+    });
+  });
 
-    const payload = {
-      notification: {
-        title: notificationData.title || `New ${notificationType} from ${senderUsername}`,
-        body: messageBody,
-        sound: "default",
-      },
-      data: {
-        click_action: "FLUTTER_NOTIFICATION_CLICK",
-        notificationType: notificationType,
-        senderId: notificationData.actorId || "",
-        postId: notificationData.postId || "",
-        deepLink: notificationData.deepLink || "",
-      },
-    };
+// 5. Native Trigger: New Follower
+exports.onFollowCreatedPush = functions.firestore
+  .document("follows/{followId}")
+  .onCreate(async (snap, context) => {
+    const db = admin.firestore();
+    const f = snap.data() || {};
+    const actorId = f.followerId || "";
+    const receiverId = f.followingId || "";
+    if (!receiverId || !actorId || receiverId === actorId) return null;
+    const actorSnap = await db.collection("users").doc(actorId).get();
+    const actor = actorSnap.data() || {};
+    return sendInstagramDataPush({
+      receiverId,
+      actorId,
+      eventId: `follow_${actorId}_${receiverId}`,
+      type: "follow",
+      actorUsername: actor.username || "Someone",
+      actorDisplayName: actor.displayName || actor.username || "Someone",
+      actorPhoto: actor.avatarUrl || actor.profilePicUrl || "",
+      targetId: actorId,
+      targetType: "PROFILE",
+      deepLink: `profile/${actorId}`,
+      highPriority: false,
+    });
+  });
 
-    try {
-      return await admin.messaging().sendToDevice(fcmToken, payload);
-    } catch (error) {
-      console.error("Error sending push notification:", error);
-      return null;
-    }
+// 6. Native High-Priority Trigger: Direct Chat Message
+exports.onChatMessagePush = functions.firestore
+  .document("chats/{messageId}")
+  .onCreate(async (snap, context) => {
+    const db = admin.firestore();
+    const m = snap.data() || {};
+    const actorId = m.senderId || "";
+    const receiverId = m.receiverId || "";
+    if (!receiverId || !actorId || receiverId === actorId) return null;
+    const actorSnap = await db.collection("users").doc(actorId).get();
+    const actor = actorSnap.data() || {};
+    const mediaType = String(m.mediaType || "text").toLowerCase();
+    const previewBody = mediaType === "image"
+      ? "sent you a photo 📸"
+      : mediaType === "video"
+        ? "sent you a video 🎥"
+        : mediaType === "voice"
+          ? "sent a voice message 🎙️"
+          : (m.message || "sent you a message");
+    return sendInstagramDataPush({
+      receiverId,
+      actorId,
+      eventId: `chat_${context.params.messageId}`,
+      type: "message",
+      actorUsername: m.senderUsername || actor.username || "Someone",
+      actorDisplayName: actor.displayName || m.senderUsername || "Someone",
+      actorPhoto: actor.avatarUrl || actor.profilePicUrl || "",
+      targetId: actorId,
+      targetType: "CHAT",
+      text: previewBody,
+      mediaUrl: mediaType === "image" ? (m.thumbnailUrl || m.mediaUrl || "") : "",
+      deepLink: `inbox_chat/${actorId}`,
+      highPriority: true,
+    });
   });
 
 /**

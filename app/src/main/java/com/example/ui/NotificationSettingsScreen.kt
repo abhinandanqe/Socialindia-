@@ -52,6 +52,7 @@ fun NotificationSettingsScreen(
     var mentionsEnabled by remember { mutableStateOf(SocialIndiaNotificationPreferences.isCategoryEnabled(context, "mentions")) }
     var messagesEnabled by remember { mutableStateOf(SocialIndiaNotificationPreferences.isCategoryEnabled(context, "messages")) }
     var liveEnabled by remember { mutableStateOf(SocialIndiaNotificationPreferences.isCategoryEnabled(context, "live")) }
+    var uploadsEnabled by remember { mutableStateOf(SocialIndiaNotificationPreferences.isCategoryEnabled(context, "uploads")) }
     var creatorEnabled by remember { mutableStateOf(SocialIndiaNotificationPreferences.isCategoryEnabled(context, "creator")) }
     var securityEnabled by remember { mutableStateOf(SocialIndiaNotificationPreferences.isCategoryEnabled(context, "security")) }
 
@@ -288,6 +289,17 @@ fun NotificationSettingsScreen(
                 onCheckedChange = {
                     liveEnabled = it
                     SocialIndiaNotificationPreferences.setCategoryEnabled(context, "live", it)
+                }
+            )
+
+            SwitchSettingItem(
+                title = "Post, Reel & Story Uploads",
+                subtitle = "Background upload completion & retry alerts",
+                icon = Icons.Outlined.CloudUpload,
+                checked = uploadsEnabled,
+                onCheckedChange = {
+                    uploadsEnabled = it
+                    SocialIndiaNotificationPreferences.setCategoryEnabled(context, "uploads", it)
                 }
             )
 

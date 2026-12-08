@@ -317,6 +317,44 @@ class StoryViewModel : ViewModel() {
         onSuccess: () -> Unit = {},
         onError: (String) -> Unit = {}
     ) {
+        // Offload media story uploads to WorkManager + FOREGROUND_SERVICE_TYPE_DATA_SYNC so
+        // publishing continues reliably even when the user closes or swipes the app away.
+        if (appContext != null && mediaUri != null && !mediaUri.toString().startsWith("http")) {
+            val uid = runCatching {
+                com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: RepositoryManager.getCurrentUserId()
+            if (uid.isNotBlank() && uid != "anonymous_user") {
+                val uriStr = mediaUri.toString()
+                val mime = runCatching { appContext.contentResolver.getType(mediaUri) ?: "" }.getOrDefault("")
+                val isVid = mime.startsWith("video/", ignoreCase = true) ||
+                    uriStr.contains("video", ignoreCase = true) ||
+                    uriStr.endsWith(".mp4", ignoreCase = true)
+                com.example.model.GlobalUploadManager.startStoryUpload(
+                    context = appContext,
+                    mediaUri = mediaUri,
+                    isVideo = isVid,
+                    textOverlay = textOverlay,
+                    userId = uid,
+                    musicTrackUrl = musicTrackUrl,
+                    musicTrackName = musicTrackName,
+                    musicTrackArtist = musicTrackArtist,
+                    mentionedUserId = mentionedUserId,
+                    mentionedUsername = mentionedUsername,
+                    isReback = isReback,
+                    repostedPostId = repostedPostId,
+                    isCloseFriendsOnly = isCloseFriendsOnly,
+                    stickersJson = stickersJson,
+                    isExclusiveContent = isExclusiveContent,
+                    exclusivePrice = exclusivePrice,
+                    teaserCaption = teaserCaption,
+                    filterId = filterId,
+                    filterIntensity = filterIntensity,
+                    isFilterBaked = isFilterBaked
+                )
+                onSuccess()
+                return
+            }
+        }
         viewModelScope.launch(Dispatchers.IO) {
             val storyId = java.util.UUID.randomUUID().toString()
             try {

@@ -54,7 +54,7 @@ class NotificationReplyReceiver : BroadcastReceiver() {
 
                 // Update notification in system tray to confirm reply
                 val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                val repliedNotification = NotificationCompat.Builder(context, "social_india_messages_v2")
+                val repliedNotification = NotificationCompat.Builder(context, SocialIndiaNotificationManager.CHANNEL_MESSAGES_V2)
                     .setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle(peerUserName)
                     .setContentText("You: $replyText")

@@ -18,6 +18,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -822,38 +823,75 @@ fun CreatorSuperTipSheet(
     onTipSuccess: (Int) -> Unit
 ) {
     val context = LocalContext.current
-    val presets = listOf(10, 20, 50, 100, 250, 500)
+    val scope = rememberCoroutineScope()
+    val currentUid = remember { RepositoryManager.getCurrentUserId() }
+    val presets = listOf(10, 20, 50, 100, 250, 500) // Credit Coins
     var selectedAmount by remember { mutableStateOf(20) }
     var isCustomAmount by remember { mutableStateOf(false) }
     var customAmountInput by remember { mutableStateOf("") }
     var tipMessage by remember { mutableStateOf("Keep making awesome content! 🔥🇮🇳") }
-    var showRealUpiGateway by remember { mutableStateOf(false) }
+    var showPurchaseCreditsGateway by remember { mutableStateOf(false) }
+    var selectedPackRupees by remember { mutableIntStateOf(50) }
+    var isSendingCoinTip by remember { mutableStateOf(false) }
+    var tipStatusError by remember { mutableStateOf<String?>(null) }
 
-    val effectiveAmount = remember(selectedAmount, isCustomAmount, customAmountInput) {
+    var liveUserCoins by remember(currentUid) { mutableLongStateOf(0L) }
+    var liveWalletCoins by remember(currentUid) { mutableLongStateOf(0L) }
+    var senderUsername by remember(currentUid) { mutableStateOf("fan") }
+
+    DisposableEffect(currentUid) {
+        if (currentUid.isBlank()) {
+            onDispose {}
+        } else {
+            val db = FirebaseFirestore.getInstance()
+            val uReg = db.collection("users").document(currentUid).addSnapshotListener { snap, _ ->
+                if (snap != null && snap.exists()) {
+                    liveUserCoins = snap.getLong("coins")
+                        ?: snap.getDouble("coins")?.toLong()
+                        ?: snap.getLong("coinBalance")
+                        ?: 0L
+                    senderUsername = snap.getString("username")?.ifBlank { null } ?: senderUsername
+                }
+            }
+            val wReg = db.collection("wallets").document(currentUid).addSnapshotListener { snap, _ ->
+                if (snap != null && snap.exists()) {
+                    liveWalletCoins = snap.getLong("coinsBalance") ?: 0L
+                }
+            }
+            onDispose {
+                uReg.remove()
+                wReg.remove()
+            }
+        }
+    }
+
+    val availableCoins = maxOf(liveUserCoins, liveWalletCoins)
+    val effectiveCoins = remember(selectedAmount, isCustomAmount, customAmountInput) {
         if (isCustomAmount) {
             customAmountInput.toIntOrNull()?.coerceAtLeast(10) ?: 10
         } else {
             selectedAmount
         }
     }
+    val hasEnoughCoins = availableCoins >= effectiveCoins.toLong()
+    val coinShortfall = (effectiveCoins.toLong() - availableCoins).coerceAtLeast(0L)
 
-    if (showRealUpiGateway) {
+    if (showPurchaseCreditsGateway) {
         com.example.ui.components.RealUpiPaymentBottomSheet(
-            title = "Super Tip @$creatorName",
-            subtitle = tipMessage.ifBlank { "Creator Support Tip" },
-            amountRupees = effectiveAmount.toDouble(),
-            productType = com.example.model.PaymentProductType.CREATOR_TIP,
-            productId = postId.ifBlank { "TIP_${creatorId}" },
-            creatorId = creatorId,
-            contentId = postId,
-            onDismiss = { showRealUpiGateway = false },
+            title = "Purchase ${selectedPackRupees * 10} Credit Coins",
+            subtitle = "Add Credits to Tip @$creatorName (₹$selectedPackRupees)",
+            amountRupees = selectedPackRupees.toDouble(),
+            productType = com.example.model.PaymentProductType.WALLET_DEPOSIT,
+            productId = "COINS_PACK_${selectedPackRupees * 10}",
+            creatorId = currentUid,
+            contentId = "",
+            onDismiss = { showPurchaseCreditsGateway = false },
             onPaymentVerified = { _ ->
-                showRealUpiGateway = false
-                onTipSuccess(effectiveAmount)
+                showPurchaseCreditsGateway = false
+                Toast.makeText(context, "Credit Coins added! You can send your tip now.", Toast.LENGTH_SHORT).show()
             },
             onUtrSubmitted = { _, _ ->
-                showRealUpiGateway = false
-                onTipSuccess(effectiveAmount)
+                showPurchaseCreditsGateway = false
             }
         )
         return
@@ -888,25 +926,38 @@ fun CreatorSuperTipSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "Super Tip @$creatorName",
+                            text = "Tip @$creatorName",
                             color = Color.White,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 17.sp
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("💎", fontSize = 16.sp)
+                        Text("🪙", fontSize = 16.sp)
                     }
                     Text(
-                        text = "Real NPCI UPI Gateway • Verified Creator Earnings Ledger",
+                        text = "Send Tip using Credit Coins",
                         color = Color(0xFFFFD700),
                         fontSize = 12.sp
                     )
                 }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (hasEnoughCoins) Color(0xFFFFD700).copy(alpha = 0.16f) else Color(0xFFEE1D52).copy(alpha = 0.2f),
+                    border = BorderStroke(1.dp, if (hasEnoughCoins) Color(0xFFFFD700) else Color(0xFFEE1D52))
+                ) {
+                    Text(
+                        text = "🪙 $availableCoins Credits",
+                        color = if (hasEnoughCoins) Color(0xFFFFD700) else Color(0xFFFF80AB),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Preset grid
+            // Preset Credit Coins grid
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 presets.chunked(3).forEach { rowItems ->
                     Row(
@@ -929,17 +980,18 @@ fun CreatorSuperTipSheet(
                                         triggerCrispMicroHaptic(context)
                                         isCustomAmount = false
                                         selectedAmount = amt
+                                        tipStatusError = null
                                     }
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(vertical = 12.dp),
+                                    modifier = Modifier.padding(vertical = 11.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Text(
-                                        text = "₹$amt",
+                                        text = "🪙 $amt",
                                         color = if (isSelected) Color(0xFFFFD700) else Color.White,
                                         fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 18.sp
+                                        fontSize = 16.sp
                                     )
                                     Text(
                                         text = when (amt) {
@@ -950,7 +1002,7 @@ fun CreatorSuperTipSheet(
                                             250 -> "VIP 👑"
                                             else -> "Legend 💎"
                                         },
-                                        color = Color.White.copy(alpha = 0.7f),
+                                        color = Color.White.copy(alpha = 0.72f),
                                         fontSize = 11.sp
                                     )
                                 }
@@ -962,7 +1014,7 @@ fun CreatorSuperTipSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Custom Amount Option
+            // Custom Credits Option
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -979,7 +1031,7 @@ fun CreatorSuperTipSheet(
                     },
                     label = {
                         Text(
-                            text = if (isCustomAmount) "Custom Amount Active" else "+ Custom Amount (₹)",
+                            text = if (isCustomAmount) "Custom Credits" else "+ Custom Coins",
                             fontWeight = FontWeight.Bold
                         )
                     },
@@ -995,7 +1047,7 @@ fun CreatorSuperTipSheet(
                         onValueChange = { input ->
                             customAmountInput = input.filter { it.isDigit() }.take(5)
                         },
-                        label = { Text("Custom ₹ (Min ₹10)", color = Color.Gray, fontSize = 11.sp) },
+                        label = { Text("Coins (Min 10)", color = Color.Gray, fontSize = 11.sp) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.White,
@@ -1008,7 +1060,7 @@ fun CreatorSuperTipSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             OutlinedTextField(
                 value = tipMessage,
@@ -1024,26 +1076,204 @@ fun CreatorSuperTipSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            if (tipStatusError != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(tipStatusError!!, color = Color(0xFFFF5252), fontSize = 12.sp)
+            }
 
-            Button(
-                onClick = {
-                    triggerCrispMicroHaptic(context, strong = true)
-                    showRealUpiGateway = true
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD700), contentColor = Color.Black),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-            ) {
-                Icon(Icons.Default.Bolt, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Pay ₹$effectiveAmount Super Tip via UPI / QR",
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 15.sp
-                )
+            if (!hasEnoughCoins) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF2B1C0B),
+                    border = BorderStroke(1.dp, Color(0xFFFFB300).copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Insufficient Credit Coins • Need $coinShortfall more Credits",
+                            color = Color(0xFFFFD54F),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(10, 50, 100, 250).forEach { rupeePack ->
+                                val activePack = selectedPackRupees == rupeePack
+                                Surface(
+                                    onClick = { selectedPackRupees = rupeePack },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (activePack) Color(0xFF00E676).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+                                    border = BorderStroke(1.dp, if (activePack) Color(0xFF00E676) else Color.White.copy(alpha = 0.16f)),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(modifier = Modifier.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("${rupeePack * 10} 🪙", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                        Text("₹$rupeePack", color = Color(0xFF00E676), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            if (hasEnoughCoins) {
+                Button(
+                    onClick = {
+                        if (isSendingCoinTip || currentUid.isBlank()) return@Button
+                        triggerCrispMicroHaptic(context, strong = true)
+                        isSendingCoinTip = true
+                        tipStatusError = null
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            try {
+                                val db = FirebaseFirestore.getInstance()
+                                val nowMs = System.currentTimeMillis()
+                                val tipId = "TIP_COIN_${nowMs}_${currentUid.take(6)}"
+                                val coinsToSpend = effectiveCoins.toLong()
+                                val inrVal = (coinsToSpend / com.example.repository.MonetizationRepository.getActiveCoinsPerInr().coerceAtLeast(1.0)).coerceAtLeast(1.0)
+                                db.runTransaction { txn ->
+                                    val buyerRef = db.collection("users").document(currentUid)
+                                    val buyerWalletRef = db.collection("wallets").document(currentUid)
+                                    val creatorRef = db.collection("users").document(creatorId)
+                                    val buyerSnap = txn.get(buyerRef)
+                                    val walletSnap = txn.get(buyerWalletRef)
+                                    val uCoins = buyerSnap.getLong("coins") ?: (buyerSnap.getDouble("coins")?.toLong() ?: 0L)
+                                    val wCoins = walletSnap.getLong("coinsBalance") ?: 0L
+                                    if (uCoins < coinsToSpend && wCoins < coinsToSpend) {
+                                        throw IllegalStateException("Not enough Credit Coins")
+                                    }
+                                    if (uCoins >= coinsToSpend) {
+                                        txn.update(
+                                            buyerRef,
+                                            mapOf(
+                                                "coins" to (uCoins - coinsToSpend),
+                                                "coinBalance" to (uCoins - coinsToSpend)
+                                            )
+                                        )
+                                    }
+                                    if (wCoins >= coinsToSpend) {
+                                        txn.update(buyerWalletRef, mapOf("coinsBalance" to (wCoins - coinsToSpend)))
+                                    }
+                                    if (creatorId.isNotBlank() && creatorId != currentUid) {
+                                        val cSnap = txn.get(creatorRef)
+                                        val cWallet = cSnap.getDouble("walletBalance") ?: 0.0
+                                        val cEarn = cSnap.getDouble("earnings") ?: 0.0
+                                        txn.update(
+                                            creatorRef,
+                                            mapOf(
+                                                "walletBalance" to (cWallet + inrVal),
+                                                "earnings" to (cEarn + inrVal)
+                                            )
+                                        )
+                                    }
+                                    txn.set(
+                                        db.collection("super_tips").document(tipId),
+                                        mapOf(
+                                            "id" to tipId,
+                                            "senderId" to currentUid,
+                                            "senderName" to senderUsername,
+                                            "creatorId" to creatorId,
+                                            "creatorName" to creatorName,
+                                            "reelId" to postId,
+                                            "coinsSpent" to coinsToSpend,
+                                            "amount" to inrVal,
+                                            "message" to tipMessage,
+                                            "paymentMethod" to "CREDIT_COINS",
+                                            "status" to "VERIFIED",
+                                            "timestamp" to nowMs
+                                        )
+                                    )
+                                    txn.set(
+                                        db.collection("exclusive_purchases").document(tipId),
+                                        mapOf(
+                                            "id" to tipId,
+                                            "buyerId" to currentUid,
+                                            "buyerUsername" to senderUsername,
+                                            "contentId" to postId.ifBlank { tipId },
+                                            "contentType" to "TIP_COINS",
+                                            "creatorId" to creatorId,
+                                            "creatorUsername" to creatorName,
+                                            "amount" to inrVal,
+                                            "coinsSpent" to coinsToSpend,
+                                            "creatorNetAmount" to inrVal,
+                                            "status" to "approved",
+                                            "adminPayoutStatus" to "approved",
+                                            "paymentVerified" to true,
+                                            "paymentMethod" to "CREDIT_COINS",
+                                            "transactionRef" to "COINS_$coinsToSpend",
+                                            "timestamp" to nowMs
+                                        )
+                                    )
+                                    if (creatorId.isNotBlank() && creatorId != currentUid) {
+                                        txn.set(
+                                            db.collection("users").document(creatorId).collection("notifications").document("notif_$tipId"),
+                                            mapOf(
+                                                "type" to "tip",
+                                                "actorId" to currentUid,
+                                                "actorUid" to currentUid,
+                                                "actorUsername" to senderUsername,
+                                                "postId" to postId,
+                                                "text" to "@$senderUsername tipped you $coinsToSpend Credit Coins!",
+                                                "createdAt" to com.google.firebase.Timestamp.now(),
+                                                "isRead" to false
+                                            )
+                                        )
+                                    }
+                                    null
+                                }.await()
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                    isSendingCoinTip = false
+                                    onTipSuccess(effectiveCoins)
+                                }
+                            } catch (e: Exception) {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                    isSendingCoinTip = false
+                                    tipStatusError = e.localizedMessage ?: "Failed to send Credit Coins tip"
+                                }
+                            }
+                        }
+                    },
+                    enabled = !isSendingCoinTip,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD700), contentColor = Color.Black),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                ) {
+                    if (isSendingCoinTip) {
+                        CircularProgressIndicator(color = Color.Black, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                    } else {
+                        Icon(Icons.Default.MonetizationOn, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Send $effectiveCoins Credit Coins Tip",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp
+                        )
+                    }
+                }
+            } else {
+                Button(
+                    onClick = {
+                        triggerCrispMicroHaptic(context, strong = true)
+                        showPurchaseCreditsGateway = true
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                ) {
+                    Icon(Icons.Default.AddShoppingCart, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Purchase Credits (${selectedPackRupees * 10} Coins • ₹$selectedPackRupees)",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 14.5.sp
+                    )
+                }
             }
         }
     }

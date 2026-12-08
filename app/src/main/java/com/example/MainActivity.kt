@@ -199,10 +199,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     if (!deepLinkRoute.isNullOrEmpty()) {
         com.example.ui.GlobalState.pendingDeepLinkRoute.value = deepLinkRoute
     }
+    val targetId = intent.getStringExtra("target_id")
+    val senderId = intent.getStringExtra("sender_id") ?: intent.getStringExtra("chat_user_id")
+    com.example.notification.SocialIndiaNotificationManager.clearNotificationsForTarget(this, targetId?.ifBlank { senderId } ?: senderId)
     val action = intent.getStringExtra("notification_action")
     val type = intent.getStringExtra("notification_type")
-    val senderId = intent.getStringExtra("sender_id") ?: intent.getStringExtra("chat_user_id")
-    val targetId = intent.getStringExtra("target_id")
     val senderUsername = intent.getStringExtra("sender_username") ?: "User"
 
     if (action != null) {
@@ -274,6 +275,10 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
   override fun onStart() {
     super.onStart()
     updateUserStatus("online")
+    val uid = com.example.model.RepositoryManager.getCurrentUserId()
+    if (uid.isNotBlank() && uid != "anonymous_user") {
+        com.example.notification.SocialIndiaNotificationManager.attachUserListener(this, uid)
+    }
   }
   override fun onStop() {
     super.onStop()
@@ -282,10 +287,16 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
   private fun updateUserStatus(status: String) {
     try {
       val userId = com.example.model.RepositoryManager.getCurrentUserId()
-      if (userId.isNotEmpty()) {
+      if (userId.isNotEmpty() && userId != "anonymous_user") {
+          val nowMs = System.currentTimeMillis()
           com.example.model.RepositoryManager.firestore.collection("users").document(userId)
               .set(
-                  mapOf("status" to status, "last_seen" to System.currentTimeMillis()),
+                  mapOf(
+                      "status" to status,
+                      "isOnline" to (status == "online"),
+                      "lastSeen" to nowMs,
+                      "last_seen" to nowMs
+                  ),
                   com.google.firebase.firestore.SetOptions.merge()
               )
               .addOnFailureListener { }

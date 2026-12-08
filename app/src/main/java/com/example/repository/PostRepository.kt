@@ -56,11 +56,12 @@ class PostRepository {
         isFilterBaked: Boolean = false,
         locationName: String = "",
         latitude: Double = 0.0,
-        longitude: Double = 0.0
+        longitude: Double = 0.0,
+        customPostId: String? = null
     ): Boolean {
         var savedToFirestore = false
         return try {
-            val postId = UUID.randomUUID().toString()
+            val postId = customPostId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
             val actualUserId = userId.takeIf { it.isNotBlank() && it != "anonymous_user" }
                 ?: com.example.model.RepositoryManager.getCurrentUserId().takeIf { it.isNotBlank() && it != "anonymous_user" }
                 ?: com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid?.takeIf { it.isNotBlank() && it != "anonymous_user" }
@@ -163,6 +164,7 @@ class PostRepository {
                 "mediaType" to (if (isMediaImage) "image" else "video"),
                 "caption" to caption,
                 "visibility" to normalizedVisibility,
+                "status" to "PUBLISHED",
                 "isDeleted" to false,
                 "isArchived" to false,
                 "isPinned" to false,
