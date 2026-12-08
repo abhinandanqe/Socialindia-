@@ -24,7 +24,7 @@ data class SharePayload(
         fun fromVideo(video: Video): SharePayload {
             val isReel = video.videoUrl.isNotBlank()
             val type = if (isReel) ShareContentType.REEL else ShareContentType.POST
-            val canonical = "https://socialindia.app/reel/${video.id}"
+            val canonical = "https://socialindia-2cdf0.web.app/?video=${video.id}"
             val thumb = if (video.videoUrl.isNotBlank()) video.videoUrl else (video.videoUrls.firstOrNull() ?: "")
             val isExPaid = (video.isExclusiveContent || video.isPaidPost) && video.postUnlockPrice >= 10.0
             val curUid = RepositoryManager.getCurrentUserId()
@@ -58,7 +58,7 @@ data class SharePayload(
         }
 
         fun fromUser(user: User): SharePayload {
-            val canonical = "https://socialindia.app/profile/${user.id}"
+            val canonical = "https://socialindia-2cdf0.web.app/?u=${user.username.ifBlank { user.id }}"
             return SharePayload(
                 contentType = ShareContentType.PROFILE,
                 contentId = user.id,
@@ -82,7 +82,7 @@ data class SharePayload(
             isExclusiveContent: Boolean = false,
             isUnlocked: Boolean = true
         ): SharePayload {
-            val canonical = "https://socialindia.app/story/$storyId"
+            val canonical = "https://socialindia-2cdf0.web.app/?story=$storyId"
             return SharePayload(
                 contentType = ShareContentType.STORY,
                 contentId = storyId,
@@ -99,7 +99,7 @@ data class SharePayload(
         }
 
         fun fromAudio(audioId: String, title: String, artist: String, coverUrl: String, audioUrl: String = ""): SharePayload {
-            val canonical = "https://socialindia.app/audio/$audioId"
+            val canonical = "https://socialindia-2cdf0.web.app/?audio=$audioId"
             return SharePayload(
                 contentType = ShareContentType.AUDIO,
                 contentId = audioId,

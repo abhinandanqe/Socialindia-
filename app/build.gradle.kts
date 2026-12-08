@@ -21,8 +21,8 @@ android {
     applicationId = "com.socialindia"
     minSdk = 26
     targetSdk = 35
-    versionCode = 114
-    versionName = "11.4.0"
+    versionCode = 115
+    versionName = "11.5.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -176,7 +176,7 @@ dependencies {
   implementation(libs.androidx.media3.ui)
   implementation(libs.androidx.media3.common)
   implementation(libs.androidx.media3.transformer)
-  // implementation(libs.androidx.media3.effect)
+  implementation(libs.androidx.media3.effect)
   implementation(libs.androidx.media3.datasource.okhttp)
   // implementation(libs.ktor.client.okhttp)
   // implementation(libs.ktor.client.content.negotiation)

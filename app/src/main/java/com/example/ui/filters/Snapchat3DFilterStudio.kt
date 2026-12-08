@@ -67,10 +67,27 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.common.Effect
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.RgbMatrix
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
+import com.example.filters.InstagramFilterPipeline
 import com.example.ui.editor.ColorAdjustments
 import com.example.ui.editor.EDITOR_FILTER_PRESETS
 import com.example.ui.editor.EditorFilterPreset
 import com.example.ui.editor.buildCombinedAndroidColorMatrix
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import com.example.ui.motion.SocialMotion
 import com.example.ui.motion.rememberReducedMotionEnabled
 import com.example.utils.bounceClick
@@ -1469,22 +1486,32 @@ fun EffectsDiscoverySheetContent(
 
 /**
  * Bakes the active 3D Face Mesh + 3D AR Props + AI Filter + Color Filter directly onto a captured Bitmap!
+ * Downscales huge sensor JPEGs for fast ML Kit face+mesh detection and supports live fallback faces & front-camera mirror parity.
  */
 suspend fun bakeSnapchat3DFilterToCache(
     context: Context,
     sourceUri: Uri,
-    lens: Snapchat3DLensPreset
+    lens: Snapchat3DLensPreset,
+    extraColorFilterId: String = "normal",
+    extraColorIntensity: Float = 1f,
+    fallbackFaces: List<NormalizedFace3D> = emptyList(),
+    isFrontCamera: Boolean = false
 ): Uri = withContext(Dispatchers.IO) {
-    if (lens.id == "none") return@withContext sourceUri
+    val hasExtraColor = extraColorFilterId != "normal" && extraColorIntensity > 0.01f
+    if (lens.id == "none" && !hasExtraColor) return@withContext sourceUri
     try {
         val rawStream = context.contentResolver.openInputStream(sourceUri) ?: return@withContext sourceUri
         val decoded = rawStream.use { BitmapFactory.decodeStream(it) } ?: return@withContext sourceUri
-        val rotated = rotateBitmapIfNeeded(context, sourceUri, decoded)
-        val w = rotated.width.toFloat()
-        val h = rotated.height.toFloat()
+        val exifRotated = rotateBitmapIfNeeded(context, sourceUri, decoded)
+        val working = prepareWorkingBitmap(exifRotated, mirrorHorizontal = isFrontCamera, maxDim = 1440)
+        if (exifRotated !== decoded && exifRotated !== working) exifRotated.recycle()
+        if (decoded !== working) runCatching { decoded.recycle() }
 
-        // 1. Run dual ML Kit Face + 468-pt FaceMesh detection on bitmap
-        val inputImage = InputImage.fromBitmap(rotated, 0)
+        val w = working.width.toFloat()
+        val h = working.height.toFloat()
+
+        // 1. Run dual ML Kit Face + 468-pt FaceMesh detection on properly oriented bitmap
+        val inputImage = InputImage.fromBitmap(working, 0)
         val faceDetector = FaceDetection.getClient(
             FaceDetectorOptions.Builder()
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
@@ -1502,18 +1529,24 @@ suspend fun bakeSnapchat3DFilterToCache(
         runCatching { faceDetector.close() }
         runCatching { meshDetector.close() }
 
-        val faces = mergeFacesAndMeshes(mlFaces, mlMeshes, w, h, mirrorX = false)
+        val detectedFaces = mergeFacesAndMeshes(mlFaces, mlMeshes, w, h, mirrorX = false)
+        val faces = if (detectedFaces.isNotEmpty()) detectedFaces else fallbackFaces
 
-        // 2. Apply LUT color transform
-        val colorFiltered = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
+        // 2. Apply LUT color transform (supports lens color preset + extra selected color LUT)
+        val colorFiltered = Bitmap.createBitmap(working.width, working.height, Bitmap.Config.ARGB_8888)
         val cCanvas = Canvas(colorFiltered)
-        val colorPreset = Snapchat3DFilterStore.resolveColorPreset(lens.colorPresetId)
+        val effectiveColorId = if (hasExtraColor) extraColorFilterId else lens.colorPresetId
+        val colorPreset = Snapchat3DFilterStore.resolveColorPreset(effectiveColorId)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         if (colorPreset.id != "normal") {
-            val matrix = buildCombinedAndroidColorMatrix(colorPreset, ColorAdjustments())
+            val matrix = buildCombinedAndroidColorMatrix(
+                colorPreset,
+                ColorAdjustments(),
+                if (hasExtraColor) extraColorIntensity else 1f
+            )
             paint.colorFilter = ColorMatrixColorFilter(matrix)
         }
-        cCanvas.drawBitmap(rotated, 0f, 0f, paint)
+        cCanvas.drawBitmap(working, 0f, 0f, paint)
         if (colorPreset.tintAlpha > 0.01f && colorPreset.tintColor != Color.Transparent) {
             val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = android.graphics.Color.argb(
@@ -1545,33 +1578,196 @@ suspend fun bakeSnapchat3DFilterToCache(
             canvas.drawRect(0f, 0f, w, h, vignette)
         }
 
-        // 5. Render 3D Euler props anchored to faces
-        faces.forEach { face ->
+        // 5. Render 3D Euler props anchored to faces (with center portrait fallback when mask is active)
+        val targetFaces = if (faces.isNotEmpty()) {
+            faces
+        } else if (lens.maskType != Face3DMaskType.NONE) {
+            listOf(defaultPortraitFallbackFace())
+        } else {
+            emptyList()
+        }
+        targetFaces.forEach { face ->
             if (lens.maskType != Face3DMaskType.NONE) {
                 drawStaticFaceMaskOnCanvas(canvas, lens.maskType, face, w, h, accentArgb)
             }
         }
 
-        // 6. Bake bokeh sparkles / festival confetti if enabled
+        // 6. Bake bokeh sparkles / festival confetti / holographic frame if enabled
         if (lens.particleFx != Particle3DFxType.NONE) {
-            val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentArgb; alpha = 175 }
-            for (i in 0 until 20) {
-                val px = ((i * 0.37f) % 1f) * w
-                val py = ((i * 0.61f) % 1f) * h
-                canvas.drawCircle(px, py, (w * 0.008f).coerceIn(4f, 14f), sp)
-            }
+            drawStaticParticlesOnCanvas(canvas, lens.particleFx, accentArgb, w, h)
         }
 
         val outFile = File(context.cacheDir, "filtered_3d_${UUID.randomUUID()}.jpg")
         FileOutputStream(outFile).use { fos ->
             outBmp.compress(Bitmap.CompressFormat.JPEG, 93, fos)
         }
-        if (rotated !== decoded) decoded.recycle()
-        rotated.recycle()
+        working.recycle()
         outBmp.recycle()
         Uri.fromFile(outFile)
     } catch (_: Throwable) {
         sourceUri
+    }
+}
+
+/**
+ * Bakes active 3D AR Mask, 468-pt Mesh overlay, AI Glow, Particles & Color LUT directly into recorded MP4 video frames via Media3 Transformer + OverlayEffect!
+ */
+@OptIn(UnstableApi::class)
+suspend fun bakeVideo3DFilterToCache(
+    context: Context,
+    sourceUri: Uri,
+    lens: Snapchat3DLensPreset,
+    extraColorFilterId: String = "normal",
+    extraColorIntensity: Float = 1f,
+    fallbackFaces: List<NormalizedFace3D> = emptyList()
+): Uri = withContext(Dispatchers.IO) {
+    val hasExtraColor = extraColorFilterId != "normal" && extraColorIntensity > 0.01f
+    if (lens.id == "none" && !hasExtraColor) return@withContext sourceUri
+
+    val outFile = File(context.cacheDir, "video_3d_${UUID.randomUUID()}.mp4")
+    val transformed = withTimeoutOrNull(45_000L) {
+        runCatching {
+            val ow = 720
+            val oh = 1280
+            val overlayBmp = Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(overlayBmp)
+            val accentArgb = (lens.accentColorHex and 0xFFFFFFFFL).toInt()
+            val wf = ow.toFloat()
+            val hf = oh.toFloat()
+
+            if (lens.depthGlow > 0.08f) {
+                val vig = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = RadialGradient(
+                        wf / 2f, hf / 2f, maxOf(wf, hf) * 0.72f,
+                        intArrayOf(android.graphics.Color.TRANSPARENT, (accentArgb and 0x00FFFFFF) or (((lens.depthGlow * 90f).toInt().coerceIn(0, 95)) shl 24)),
+                        floatArrayOf(0.45f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                }
+                canvas.drawRect(0f, 0f, wf, hf, vig)
+            }
+
+            val targetFaces = if (fallbackFaces.isNotEmpty()) {
+                fallbackFaces
+            } else if (lens.maskType != Face3DMaskType.NONE || lens.meshStyle != Mesh3DRenderStyle.NONE) {
+                listOf(defaultPortraitFallbackFace())
+            } else emptyList()
+
+            if (lens.meshStyle != Mesh3DRenderStyle.NONE) {
+                targetFaces.forEach { face ->
+                    AiBitmapFilterProcessor.drawStatic3DMeshOnCanvas(canvas, lens.meshStyle, face, wf, hf, accentArgb)
+                }
+            }
+            if (lens.maskType != Face3DMaskType.NONE) {
+                targetFaces.forEach { face ->
+                    drawStaticFaceMaskOnCanvas(canvas, lens.maskType, face, wf, hf, accentArgb)
+                }
+            }
+            if (lens.particleFx != Particle3DFxType.NONE) {
+                drawStaticParticlesOnCanvas(canvas, lens.particleFx, accentArgb, wf, hf)
+            }
+
+            val videoEffects = ArrayList<Effect>()
+            val effectiveColorId = if (hasExtraColor) extraColorFilterId else lens.colorPresetId
+            val effIntensity = if (hasExtraColor) extraColorIntensity else 1f
+            if (effectiveColorId != "normal" && effIntensity > 0.01f) {
+                val cm = InstagramFilterPipeline.buildColorMatrixArray(
+                    InstagramFilterPipeline.findById(effectiveColorId),
+                    intensity = effIntensity
+                )
+                val glMat4 = floatArrayOf(
+                    cm[0], cm[5], cm[10], cm[15],
+                    cm[1], cm[6], cm[11], cm[16],
+                    cm[2], cm[7], cm[12], cm[17],
+                    cm[4] / 255f, cm[9] / 255f, cm[14] / 255f, 1f
+                )
+                videoEffects.add(RgbMatrix { _, _ -> glMat4 })
+            }
+            if (lens.id != "none") {
+                val bitmapOverlay = BitmapOverlay.createStaticBitmapOverlay(overlayBmp)
+                videoEffects.add(OverlayEffect(listOf(bitmapOverlay)))
+            }
+
+            if (videoEffects.isEmpty()) {
+                overlayBmp.recycle()
+                return@runCatching null
+            }
+
+            suspendCancellableCoroutine<File?> { cont ->
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    try {
+                        val transformer = Transformer.Builder(context.applicationContext)
+                            .setVideoMimeType(MimeTypes.VIDEO_H264)
+                            .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                            .addListener(object : Transformer.Listener {
+                                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                                    overlayBmp.recycle()
+                                    if (cont.isActive) cont.resume(outFile)
+                                }
+                                override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                                    overlayBmp.recycle()
+                                    if (cont.isActive) cont.resume(null)
+                                }
+                            })
+                            .build()
+                        val edited = EditedMediaItem.Builder(MediaItem.fromUri(sourceUri))
+                            .setEffects(Effects(emptyList(), videoEffects))
+                            .build()
+                        transformer.start(edited, outFile.absolutePath)
+                        cont.invokeOnCancellation {
+                            runCatching { transformer.cancel() }
+                            overlayBmp.recycle()
+                        }
+                    } catch (_: Throwable) {
+                        overlayBmp.recycle()
+                        if (cont.isActive) cont.resume(null)
+                    }
+                }
+            }
+        }.getOrNull()
+    }
+    if (transformed != null && transformed.exists() && transformed.length() > 1024L) {
+        Uri.fromFile(transformed)
+    } else {
+        runCatching { if (outFile.exists()) outFile.delete() }
+        sourceUri
+    }
+}
+
+private fun prepareWorkingBitmap(src: Bitmap, mirrorHorizontal: Boolean, maxDim: Int): Bitmap {
+    val maxCur = maxOf(src.width, src.height)
+    val scale = if (maxCur > maxDim) maxDim.toFloat() / maxCur.toFloat() else 1f
+    if (!mirrorHorizontal && scale >= 0.99f) return src
+    val m = Matrix().apply {
+        postScale(if (mirrorHorizontal) -scale else scale, scale)
+    }
+    return Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+}
+
+private fun defaultPortraitFallbackFace(): NormalizedFace3D = NormalizedFace3D(
+    centerX = 0.5f, centerY = 0.44f, width = 0.46f, height = 0.42f,
+    leftEyeX = 0.39f, leftEyeY = 0.39f, rightEyeX = 0.61f, rightEyeY = 0.39f,
+    noseX = 0.5f, noseY = 0.48f, mouthX = 0.5f, mouthY = 0.58f,
+    yawDeg = 0f, pitchDeg = 0f, rollDeg = 0f, smileProb = 0.3f
+)
+
+private fun drawStaticParticlesOnCanvas(
+    canvas: Canvas,
+    particleFx: Particle3DFxType,
+    accentArgb: Int,
+    w: Float,
+    h: Float
+) {
+    val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentArgb; alpha = 195 }
+    val core = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; alpha = 220 }
+    for (i in 0 until 28) {
+        val px = ((i * 0.37f + (i % 5) * 0.04f) % 1f) * w
+        val py = ((i * 0.61f + (i % 3) * 0.05f) % 1f) * h
+        val r = (w * 0.009f).coerceIn(4f, 16f)
+        canvas.drawCircle(px, py, r, sp)
+        if (particleFx == Particle3DFxType.GOLD_SPARKLES || particleFx == Particle3DFxType.FIREFLIES) {
+            canvas.drawCircle(px, py, r * 0.4f, core)
+        }
     }
 }
 

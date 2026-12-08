@@ -144,6 +144,57 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     handleNotificationIntent(intent)
   }
   private fun handleNotificationIntent(intent: android.content.Intent) {
+    // 1. Parse incoming App Links & Deep Links (https://socialindia-2cdf0.web.app/... or socialindia://...)
+    val uri = intent.data
+    if (uri != null) {
+        val videoParam = uri.getQueryParameter("video") ?: uri.getQueryParameter("reel")
+        val postParam = uri.getQueryParameter("post")
+        val userParam = uri.getQueryParameter("u") ?: uri.getQueryParameter("profile")
+        val segs = uri.pathSegments.orEmpty()
+        when {
+            !videoParam.isNullOrBlank() -> {
+                com.example.viewmodel.VideoViewModel.selectedVideoIdToPlay = videoParam
+                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "reels"
+                return
+            }
+            !postParam.isNullOrBlank() -> {
+                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "post_detail/$postParam"
+                return
+            }
+            !userParam.isNullOrBlank() -> {
+                val clean = userParam.removePrefix("@").trim()
+                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "profile_username/$clean"
+                return
+            }
+            segs.size >= 2 && (segs[0] == "reel" || segs[0] == "video") -> {
+                com.example.viewmodel.VideoViewModel.selectedVideoIdToPlay = segs[1]
+                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "reels"
+                return
+            }
+            segs.size >= 2 && (segs[0] == "post" || segs[0] == "p") -> {
+                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "post_detail/${segs[1]}"
+                return
+            }
+            segs.size >= 2 && (segs[0] == "u" || segs[0] == "profile") -> {
+                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "profile_username/${segs[1].removePrefix("@")}"
+                return
+            }
+            uri.scheme == "socialindia" && uri.host == "reel" && !segs.firstOrNull().isNullOrBlank() -> {
+                com.example.viewmodel.VideoViewModel.selectedVideoIdToPlay = segs.first()
+                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "reels"
+                return
+            }
+            uri.scheme == "socialindia" && uri.host == "post" && !segs.firstOrNull().isNullOrBlank() -> {
+                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "post_detail/${segs.first()}"
+                return
+            }
+            uri.scheme == "socialindia" && uri.host == "profile" && !segs.firstOrNull().isNullOrBlank() -> {
+                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "profile/${segs.first()}"
+                return
+            }
+        }
+    }
+
     val deepLinkRoute = intent.getStringExtra("deep_link_route")
     if (!deepLinkRoute.isNullOrEmpty()) {
         com.example.ui.GlobalState.pendingDeepLinkRoute.value = deepLinkRoute

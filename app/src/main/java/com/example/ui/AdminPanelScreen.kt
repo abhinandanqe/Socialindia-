@@ -443,27 +443,108 @@ service cloud.firestore {
                         }
                     }
                     if (currentTab == 0) {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            itemsIndexed(users, key = { idx, u -> "${u.id}_$idx" }) { _, user ->
-                                AdminUserCard(
-                                    user = user,
-                                    adminViewModel = adminViewModel,
-                                    onToggleVerification = {
-                                        if (user.isVerified) {
-                                            adminViewModel.toggleVerification(user.id, user.isVerified, "")
-                                        } else {
-                                            showBadgeDialogForUser = user
+                        var adminUserSearchQuery by remember { mutableStateOf("") }
+                        var adminUserFilterChip by remember { mutableStateOf("ALL") } // ALL, VERIFIED, MONETIZED, BANNED
+                        val filteredUsers = remember(users, adminUserSearchQuery, adminUserFilterChip) {
+                            val byFilter = when (adminUserFilterChip) {
+                                "VERIFIED" -> users.filter { it.isVerified }
+                                "MONETIZED" -> users.filter { it.isMonetized || it.isPremium }
+                                "BANNED" -> users.filter { it.isBanned }
+                                else -> users
+                            }
+                            val q = adminUserSearchQuery.trim()
+                            if (q.isBlank()) byFilter
+                            else byFilter.filter { u ->
+                                u.username.contains(q, ignoreCase = true) ||
+                                    u.displayName.contains(q, ignoreCase = true) ||
+                                    u.email.contains(q, ignoreCase = true) ||
+                                    u.id.contains(q, ignoreCase = true)
+                            }
+                        }
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Surface(
+                                color = Color(0xFF1A1B23),
+                                shape = RoundedCornerShape(14.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(
+                                            value = adminUserSearchQuery,
+                                            onValueChange = { adminUserSearchQuery = it },
+                                            placeholder = { Text("Search @username, name, email, or UID...", fontSize = 12.5.sp) },
+                                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search Users", tint = Color(0xFF00E5FF)) },
+                                            trailingIcon = {
+                                                if (adminUserSearchQuery.isNotEmpty()) {
+                                                    IconButton(onClick = { adminUserSearchQuery = "" }) {
+                                                        Icon(Icons.Default.Close, contentDescription = "Clear Search", tint = Color.White.copy(alpha = 0.7f))
+                                                    }
+                                                }
+                                            },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("admin_user_search_input")
+                                        )
+                                        Button(
+                                            onClick = { adminUserSearchQuery = adminUserSearchQuery.trim() },
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEE1D52)),
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                            modifier = Modifier.testTag("admin_user_search_button")
+                                        ) {
+                                            Icon(Icons.Default.Search, contentDescription = "Search", tint = Color.White, modifier = Modifier.size(18.dp))
                                         }
-                                    },
-                                    onToggleBan = { adminViewModel.toggleBanUser(user.id, user.isBanned) },
-                                    onToggleAdmin = { adminViewModel.toggleAdminUser(user.id, user.isAdmin) },
-                                    onApproveMonetization = { adminViewModel.approveMonetization(user.id) }
-                                )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        listOf("ALL" to "All", "VERIFIED" to "Verified", "MONETIZED" to "Pro", "BANNED" to "Banned").forEach { (key, label) ->
+                                            val sel = adminUserFilterChip == key
+                                            FilterChip(
+                                                selected = sel,
+                                                onClick = { adminUserFilterChip = key },
+                                                label = { Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.weight(1f))
+                                        Text(
+                                            text = "${filteredUsers.size}/${users.size}",
+                                            color = Color(0xFF00E5FF),
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                itemsIndexed(filteredUsers, key = { idx, u -> "${u.id}_$idx" }) { _, user ->
+                                    AdminUserCard(
+                                        user = user,
+                                        adminViewModel = adminViewModel,
+                                        onToggleVerification = {
+                                            if (user.isVerified) {
+                                                adminViewModel.toggleVerification(user.id, user.isVerified, "")
+                                            } else {
+                                                showBadgeDialogForUser = user
+                                            }
+                                        },
+                                        onToggleBan = { adminViewModel.toggleBanUser(user.id, user.isBanned) },
+                                        onToggleAdmin = { adminViewModel.toggleAdminUser(user.id, user.isAdmin) },
+                                        onApproveMonetization = { adminViewModel.approveMonetization(user.id) }
+                                    )
+                                }
                             }
                         }
                     } else if (currentTab == 1) {

@@ -86,8 +86,8 @@ fun SocialFollowButton(
 
     val containerColor by animateColorAsState(
         targetValue = when {
-            isFollowing -> MaterialTheme.colorScheme.surfaceVariant
-            isRequested -> MaterialTheme.colorScheme.surfaceVariant
+            isFollowing -> Color(0xFF2B2D38)
+            isRequested -> Color(0xFF2B2D38)
             else -> SocialIndiaBlue
         },
         animationSpec = com.example.ui.motion.SocialMotion.colorSpec(
@@ -99,8 +99,8 @@ fun SocialFollowButton(
 
     val textColor by animateColorAsState(
         targetValue = when {
-            isFollowing -> MaterialTheme.colorScheme.onSurfaceVariant
-            isRequested -> MaterialTheme.colorScheme.onSurfaceVariant
+            isFollowing -> Color.White
+            isRequested -> Color.White.copy(alpha = 0.9f)
             else -> Color.White
         },
         animationSpec = com.example.ui.motion.SocialMotion.colorSpec(
@@ -210,9 +210,11 @@ fun SocialFollowButton(
             ) { label ->
                 Text(
                     text = label,
+                    color = textColor,
                     fontSize = if (isCompact) 12.sp else 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }

@@ -106,6 +106,17 @@ object AppIconCustomizerManager {
     private const val PREFS_NAME = "si_app_icon_prefs"
     private const val KEY_SELECTED_ICON = "selected_icon_id"
 
+    fun isProEligible(
+        isVerifiedUser: Boolean,
+        isPremium: Boolean = false,
+        subscriptionTier: String? = null
+    ): Boolean {
+        return isVerifiedUser ||
+            isPremium ||
+            subscriptionTier.equals("VIP_PRO", ignoreCase = true) ||
+            subscriptionTier.equals("PRO", ignoreCase = true)
+    }
+
     fun getSelectedIcon(context: Context): AppIconPreset {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val savedId = prefs.getString(KEY_SELECTED_ICON, AppIconPreset.CLASSIC_GLASS.id)
@@ -145,9 +156,12 @@ object AppIconCustomizerManager {
 @Composable
 fun AppIconChooserDialog(
     isVerifiedUser: Boolean = false,
+    hasProSubscription: Boolean = false,
+    onUpgradeToPro: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val isUnlocked = AppIconCustomizerManager.isProEligible(isVerifiedUser, hasProSubscription)
     var activePreset by remember { mutableStateOf(AppIconCustomizerManager.getSelectedIcon(context)) }
     var previewPreset by remember { mutableStateOf(activePreset) }
 
@@ -273,6 +287,16 @@ fun AppIconChooserDialog(
                                         ) {
                                             Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
                                         }
+                                    } else if (!isUnlocked) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xCC000000)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Default.Lock, contentDescription = "Pro Only", tint = Color(0xFFFFD54F), modifier = Modifier.size(11.dp))
+                                        }
                                     } else if (preset.verifiedExclusiveHighlight) {
                                         Icon(Icons.Default.Verified, contentDescription = null, tint = Color(0xFFFFD700), modifier = Modifier.size(16.dp))
                                     }
@@ -294,8 +318,37 @@ fun AppIconChooserDialog(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
+                if (!isUnlocked) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFFFFD54F).copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, Color(0xFFFFD54F).copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.Lock, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(16.dp))
+                            Text(
+                                text = "Pro Subscription Required: Customizing the app icon is exclusive to active Pro / Verified subscribers.",
+                                color = Color(0xFFFFF8E1),
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.sp
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+
                 Button(
                     onClick = {
+                        if (!isUnlocked) {
+                            onDismiss()
+                            onUpgradeToPro()
+                            return@Button
+                        }
                         val ok = AppIconCustomizerManager.applyAppIcon(context, previewPreset)
                         if (ok) {
                             activePreset = previewPreset
@@ -308,24 +361,30 @@ fun AppIconChooserDialog(
                             Toast.makeText(context, "Could not switch launcher icon on this launcher.", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    enabled = previewPreset != activePreset,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0095F6)),
+                    enabled = !isUnlocked || previewPreset != activePreset,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isUnlocked) Color(0xFF0095F6) else Color(0xFFFFB300)
+                    ),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
                 ) {
                     Text(
-                        text = if (previewPreset == activePreset) "Currently Active Icon" else "Apply '${previewPreset.title}' Icon",
+                        text = when {
+                            !isUnlocked -> "🔒 Upgrade to Pro to Change Icon"
+                            previewPreset == activePreset -> "Currently Active Icon"
+                            else -> "Apply '${previewPreset.title}' Icon"
+                        },
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = if (isUnlocked) Color.White else Color.Black
                     )
                 }
 
-                if (isVerifiedUser) {
+                if (isUnlocked) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "✓ Verified Creator: Royal Gold & all 6 Glass Editions unlocked",
+                        text = "✓ Pro Active: Royal Gold & all 6 Glass Editions unlocked",
                         color = Color(0xFFFFD54F),
                         fontSize = 11.sp
                     )

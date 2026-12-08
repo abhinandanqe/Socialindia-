@@ -856,6 +856,7 @@ fun FlagshipChatWindow(
                     otherUser = resolvedOtherUser,
                     filteredReason = filteredReason,
                     onPeerAvatarClick = { onViewProfile(resolvedOtherUser.id) },
+                    onViewProfile = { uid -> onViewProfile(uid) },
                     onPhotoClick = { url ->
                         fullScreenPhotoUrl = url
                         fullScreenPhotoSubtitle = formatTime(message.timestamp)
@@ -1131,13 +1132,14 @@ fun FlagshipChatWindow(
                         .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Blue Circular Camera Button (Left)
+                    // Blue Circular Camera Button (Left) + Snapchat Yellow Ephemeral Snap Shortcut
                     Box(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
                             .background(Color(0xFF4A5DF9))
                             .clickable {
+                                disappearingMediaMode = "Keep in Chat"
                                 try {
                                     cameraPhotoLauncher.launch(null)
                                 } catch (e: Exception) {
@@ -1152,6 +1154,25 @@ fun FlagshipChatWindow(
                             tint = Color.White,
                             modifier = Modifier.size(20.dp)
                         )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFFFFC00))
+                            .clickable {
+                                disappearingMediaMode = "View Once"
+                                try {
+                                    cameraPhotoLauncher.launch(null)
+                                    Toast.makeText(context, "👻 Snap Mode (View Once) Ready", Toast.LENGTH_SHORT).show()
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "Camera unavailable", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("👻", fontSize = 15.sp)
                     }
 
                     // Clean Borderless Input Field
@@ -1554,6 +1575,7 @@ fun FlagshipMessageBubble(
     onForward: () -> Unit = {},
     filteredReason: String? = null,
     onPeerAvatarClick: () -> Unit = {},
+    onViewProfile: (String) -> Unit = {},
     currentUserId: String = ""
 ) {
     val context = LocalContext.current
@@ -1941,8 +1963,85 @@ fun FlagshipMessageBubble(
                                 }
                             }
 
-                            // CASE 1: PHOTO MESSAGE (Regular uploaded photo)
-                            if (message.mediaType == "image" && !message.mediaUrl.isNullOrEmpty()) {
+                            val isSnapOnce = message.message.contains("[View Once]", ignoreCase = true)
+                            val isSnapReplay = message.message.contains("[Allow Replay]", ignoreCase = true)
+                            val isEphemeralSnap = (isSnapOnce || isSnapReplay) && !message.mediaUrl.isNullOrEmpty() && (message.mediaType == "image" || message.mediaType == "video")
+                            var showSnapCountdownViewer by remember(message.id) { mutableStateOf(false) }
+                            val snapPrefs = remember { context.getSharedPreferences("si_snap_views", android.content.Context.MODE_PRIVATE) }
+                            var snapViewCount by remember(message.id) { mutableIntStateOf(snapPrefs.getInt(message.id, 0)) }
+                            val maxAllowedViews = if (isSnapReplay) 2 else 1
+
+                            if (isEphemeralSnap) {
+                                val canOpenSnap = isMine || snapViewCount < maxAllowedViews
+                                val accentSnap = if (message.mediaType == "video") Color(0xFFA855F7) else Color(0xFFFF1744)
+                                Surface(
+                                    onClick = {
+                                        if (!canOpenSnap) {
+                                            Toast.makeText(context, "Snap already opened and expired!", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            if (!isMine) {
+                                                snapViewCount += 1
+                                                snapPrefs.edit().putInt(message.id, snapViewCount).apply()
+                                            }
+                                            showSnapCountdownViewer = true
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (canOpenSnap) accentSnap.copy(alpha = 0.22f) else Color(0xFF1F222A),
+                                    border = androidx.compose.foundation.BorderStroke(1.2.dp, if (canOpenSnap) accentSnap else Color.Gray.copy(alpha = 0.35f)),
+                                    modifier = Modifier
+                                        .padding(10.dp)
+                                        .widthIn(min = 190.dp, max = 250.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (canOpenSnap) accentSnap else Color.Gray.copy(alpha = 0.4f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (!canOpenSnap) Icons.Default.MarkChatRead else if (message.mediaType == "video") Icons.Default.Videocam else Icons.Default.CameraAlt,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = when {
+                                                    isMine -> if (message.mediaType == "video") "Sent Video Snap (10s)" else "Sent Snap (10s)"
+                                                    !canOpenSnap -> "Opened • Snap Expired"
+                                                    snapViewCount == 1 && isSnapReplay -> "Tap to Replay Snap (1 left)"
+                                                    message.mediaType == "video" -> "New Video Snap • Tap to view"
+                                                    else -> "New Snap • Tap to view"
+                                                },
+                                                color = if (isMine) Color.White else if (canOpenSnap) Color.White else Color.Gray,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = if (isSnapReplay) "Allow Replay • 10s Timer" else "View Once • 10s Timer",
+                                                color = (if (isMine) Color.White else Color.LightGray).copy(alpha = 0.72f),
+                                                fontSize = 10.5.sp
+                                            )
+                                        }
+                                    }
+                                }
+                                if (showSnapCountdownViewer && !message.mediaUrl.isNullOrEmpty()) {
+                                    EphemeralSnapTimerDialog(
+                                        mediaUrl = message.mediaUrl,
+                                        isVideo = message.mediaType == "video",
+                                        senderName = if (isMine) "You" else otherUser.username,
+                                        onDismiss = { showSnapCountdownViewer = false }
+                                    )
+                                }
+                            } else if (message.mediaType == "image" && !message.mediaUrl.isNullOrEmpty()) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1988,7 +2087,7 @@ fun FlagshipMessageBubble(
                             }
 
                             // CASE 2: VIDEO MESSAGE (Regular uploaded video)
-                            if (message.mediaType == "video" && !message.mediaUrl.isNullOrEmpty()) {
+                            if (!isEphemeralSnap && message.mediaType == "video" && !message.mediaUrl.isNullOrEmpty()) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2114,6 +2213,18 @@ fun FlagshipMessageBubble(
                                     fontSize = 15.sp,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                                 )
+                                val matchedSocialUrl = remember(cleanDisplayText) {
+                                    Regex("""https?://(?:socialindia-2cdf0\.web\.app|socialindia\.app|upload\.app/socialindia)[^\s]*|socialindia://[^\s]+""")
+                                        .find(cleanDisplayText)?.value
+                                }
+                                if (!matchedSocialUrl.isNullOrBlank()) {
+                                    RichSocialLinkPreviewCard(
+                                        url = matchedSocialUrl,
+                                        onOpenPostOrVideo = { id -> onReelClick(id) },
+                                        onOpenProfile = { u -> onViewProfile(u) },
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
                             }
 
                             val isStoryMentionMsg = !isMine && (
@@ -2560,4 +2671,164 @@ fun AttachmentOptionItem(
 fun formatTime(timestamp: Long): String {
     val formatter = SimpleDateFormat("h:mm a", Locale.getDefault())
     return formatter.format(Date(timestamp))
+}
+
+@Composable
+fun EphemeralSnapTimerDialog(
+    mediaUrl: String,
+    isVideo: Boolean,
+    senderName: String,
+    onDismiss: () -> Unit
+) {
+    var secondsLeft by remember { mutableIntStateOf(10) }
+    LaunchedEffect(Unit) {
+        while (secondsLeft > 0) {
+            kotlinx.coroutines.delay(1000L)
+            secondsLeft -= 1
+        }
+        onDismiss()
+    }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .clickable { onDismiss() }
+        ) {
+            if (isVideo) {
+                FullScreenVideoViewer(
+                    videoUrl = mediaUrl,
+                    title = "👻 $senderName's Snap",
+                    subtitle = "${secondsLeft}s remaining",
+                    onDismiss = onDismiss
+                )
+            } else {
+                AsyncImage(
+                    model = mediaUrl,
+                    contentDescription = "Ephemeral Snap",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(shape = RoundedCornerShape(14.dp), color = Color.Black.copy(alpha = 0.65f)) {
+                    Text(
+                        text = "👻 $senderName • Ephemeral Snap",
+                        color = Color(0xFFFFFC00),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+                Surface(shape = CircleShape, color = Color(0xFFFF1744)) {
+                    Text(
+                        text = "${secondsLeft}s",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun RichSocialLinkPreviewCard(
+    url: String,
+    onOpenPostOrVideo: (String) -> Unit,
+    onOpenProfile: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val parsed = remember(url) {
+        val uri = runCatching { Uri.parse(url) }.getOrNull()
+        val videoParam = uri?.getQueryParameter("video") ?: uri?.getQueryParameter("reel") ?: uri?.getQueryParameter("post")
+        val userParam = uri?.getQueryParameter("u") ?: uri?.getQueryParameter("user") ?: uri?.getQueryParameter("profile")
+        val segs = uri?.pathSegments.orEmpty()
+        when {
+            !videoParam.isNullOrBlank() -> "MEDIA" to videoParam
+            !userParam.isNullOrBlank() -> "PROFILE" to userParam
+            segs.size >= 2 && (segs[0] == "reel" || segs[0] == "post" || segs[0] == "p" || segs[0] == "video") -> "MEDIA" to segs[1]
+            segs.size >= 2 && (segs[0] == "u" || segs[0] == "profile") -> "PROFILE" to segs[1]
+            else -> "HOME" to ""
+        }
+    }
+    var thumbUrl by remember(url) { mutableStateOf("") }
+    var titleText by remember(url) { mutableStateOf("Social India ${if (parsed.first == "PROFILE") "Creator Profile" else "Post & Reel"}") }
+    var subText by remember(url) { mutableStateOf(url) }
+    val context = LocalContext.current
+
+    LaunchedEffect(parsed) {
+        if (parsed.first == "MEDIA" && parsed.second.isNotBlank()) {
+            runCatching {
+                val doc = RepositoryManager.firestore.collection("posts").document(parsed.second).get().await()
+                if (doc.exists()) {
+                    thumbUrl = doc.getString("thumbnailUrl")?.ifBlank { null } ?: doc.getString("postUrl").orEmpty()
+                    val uname = doc.getString("username") ?: "Creator"
+                    val cap = doc.getString("caption").orEmpty()
+                    titleText = "@$uname on Social India"
+                    if (cap.isNotBlank()) subText = cap
+                }
+            }
+        } else if (parsed.first == "PROFILE" && parsed.second.isNotBlank()) {
+            titleText = "@${parsed.second.removePrefix("@")} on Social India"
+            subText = "Tap to view profile, reels & posts"
+        }
+    }
+
+    Surface(
+        onClick = {
+            when (parsed.first) {
+                "MEDIA" -> if (parsed.second.isNotBlank()) onOpenPostOrVideo(parsed.second)
+                "PROFILE" -> if (parsed.second.isNotBlank()) onOpenProfile(parsed.second)
+                else -> runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))) }
+            }
+        },
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFF141824),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.45f)),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(50.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF1F2638)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (thumbUrl.isNotBlank()) {
+                    AsyncImage(model = thumbUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                } else {
+                    Icon(
+                        imageVector = if (parsed.first == "PROFILE") Icons.Default.Person else Icons.Default.PlayCircleFilled,
+                        contentDescription = null,
+                        tint = Color(0xFF00E5FF),
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(titleText, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subText, color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Open in Social India ↗", color = Color(0xFF00E5FF), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
 }

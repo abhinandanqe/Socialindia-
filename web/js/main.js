@@ -1721,9 +1721,12 @@ function attachGlobalDelegates() {
 
     const shareBtn = e.target.closest("[data-share-post]");
     if (shareBtn) {
-      const url = `${window.location.origin}${window.location.pathname}#post=${shareBtn.dataset.sharePost}`;
+      const pid = shareBtn.dataset.sharePost;
+      const p = state.posts.find((x) => x.id === pid);
+      const param = p && p.mediaType === "video" ? "video" : "post";
+      const url = `https://socialindia-2cdf0.web.app/?${param}=${encodeURIComponent(pid)}`;
       navigator.clipboard?.writeText(url);
-      showToast("Post link copied!");
+      showToast("Share link copied: " + url);
       return;
     }
 
@@ -1834,12 +1837,61 @@ function attachGlobalDelegates() {
 }
 
 let currentPostsUid = "__init__";
-function resolveDeepPostIdFromLocation() {
+function resolveSharedLinkTarget() {
+  const params = new URLSearchParams(window.location.search || "");
+  const videoId = params.get("video") || params.get("reel");
+  if (videoId) return { kind: "video", id: videoId };
+  const postId = params.get("post") || params.get("p");
+  if (postId) return { kind: "post", id: postId };
+  const userHandle = params.get("u") || params.get("profile");
+  if (userHandle) return { kind: "profile", id: userHandle };
   const hash = window.location.hash || "";
-  if (hash.startsWith("#post=")) return hash.slice(6);
+  if (hash.startsWith("#post=")) return { kind: "post", id: hash.slice(6) };
+  if (hash.startsWith("#video=")) return { kind: "video", id: hash.slice(7) };
   const path = window.location.pathname.replace(/^\/Socialindia-\//, "/");
-  const m = path.match(/^\/(?:post|p|reel)\/([^/?#]+)/);
-  return m ? decodeURIComponent(m[1]) : "";
+  const m = path.match(/^\/(?:post|p|reel|video|u|profile)\/([^/?#]+)/);
+  if (m) {
+    const kind = path.startsWith("/u/") || path.startsWith("/profile/") ? "profile" : (path.startsWith("/reel/") || path.startsWith("/video/") ? "video" : "post");
+    return { kind, id: decodeURIComponent(m[1]) };
+  }
+  return null;
+}
+
+function showAppDownloadGateForSharedLink(target) {
+  if (!target || !target.id) return;
+  const apkUrl = state.apkInfo?.downloadUrl || "https://github.com/abhinandanqe/Socialindia-/releases/latest";
+  const appSchemeUrl = target.kind === "profile"
+    ? `socialindia://profile/${encodeURIComponent(target.id)}`
+    : target.kind === "video"
+      ? `socialindia://reel/${encodeURIComponent(target.id)}`
+      : `socialindia://post/${encodeURIComponent(target.id)}`;
+  const existing = document.getElementById("siSharedGateModal");
+  if (existing) existing.remove();
+  const modal = document.createElement("div");
+  modal.id = "siSharedGateModal";
+  modal.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(6,8,16,0.92);backdrop-filter:blur(14px);display:flex;align-items:center;justify-content:center;padding:20px;";
+  modal.innerHTML = `
+    <div style="max-width:410px;width:100%;background:#111524;border:1px solid rgba(0,229,255,0.35);border-radius:22px;padding:24px;text-align:center;color:#fff;box-shadow:0 24px 60px rgba(0,0,0,0.6);">
+      <div style="width:68px;height:68px;margin:0 auto 14px;border-radius:18px;background:linear-gradient(135deg,#ee1d52,#00e5ff);display:flex;align-items:center;justify-content:center;font-size:30px;">📲</div>
+      <h2 style="margin:0 0 8px;font-size:20px;font-weight:800;">Social India App Required</h2>
+      <p style="margin:0 0 18px;font-size:13.5px;line-height:1.5;color:#cbd5e1;">
+        ${target.kind === "profile" ? `View creator @${escapeHtml(target.id)} & full reels inside Social India.` : `Download Social India app to watch this ${target.kind === "video" ? "full HD Video / Reel" : "Post"} cleanly and interact.`}
+      </p>
+      <a href="${escapeHtml(apkUrl)}" target="_blank" rel="noopener" style="display:block;width:100%;padding:13px 16px;border-radius:14px;background:linear-gradient(90deg,#ee1d52,#ff7a00);color:#fff;font-weight:800;font-size:14px;text-decoration:none;margin-bottom:10px;">
+        ⬇ Download Social India APK
+      </a>
+      <a href="${escapeHtml(appSchemeUrl)}" style="display:block;width:100%;padding:12px 16px;border-radius:14px;background:rgba(0,229,255,0.14);border:1px solid #00e5ff;color:#00e5ff;font-weight:700;font-size:13.5px;text-decoration:none;margin-bottom:10px;">
+        Already Installed? Open Directly in App ↗
+      </a>
+      <button type="button" id="siContinuePreviewBtn" style="background:none;border:none;color:#94a3b8;font-size:12.5px;cursor:pointer;padding:6px;">
+        Preview on Web
+      </button>
+    </div>`;
+  document.body.appendChild(modal);
+  document.getElementById("siContinuePreviewBtn")?.addEventListener("click", () => {
+    modal.remove();
+    if (target.kind !== "profile") openPostDetailModal(target.id);
+  });
 }
 
 function attachPostsListener(uid) {
@@ -1851,10 +1903,10 @@ function attachPostsListener(uid) {
     state.postsLoaded = true;
     state.posts = posts;
     render(false);
-    const deepPostId = resolveDeepPostIdFromLocation();
-    if (!state.handledDeepLink && deepPostId) {
+    const sharedTarget = resolveSharedLinkTarget();
+    if (!state.handledDeepLink && sharedTarget) {
       state.handledDeepLink = true;
-      openPostDetailModal(deepPostId);
+      showAppDownloadGateForSharedLink(sharedTarget);
     }
   }, 60, cleanUid);
 }

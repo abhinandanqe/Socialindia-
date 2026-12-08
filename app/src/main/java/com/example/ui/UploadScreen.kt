@@ -249,6 +249,47 @@ fun UploadScreen(
     var selectedMusicUri by remember { mutableStateOf<Uri?>(null) }
     var selectedMusicName by remember { mutableStateOf<String?>(null) }
 
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            try {
+                com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(context)
+                    .lastLocation
+                    .addOnSuccessListener { loc ->
+                        if (loc != null) {
+                            selectedLatitude = loc.latitude
+                            selectedLongitude = loc.longitude
+                            coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                val resolvedName = runCatching {
+                                    @Suppress("DEPRECATION")
+                                    android.location.Geocoder(context, java.util.Locale.getDefault())
+                                        .getFromLocation(loc.latitude, loc.longitude, 1)
+                                        ?.firstOrNull()
+                                        ?.let { addr ->
+                                            listOfNotNull(addr.locality, addr.adminArea, addr.countryName)
+                                                .joinToString(", ")
+                                        }
+                                }.getOrNull().orEmpty().ifBlank { "India (${String.format(java.util.Locale.US, "%.2f", loc.latitude)}, ${String.format(java.util.Locale.US, "%.2f", loc.longitude)})" }
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                    selectedLocationName = resolvedName
+                                    Toast.makeText(context, "Location pinned for 3D World Map: $resolvedName", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        } else {
+                            selectedLatitude = 20.5937
+                            selectedLongitude = 78.9629
+                            selectedLocationName = "India"
+                        }
+                    }
+            } catch (_: SecurityException) {}
+        } else {
+            Toast.makeText(context, "Location permission enables 3D World Map creator pins", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     // Google Play Compliant Zero-Permission Android Photo Picker (Photos + Videos)
     val photoPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(10)
@@ -314,6 +355,10 @@ fun UploadScreen(
     val activeGlobalUpload by com.example.model.GlobalUploadManager.currentUpload.collectAsStateWithLifecycle()
     var showEffectsDiscoverySheet by remember { mutableStateOf(false) }
     var isArScanActive by remember { mutableStateOf(false) }
+    var isBakingCameraFilter by remember { mutableStateOf(false) }
+    var selectedLocationName by remember { mutableStateOf("") }
+    var selectedLatitude by remember { mutableStateOf(0.0) }
+    var selectedLongitude by remember { mutableStateOf(0.0) }
 
     LaunchedEffect(showPublishingOverlay, activeGlobalUpload?.status) {
         if (showPublishingOverlay && activeGlobalUpload?.status == com.example.model.UploadStatus.SUCCESS) {
@@ -1630,7 +1675,47 @@ fun UploadScreen(
                     }
                 }
 
-                // 8. Publish as Reusable Template Row (Creator Templates)
+                // 8. Add Location Row (Pins video/post onto 3D World Globe Map)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val hasFine = androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                            val hasCoarse = androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                            if (hasFine || hasCoarse) {
+                                locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                            } else {
+                                locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                            }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .testTag("share_add_location_row"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Public, contentDescription = null, tint = Color(0xFF00E5FF), modifier = Modifier.size(24.dp))
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Pin Location (3D World Map)", color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (selectedLocationName.isNotBlank()) "Pinned: $selectedLocationName" else "Tap to attach GPS location so viewers see your video on 3D Earth",
+                            color = if (selectedLocationName.isNotBlank()) Color(0xFF00E5FF) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (selectedLocationName.isNotBlank()) {
+                        IconButton(onClick = {
+                            selectedLocationName = ""
+                            selectedLatitude = 0.0
+                            selectedLongitude = 0.0
+                        }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear location", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    } else {
+                        Icon(Icons.Default.MyLocation, contentDescription = "Detect GPS", tint = Color(0xFF00E5FF))
+                    }
+                }
+
+                // 9. Publish as Reusable Template Row (Creator Templates)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1788,7 +1873,10 @@ fun UploadScreen(
                                 closeFriendsOnly = isCloseFriendsOnly,
                                 filterId = selectedFilterId,
                                 filterIntensity = selectedFilterIntensity,
-                                isFilterBaked = isSelectedFilterBaked
+                                isFilterBaked = isSelectedFilterBaked,
+                                locationName = selectedLocationName,
+                                latitude = selectedLatitude,
+                                longitude = selectedLongitude
                             )
 
                             com.example.utils.SoundManager.playClickSound()
@@ -2467,12 +2555,27 @@ fun UploadScreen(
                                                 val activeLens = if (isBeautyOn && selected3DLens.id == "none") {
                                                     com.example.ui.filters.BUILTIN_3D_LENSES[1]
                                                 } else selected3DLens
-                                                if (activeLens.id != "none") {
+                                                val hasColorLut = selectedFilterId != com.example.filters.InstagramFilterCatalog.ORIGINAL_ID && selectedFilterIntensity > 0.01f
+                                                if (activeLens.id != "none" || hasColorLut) {
+                                                    isBakingCameraFilter = true
+                                                    val capturedFaces = trackedFaces3D.toList()
+                                                    val frontCam = lensFacing == CameraSelector.LENS_FACING_FRONT
                                                     coroutineScope.launch {
-                                                        val bakedUri = com.example.ui.filters.bakeSnapchat3DFilterToCache(context, rawUri, activeLens)
+                                                        val bakedUri = com.example.ui.filters.bakeSnapchat3DFilterToCache(
+                                                            context = context,
+                                                            sourceUri = rawUri,
+                                                            lens = activeLens,
+                                                            extraColorFilterId = selectedFilterId,
+                                                            extraColorIntensity = selectedFilterIntensity,
+                                                            fallbackFaces = capturedFaces,
+                                                            isFrontCamera = frontCam
+                                                        )
+                                                        isSelectedFilterBaked = (bakedUri != rawUri)
+                                                        isBakingCameraFilter = false
                                                         selectedMediaUris = listOf(bakedUri)
                                                     }
                                                 } else {
+                                                    isSelectedFilterBaked = false
                                                     selectedMediaUris = listOf(rawUri)
                                                 }
                                                 if (selectedMusicName == null) {
@@ -2517,7 +2620,34 @@ fun UploadScreen(
                                             .start(androidx.core.content.ContextCompat.getMainExecutor(context)) { recordEvent ->
                                                 if (recordEvent is androidx.camera.video.VideoRecordEvent.Finalize) {
                                                     if (!recordEvent.hasError()) {
-                                                        selectedMediaUris = listOf(android.net.Uri.fromFile(videoFile))
+                                                        val rawVideoUri = android.net.Uri.fromFile(videoFile)
+                                                        val activeLens = if (isBeautyOn && selected3DLens.id == "none") {
+                                                            com.example.ui.filters.BUILTIN_3D_LENSES[1]
+                                                        } else selected3DLens
+                                                        val hasColorLut = selectedFilterId != com.example.filters.InstagramFilterCatalog.ORIGINAL_ID && selectedFilterIntensity > 0.01f
+                                                        if (activeLens.id != "none" || hasColorLut) {
+                                                            isBakingCameraFilter = true
+                                                            val capturedFaces = trackedFaces3D.toList()
+                                                            coroutineScope.launch {
+                                                                val bakedVideoUri = com.example.ui.filters.bakeVideo3DFilterToCache(
+                                                                    context = context,
+                                                                    sourceUri = rawVideoUri,
+                                                                    lens = activeLens,
+                                                                    extraColorFilterId = selectedFilterId,
+                                                                    extraColorIntensity = selectedFilterIntensity,
+                                                                    fallbackFaces = capturedFaces
+                                                                )
+                                                                if (selectedFilterId == com.example.filters.InstagramFilterCatalog.ORIGINAL_ID && activeLens.colorPresetId != "normal") {
+                                                                    selectedFilterId = activeLens.colorPresetId
+                                                                }
+                                                                isSelectedFilterBaked = (bakedVideoUri != rawVideoUri)
+                                                                isBakingCameraFilter = false
+                                                                selectedMediaUris = listOf(bakedVideoUri)
+                                                            }
+                                                        } else {
+                                                            isSelectedFilterBaked = false
+                                                            selectedMediaUris = listOf(rawVideoUri)
+                                                        }
                                                         if (selectedMusicName == null) {
                                                             val pickedSong = TRENDING_BACKGROUND_SONGS.random()
                                                             selectedMusicName = pickedSong
@@ -2619,6 +2749,29 @@ fun UploadScreen(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                }
+            }
+            if (isBakingCameraFilter) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.62f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0xFF141824),
+                        border = BorderStroke(1.dp, Color(0xFF00E5FF))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(color = Color(0xFF00E5FF), modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                            Text("Applying 3D AR & AI Filter...", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                        }
                     }
                 }
             }

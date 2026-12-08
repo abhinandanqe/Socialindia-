@@ -86,6 +86,7 @@ fun SettingsScreen(
     var currentAccountType by remember { mutableStateOf("PERSONAL") }
     val currentUid = RepositoryManager.getCurrentUserId()
     var userCoins by remember { mutableLongStateOf(0L) }
+    var isProSubscriber by remember { mutableStateOf(false) }
     DisposableEffect(currentUid) {
         var reg: com.google.firebase.firestore.ListenerRegistration? = null
         if (currentUid.isNotEmpty()) {
@@ -93,6 +94,11 @@ fun SettingsScreen(
                 .addSnapshotListener { snap, _ ->
                     if (snap != null && snap.exists()) {
                         userCoins = snap.getLong("coins") ?: (snap.getDouble("coins")?.toLong() ?: 0L)
+                        val tier = snap.getString("subscriptionTier")
+                        isProSubscriber = (snap.getBoolean("isPremium") == true) ||
+                            (snap.getBoolean("isVerified") == true) ||
+                            tier.equals("VIP_PRO", ignoreCase = true) ||
+                            tier.equals("PRO", ignoreCase = true)
                     }
                 }
         }
@@ -264,16 +270,23 @@ fun SettingsScreen(
             )
             SettingsActionRow(icon = Icons.Outlined.Person, title = "Edit Profile", subtitle = "Change your details", onClick = onNavigateToEditProfile)
             var showAppIconDialog by remember { mutableStateOf(false) }
+            val hasProIconAccess = AppIconCustomizerManager.isProEligible(isVerified, isProSubscriber)
             if (showAppIconDialog) {
                 AppIconChooserDialog(
                     isVerifiedUser = isVerified,
+                    hasProSubscription = isProSubscriber,
+                    onUpgradeToPro = { onRequestVerification() },
                     onDismiss = { showAppIconDialog = false }
                 )
             }
             SettingsActionRow(
                 icon = Icons.Outlined.AutoAwesome,
                 title = "App Icon (6 Glass Editions)",
-                subtitle = "Active: ${AppIconCustomizerManager.getSelectedIcon(context).title} • Customize icon colors",
+                subtitle = if (hasProIconAccess) {
+                    "Active: ${AppIconCustomizerManager.getSelectedIcon(context).title} • Pro Unlocked"
+                } else {
+                    "🔒 Pro Subscription Required • Upgrade to customize icon"
+                },
                 onClick = { showAppIconDialog = true }
             )
             SettingsActionRow(icon = Icons.Outlined.SwitchAccount, title = "Switch Accounts", subtitle = "Switch or manage accounts on this device", onClick = onOpenAccountSwitcher)

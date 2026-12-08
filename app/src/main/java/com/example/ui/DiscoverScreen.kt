@@ -65,7 +65,8 @@ private val ExploreTileScrimBrush = Brush.verticalGradient(
 fun DiscoverScreen(
     onNavigateToInbox: () -> Unit,
     onNavigateToHome: (String) -> Unit,
-    onNavigateToProfile: (String) -> Unit = {}
+    onNavigateToProfile: (String) -> Unit = {},
+    onOpenWorldMap: () -> Unit = {}
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var explorePosts by remember { mutableStateOf(GlobalState.cachedDiscoverPosts) }
@@ -241,6 +242,25 @@ fun DiscoverScreen(
                 ),
                 singleLine = true
             )
+
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFF0F172A),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .bounceClick(pressedScale = 0.92f)
+                    .clickable { onOpenWorldMap() }
+                    .testTag("discover_3d_world_map_pill")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(Icons.Default.Public, contentDescription = "3D Earth Map", tint = Color(0xFF00E5FF), modifier = Modifier.size(16.dp))
+                    Text("3D Map", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                }
+            }
 
             IconButton(
                 onClick = {

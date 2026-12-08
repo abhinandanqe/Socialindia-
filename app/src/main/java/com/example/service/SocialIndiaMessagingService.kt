@@ -59,14 +59,30 @@ class SocialIndiaMessagingService : FirebaseMessagingService() {
                 val isVideo = remoteMessage.data["mediaType"] == "video"
                 showCallNotification(peerName, isVideo)
             } else {
-                showStandardNotification(peerName, messageText, remoteMessage.data["thumbnailUrl"])
+                showStandardNotification(
+                    title = peerName,
+                    messageText = messageText,
+                    thumbnailUrl = remoteMessage.data["thumbnailUrl"],
+                    deepLinkRoute = remoteMessage.data["deepLink"] ?: remoteMessage.data["deep_link_route"],
+                    type = type,
+                    targetId = remoteMessage.data["targetId"] ?: remoteMessage.data["postId"],
+                    senderId = remoteMessage.data["senderId"] ?: remoteMessage.data["actorUid"]
+                )
             }
         }
 
         // 2. Check if message contains notification payload
         remoteMessage.notification?.let {
             Log.d(TAG, "FCM Message Notification Body: ${it.body}")
-            showStandardNotification(it.title ?: "Social India", it.body ?: "", remoteMessage.data["thumbnailUrl"])
+            showStandardNotification(
+                title = it.title ?: "Social India",
+                messageText = it.body ?: "",
+                thumbnailUrl = remoteMessage.data["thumbnailUrl"],
+                deepLinkRoute = remoteMessage.data["deepLink"] ?: remoteMessage.data["deep_link_route"],
+                type = remoteMessage.data["type"],
+                targetId = remoteMessage.data["targetId"] ?: remoteMessage.data["postId"],
+                senderId = remoteMessage.data["senderId"] ?: remoteMessage.data["actorUid"]
+            )
         }
     }
 
@@ -102,15 +118,36 @@ class SocialIndiaMessagingService : FirebaseMessagingService() {
         notificationManager.notify(101, notificationBuilder.build())
     }
 
-    private fun showStandardNotification(title: String, messageText: String, thumbnailUrl: String? = null) {
+    private fun showStandardNotification(
+        title: String,
+        messageText: String,
+        thumbnailUrl: String? = null,
+        deepLinkRoute: String? = null,
+        type: String? = null,
+        targetId: String? = null,
+        senderId: String? = null
+    ) {
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         createNotificationChannels(notificationManager)
 
-        val intent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        val resolvedRoute = deepLinkRoute?.takeIf { it.isNotBlank() } ?: when (type) {
+            "reel", "video", "video_upload" -> if (!targetId.isNullOrBlank()) "reel/$targetId" else "reels"
+            "like", "comment", "post_like", "post_comment" -> if (!targetId.isNullOrBlank()) "post_detail/$targetId" else "inbox/notifications"
+            "follow" -> if (!senderId.isNullOrBlank()) "profile/$senderId" else "inbox/notifications"
+            "message", "snap", "photo", "voice", "chat" -> if (!senderId.isNullOrBlank()) "inbox_chat/$senderId" else "inbox/messages"
+            else -> null
         }
+
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (!resolvedRoute.isNullOrBlank()) putExtra("deep_link_route", resolvedRoute)
+            if (!type.isNullOrBlank()) putExtra("notification_type", type)
+            if (!targetId.isNullOrBlank()) putExtra("target_id", targetId)
+            if (!senderId.isNullOrBlank()) putExtra("sender_id", senderId)
+        }
+        val requestCode = (resolvedRoute ?: title).hashCode() and 0x7FFFFFFF
         val pendingIntent = PendingIntent.getActivity(
-            this, 0, intent,
+            this, requestCode, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 

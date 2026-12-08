@@ -379,8 +379,25 @@ fun ShortsApp() {
     LaunchedEffect(pendingRoute) {
         if (!pendingRoute.isNullOrEmpty()) {
             try {
-                navController.safeNavigate(pendingRoute) {
-                    launchSingleTop = true
+                if (pendingRoute.startsWith("profile_username/")) {
+                    val handle = pendingRoute.removePrefix("profile_username/").removePrefix("@").trim()
+                    val resolvedUid = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching {
+                            val q = RepositoryManager.firestore.collection("users")
+                                .whereEqualTo("username", handle)
+                                .limit(1)
+                                .get()
+                                .await()
+                            q.documents.firstOrNull()?.id
+                        }.getOrNull()
+                    } ?: handle
+                    navController.safeNavigate("profile/$resolvedUid") {
+                        launchSingleTop = true
+                    }
+                } else {
+                    navController.safeNavigate(pendingRoute) {
+                        launchSingleTop = true
+                    }
                 }
             } catch (e: Exception) {
                 android.util.Log.e("ShortsApp", "DeepLink navigation failed for $pendingRoute", e)
@@ -783,6 +800,20 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                             if (videoId.isNotBlank()) navController.safeNavigate("post_detail/$videoId")
                         },
                         onNavigateToProfile = { userId ->
+                            if (userId.isNotBlank()) navController.safeNavigate("profile/$userId")
+                        },
+                        onOpenWorldMap = {
+                            navController.safeNavigate("world_map")
+                        }
+                    )
+                }
+                composable("world_map") {
+                    World3DMapScreen(
+                        onBack = { navController.safePopBackStack() },
+                        onOpenPostOrVideo = { postId ->
+                            if (postId.isNotBlank()) navController.safeNavigate("post_detail/$postId")
+                        },
+                        onOpenProfile = { userId ->
                             if (userId.isNotBlank()) navController.safeNavigate("profile/$userId")
                         }
                     )

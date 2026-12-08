@@ -705,7 +705,7 @@ fun ModernShareBottomSheet(
                             brush = Brush.linearGradient(listOf(Color(0xFF0064E0), Color(0xFF0082FB))),
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                val link = payload.canonicalUrl.ifBlank { "https://socialindia.app/post/${payload.contentId}" }
+                                val link = payload.canonicalUrl.ifBlank { "https://socialindia-2cdf0.web.app/?post=${payload.contentId}" }
                                 clipboard?.setPrimaryClip(ClipData.newPlainText("Social India Post", link))
                                 Toast.makeText(context, "Link copied — ask Mahi AI for captions & insights!", Toast.LENGTH_SHORT).show()
                                 onDismiss()
@@ -719,7 +719,7 @@ fun ModernShareBottomSheet(
                             brush = Brush.linearGradient(listOf(Color(0xFF2B2D31), Color(0xFF2B2D31))),
                             onClick = {
                                 try {
-                                    val link = payload.canonicalUrl.ifBlank { "https://socialindia.app/post/${payload.contentId}" }
+                                    val link = payload.canonicalUrl.ifBlank { "https://socialindia-2cdf0.web.app/?post=${payload.contentId}" }
                                     val textToShare = buildString {
                                         if (payload.caption.isNotBlank()) append("${payload.caption}\n\n")
                                         append("Check this out on Social India: $link")
@@ -745,7 +745,7 @@ fun ModernShareBottomSheet(
                             brush = Brush.linearGradient(listOf(Color(0xFF2B2D31), Color(0xFF2B2D31))),
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                val link = payload.canonicalUrl.ifBlank { "https://socialindia.app/post/${payload.contentId}" }
+                                val link = payload.canonicalUrl.ifBlank { "https://socialindia-2cdf0.web.app/?post=${payload.contentId}" }
                                 clipboard?.setPrimaryClip(ClipData.newPlainText("Social India Link", link))
                                 Toast.makeText(context, "Link copied to clipboard!", Toast.LENGTH_SHORT).show()
                                 recordShareCount(payload.contentId)
@@ -759,7 +759,7 @@ fun ModernShareBottomSheet(
                             label = "WhatsApp",
                             brush = Brush.linearGradient(listOf(Color(0xFF25D366), Color(0xFF1DB954))),
                             onClick = {
-                                val link = payload.canonicalUrl.ifBlank { "https://socialindia.app/post/${payload.contentId}" }
+                                val link = payload.canonicalUrl.ifBlank { "https://socialindia-2cdf0.web.app/?post=${payload.contentId}" }
                                 val sendIntent = Intent().apply {
                                     action = Intent.ACTION_SEND
                                     putExtra(Intent.EXTRA_TEXT, "Check this out on Social India: $link")
@@ -889,7 +889,7 @@ fun ModernShareBottomSheet(
                                         val contentSnippet = if (messageText.isNotBlank()) {
                                             messageText
                                         } else {
-                                            "Shared ${payload.contentType.label.lowercase()}: ${payload.canonicalUrl.ifBlank { "https://socialindia.app/post/${payload.contentId}" }}"
+                                            "Shared ${payload.contentType.label.lowercase()}: ${payload.canonicalUrl.ifBlank { "https://socialindia-2cdf0.web.app/?post=${payload.contentId}" }}"
                                         }
 
                                         val mediaTypeStr = when (payload.contentType) {

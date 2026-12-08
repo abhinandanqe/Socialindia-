@@ -53,7 +53,10 @@ class PostRepository {
         closeFriendsOnly: Boolean = false,
         filterId: String = "normal",
         filterIntensity: Float = 1f,
-        isFilterBaked: Boolean = false
+        isFilterBaked: Boolean = false,
+        locationName: String = "",
+        latitude: Double = 0.0,
+        longitude: Double = 0.0
     ): Boolean {
         var savedToFirestore = false
         return try {
@@ -205,7 +208,10 @@ class PostRepository {
                 "closeFriendsOnly" to closeFriendsOnly,
                 "filterId" to filterId,
                 "filterIntensity" to filterIntensity,
-                "isFilterBaked" to isFilterBaked
+                "isFilterBaked" to isFilterBaked,
+                "locationName" to locationName,
+                "latitude" to latitude,
+                "longitude" to longitude
             )
             db.collection("posts").document(postId).set(post).await()
             savedToFirestore = true
@@ -1226,7 +1232,10 @@ class PostRepository {
                     closeFriendsOnly = post.closeFriendsOnly,
                     filterId = post.filterId.ifBlank { "normal" },
                     filterIntensity = post.filterIntensity.coerceIn(0f, 1f),
-                    isFilterBaked = post.isFilterBaked
+                    isFilterBaked = post.isFilterBaked,
+                    locationName = post.locationName,
+                    latitude = post.latitude,
+                    longitude = post.longitude
                 )
             } catch (_: Exception) {
                 null

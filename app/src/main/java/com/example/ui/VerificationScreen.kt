@@ -769,6 +769,7 @@ fun VerificationBenefitsContent() {
     if (showIconChooser) {
         AppIconChooserDialog(
             isVerifiedUser = isVerified,
+            hasProSubscription = currentUserState?.isPremium == true || isVerified,
             onDismiss = { showIconChooser = false }
         )
     }

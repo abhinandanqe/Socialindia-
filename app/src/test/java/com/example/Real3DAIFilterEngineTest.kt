@@ -170,4 +170,51 @@ class Real3DAIFilterEngineTest {
         composeRule.onNodeWithTag("effects_sheet_ar_scan_button").assertIsDisplayed().performClick()
         assertTrue(arScanToggled)
     }
+
+    @Test
+    fun `pro subscription gate locks app icon changes for free public users`() {
+        assertFalse(com.example.ui.AppIconCustomizerManager.isProEligible(isVerifiedUser = false, isPremium = false, subscriptionTier = "FREE"))
+        assertFalse(com.example.ui.AppIconCustomizerManager.isProEligible(isVerifiedUser = false, isPremium = false, subscriptionTier = null))
+        assertTrue(com.example.ui.AppIconCustomizerManager.isProEligible(isVerifiedUser = false, isPremium = true))
+        assertTrue(com.example.ui.AppIconCustomizerManager.isProEligible(isVerifiedUser = true, isPremium = false))
+        assertTrue(com.example.ui.AppIconCustomizerManager.isProEligible(isVerifiedUser = false, isPremium = false, subscriptionTier = "VIP_PRO"))
+    }
+
+    @Test
+    fun `3d world earth projection shows front hemisphere and clips far hemisphere`() {
+        val indiaFront = com.example.ui.projectEarthPoint(
+            latDeg = 20.59,
+            lonDeg = 78.96,
+            centerLatDeg = 20.59f,
+            centerLonDeg = 78.96f,
+            cx = 500f,
+            cy = 500f,
+            radius = 300f
+        )
+        assertTrue("India should be centered near (500,500)", indiaFront != null && kotlin.math.abs(indiaFront.x - 500f) < 5f)
+
+        val farSide = com.example.ui.projectEarthPoint(
+            latDeg = 20.59,
+            lonDeg = 78.96,
+            centerLatDeg = -20.59f,
+            centerLonDeg = -101.04f,
+            cx = 500f,
+            cy = 500f,
+            radius = 300f
+        )
+        assertEquals(null, farSide)
+    }
+
+    @Test
+    fun `share payloads use live socialindia-2cdf0 web domain`() {
+        val videoPayload = com.example.model.SharePayload.fromVideo(
+            com.example.model.Video(id = "vid123", videoUrl = "https://cdn.example.com/v.mp4")
+        )
+        assertEquals("https://socialindia-2cdf0.web.app/?video=vid123", videoPayload.canonicalUrl)
+
+        val userPayload = com.example.model.SharePayload.fromUser(
+            com.example.model.User(id = "u1", username = "ananya_k")
+        )
+        assertEquals("https://socialindia-2cdf0.web.app/?u=ananya_k", userPayload.canonicalUrl)
+    }
 }

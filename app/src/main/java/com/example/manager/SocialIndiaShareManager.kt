@@ -67,7 +67,7 @@ object SocialIndiaShareManager {
         val link = if (payload.canonicalUrl.isNotEmpty()) {
             payload.canonicalUrl
         } else {
-            "https://socialindia.app/${payload.contentType.name.lowercase()}/${payload.contentId}"
+            "https://socialindia-2cdf0.web.app/?${payload.contentType.name.lowercase()}=${payload.contentId}"
         }
         val clip = ClipData.newPlainText("Social India Link", link)
         clipboard?.setPrimaryClip(clip)
@@ -82,7 +82,7 @@ object SocialIndiaShareManager {
             val link = if (payload.canonicalUrl.isNotEmpty()) {
                 payload.canonicalUrl
             } else {
-                "https://socialindia.app/${payload.contentType.name.lowercase()}/${payload.contentId}"
+                "https://socialindia-2cdf0.web.app/?${payload.contentType.name.lowercase()}=${payload.contentId}"
             }
             val shareText = if (payload.caption.isNotEmpty()) {
                 "Check out this ${payload.contentType.label} by @${payload.ownerUsername} on Social India:\n\"${payload.caption}\"\n$link"

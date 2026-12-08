@@ -68,7 +68,10 @@ data class FirebasePost(
     val closeFriendsOnly: Boolean = false,
     val filterId: String = "normal",
     val filterIntensity: Float = 1f,
-    val isFilterBaked: Boolean = false
+    val isFilterBaked: Boolean = false,
+    val locationName: String = "",
+    val latitude: Double = 0.0,
+    val longitude: Double = 0.0
 )
 
 @Stable
@@ -142,7 +145,10 @@ data class Story(
     val deletedAt: Long? = null,
     val filterId: String = "normal",
     val filterIntensity: Float = 1f,
-    val isFilterBaked: Boolean = false
+    val isFilterBaked: Boolean = false,
+    val locationName: String = "",
+    val latitude: Double = 0.0,
+    val longitude: Double = 0.0
 )
 
 @Stable

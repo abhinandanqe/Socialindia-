@@ -1217,6 +1217,16 @@ fun FriendNoteViewerSheet(
         }
     }
 
+    // Auto-play Note music track smoothly without manual play tap
+    LaunchedEffect(note.id, note.musicTrackUrl) {
+        val url = note.musicTrackUrl
+        if (!url.isNullOrBlank()) {
+            if (GlobalAudioPreviewManager.currentUrl.value != url || !GlobalAudioPreviewManager.isPlaying.value) {
+                GlobalAudioPreviewManager.playOrToggle(context, url)
+            }
+        }
+    }
+
     Dialog(
         onDismissRequest = {
             GlobalAudioPreviewManager.stop()

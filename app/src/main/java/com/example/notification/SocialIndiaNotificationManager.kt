@@ -251,11 +251,22 @@ object SocialIndiaNotificationManager {
 
         scope.launch {
             try {
+                val resolvedDeepLink = notification.deepLink.ifBlank {
+                    when (notification.type) {
+                        "like", "comment", "mention" -> if (!notification.targetId.isNullOrBlank()) "post_detail/${notification.targetId}" else "inbox/notifications"
+                        "video", "reel", "video_upload" -> if (!notification.targetId.isNullOrBlank()) "reel/${notification.targetId}" else "reels"
+                        "follow" -> if (notification.actorUid.isNotBlank()) "profile/${notification.actorUid}" else "inbox/notifications"
+                        "snap", "message" -> if (notification.actorUid.isNotBlank()) "inbox_chat/${notification.actorUid}" else "inbox/messages"
+                        else -> "inbox/notifications"
+                    }
+                }
                 val intent = Intent(context, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    putExtra("deep_link_route", notification.deepLink)
+                    putExtra("deep_link_route", resolvedDeepLink)
                     putExtra("notification_id", notification.id)
                     putExtra("target_id", notification.targetId)
+                    putExtra("notification_type", notification.type)
+                    putExtra("sender_id", notification.actorUid)
                 }
 
                 val requestCode = (notification.id.hashCode() and 0x7FFFFFFF)
@@ -335,23 +346,27 @@ object SocialIndiaNotificationManager {
                     builder.addAction(replyAction)
                 } else {
                     // Standard Social Notification
-                    val title = notification.actorDisplayName.ifEmpty { notification.actorUsername }
+                    val actorTag = if (notification.actorUsername.isNotBlank()) "@${notification.actorUsername}" else "Someone"
+                    val title = notification.actorDisplayName.ifEmpty { actorTag }
                     val body = when (notification.type) {
-                        "like" -> "liked your post."
-                        "comment" -> if (notification.text.isNotBlank()) "commented: \"${notification.text}\"" else "commented on your post."
-                        "follow" -> "started following you."
-                        "mention" -> "mentioned you."
-                        "story_mention" -> "mentioned you in a story."
-                        "live_start" -> "is live streaming now!"
+                        "like" -> "$actorTag liked your photo/video ❤️"
+                        "comment" -> if (notification.text.isNotBlank()) "$actorTag commented: \"${notification.text}\"" else "$actorTag commented on your post 💬"
+                        "follow" -> "$actorTag started following you 👤"
+                        "video", "reel", "video_upload" -> if (notification.text.isNotBlank()) "$actorTag posted a video: \"${notification.text}\"" else "$actorTag shared a new Reel 🎬"
+                        "snap" -> "$actorTag sent you an ephemeral Snap 👻"
+                        "mention" -> "$actorTag mentioned you in a post."
+                        "story_mention" -> "$actorTag mentioned you in their story."
+                        "live_start" -> "$actorTag is live streaming now! 🔴"
                         "creator_milestone" -> notification.text.ifEmpty { "Congratulations on your milestone!" }
                         "security_alert" -> notification.text.ifEmpty { "Security check required on your account." }
-                        else -> notification.text.ifEmpty { "You have a new update." }
+                        else -> notification.text.ifEmpty { "You have a new update on Social India." }
                     }
 
                     builder.setContentTitle(title)
                     builder.setContentText(body)
                     builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
                     builder.setCategory(NotificationCompat.CATEGORY_SOCIAL)
+                    builder.setPriority(NotificationCompat.PRIORITY_HIGH)
 
                     // Contextual Action Button
                     if (notification.type == "follow" && notification.actorUid.isNotEmpty()) {
@@ -366,6 +381,10 @@ object SocialIndiaNotificationManager {
                             PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
                         )
                         builder.addAction(R.drawable.ic_notification, "View Profile", profilePending)
+                    } else if ((notification.type == "video" || notification.type == "reel" || notification.type == "video_upload") && !notification.targetId.isNullOrEmpty()) {
+                        builder.addAction(R.drawable.ic_notification, "Watch Video", pendingIntent)
+                    } else if ((notification.type == "comment" || notification.type == "like") && !notification.targetId.isNullOrEmpty()) {
+                        builder.addAction(R.drawable.ic_notification, if (notification.type == "comment") "Reply Comment" else "View Post", pendingIntent)
                     } else if (notification.type == "live_start" && !notification.targetId.isNullOrEmpty()) {
                         builder.addAction(R.drawable.ic_notification, "Watch Live", pendingIntent)
                     }
@@ -394,6 +413,17 @@ object SocialIndiaNotificationManager {
 
                 val notificationManager = NotificationManagerCompat.from(context)
                 notificationManager.notify(requestCode, builder.build())
+
+                // Instagram-style bundled notification summary on launcher / lockscreen
+                val summaryBuilder = NotificationCompat.Builder(context, channelId)
+                    .setSmallIcon(R.drawable.ic_notification)
+                    .setColor(0xFFEE1D52.toInt())
+                    .setContentTitle("Social India Activity")
+                    .setContentText("New likes, comments, videos & followers")
+                    .setGroup("SOCIAL_INDIA_ACTIVITY")
+                    .setGroupSummary(true)
+                    .setAutoCancel(true)
+                notificationManager.notify(9001, summaryBuilder.build())
             } catch (e: SecurityException) {
                 Log.w(TAG, "Notification permission not granted", e)
             } catch (e: Exception) {

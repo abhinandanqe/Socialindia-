@@ -1364,9 +1364,10 @@ fun ProfileScreen(
                                     }
                                 }
 
-                                // Pinned Profile Music Player Bar (Real Music Picker like Notes + Animated Equalizer)
-                                var isPlayingProfileSong by remember { mutableStateOf(false) }
+                                // Pinned Profile Music Player Bar — smart auto-playback with instant mute/pause toggle
                                 var showProfileMusicPicker by remember { mutableStateOf(false) }
+                                val globalIsPlaying by GlobalAudioPreviewManager.isPlaying.collectAsState()
+                                val globalCurrentUrl by GlobalAudioPreviewManager.currentUrl.collectAsState()
                                 var localSongTitle by remember(profileUser?.profileMusicTitle) {
                                     mutableStateOf(profileUser?.profileMusicTitle ?: "")
                                 }
@@ -1376,11 +1377,22 @@ fun ProfileScreen(
                                 var localSongUrl by remember(profileUser?.profileMusicUrl) {
                                     mutableStateOf(profileUser?.profileMusicUrl ?: "")
                                 }
+                                var hasAutoStartedSong by remember(targetProfileUid, localSongUrl) { mutableStateOf(false) }
                                 val hasProfileSong = localSongTitle.isNotBlank() && localSongUrl.isNotBlank()
+                                val isPlayingProfileSong = hasProfileSong && globalIsPlaying && globalCurrentUrl == localSongUrl
 
-                                DisposableEffect(Unit) {
+                                LaunchedEffect(targetProfileUid, localSongUrl) {
+                                    if (hasProfileSong && !hasAutoStartedSong) {
+                                        hasAutoStartedSong = true
+                                        if (GlobalAudioPreviewManager.currentUrl.value != localSongUrl || !GlobalAudioPreviewManager.isPlaying.value) {
+                                            GlobalAudioPreviewManager.playOrToggle(context, localSongUrl)
+                                        }
+                                    }
+                                }
+
+                                DisposableEffect(localSongUrl) {
                                     onDispose {
-                                        if (isPlayingProfileSong) {
+                                        if (localSongUrl.isNotBlank() && GlobalAudioPreviewManager.currentUrl.value == localSongUrl) {
                                             GlobalAudioPreviewManager.stop()
                                         }
                                     }
@@ -1408,12 +1420,7 @@ fun ProfileScreen(
                                             .testTag("profile_music_bar")
                                             .clickable {
                                                 if (hasProfileSong) {
-                                                    isPlayingProfileSong = !isPlayingProfileSong
-                                                    if (isPlayingProfileSong) {
-                                                        GlobalAudioPreviewManager.playOrToggle(context, localSongUrl)
-                                                    } else {
-                                                        GlobalAudioPreviewManager.stop()
-                                                    }
+                                                    GlobalAudioPreviewManager.playOrToggle(context, localSongUrl)
                                                 } else if (isCurrentUser) {
                                                     showProfileMusicPicker = true
                                                 }
@@ -1537,7 +1544,7 @@ fun ProfileScreen(
 
                             Spacer(modifier = Modifier.height(6.dp))
 
-                            // Equipped VIP Entrance Badge + Pro Creator Suite Hub Strip
+                            // Equipped VIP Entrance Badge + Compact Single-Line Creator Suite Pills (Own profile)
                             if (profileCosmetics.equippedEntranceId != "entrance_none") {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
@@ -1546,42 +1553,38 @@ fun ProfileScreen(
                                     VipEntranceBadgePill(entranceId = profileCosmetics.equippedEntranceId)
                                 }
                             }
-                            androidx.compose.foundation.lazy.LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                val profileTools = if (isCurrentUser) {
-                                    listOf(
-                                        Triple("✨ Frames & Themes", "cosmetics_store", Color(0xFF9C27B0)),
-                                        Triple("🤝 Brand Collabs", "brand_collabs", Color(0xFF10B981)),
+                            if (isCurrentUser) {
+                                androidx.compose.foundation.lazy.LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    val profileTools = listOf(
+                                        Triple("✨ Themes", "cosmetics_store", Color(0xFF9C27B0)),
+                                        Triple("🤝 Collabs", "brand_collabs", Color(0xFF10B981)),
                                         Triple("🏆 Leaderboard", "leaderboard", Color(0xFFFFB300)),
-                                        Triple("🎁 Spin & Lucky Box", "daily_rewards", Color(0xFFFF2A6D)),
-                                        Triple("🔥 Hot Templates", "templates", Color(0xFFEE1D52))
+                                        Triple("🎁 Lucky Box", "daily_rewards", Color(0xFFFF2A6D)),
+                                        Triple("🔥 Templates", "templates", Color(0xFFEE1D52))
                                     )
-                                } else {
-                                    listOf(
-                                        Triple("🤝 Book Shoutout", "brand_collabs", Color(0xFF10B981)),
-                                        Triple("🎁 Lucky Boxes", "daily_rewards", Color(0xFFFF2A6D)),
-                                        Triple("🏆 Leaderboard", "leaderboard", Color(0xFFFFB300))
-                                    )
-                                }
-                                items(profileTools.size) { idx ->
-                                    val (lbl, route, clr) = profileTools[idx]
-                                    Surface(
-                                        onClick = { onNavigate(route) },
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (hasDarkProfileTheme) clr.copy(alpha = 0.2f) else clr.copy(alpha = 0.12f),
-                                        border = BorderStroke(1.dp, clr.copy(alpha = 0.45f)),
-                                        modifier = Modifier.bounceClick()
-                                    ) {
-                                        Text(
-                                            text = lbl,
-                                            color = profilePrimaryText,
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                        )
+                                    items(profileTools.size) { idx ->
+                                        val (lbl, route, clr) = profileTools[idx]
+                                        Surface(
+                                            onClick = { onNavigate(route) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (hasDarkProfileTheme) clr.copy(alpha = 0.2f) else clr.copy(alpha = 0.12f),
+                                            border = BorderStroke(1.dp, clr.copy(alpha = 0.45f)),
+                                            modifier = Modifier.bounceClick()
+                                        ) {
+                                            Text(
+                                                text = lbl,
+                                                color = profilePrimaryText,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1881,36 +1884,232 @@ fun ProfileScreen(
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(6.dp))
-                            } else if (targetProfileUid.isNotEmpty()) {
-                                var showProfileGiftSheet by remember(targetProfileUid) { mutableStateOf(false) }
-                                var profileGiftBurst by remember(targetProfileUid) { mutableStateOf<ContentGiftBurstEvent?>(null) }
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = Color(0xFFFFB300).copy(alpha = 0.14f),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFFB300).copy(alpha = 0.5f)),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                                        .clickable { showProfileGiftSheet = true }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center
+                            var showProfileGiftSheet by remember(targetProfileUid) { mutableStateOf(false) }
+                            var profileGiftBurst by remember(targetProfileUid) { mutableStateOf<ContentGiftBurstEvent?>(null) }
+                            var showProfileSuperTipSheet by remember(targetProfileUid) { mutableStateOf(false) }
+                            var profileTipConfettiAmt by remember(targetProfileUid) { mutableStateOf<Int?>(null) }
+
+                            // Primary Instagram-style Action Buttons (Clean single-line controls, zero wrapping/clipping)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (isCurrentUser) {
+                                    Button(
+                                        onClick = onNavigateToEditProfile,
+                                        modifier = Modifier.weight(1f).height(36.dp).bounceClick(),
+                                        colors = ButtonDefaults.buttonColors(containerColor = profileCardBg),
+                                        border = BorderStroke(1.dp, profileCardBorder),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                    ) {
+                                        Text(
+                                            "Edit profile",
+                                            color = profilePrimaryText,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                    Button(
+                                        onClick = { showQrProfileDialog = true },
+                                        modifier = Modifier.weight(1f).height(36.dp).bounceClick(),
+                                        colors = ButtonDefaults.buttonColors(containerColor = profileCardBg),
+                                        border = BorderStroke(1.dp, profileCardBorder),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                    ) {
+                                        Text(
+                                            "Share profile",
+                                            color = profilePrimaryText,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                    FilledTonalIconButton(
+                                        onClick = { showSuggestedPeople = !showSuggestedPeople },
+                                        modifier = Modifier.size(36.dp).bounceClick(),
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                            containerColor = if (showSuggestedPeople) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else profileCardBg
+                                        )
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.CardGiftcard,
-                                            contentDescription = "Gift Creator",
-                                            tint = Color(0xFFFF8F00),
+                                            Icons.Default.PersonAdd,
+                                            contentDescription = "Discover People",
+                                            tint = if (showSuggestedPeople) MaterialTheme.colorScheme.primary else profilePrimaryText,
                                             modifier = Modifier.size(18.dp)
                                         )
-                                        Spacer(modifier = Modifier.width(6.dp))
+                                    }
+                                } else {
+                                    val targetUserObj = profileUser ?: com.example.model.User(id = profileUserId ?: "")
+                                    val hasActiveSubscriptionPlan = creatorPlan != null && creatorPlan?.status.equals("ACTIVE", ignoreCase = true) && (creatorPlan?.price ?: 0.0) > 0.0
+
+                                    SocialFollowButton(
+                                        targetUser = targetUserObj,
+                                        modifier = Modifier.weight(1f).height(36.dp)
+                                    )
+                                    Button(
+                                        onClick = {
+                                            profileUser?.id?.let { uid -> onNavigateToChat(uid) }
+                                        },
+                                        modifier = Modifier.weight(1f).height(36.dp).bounceClick(),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = profileCardBg,
+                                            contentColor = profilePrimaryText
+                                        ),
+                                        border = BorderStroke(1.dp, profileCardBorder),
+                                        shape = RoundedCornerShape(8.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                                    ) {
                                         Text(
-                                            text = "Send Super Gift & Support @${profileUser?.username?.ifBlank { "Creator" } ?: "Creator"} 🎁",
-                                            color = Color(0xFFFF8F00),
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.ExtraBold
+                                            text = "Message",
+                                            color = profilePrimaryText,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
+                                    }
+                                    if (hasActiveSubscriptionPlan) {
+                                        Button(
+                                            onClick = {
+                                                if (!isSubscribedToCreator) {
+                                                    try {
+                                                        val intent = android.content.Intent(context, com.example.ui.SubscriptionActivity::class.java).apply {
+                                                            putExtra("creatorId", targetUserObj.id)
+                                                            putExtra("creatorName", targetUserObj.username.ifEmpty { "Creator" })
+                                                            putExtra("amount", String.format(java.util.Locale.US, "%.2f", creatorPlan?.price ?: 49.0))
+                                                            putExtra("purpose", "CREATOR_EXCLUSIVE")
+                                                        }
+                                                        context.startActivity(intent)
+                                                    } catch (_: Exception) {
+                                                        Toast.makeText(context, "Unable to open subscription checkout", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f).height(36.dp).bounceClick(),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = if (isSubscribedToCreator) Color(0xFF1B5E20) else Color(0xFF7B1FA2),
+                                                contentColor = Color.White
+                                            ),
+                                            shape = RoundedCornerShape(8.dp),
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isSubscribedToCreator) "Subscribed ✓" else "Subscribe",
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 12.5.sp,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                    FilledTonalIconButton(
+                                        onClick = { showSuggestedPeople = !showSuggestedPeople },
+                                        modifier = Modifier.size(36.dp).bounceClick(),
+                                        shape = RoundedCornerShape(8.dp),
+                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                            containerColor = if (showSuggestedPeople) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else profileCardBg
+                                        )
+                                    ) {
+                                        Icon(
+                                            Icons.Default.PersonAdd,
+                                            contentDescription = "Suggested People",
+                                            tint = if (showSuggestedPeople) MaterialTheme.colorScheme.primary else profilePrimaryText,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Clean Single-Line Scrollable Creator Support & Actions Row (never squished)
+                            if (!isCurrentUser && targetProfileUid.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                androidx.compose.foundation.lazy.LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    item("tip") {
+                                        Surface(
+                                            onClick = {
+                                                triggerCrispMicroHaptic(context, strong = true)
+                                                showProfileSuperTipSheet = true
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = profileCardBg,
+                                            border = BorderStroke(1.dp, Color(0xFFFFD700).copy(alpha = 0.55f))
+                                        ) {
+                                            Text("💎 Tip", color = Color(0xFFFFD700), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                                        }
+                                    }
+                                    item("gift") {
+                                        Surface(
+                                            onClick = { showProfileGiftSheet = true },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = profileCardBg,
+                                            border = BorderStroke(1.dp, Color(0xFFFF8F00).copy(alpha = 0.55f))
+                                        ) {
+                                            Text("🎁 Super Gift", color = Color(0xFFFF8F00), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                                        }
+                                    }
+                                    item("call") {
+                                        Surface(
+                                            onClick = {
+                                                val targetUid = profileUser?.id ?: profileUserId ?: ""
+                                                val targetName = profileUser?.username ?: "User"
+                                                val targetPhoto = profileUser?.avatarUrl ?: ""
+                                                if (targetUid.isNotEmpty()) {
+                                                    com.example.zego.SocialIndiaZegoManager.startVoiceCall(context, targetUid, targetName, targetPhoto)
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = profileCardBg,
+                                            border = BorderStroke(1.dp, profileCardBorder)
+                                        ) {
+                                            Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                Icon(Icons.Default.Call, contentDescription = null, tint = profilePrimaryText, modifier = Modifier.size(14.dp))
+                                                Text("Call", color = profilePrimaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                                            }
+                                        }
+                                    }
+                                    item("video_call") {
+                                        Surface(
+                                            onClick = {
+                                                val targetUid = profileUser?.id ?: profileUserId ?: ""
+                                                val targetName = profileUser?.username ?: "User"
+                                                val targetPhoto = profileUser?.avatarUrl ?: ""
+                                                if (targetUid.isNotEmpty()) {
+                                                    com.example.zego.SocialIndiaZegoManager.startVideoCall(context, targetUid, targetName, targetPhoto)
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = profileCardBg,
+                                            border = BorderStroke(1.dp, profileCardBorder)
+                                        ) {
+                                            Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                Icon(Icons.Default.Videocam, contentDescription = null, tint = profilePrimaryText, modifier = Modifier.size(14.dp))
+                                                Text("Video", color = profilePrimaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                                            }
+                                        }
+                                    }
+                                    item("shoutout") {
+                                        Surface(
+                                            onClick = { onNavigate("brand_collabs") },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = profileCardBg,
+                                            border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f))
+                                        ) {
+                                            Text("🤝 Book Shoutout", color = Color(0xFF10B981), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                                        }
                                     }
                                 }
                                 if (showProfileGiftSheet) {
@@ -1935,244 +2134,29 @@ fun ProfileScreen(
                                         )
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(6.dp))
-                            }
-
-                            // Action Buttons
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (isCurrentUser) {
-                                    Button(
-                                        onClick = onNavigateToEditProfile,
-                                        modifier = Modifier.weight(1f).height(36.dp).bounceClick(),
-                                        colors = ButtonDefaults.buttonColors(containerColor = profileCardBg),
-                                        border = BorderStroke(1.dp, profileCardBorder),
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(0.dp)
-                                    ) {
-                                        Text(
-                                            "Edit profile",
-                                            color = profilePrimaryText,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.sp
-                                        )
-                                    }
-                                    Button(
-                                        onClick = { showQrProfileDialog = true },
-                                        modifier = Modifier.weight(1f).height(36.dp).bounceClick(),
-                                        colors = ButtonDefaults.buttonColors(containerColor = profileCardBg),
-                                        border = BorderStroke(1.dp, profileCardBorder),
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(0.dp)
-                                    ) {
-                                        Text(
-                                            "Share profile",
-                                            color = profilePrimaryText,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.sp
-                                        )
-                                    }
-                                    FilledTonalIconButton(
-                                        onClick = { showSuggestedPeople = !showSuggestedPeople },
-                                        modifier = Modifier.size(36.dp).bounceClick(),
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                            containerColor = if (showSuggestedPeople) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else profileCardBg
-                                        )
-                                    ) {
-                                        Icon(
-                                            Icons.Default.PersonAdd,
-                                            contentDescription = "Discover People",
-                                            tint = if (showSuggestedPeople) MaterialTheme.colorScheme.primary else profilePrimaryText,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                } else {
-                                    val targetUserObj = profileUser ?: com.example.model.User(id = profileUserId ?: "")
-                                    val hasActiveSubscriptionPlan = creatorPlan != null && creatorPlan?.status.equals("ACTIVE", ignoreCase = true) && (creatorPlan?.price ?: 0.0) > 0.0
-
-                                    if (hasActiveSubscriptionPlan && !isSubscribedToCreator) {
-                                        Button(
-                                            onClick = {
-                                                try {
-                                                    val intent = android.content.Intent(context, com.example.ui.SubscriptionActivity::class.java).apply {
-                                                        putExtra("creatorId", targetUserObj.id)
-                                                        putExtra("creatorName", targetUserObj.username.ifEmpty { "Creator" })
-                                                        putExtra("amount", String.format(java.util.Locale.US, "%.2f", creatorPlan?.price ?: 49.0))
-                                                        putExtra("purpose", "CREATOR_EXCLUSIVE")
-                                                    }
-                                                    context.startActivity(intent)
-                                                } catch (_: Exception) {
-                                                    Toast.makeText(context, "Unable to open subscription checkout", Toast.LENGTH_SHORT).show()
-                                                }
-                                            },
-                                            modifier = Modifier.weight(0.9f).height(38.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7B1FA2)),
-                                            shape = RoundedCornerShape(10.dp),
-                                            contentPadding = PaddingValues(0.dp)
-                                        ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Icon(Icons.Default.Loyalty, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text(
-                                                    "Subscribe",
-                                                    color = Color.White,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 13.sp
-                                                )
-                                            }
+                                if (showProfileSuperTipSheet) {
+                                    CreatorSuperTipSheet(
+                                        creatorId = profileUser?.id ?: profileUserId ?: "",
+                                        creatorName = profileUser?.username?.ifBlank { "Creator" } ?: "Creator",
+                                        creatorAvatar = profileUser?.avatarUrl ?: "",
+                                        postId = "",
+                                        onDismiss = { showProfileSuperTipSheet = false },
+                                        onTipSuccess = { amt ->
+                                            showProfileSuperTipSheet = false
+                                            profileTipConfettiAmt = amt
                                         }
-                                    } else if (hasActiveSubscriptionPlan && isSubscribedToCreator) {
-                                        Surface(
-                                            modifier = Modifier.weight(0.9f).height(38.dp),
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = Color(0xFFE8F5E9),
-                                            border = BorderStroke(1.dp, Color(0xFF4CAF50))
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxSize(),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.Center
-                                            ) {
-                                                Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF2E7D32), modifier = Modifier.size(14.dp))
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Subscribed", color = Color(0xFF2E7D32), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-                                    }
-
-                                    SocialFollowButton(
-                                        targetUser = targetUserObj,
-                                        modifier = Modifier.weight(1f).height(38.dp)
                                     )
-                                    Button(
-                                        onClick = {
-                                            profileUser?.id?.let { uid -> onNavigateToChat(uid) }
-                                        },
-                                        modifier = Modifier.weight(1f).height(38.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(0.dp)
+                                }
+                                profileTipConfettiAmt?.let { tipAmt ->
+                                    androidx.compose.ui.window.Dialog(
+                                        onDismissRequest = { profileTipConfettiAmt = null },
+                                        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
                                     ) {
-                                        Text(
-                                            "Message",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 14.sp
-                                        )
-                                    }
-                                    var showProfileSuperTipSheet by remember { mutableStateOf(false) }
-                                    var profileTipConfettiAmt by remember { mutableStateOf<Int?>(null) }
-
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = Color(0xFFFFD700).copy(alpha = 0.2f),
-                                        border = BorderStroke(1.dp, Color(0xFFFFD700)),
-                                        modifier = Modifier
-                                            .height(38.dp)
-                                            .clickable {
-                                                triggerCrispMicroHaptic(context, strong = true)
-                                                showProfileSuperTipSheet = true
-                                            }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center
-                                        ) {
-                                            Text("💎 Tip", color = Color(0xFFFFD700), fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp)
-                                        }
-                                    }
-
-                                    if (showProfileSuperTipSheet) {
-                                        CreatorSuperTipSheet(
-                                            creatorId = profileUser?.id ?: profileUserId ?: "",
+                                        SuperTipConfettiOverlay(
+                                            visible = true,
+                                            amountInr = tipAmt,
                                             creatorName = profileUser?.username?.ifBlank { "Creator" } ?: "Creator",
-                                            creatorAvatar = profileUser?.avatarUrl ?: "",
-                                            postId = "",
-                                            onDismiss = { showProfileSuperTipSheet = false },
-                                            onTipSuccess = { amt ->
-                                                showProfileSuperTipSheet = false
-                                                profileTipConfettiAmt = amt
-                                            }
-                                        )
-                                    }
-
-                                    profileTipConfettiAmt?.let { tipAmt ->
-                                        androidx.compose.ui.window.Dialog(
-                                            onDismissRequest = { profileTipConfettiAmt = null },
-                                            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-                                        ) {
-                                            SuperTipConfettiOverlay(
-                                                visible = true,
-                                                amountInr = tipAmt,
-                                                creatorName = profileUser?.username?.ifBlank { "Creator" } ?: "Creator",
-                                                onFinished = { profileTipConfettiAmt = null }
-                                            )
-                                        }
-                                    }
-                                    FilledTonalIconButton(
-                                        onClick = {
-                                            val targetUid = profileUser?.id ?: profileUserId ?: ""
-                                            val targetName = profileUser?.username ?: "User"
-                                            val targetPhoto = profileUser?.avatarUrl ?: ""
-                                            if (targetUid.isNotEmpty()) {
-                                                com.example.zego.SocialIndiaZegoManager.startVoiceCall(context, targetUid, targetName, targetPhoto)
-                                            }
-                                        },
-                                        modifier = Modifier.size(38.dp),
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                            containerColor = MaterialTheme.colorScheme.surfaceVariant
-                                        )
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Call,
-                                            contentDescription = "Voice Call",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(19.dp)
-                                        )
-                                    }
-                                    FilledTonalIconButton(
-                                        onClick = {
-                                            val targetUid = profileUser?.id ?: profileUserId ?: ""
-                                            val targetName = profileUser?.username ?: "User"
-                                            val targetPhoto = profileUser?.avatarUrl ?: ""
-                                            if (targetUid.isNotEmpty()) {
-                                                com.example.zego.SocialIndiaZegoManager.startVideoCall(context, targetUid, targetName, targetPhoto)
-                                            }
-                                        },
-                                        modifier = Modifier.size(38.dp),
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                            containerColor = MaterialTheme.colorScheme.surfaceVariant
-                                        )
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Videocam,
-                                            contentDescription = "Video Call",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(19.dp)
-                                        )
-                                    }
-                                    FilledTonalIconButton(
-                                        onClick = { showSuggestedPeople = !showSuggestedPeople },
-                                        modifier = Modifier.size(38.dp),
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                            containerColor = if (showSuggestedPeople) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
-                                        )
-                                    ) {
-                                        Icon(
-                                            Icons.Default.PersonAdd,
-                                            contentDescription = "Suggested People",
-                                            tint = if (showSuggestedPeople) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(20.dp)
+                                            onFinished = { profileTipConfettiAmt = null }
                                         )
                                     }
                                 }
@@ -2181,7 +2165,7 @@ fun ProfileScreen(
                             // Instagram-style QR Share Profile Dialog
                             if (showQrProfileDialog) {
                                 val qrUsername = profileUser?.username?.ifEmpty { "social_india" } ?: "social_india"
-                                val profileDeepLink = "https://socialindia.app/u/$qrUsername"
+                                val profileDeepLink = "https://socialindia-2cdf0.web.app/?u=$qrUsername"
                                 androidx.compose.ui.window.Dialog(onDismissRequest = { showQrProfileDialog = false }) {
                                     Card(
                                         shape = RoundedCornerShape(24.dp),

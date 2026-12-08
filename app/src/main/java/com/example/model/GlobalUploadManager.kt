@@ -70,7 +70,10 @@ private data class UploadRequest(
     val closeFriendsOnly: Boolean = false,
     val filterId: String = "normal",
     val filterIntensity: Float = 1f,
-    val isFilterBaked: Boolean = false
+    val isFilterBaked: Boolean = false,
+    val locationName: String = "",
+    val latitude: Double = 0.0,
+    val longitude: Double = 0.0
 )
 
 object GlobalUploadManager {
@@ -143,7 +146,10 @@ object GlobalUploadManager {
         closeFriendsOnly: Boolean = false,
         filterId: String = "normal",
         filterIntensity: Float = 1f,
-        isFilterBaked: Boolean = false
+        isFilterBaked: Boolean = false,
+        locationName: String = "",
+        latitude: Double = 0.0,
+        longitude: Double = 0.0
     ) {
         if (mediaUris.isEmpty()) return
         val existingStatus = _currentUpload.value?.status
@@ -184,7 +190,10 @@ object GlobalUploadManager {
             closeFriendsOnly = closeFriendsOnly,
             filterId = filterId,
             filterIntensity = filterIntensity,
-            isFilterBaked = isFilterBaked
+            isFilterBaked = isFilterBaked,
+            locationName = locationName,
+            latitude = latitude,
+            longitude = longitude
         )
         lastUploadRequest = request
 
@@ -442,7 +451,10 @@ object GlobalUploadManager {
                     closeFriendsOnly = closeFriendsOnly,
                     filterId = filterId,
                     filterIntensity = filterIntensity,
-                    isFilterBaked = isFilterBaked
+                    isFilterBaked = isFilterBaked,
+                    locationName = locationName,
+                    latitude = latitude,
+                    longitude = longitude
                 )
 
                 if (!createdOk) {
