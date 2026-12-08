@@ -153,10 +153,10 @@ class NotificationViewModel : ViewModel() {
         }
         // Strip raw share deep-link URLs from visible text
         val lower = text.lowercase()
-        if (lower.contains("https://socialindia.app/") || lower.contains("http://socialindia.app/")) {
+        if (lower.contains("https://socialindia-2cdf0.web.app/") || lower.contains("https://socialindia.app/") || lower.contains("http://socialindia.app/")) {
             return when {
-                lower.contains("shared reel") || lower.contains("/reel/") -> "shared a reel with you."
-                lower.contains("/post/") -> "shared a post with you."
+                lower.contains("shared reel") || lower.contains("/reel/") || lower.contains("?video=") -> "shared a reel with you."
+                lower.contains("/post/") || lower.contains("?post=") -> "shared a post with you."
                 notifType == NotificationType.SHARE -> "shared a post with you."
                 else -> text.replace(Regex("https?://\\S+"), "").trim().ifBlank { "shared content with you." }
             }

@@ -1490,7 +1490,6 @@ fun ProfileScreen(
                                                         .clickable {
                                                             if (isPlayingProfileSong) {
                                                                 GlobalAudioPreviewManager.stop()
-                                                                isPlayingProfileSong = false
                                                             }
                                                             showProfileMusicPicker = true
                                                         }
@@ -1883,7 +1882,8 @@ fun ProfileScreen(
                                         }
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(6.dp))
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
                             var showProfileGiftSheet by remember(targetProfileUid) { mutableStateOf(false) }
                             var profileGiftBurst by remember(targetProfileUid) { mutableStateOf<ContentGiftBurstEvent?>(null) }
                             var showProfileSuperTipSheet by remember(targetProfileUid) { mutableStateOf(false) }

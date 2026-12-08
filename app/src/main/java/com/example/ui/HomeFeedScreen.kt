@@ -3653,7 +3653,7 @@ fun HomeMoreOptionsBottomSheet(
                     modifier = androidx.compose.ui.Modifier
                         .clickable {
                             val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                            val clip = android.content.ClipData.newPlainText("Post Link", "https://socialindia.app/p/${video.id}")
+                            val clip = android.content.ClipData.newPlainText("Post Link", "https://socialindia-2cdf0.web.app/?post=${video.id}")
                             clipboard?.setPrimaryClip(clip)
                             android.widget.Toast.makeText(context, "Link copied to clipboard", android.widget.Toast.LENGTH_SHORT).show()
                             onDismiss()

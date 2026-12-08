@@ -480,7 +480,7 @@ fun PostDetailScreen(
                     TextButton(
                         onClick = {
                             val clipMgr = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            val link = "https://socialindia.app/post/${post.id}"
+                            val link = "https://socialindia-2cdf0.web.app/?post=${post.id}"
                             clipMgr?.setPrimaryClip(ClipData.newPlainText("Post Link", link))
                             Toast.makeText(context, "Link copied to clipboard", Toast.LENGTH_SHORT).show()
                             selectedVideoForOptions = null

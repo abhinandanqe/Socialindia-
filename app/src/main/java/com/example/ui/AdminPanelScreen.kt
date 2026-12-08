@@ -14,6 +14,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -448,7 +451,7 @@ service cloud.firestore {
                         val filteredUsers = remember(users, adminUserSearchQuery, adminUserFilterChip) {
                             val byFilter = when (adminUserFilterChip) {
                                 "VERIFIED" -> users.filter { it.isVerified }
-                                "MONETIZED" -> users.filter { it.isMonetized || it.isPremium }
+                                "MONETIZED" -> users.filter { it.isMonetized || it.isProfessionalAccount || it.verificationPaid }
                                 "BANNED" -> users.filter { it.isBanned }
                                 else -> users
                             }

@@ -179,7 +179,7 @@ fun ReelsOptionsBottomSheet(
                             label = "Copy Link",
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                val shareUrl = "https://socialindia.app/reel/${video.id}"
+                                val shareUrl = "https://socialindia-2cdf0.web.app/?video=${video.id}"
                                 val clip = ClipData.newPlainText("Social India Reel", shareUrl)
                                 clipboard?.setPrimaryClip(clip)
                                 Toast.makeText(context, "Reel link copied to clipboard!", Toast.LENGTH_SHORT).show()
