@@ -98,7 +98,7 @@ jobs:
           echo "Resolved v${VNAME} (versionCode=${VCODE})"
 
       - name: Run App Crash Audit & Unit Tests
-        run: gradle :app:testDebugUnitTest --tests "com.example.AppCrashAuditTest" --tests "com.example.SocialIndiaFlowsTest" --tests "com.example.ExampleUnitTest" --tests "com.example.InstagramFilterPipelineTest" --tests "com.example.MediaMultiUploadFixTest" --tests "com.example.payments.PaymentVerificationUnitTest" --tests "com.example.Real3DAIFilterEngineTest" --stacktrace
+        run: gradle :app:testDebugUnitTest --tests "com.example.AppCrashAuditTest" --tests "com.example.SocialIndiaFlowsTest" --tests "com.example.ExampleUnitTest" --tests "com.example.InstagramFilterPipelineTest" --tests "com.example.MediaMultiUploadFixTest" --tests "com.example.payments.PaymentVerificationUnitTest" --tests "com.example.Real3DAIFilterEngineTest" --tests "com.example.V117FeaturesTest" --stacktrace
 
       - name: Build Debug APK
         run: gradle :app:assembleDebug --stacktrace
@@ -136,8 +136,9 @@ jobs:
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
               f"• Social India v{vname} (Build {vcode}) official APK update\n"
-              "• Real 468-pt 3D AR Face Mesh + AI Studio (228+ curated 3D & AI filters)\n"
-              "• Interactive 3D AR Face Scan HUD & flagship 120fps animations"
+              "• Persistent animated Home update banner + TikTok-style spinner & Social India Pull-to-Refresh\n"
+              "• Admin Wallet Credit/Debit controls & Wallet Lock + legacy video black-screen & fast upload preview fixes\n"
+              "• Upgraded Zero-API 3D Earth Globe / MapLibre 3D World & Creator Pro AI"
           )
 
           manifest = {
