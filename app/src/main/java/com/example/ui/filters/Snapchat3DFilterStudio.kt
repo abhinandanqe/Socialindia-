@@ -1235,6 +1235,31 @@ fun InstagramEffectsDiscoverySheet(
     onToggleArScan: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF101218),
+        dragHandle = { BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.28f)) }
+    ) {
+        EffectsDiscoverySheetContent(
+            lenses = lenses,
+            selectedLens = selectedLens,
+            onSelectLens = onSelectLens,
+            isArScanActive = isArScanActive,
+            onToggleArScan = onToggleArScan,
+            onDismiss = onDismiss
+        )
+    }
+}
+
+@Composable
+fun EffectsDiscoverySheetContent(
+    lenses: List<Snapchat3DLensPreset>,
+    selectedLens: Snapchat3DLensPreset,
+    onSelectLens: (Snapchat3DLensPreset) -> Unit,
+    isArScanActive: Boolean = false,
+    onToggleArScan: () -> Unit = {},
+    onDismiss: () -> Unit
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) { Snapchat3DFilterStore.ensureLoaded(context) }
     val favIds by Snapchat3DFilterStore.favoriteIdsFlow.collectAsState()
@@ -1258,12 +1283,7 @@ fun InstagramEffectsDiscoverySheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF101218),
-        dragHandle = { BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.28f)) }
-    ) {
-        Column(
+    Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 420.dp, max = 600.dp)
@@ -1445,7 +1465,6 @@ fun InstagramEffectsDiscoverySheet(
                 }
             }
         }
-    }
 }
 
 /**

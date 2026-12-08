@@ -9,8 +9,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.example.ui.filters.AiFilterMode
 import com.example.ui.filters.BUILTIN_3D_LENSES
+import com.example.ui.filters.EffectsDiscoverySheetContent
 import com.example.ui.filters.Face3DMaskType
-import com.example.ui.filters.InstagramEffectsDiscoverySheet
 import com.example.ui.filters.LensCategory
 import com.example.ui.filters.Mesh3DRenderStyle
 import com.example.ui.filters.NormalizedFace3D
@@ -58,8 +58,10 @@ class Real3DAIFilterEngineTest {
         assertTrue("Expected >= 120 AI computational lenses, got $aiCount", aiCount >= 120)
         assertTrue("Expected >= 90 3D AR Mask lenses, got $maskCount", maskCount >= 90)
 
-        val requiredCategories = listOf(
-            LensCategory.TRENDING,
+        val trendingCount = lenses.count { it.isTrending || it.category == LensCategory.TRENDING }
+        assertTrue("Trending count too small ($trendingCount)", trendingCount >= 30)
+
+        val primaryCategories = listOf(
             LensCategory.MESH_3D,
             LensCategory.AI_STUDIO,
             LensCategory.BEAUTY,
@@ -67,9 +69,9 @@ class Real3DAIFilterEngineTest {
             LensCategory.INDIAN_FEST,
             LensCategory.FILM_MOOD
         )
-        requiredCategories.forEach { cat ->
+        primaryCategories.forEach { cat ->
             val count = lenses.count { it.category == cat }
-            assertTrue("Category ${cat.label} has too few lenses ($count)", count >= 15)
+            assertTrue("Category ${cat.label} has too few lenses ($count)", count >= 25)
         }
     }
 
@@ -120,17 +122,16 @@ class Real3DAIFilterEngineTest {
     }
 
     @Test
-    fun `public filter creation methods removed and discovery sheet exposes AR Scan without Create 3D`() {
-        // Ensure Snapchat3DFilterStore has zero public custom filter creator methods
+    fun `filter bar selects curated 3D AI lenses and opens full 220+ browser without Create 3D`() {
         val methodNames = Snapchat3DFilterStore::class.java.declaredMethods.map { it.name }
         assertFalse(methodNames.contains("saveCustomLens"))
         assertFalse(methodNames.contains("deleteCustomLens"))
 
         var openedBrowser = false
         var selectedId = "none"
-        var arScanToggled = false
         val allLenses = BUILTIN_3D_LENSES
 
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             Snapchat3DFilterBar(
                 lenses = allLenses,
@@ -139,14 +140,22 @@ class Real3DAIFilterEngineTest {
                 onOpenBrowser = { openedBrowser = true }
             )
         }
+        composeRule.mainClock.advanceTimeBy(400)
         composeRule.onNodeWithTag("open_all_filters_button").assertIsDisplayed().performClick()
         assertTrue(openedBrowser)
         composeRule.onNodeWithTag("ar_lens_ai_beauty_pro").assertIsDisplayed().performClick()
         assertEquals("ai_beauty_pro", selectedId)
+    }
 
-        // Verify zero "Create 3D" button in Effects Discovery Sheet + AR Scan toggle present
+    @Test
+    fun `effects discovery sheet hides Create 3D and toggles 3D AR Scan`() {
+        var arScanToggled = false
+        var selectedId = "none"
+        val allLenses = BUILTIN_3D_LENSES
+
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
-            InstagramEffectsDiscoverySheet(
+            EffectsDiscoverySheetContent(
                 lenses = allLenses,
                 selectedLens = allLenses.first(),
                 onSelectLens = { selectedId = it.id },
@@ -155,6 +164,7 @@ class Real3DAIFilterEngineTest {
                 onDismiss = {}
             )
         }
+        composeRule.mainClock.advanceTimeBy(400)
         composeRule.onAllNodesWithText("Create 3D").assertCountEquals(0)
         composeRule.onNodeWithText("3D AR & AI Studio (${allLenses.size})").assertIsDisplayed()
         composeRule.onNodeWithTag("effects_sheet_ar_scan_button").assertIsDisplayed().performClick()
