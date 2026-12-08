@@ -1539,9 +1539,8 @@ suspend fun bakeSnapchat3DFilterToCache(
         val colorPreset = Snapchat3DFilterStore.resolveColorPreset(lens.colorPresetId)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         if (hasExtraColor && effIntensity > 0.01f) {
-            val igPreset = com.example.filters.InstagramFilterCatalog.findById(extraColorFilterId)
             paint.colorFilter = ColorMatrixColorFilter(
-                com.example.filters.InstagramFilterPipeline.buildAndroidColorMatrix(igPreset, effIntensity)
+                com.example.filters.InstagramFilterPipeline.buildAndroidColorMatrix(extraColorFilterId, effIntensity)
             )
         } else if (colorPreset.id != "normal") {
             val matrix = buildCombinedAndroidColorMatrix(
