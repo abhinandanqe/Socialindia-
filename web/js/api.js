@@ -957,10 +957,10 @@ export async function updateMyProfile(uid, { displayName, bio, websiteUrl, avata
 
 export function subscribeMyWallet(uid, callback) {
   if (!uid) {
-    callback({ coins: 0, walletBalance: 0, streakDay: 0, lastCheckInDate: "", withdrawals: [] });
+    callback({ coins: 0, walletBalance: 0, streakDay: 0, lastCheckInDate: "", walletLocked: false, walletLockReason: "", withdrawals: [] });
     return () => {};
   }
-  let stateObj = { coins: 0, walletBalance: 0, streakDay: 0, lastCheckInDate: "", withdrawals: [] };
+  let stateObj = { coins: 0, walletBalance: 0, streakDay: 0, lastCheckInDate: "", walletLocked: false, walletLockReason: "", withdrawals: [] };
   const unsubUser = onSnapshot(doc(db, "users", uid), (snap) => {
     if (snap.exists()) {
       const d = snap.data();
@@ -969,11 +969,26 @@ export function subscribeMyWallet(uid, callback) {
         coins: Number(d.coins || 0),
         walletBalance: Number(d.walletBalance || 0),
         streakDay: Number(d.streakDay || 0),
-        lastCheckInDate: d.lastCheckInDate || ""
+        lastCheckInDate: d.lastCheckInDate || "",
+        walletLocked: Boolean(d.walletLocked),
+        walletLockReason: String(d.walletLockReason || "")
       };
       callback(stateObj);
     }
   });
+  const unsubWallet = onSnapshot(doc(db, "wallets", uid), (snap) => {
+    if (snap.exists()) {
+      const w = snap.data();
+      stateObj = {
+        ...stateObj,
+        walletBalance: w.availableBalance !== undefined ? Number(w.availableBalance || 0) : stateObj.walletBalance,
+        coins: w.coinsBalance !== undefined ? Number(w.coinsBalance || 0) : stateObj.coins,
+        walletLocked: w.walletLocked !== undefined ? Boolean(w.walletLocked) : stateObj.walletLocked,
+        walletLockReason: w.walletLockReason ? String(w.walletLockReason) : stateObj.walletLockReason
+      };
+      callback(stateObj);
+    }
+  }, () => {});
   const unsubW = onSnapshot(
     query(collection(db, "withdrawals"), where("userId", "==", uid), limit(20)),
     (snap) => {
@@ -987,6 +1002,7 @@ export function subscribeMyWallet(uid, callback) {
   );
   return () => {
     unsubUser();
+    unsubWallet();
     unsubW();
   };
 }
@@ -1026,6 +1042,9 @@ export async function submitWithdrawalWeb(uid, { amount, upiId, holderName }) {
   if (!cleanUpi.includes("@")) throw new Error("Enter a valid UPI ID (e.g. name@upi).");
 
   const me = await getUserProfile(uid, true);
+  if (me?.walletLocked) {
+    throw new Error(`Wallet Locked by Admin: ${me.walletLockReason || "Contact support"}`);
+  }
   const bal = Number(me?.walletBalance || 0);
   if (amt > bal) throw new Error(`Insufficient cash balance (Available: ₹${bal.toFixed(2)}).`);
 
@@ -1057,15 +1076,15 @@ export async function submitWithdrawalWeb(uid, { amount, upiId, holderName }) {
  */
 export async function fetchLatestApkRelease() {
   let result = {
-    versionName: "11.2.0",
-    versionCode: 112,
-    fileSizeMb: 78.0,
-    releaseDate: "2026-12-07",
-    apkName: "SocialIndia-v11.2.0-code112.apk",
-    downloadUrl: `https://github.com/${GITHUB_REPO}/releases/latest`,
+    versionName: "11.7.0",
+    versionCode: 117,
+    fileSizeMb: 92.04,
+    releaseDate: "2026-12-08",
+    apkName: "SocialIndia-v11.7.0-code117.apk",
+    downloadUrl: `https://github.com/${GITHUB_REPO}/releases/download/v11.7.0-c117-b46/SocialIndia-v11.7.0-code117.apk`,
     releasePageUrl: GITHUB_RELEASES_PAGE,
-    notes: "• Exact Original 6-Color Glass App Icons\n• Floating Watercolor-Glass Bottom Nav & Pro Animations\n• Coin Collect & Withdrawal Animations + Sound\n• Fixed Image Aspect Ratios & Real-Time Performance",
-    tagName: "latest",
+    notes: "• Persistent animated Home update banner & TikTok-style spinner\n• Admin Wallet Credit/Debit + Wallet Lock security\n• Legacy video black-screen & fast upload preview fixes\n• Upgraded Zero-API 3D Earth Globe / Live World Map & Creator Pro AI",
+    tagName: "v11.7.0-c117-b46",
     popupBannerUrl: "",
     source: "fallback"
   };
@@ -1077,12 +1096,14 @@ export async function fetchLatestApkRelease() {
     if (cfg.exists()) {
       firebaseCfg = cfg.data();
       firebaseBannerUrl = resolveImageUrl(firebaseCfg.popupBannerUrl || "");
+      result.popupBannerUrl = firebaseBannerUrl;
     }
   } catch {}
 
   try {
     const resp = await fetch(GITHUB_RELEASES_API, {
-      headers: { Accept: "application/vnd.github+json" }
+      headers: { Accept: "application/vnd.github+json" },
+      cache: "no-store"
     });
     if (resp.ok) {
       const json = await resp.json();
@@ -1090,52 +1111,52 @@ export async function fetchLatestApkRelease() {
       const apkAsset = assets.find((a) => String(a.name || "").toLowerCase().endsWith(".apk"));
       const manifestAsset = assets.find((a) => String(a.name || "").toLowerCase() === "update-manifest.json");
 
+      const ghResult = { ...result, source: "github", popupBannerUrl: firebaseBannerUrl };
       if (apkAsset?.browser_download_url) {
-        result.downloadUrl = apkAsset.browser_download_url;
-        result.apkName = apkAsset.name;
-        result.fileSizeMb = Math.round(((apkAsset.size || 0) / (1024 * 1024)) * 100) / 100;
+        ghResult.downloadUrl = apkAsset.browser_download_url;
+        ghResult.apkName = apkAsset.name;
+        ghResult.fileSizeMb = Math.round(((apkAsset.size || 0) / (1024 * 1024)) * 100) / 100;
       }
-      result.releasePageUrl = json.html_url || GITHUB_RELEASES_PAGE;
-      result.tagName = json.tag_name || "";
-      result.source = "github";
-      result.popupBannerUrl = firebaseBannerUrl;
-      if (json.published_at) result.releaseDate = String(json.published_at).slice(0, 10);
+      ghResult.releasePageUrl = json.html_url || GITHUB_RELEASES_PAGE;
+      ghResult.tagName = json.tag_name || ghResult.tagName;
+      if (json.published_at) ghResult.releaseDate = String(json.published_at).slice(0, 10);
+
+      const tagMatch = String(json.tag_name || "").match(/v?(\d+\.\d+\.\d+)(?:-c(\d+))?/i);
+      if (tagMatch) {
+        ghResult.versionName = tagMatch[1];
+        if (tagMatch[2]) ghResult.versionCode = Number(tagMatch[2]);
+      }
 
       if (manifestAsset?.browser_download_url) {
         try {
-          const mResp = await fetch(manifestAsset.browser_download_url);
+          const mResp = await fetch(manifestAsset.browser_download_url, { cache: "no-store" });
           if (mResp.ok) {
             const m = await mResp.json();
-            if (m.versionName) result.versionName = m.versionName;
-            if (m.versionCode) result.versionCode = Number(m.versionCode);
-            if (m.fileSizeMb) result.fileSizeMb = Number(m.fileSizeMb);
-            if (m.releaseDate) result.releaseDate = m.releaseDate;
-            if (m.notes) result.notes = m.notes;
+            if (m.versionName) ghResult.versionName = m.versionName;
+            if (m.versionCode) ghResult.versionCode = Number(m.versionCode);
+            if (m.fileSizeMb) ghResult.fileSizeMb = Number(m.fileSizeMb);
+            if (m.releaseDate) ghResult.releaseDate = m.releaseDate;
+            if (m.notes) ghResult.notes = m.notes;
           }
         } catch {}
-      } else {
-        const tagMatch = String(json.tag_name || "").match(/v?(\d+\.\d+\.\d+)(?:-c(\d+))?/i);
-        if (tagMatch) {
-          result.versionName = tagMatch[1];
-          if (tagMatch[2]) result.versionCode = Number(tagMatch[2]);
-        }
       }
-      return result;
+
+      if (Number(ghResult.versionCode || 0) >= Number(result.versionCode || 0)) {
+        result = ghResult;
+      }
     }
   } catch {}
 
-  if (firebaseCfg) {
-    if (firebaseCfg.versionCode > result.versionCode || result.source === "fallback") {
-      result.versionName = firebaseCfg.versionName || result.versionName;
-      result.versionCode = Number(firebaseCfg.versionCode || result.versionCode);
-      result.fileSizeMb = Number(firebaseCfg.fileSizeMb || result.fileSizeMb);
-      result.releaseDate = firebaseCfg.releaseDate || result.releaseDate;
-      result.downloadUrl = firebaseCfg.url || result.downloadUrl;
-      result.releasePageUrl = firebaseCfg.githubHtmlUrl || result.releasePageUrl;
-      result.notes = firebaseCfg.notes || result.notes;
-      result.popupBannerUrl = firebaseBannerUrl;
-      result.source = "firestore";
-    }
+  if (firebaseCfg && Number(firebaseCfg.versionCode || 0) > Number(result.versionCode || 0)) {
+    result.versionName = firebaseCfg.versionName || result.versionName;
+    result.versionCode = Number(firebaseCfg.versionCode || result.versionCode);
+    result.fileSizeMb = Number(firebaseCfg.fileSizeMb || result.fileSizeMb);
+    result.releaseDate = firebaseCfg.releaseDate || result.releaseDate;
+    result.downloadUrl = firebaseCfg.url || result.downloadUrl;
+    result.releasePageUrl = firebaseCfg.githubHtmlUrl || result.releasePageUrl;
+    result.notes = firebaseCfg.notes || result.notes;
+    result.popupBannerUrl = firebaseBannerUrl;
+    result.source = "firestore";
   }
 
   return result;

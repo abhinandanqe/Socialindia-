@@ -85,7 +85,7 @@ const state = {
   suggestedUsers: [],
   notifications: [],
   chats: [],
-  wallet: { coins: 0, walletBalance: 0, streakDay: 0, lastCheckInDate: "", withdrawals: [] },
+  wallet: { coins: 0, walletBalance: 0, streakDay: 0, lastCheckInDate: "", walletLocked: false, walletLockReason: "", withdrawals: [] },
   followingSet: new Set(),
   savedSet: new Set(),
   activeProfileUid: "",
@@ -97,15 +97,15 @@ const state = {
   renderedKey: "",
   handledDeepLink: false,
   apkInfo: {
-    versionName: "11.2.0",
-    versionCode: 112,
-    fileSizeMb: 78.0,
-    releaseDate: "2026-12-07",
-    apkName: "SocialIndia-v11.2.0-code112.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/latest",
+    versionName: "11.7.0",
+    versionCode: 117,
+    fileSizeMb: 92.04,
+    releaseDate: "2026-12-08",
+    apkName: "SocialIndia-v11.7.0-code117.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v11.7.0-c117-b46/SocialIndia-v11.7.0-code117.apk",
     releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases",
     popupBannerUrl: "",
-    notes: "Latest Official Android APK"
+    notes: "• Persistent animated Home update banner & TikTok-style spinner\n• Admin Wallet Credit/Debit + Wallet Lock security\n• Legacy video black-screen & fast upload preview fixes\n• Upgraded Zero-API 3D Earth Globe / Live World Map & Creator Pro AI"
   }
 };
 
@@ -481,10 +481,10 @@ function renderRightSidebar() {
         <div class="si-mini-icons-row" title="6 Official App Icon Editions">
           ${APP_ICON_EDITIONS.map((ic) => `<img src="${ic.src}" alt="${escapeHtml(ic.title)}" />`).join("")}
         </div>
-        <div style="font-size:12px;color:var(--text-muted);">6 Glass App Icons, 30 Filters, Live Calls, Coins & Instant Updates.</div>
+        <div style="font-size:12px;color:var(--text-muted);">6 Glass App Icons, 200+ 3D AR & AI Filters, 3D World Map, Coins & Instant Updates.</div>
         <div style="display:flex;gap:8px;">
-          <a href="${escapeHtml(state.apkInfo.downloadUrl)}" target="_blank" rel="noopener" class="si-btn-primary" style="flex:1;padding:8px 10px;font-size:12px;">Download APK</a>
-          <button type="button" class="si-btn-secondary" data-open-apk style="font-size:12px;">Icons & Details</button>
+          <a href="${escapeHtml(state.apkInfo.downloadUrl)}" download="${escapeHtml(state.apkInfo.apkName || `SocialIndia-v${state.apkInfo.versionName}.apk`)}" target="_blank" rel="noopener" class="si-btn-primary si-btn-glow" style="flex:1;padding:9px 10px;font-size:12px;">⬇ Download v${escapeHtml(state.apkInfo.versionName)}</a>
+          <button type="button" class="si-btn-secondary" data-open-apk style="font-size:12px;">Details</button>
         </div>
       </div>
 
@@ -495,11 +495,38 @@ function renderRightSidebar() {
   `;
 }
 
+function renderHomeApkHeroBanner() {
+  const apk = state.apkInfo;
+  return `
+    <section class="si-home-apk-banner" aria-label="Download Social India App Update">
+      <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1 1 240px;">
+        <img src="${escapeHtml(getActiveBrandLogoUrl())}" alt="Social India APK" style="width:46px;height:46px;border-radius:13px;flex-shrink:0;box-shadow:0 6px 18px rgba(255,30,86,0.34);" />
+        <div style="min-width:0;">
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+            <b style="font-size:14.5px;">Social India v${escapeHtml(apk.versionName)} Out Now</b>
+            <span class="si-update-pill-badge">NEW UPDATE</span>
+          </div>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
+            ${escapeHtml(apk.fileSizeMb)} MB APK • 3D World Map, 200+ AR Filters, Fast Reels &amp; UPI Wallet
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+        <a href="${escapeHtml(apk.downloadUrl)}" download="${escapeHtml(apk.apkName || `SocialIndia-v${apk.versionName}.apk`)}" target="_blank" rel="noopener" class="si-btn-primary si-btn-glow" style="padding:9px 14px;font-size:12.5px;">
+          ⬇ Download APK
+        </a>
+        <button type="button" class="si-btn-secondary" data-open-apk style="padding:9px 12px;font-size:12px;">What's New</button>
+      </div>
+    </section>
+  `;
+}
+
 function renderHomeView() {
   if (!state.postsLoaded && !state.posts.length) {
     return `
       <div class="si-home-grid">
         <div class="si-feed-col">
+          ${renderHomeApkHeroBanner()}
           ${renderStoriesStrip()}
           <div class="si-feed-stream">
             <div class="si-skeleton" style="height:460px;"></div>
@@ -514,6 +541,7 @@ function renderHomeView() {
     return `
       <div class="si-home-grid">
         <div class="si-feed-col">
+          ${renderHomeApkHeroBanner()}
           ${renderStoriesStrip()}
           <div style="padding:56px 20px;text-align:center;color:var(--text-muted);">No public posts yet. Tap + Create to share the first photo or reel!</div>
         </div>
@@ -524,6 +552,7 @@ function renderHomeView() {
   return `
     <div class="si-home-grid">
       <div class="si-feed-col">
+        ${renderHomeApkHeroBanner()}
         ${renderStoriesStrip()}
         <div class="si-feed-stream">
           ${state.posts.map(renderPostCard).join("")}
@@ -739,6 +768,13 @@ function renderWalletView() {
     <div class="si-container-wide" style="max-width:680px;">
       <h2 style="margin:0 0 16px;font-size:21px;">Wallet & Daily Coins</h2>
 
+      ${w.walletLocked ? `
+        <div style="background:rgba(220,38,38,0.16);border:1.5px solid #ef4444;border-radius:14px;padding:14px 16px;margin-bottom:16px;color:#fecaca;">
+          <div style="font-weight:800;font-size:14px;color:#fff;">🔒 Wallet Locked by Admin</div>
+          <div style="font-size:12.5px;margin-top:4px;">${escapeHtml(w.walletLockReason || "Withdrawals & spending are paused until Admin unlocks your wallet.")}</div>
+        </div>
+      ` : ""}
+
       <div class="si-wallet-card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px;">
           <div>
@@ -773,9 +809,9 @@ function renderWalletView() {
         <div style="font-weight:700;font-size:16px;">Request UPI Withdrawal</div>
         <div style="color:var(--text-muted);font-size:12px;">Minimum withdrawal ₹100 • Triggers live payout & coin burst animation</div>
         <form id="siWithdrawForm" style="display:flex;flex-direction:column;gap:10px;">
-          <input id="siWithdrawUpi" class="si-input" type="text" placeholder="Your UPI ID (e.g. name@okaxis)" required />
-          <input id="siWithdrawAmt" class="si-input" type="number" min="100" step="1" placeholder="Amount in INR (₹100+)" required />
-          <button type="submit" class="si-btn-primary" style="background:#ee1d52;">Submit Withdrawal Request 🪙</button>
+          <input id="siWithdrawUpi" class="si-input" type="text" placeholder="Your UPI ID (e.g. name@okaxis)" ${w.walletLocked ? "disabled" : ""} required />
+          <input id="siWithdrawAmt" class="si-input" type="number" min="100" step="1" placeholder="Amount in INR (₹100+)" ${w.walletLocked ? "disabled" : ""} required />
+          <button type="submit" class="si-btn-primary" style="background:${w.walletLocked ? "#475569" : "#ee1d52"};" ${w.walletLocked ? "disabled" : ""}>${w.walletLocked ? "🔒 Wallet Locked by Admin" : "Submit Withdrawal Request 🪙"}</button>
         </form>
       </div>
 
@@ -909,10 +945,11 @@ function renderDrawer() {
     input?.addEventListener("input", async () => {
       const val = input.value.trim();
       const box = drawerEl.querySelector("#siSearchResults");
-      if (!val) return;
-      const users = await searchUsersLive(val);
-      box.innerHTML = users.length
-        ? users.map((u) => `
+      if (!box) return;
+      if (!val) {
+        box.innerHTML = `
+          <div style="padding:12px 24px;font-weight:600;color:var(--text-muted);font-size:13px;">Suggested creators</div>
+          ${state.suggestedUsers.slice(0, 14).map((u) => `
             <div class="si-dm-user-row" data-open-profile="${escapeHtml(u.id)}">
               <img class="si-avatar-sm" style="width:42px;height:42px;" src="${escapeHtml(getSafeAvatar(u.avatarUrl, u.username))}" alt="${escapeHtml(u.username)}" referrerpolicy="no-referrer" />
               <div>
@@ -920,8 +957,26 @@ function renderDrawer() {
                 <div style="color:var(--text-muted);font-size:12px;">${escapeHtml(u.displayName)}</div>
               </div>
             </div>
-          `).join("")
-        : `<div style="padding:24px;color:var(--text-muted);text-align:center;">No accounts found for "${escapeHtml(val)}"</div>`;
+          `).join("")}
+        `;
+        return;
+      }
+      try {
+        const users = await searchUsersLive(val);
+        box.innerHTML = users.length
+          ? users.map((u) => `
+              <div class="si-dm-user-row" data-open-profile="${escapeHtml(u.id)}">
+                <img class="si-avatar-sm" style="width:42px;height:42px;" src="${escapeHtml(getSafeAvatar(u.avatarUrl, u.username))}" alt="${escapeHtml(u.username)}" referrerpolicy="no-referrer" />
+                <div>
+                  <div style="font-weight:600;display:flex;align-items:center;gap:4px;">${escapeHtml(u.username)} ${verifiedHtml(u.isVerified)}</div>
+                  <div style="color:var(--text-muted);font-size:12px;">${escapeHtml(u.displayName)}</div>
+                </div>
+              </div>
+            `).join("")
+          : `<div style="padding:24px;color:var(--text-muted);text-align:center;">No accounts found for "${escapeHtml(val)}"</div>`;
+      } catch {
+        box.innerHTML = `<div style="padding:24px;color:var(--text-muted);text-align:center;">Could not search right now.</div>`;
+      }
     });
   } else if (state.drawer === "notifications") {
     if (state.firebaseUser?.uid) markAllNotificationsRead(state.firebaseUser.uid, state.notifications);
@@ -1044,7 +1099,8 @@ function renderNavRail() {
       </div>
       <div style="display:flex;align-items:center;gap:6px;">
         <button type="button" class="si-btn-secondary" style="padding:5px 9px;font-size:11.5px;border-radius:99px;" data-nav="wallet">🪙 ${formatCompactCount(state.wallet.coins)}</button>
-        <button type="button" class="si-btn-primary" style="padding:5px 10px;font-size:11.5px;border-radius:99px;" data-open-apk>Get APK</button>
+        <button type="button" class="si-btn-primary si-btn-glow" style="padding:5px 10px;font-size:11.5px;border-radius:99px;" data-open-apk>v${escapeHtml(state.apkInfo.versionName)} APK</button>
+        <button type="button" class="si-icon-btn" data-drawer="search" title="Search">${ICONS.search}</button>
         <button type="button" class="si-icon-btn" data-create-trigger title="Create">${ICONS.create}</button>
         <button type="button" class="si-icon-btn" style="position:relative;" data-drawer="notifications" title="Notifications">
           ${ICONS.notifications}
@@ -1149,7 +1205,7 @@ function render(forceFull = false) {
   const view = document.getElementById("siView");
   if (!view) return;
 
-  const currentKey = `${state.route}:${state.activeProfileUid}:${state.activeProfileTab}:${state.activeChatUid}:${state.firebaseUser?.uid || ""}:${state.posts.map((p) => p.id).join(",")}:${Array.from(state.carouselIndices.entries()).join(",")}:${state.stories.length}:${state.wallet.streakDay}:${state.wallet.coins}:${state.wallet.walletBalance}:${state.wallet.withdrawals.length}`;
+  const currentKey = `${state.route}:${state.activeProfileUid}:${state.activeProfileTab}:${state.activeChatUid}:${state.firebaseUser?.uid || ""}:${state.apkInfo.versionCode}:${state.posts.map((p) => p.id).join(",")}:${Array.from(state.carouselIndices.entries()).join(",")}:${state.stories.length}:${state.wallet.streakDay}:${state.wallet.coins}:${state.wallet.walletBalance}:${Boolean(state.wallet.walletLocked)}:${state.wallet.withdrawals.length}`;
 
   if (!forceFull && currentKey === state.renderedKey) {
     syncPostCountersInPlace();
@@ -1552,17 +1608,21 @@ function openEditProfileModal() {
 
   backdrop.querySelector("#siEditProfForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    await updateMyProfile(me.id, {
-      displayName: backdrop.querySelector("#siEditName").value,
-      websiteUrl: backdrop.querySelector("#siEditWeb").value,
-      bio: backdrop.querySelector("#siEditBio").value,
-      avatarUrl: newAvatarUrl
-    });
-    state.currentProfile = await getUserProfile(me.id, true);
-    state.activeProfileUser = state.currentProfile;
-    showToast("Profile updated!");
-    close();
-    render(true);
+    try {
+      await updateMyProfile(me.id, {
+        displayName: backdrop.querySelector("#siEditName").value,
+        websiteUrl: backdrop.querySelector("#siEditWeb").value,
+        bio: backdrop.querySelector("#siEditBio").value,
+        avatarUrl: newAvatarUrl
+      });
+      state.currentProfile = await getUserProfile(me.id, true);
+      state.activeProfileUser = state.currentProfile;
+      showToast("Profile updated!");
+      close();
+      render(true);
+    } catch (err) {
+      showToast(err?.message || "Failed to update profile.");
+    }
   });
   document.body.appendChild(backdrop);
 }
@@ -1660,8 +1720,12 @@ function attachGlobalDelegates() {
     if (delPostBtn) {
       const pid = delPostBtn.dataset.deletePost;
       if (confirm("Delete this post?")) {
-        await deleteOwnPost(pid);
-        showToast("Post deleted");
+        try {
+          await deleteOwnPost(pid);
+          showToast("Post deleted");
+        } catch (err) {
+          showToast(err?.message || "Could not delete post.");
+        }
       }
       return;
     }
@@ -1709,12 +1773,16 @@ function attachGlobalDelegates() {
       if (!state.firebaseUser) return openLoginModal();
       const post = state.posts.find((p) => p.id === saveBtn.dataset.savePost);
       if (post) {
-        const cur = state.savedSet.has(post.id);
-        const nowSaved = await toggleSavePost(post, state.firebaseUser.uid, cur);
-        if (nowSaved) state.savedSet.add(post.id);
-        else state.savedSet.delete(post.id);
-        syncPostCountersInPlace();
-        showToast(nowSaved ? "Saved to profile" : "Removed from saved");
+        try {
+          const cur = state.savedSet.has(post.id);
+          const nowSaved = await toggleSavePost(post, state.firebaseUser.uid, cur);
+          if (nowSaved) state.savedSet.add(post.id);
+          else state.savedSet.delete(post.id);
+          syncPostCountersInPlace();
+          showToast(nowSaved ? "Saved to profile" : "Removed from saved");
+        } catch (err) {
+          showToast(err?.message || "Could not update saved state.");
+        }
       }
       return;
     }
@@ -1724,9 +1792,14 @@ function attachGlobalDelegates() {
       const pid = shareBtn.dataset.sharePost;
       const p = state.posts.find((x) => x.id === pid);
       const param = p && p.mediaType === "video" ? "video" : "post";
-      const url = `https://socialindia-2cdf0.web.app/?${param}=${encodeURIComponent(pid)}`;
-      navigator.clipboard?.writeText(url);
-      showToast("Share link copied: " + url);
+      const basePath = window.location.pathname.indexOf("/Socialindia-/") === 0 ? "/Socialindia-/" : "/";
+      const url = `${window.location.origin}${basePath}?${param}=${encodeURIComponent(pid)}`;
+      if (navigator.share) {
+        navigator.share({ title: "Social India", text: p?.caption || "Watch on Social India", url }).catch(() => {});
+      } else {
+        navigator.clipboard?.writeText(url);
+        showToast("Share link copied: " + url);
+      }
       return;
     }
 
@@ -1734,13 +1807,17 @@ function attachGlobalDelegates() {
     if (followBtn) {
       if (!state.firebaseUser) return openLoginModal();
       const targetUid = followBtn.dataset.followUid;
-      const nowF = await toggleFollowUser(targetUid, state.firebaseUser.uid, state.followingSet.has(targetUid));
-      if (nowF) state.followingSet.add(targetUid);
-      else state.followingSet.delete(targetUid);
-      if (state.activeProfileUid === targetUid) {
-        state.activeProfileUser = await getUserProfile(targetUid, true);
+      try {
+        const nowF = await toggleFollowUser(targetUid, state.firebaseUser.uid, state.followingSet.has(targetUid));
+        if (nowF) state.followingSet.add(targetUid);
+        else state.followingSet.delete(targetUid);
+        if (state.activeProfileUid === targetUid) {
+          state.activeProfileUser = await getUserProfile(targetUid, true);
+        }
+        render(true);
+      } catch (err) {
+        showToast(err?.message || "Follow action failed.");
       }
-      render(true);
       return;
     }
 
@@ -1773,7 +1850,7 @@ function attachGlobalDelegates() {
     box.appendChild(heart);
     setTimeout(() => heart.remove(), 750);
     if (!post.likedByUserIds.includes(state.firebaseUser.uid)) {
-      await toggleLikePost(post, state.firebaseUser.uid);
+      try { await toggleLikePost(post, state.firebaseUser.uid); } catch (err) { showToast(err?.message || "Like failed."); }
     }
   });
 
@@ -1788,8 +1865,12 @@ function attachGlobalDelegates() {
       const post = state.posts.find((p) => p.id === commentForm.dataset.inlineCommentForm);
       if (val && post) {
         input.value = "";
-        await addPostComment(post, state.firebaseUser.uid, val);
-        showToast("Comment posted");
+        try {
+          await addPostComment(post, state.firebaseUser.uid, val);
+          showToast("Comment posted");
+        } catch (err) {
+          showToast(err?.message || "Comment failed.");
+        }
       }
       return;
     }
@@ -1800,7 +1881,11 @@ function attachGlobalDelegates() {
       const text = input?.value?.trim();
       if (text && state.firebaseUser && state.activeChatUid) {
         input.value = "";
-        await sendChatMessage(state.firebaseUser.uid, state.activeChatUid, text);
+        try {
+          await sendChatMessage(state.firebaseUser.uid, state.activeChatUid, text);
+        } catch (err) {
+          showToast(err?.message || "Message send failed.");
+        }
       }
       return;
     }
@@ -1923,12 +2008,19 @@ function bootstrap() {
   else if (hash === "#messages" || cleanPath === "/messages") state.route = "messages";
   else if (hash === "#wallet" || cleanPath === "/wallet") state.route = "wallet";
 
+  const wantsDownloadModal =
+    hash === "#download" ||
+    cleanPath === "/download" ||
+    cleanPath === "/apk" ||
+    new URLSearchParams(window.location.search || "").get("download") === "1";
+
   render(true);
+  if (wantsDownloadModal) openApkModal();
 
   fetchLatestApkRelease().then((info) => {
     state.apkInfo = info;
     render(false);
-    if (hash === "#download") openApkModal();
+    if (wantsDownloadModal && !document.querySelector(".si-modal-backdrop")) openApkModal();
   });
 
   attachPostsListener("");
