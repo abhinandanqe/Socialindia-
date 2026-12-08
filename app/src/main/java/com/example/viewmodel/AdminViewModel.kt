@@ -330,23 +330,8 @@ class AdminViewModel : ViewModel() {
                 }
 
                 firestore.collection("users").document(userId).update(updates).await()
-                val shouldHidePublicContent = actionType in setOf("SUSPEND", "BAN_PERMANENT")
                 if (actionType in setOf("SUSPEND", "BAN_PERMANENT", "RESTORE_ACTIVE")) {
-                    try {
-                        val postsSnap = firestore.collection("posts").whereEqualTo("userId", userId).limit(100).get().await()
-                        for (chunk in postsSnap.documents.chunked(25)) {
-                            val batch = firestore.batch()
-                            chunk.forEach { d -> batch.update(d.reference, "isAuthorBanned", shouldHidePublicContent) }
-                            batch.commit().await()
-                        }
-                        val storiesSnap = firestore.collection("stories").whereEqualTo("userId", userId).limit(40).get().await()
-                        for (chunk in storiesSnap.documents.chunked(25)) {
-                            val batch = firestore.batch()
-                            chunk.forEach { d -> batch.update(d.reference, "isAuthorBanned", shouldHidePublicContent) }
-                            batch.commit().await()
-                        }
-                    } catch (_: Exception) {}
-                    com.example.ui.GlobalState.homeFeedRefreshTrigger.value = System.currentTimeMillis()
+                    syncAuthorBanState(userId, actionType in setOf("SUSPEND", "BAN_PERMANENT"))
                 }
 
                 // Write audit log
@@ -463,23 +448,8 @@ class AdminViewModel : ViewModel() {
                     updates["suspendedUntil"] = 0L
                 }
                 firestore.collection("users").document(userId).update(updates).await()
-                val shouldHidePublicContent = actionType in setOf("SUSPEND", "BAN_PERMANENT")
-                if (actionType in setOf("SUSPEND", "BAN_PERMANENT", "RESTORE_ACTIVE")) {
-                    try {
-                        val postsSnap = firestore.collection("posts").whereEqualTo("userId", userId).limit(100).get().await()
-                        for (chunk in postsSnap.documents.chunked(25)) {
-                            val batch = firestore.batch()
-                            chunk.forEach { d -> batch.update(d.reference, "isAuthorBanned", shouldHidePublicContent) }
-                            batch.commit().await()
-                        }
-                        val storiesSnap = firestore.collection("stories").whereEqualTo("userId", userId).limit(40).get().await()
-                        for (chunk in storiesSnap.documents.chunked(25)) {
-                            val batch = firestore.batch()
-                            chunk.forEach { d -> batch.update(d.reference, "isAuthorBanned", shouldHidePublicContent) }
-                            batch.commit().await()
-                        }
-                    } catch (_: Exception) {}
-                    com.example.ui.GlobalState.homeFeedRefreshTrigger.value = System.currentTimeMillis()
+                if (approved) {
+                    syncAuthorBanState(userId, hidePublicContent = false)
                 }
             } catch (e: Exception) {
                 _errorMessages.emit("KYC update failed: ${e.message}")
@@ -552,26 +522,30 @@ class AdminViewModel : ViewModel() {
                             "suspensionDate" to System.currentTimeMillis()
                         )
                     ).await()
-                try {
-                    val postsSnap = firestore.collection("posts").whereEqualTo("userId", userId).limit(100).get().await()
-                    for (chunk in postsSnap.documents.chunked(25)) {
-                        val batch = firestore.batch()
-                        chunk.forEach { d -> batch.update(d.reference, "isAuthorBanned", newBan) }
-                        batch.commit().await()
-                    }
-                    val storiesSnap = firestore.collection("stories").whereEqualTo("userId", userId).limit(40).get().await()
-                    for (chunk in storiesSnap.documents.chunked(25)) {
-                        val batch = firestore.batch()
-                        chunk.forEach { d -> batch.update(d.reference, "isAuthorBanned", newBan) }
-                        batch.commit().await()
-                    }
-                } catch (_: Exception) {}
-                com.example.ui.GlobalState.homeFeedRefreshTrigger.value = System.currentTimeMillis()
+                syncAuthorBanState(userId, hidePublicContent = newBan)
             } catch (e: Exception) {
                 Log.e("AdminViewModel", "Error toggling ban", e)
                 viewModelScope.launch { _errorMessages.emit("Failed: ${e.message ?: "Permission Denied"}") }
             }
         }
+    }
+
+    private suspend fun syncAuthorBanState(userId: String, hidePublicContent: Boolean) {
+        try {
+            val postsSnap = firestore.collection("posts").whereEqualTo("userId", userId).limit(100).get().await()
+            for (chunk in postsSnap.documents.chunked(25)) {
+                val batch = firestore.batch()
+                chunk.forEach { d -> batch.update(d.reference, "isAuthorBanned", hidePublicContent) }
+                batch.commit().await()
+            }
+            val storiesSnap = firestore.collection("stories").whereEqualTo("userId", userId).limit(40).get().await()
+            for (chunk in storiesSnap.documents.chunked(25)) {
+                val batch = firestore.batch()
+                chunk.forEach { d -> batch.update(d.reference, "isAuthorBanned", hidePublicContent) }
+                batch.commit().await()
+            }
+        } catch (_: Exception) {}
+        com.example.ui.GlobalState.homeFeedRefreshTrigger.value = System.currentTimeMillis()
     }
 
     fun toggleAdminUser(userId: String, currentStatus: Boolean) {
