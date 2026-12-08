@@ -769,7 +769,7 @@ fun VerificationBenefitsContent() {
     if (showIconChooser) {
         AppIconChooserDialog(
             isVerifiedUser = isVerified,
-            hasProSubscription = currentUserState?.isPremium == true || isVerified,
+            hasProSubscription = currentUserState?.let { it.isVerified || it.isMonetized || it.isProfessionalAccount || it.verificationPaid } == true,
             onDismiss = { showIconChooser = false }
         )
     }

@@ -1535,14 +1535,19 @@ suspend fun bakeSnapchat3DFilterToCache(
         // 2. Apply LUT color transform (supports lens color preset + extra selected color LUT)
         val colorFiltered = Bitmap.createBitmap(working.width, working.height, Bitmap.Config.ARGB_8888)
         val cCanvas = Canvas(colorFiltered)
-        val effectiveColorId = if (hasExtraColor) extraColorFilterId else lens.colorPresetId
-        val colorPreset = Snapchat3DFilterStore.resolveColorPreset(effectiveColorId)
+        val effIntensity = if (hasExtraColor) extraColorIntensity else 1f
+        val colorPreset = Snapchat3DFilterStore.resolveColorPreset(lens.colorPresetId)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        if (colorPreset.id != "normal") {
+        if (hasExtraColor && effIntensity > 0.01f) {
+            val igPreset = com.example.filters.InstagramFilterCatalog.findById(extraColorFilterId)
+            paint.colorFilter = ColorMatrixColorFilter(
+                com.example.filters.InstagramFilterPipeline.buildAndroidColorMatrix(igPreset, effIntensity)
+            )
+        } else if (colorPreset.id != "normal") {
             val matrix = buildCombinedAndroidColorMatrix(
                 colorPreset,
                 ColorAdjustments(),
-                if (hasExtraColor) extraColorIntensity else 1f
+                1f
             )
             paint.colorFilter = ColorMatrixColorFilter(matrix)
         }
@@ -1668,13 +1673,22 @@ suspend fun bakeVideo3DFilterToCache(
             }
 
             val videoEffects = ArrayList<Effect>()
-            val effectiveColorId = if (hasExtraColor) extraColorFilterId else lens.colorPresetId
             val effIntensity = if (hasExtraColor) extraColorIntensity else 1f
-            if (effectiveColorId != "normal" && effIntensity > 0.01f) {
-                val cm = InstagramFilterPipeline.buildColorMatrixArray(
-                    InstagramFilterPipeline.findById(effectiveColorId),
+            val colorPreset = Snapchat3DFilterStore.resolveColorPreset(lens.colorPresetId)
+            if (hasExtraColor && effIntensity > 0.01f) {
+                val cm = com.example.filters.InstagramFilterPipeline.buildColorMatrixArray(
+                    com.example.filters.InstagramFilterCatalog.findById(extraColorFilterId),
                     intensity = effIntensity
                 )
+                val glMat4 = floatArrayOf(
+                    cm[0], cm[5], cm[10], cm[15],
+                    cm[1], cm[6], cm[11], cm[16],
+                    cm[2], cm[7], cm[12], cm[17],
+                    cm[4] / 255f, cm[9] / 255f, cm[14] / 255f, 1f
+                )
+                videoEffects.add(RgbMatrix { _, _ -> glMat4 })
+            } else if (colorPreset.id != "normal") {
+                val cm = buildCombinedAndroidColorMatrix(colorPreset, ColorAdjustments(), 1f).array
                 val glMat4 = floatArrayOf(
                     cm[0], cm[5], cm[10], cm[15],
                     cm[1], cm[6], cm[11], cm[16],

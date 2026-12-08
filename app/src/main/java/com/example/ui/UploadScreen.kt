@@ -248,6 +248,9 @@ fun UploadScreen(
     // Music Picker State
     var selectedMusicUri by remember { mutableStateOf<Uri?>(null) }
     var selectedMusicName by remember { mutableStateOf<String?>(null) }
+    var selectedLocationName by remember { mutableStateOf("") }
+    var selectedLatitude by remember { mutableStateOf(0.0) }
+    var selectedLongitude by remember { mutableStateOf(0.0) }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -356,9 +359,6 @@ fun UploadScreen(
     var showEffectsDiscoverySheet by remember { mutableStateOf(false) }
     var isArScanActive by remember { mutableStateOf(false) }
     var isBakingCameraFilter by remember { mutableStateOf(false) }
-    var selectedLocationName by remember { mutableStateOf("") }
-    var selectedLatitude by remember { mutableStateOf(0.0) }
-    var selectedLongitude by remember { mutableStateOf(0.0) }
 
     LaunchedEffect(showPublishingOverlay, activeGlobalUpload?.status) {
         if (showPublishingOverlay && activeGlobalUpload?.status == com.example.model.UploadStatus.SUCCESS) {
