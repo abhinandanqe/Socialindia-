@@ -97,15 +97,15 @@ const state = {
   renderedKey: "",
   handledDeepLink: false,
   apkInfo: {
-    versionName: "11.7.0",
-    versionCode: 117,
-    fileSizeMb: 92.04,
+    versionName: "11.8.0",
+    versionCode: 118,
+    fileSizeMb: 92.06,
     releaseDate: "2026-12-08",
-    apkName: "SocialIndia-v11.7.0-code117.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v11.7.0-c117-b46/SocialIndia-v11.7.0-code117.apk",
+    apkName: "SocialIndia-v11.8.0-code118.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v11.8.0-c118-b50/SocialIndia-v11.8.0-code118.apk",
     releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases",
     popupBannerUrl: "",
-    notes: "• Persistent animated Home update banner & TikTok-style spinner\n• Admin Wallet Credit/Debit + Wallet Lock security\n• Legacy video black-screen & fast upload preview fixes\n• Upgraded Zero-API 3D Earth Globe / Live World Map & Creator Pro AI"
+    notes: "• Multi-account video switch black-screen & error-box fix\n• Instant public video & reel feed preview right after share on Home & Reels\n• Full banned/suspended ID public hiding + Red Alert 'Ye account ban ho chuka hai' pop-up"
   }
 };
 
