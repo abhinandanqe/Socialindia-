@@ -637,33 +637,53 @@ fun HomeFeedScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
                                     Text(
                                         text = "🔥 Hot Video Templates",
                                         color = MaterialTheme.colorScheme.onBackground,
                                         fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 14.sp
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
                                     Surface(
                                         shape = RoundedCornerShape(50),
                                         color = Color(0xFFEE1D52).copy(alpha = 0.16f)
                                     ) {
                                         Text(
-                                            text = "REELS & BEAT SYNC",
+                                            text = "REELS",
                                             color = Color(0xFFEE1D52),
                                             fontWeight = FontWeight.Black,
                                             fontSize = 9.sp,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     }
                                 }
-                                Text(
-                                    text = "See all →",
-                                    color = Color(0xFF0095F6),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.clickable { onNavigate("templates") }
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        .clickable { onNavigate("templates") }
+                                        .padding(horizontal = 4.dp),
+                                    contentAlignment = Alignment.CenterEnd
+                                ) {
+                                    Text(
+                                        text = "See all →",
+                                        color = Color(0xFF0095F6),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                             androidx.compose.foundation.lazy.LazyRow(
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),

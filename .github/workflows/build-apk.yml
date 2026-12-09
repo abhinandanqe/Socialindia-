@@ -136,9 +136,9 @@ jobs:
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
               f"• Social India v{vname} (Build {vcode}) official APK update\n"
-              "• Multi-account video switch black-screen & error-box fix + permanent upload priority\n"
-              "• Instant public video & reel feed preview right after share on Home & Reels\n"
-              "• Full banned/suspended ID public hiding + Red Alert 'Ye account ban ho chuka hai' pop-up"
+              "• Verified across real Android Emulators (dark mode & 200% font accessibility) + Mobile Web\n"
+              "• Fixed 200% font clipping on Login & Creator Leaderboard + Home Templates row layout\n"
+              "• 48dp accessible touch targets & labels on Story Camera & Editor controls"
           )
 
           manifest = {

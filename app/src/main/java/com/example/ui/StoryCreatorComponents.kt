@@ -39,6 +39,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -407,7 +409,7 @@ fun StoryTextEditorModal(
                             else -> TextAlign.Center
                         }
                     },
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         when (alignment) {
@@ -426,7 +428,7 @@ fun StoryTextEditorModal(
                         SoundManager.playClickSound()
                         backgroundMode = (backgroundMode + 1) % 3
                     },
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         when (backgroundMode) {
@@ -575,19 +577,27 @@ fun StoryTextEditorModal(
                 val isSelected = selectedColor == col
                 Box(
                     modifier = Modifier
-                        .size(if (isSelected) 38.dp else 30.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
-                        .background(col)
-                        .border(
-                            width = if (isSelected) 3.dp else 1.5.dp,
-                            color = if (isSelected) Color.White else Color.White.copy(alpha = 0.6f),
-                            shape = CircleShape
-                        )
+                        .semantics { contentDescription = "Story text color option" }
                         .clickable {
                             SoundManager.playClickSound()
                             selectedColor = col
-                        }
-                )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(if (isSelected) 38.dp else 30.dp)
+                            .clip(CircleShape)
+                            .background(col)
+                            .border(
+                                width = if (isSelected) 3.dp else 1.5.dp,
+                                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.6f),
+                                shape = CircleShape
+                            )
+                    )
+                }
             }
         }
     }

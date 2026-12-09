@@ -1127,18 +1127,15 @@ export async function fetchLatestApkRelease() {
         if (tagMatch[2]) ghResult.versionCode = Number(tagMatch[2]);
       }
 
-      if (manifestAsset?.browser_download_url) {
-        try {
-          const mResp = await fetch(manifestAsset.browser_download_url, { cache: "no-store" });
-          if (mResp.ok) {
-            const m = await mResp.json();
-            if (m.versionName) ghResult.versionName = m.versionName;
-            if (m.versionCode) ghResult.versionCode = Number(m.versionCode);
-            if (m.fileSizeMb) ghResult.fileSizeMb = Number(m.fileSizeMb);
-            if (m.releaseDate) ghResult.releaseDate = m.releaseDate;
-            if (m.notes) ghResult.notes = m.notes;
-          }
-        } catch {}
+      if (json.body) {
+        const cleanedNotes = String(json.body)
+          .replace(/\r/g, "")
+          .split("\n")
+          .filter((l) => !l.toLowerCase().includes("download **"))
+          .slice(0, 6)
+          .join("\n")
+          .trim();
+        if (cleanedNotes) ghResult.notes = cleanedNotes;
       }
 
       if (Number(ghResult.versionCode || 0) >= Number(result.versionCode || 0)) {
