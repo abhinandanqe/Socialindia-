@@ -2599,16 +2599,20 @@ fun HomeVideoPostItem(
                         com.example.utils.ExoPlayerUtils.peekExtractedPosterUri(activeMediaUrl)
                             ?: com.example.utils.MediaResolver.resolveVideoPosterUrl(activeMediaUrl, activeThumbUrl)
                     }
+                    var primaryPosterFailed by remember(video.id, primaryPoster) {
+                        mutableStateOf(false)
+                    }
                     var extractedLegacyPoster by remember(video.id, activeMediaUrl, primaryPoster) {
                         mutableStateOf<String?>(null)
                     }
-                    LaunchedEffect(video.id, activeMediaUrl, primaryPoster) {
-                        if (primaryPoster.isBlank() && activeMediaUrl.isNotBlank()) {
+                    LaunchedEffect(video.id, activeMediaUrl, primaryPoster, primaryPosterFailed) {
+                        if ((primaryPoster.isBlank() || primaryPosterFailed) && activeMediaUrl.isNotBlank() && extractedLegacyPoster.isNullOrBlank()) {
                             extractedLegacyPoster = com.example.utils.ExoPlayerUtils.getOrExtractRemoteVideoPoster(context, activeMediaUrl)
                         }
                     }
-                    val posterUrl = remember(primaryPoster, extractedLegacyPoster, video.musicTrackImageUrl, video.user.avatarUrl, video.id) {
-                        primaryPoster.ifBlank { extractedLegacyPoster.orEmpty() }.ifBlank {
+                    val posterUrl = remember(primaryPoster, primaryPosterFailed, extractedLegacyPoster, video.musicTrackImageUrl, video.user.avatarUrl, video.id) {
+                        val effectivePrimary = if (primaryPosterFailed) "" else primaryPoster
+                        effectivePrimary.ifBlank { extractedLegacyPoster.orEmpty() }.ifBlank {
                             video.musicTrackImageUrl?.takeIf { it.isNotBlank() }
                                 ?: video.user.avatarUrl.ifBlank {
                                     "https://ui-avatars.com/api/?name=${android.net.Uri.encode(video.user.username.ifBlank { "S" })}&background=1E2235&color=fff&bold=true"
@@ -2620,7 +2624,12 @@ fun HomeVideoPostItem(
                             context = context,
                             url = posterUrl,
                             widthPx = 720,
-                            heightPx = 960
+                            heightPx = 960,
+                            onError = {
+                                if (!primaryPosterFailed && posterUrl == primaryPoster && primaryPoster.isNotBlank()) {
+                                    primaryPosterFailed = true
+                                }
+                            }
                         )
                     }
 

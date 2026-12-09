@@ -177,6 +177,51 @@ object MediaResolver {
         return ""
     }
 
+    data class DriveConfirmParams(
+        val uuid: String? = null,
+        val confirm: String = "t",
+        val at: String? = null,
+        val actionUrl: String? = null
+    )
+
+    fun extractDriveConfirmParams(html: String): DriveConfirmParams {
+        fun extractInputValue(fieldName: String): String? {
+            val tagRegex = Regex("""<input\b[^>]*name\s*=\s*["']$fieldName["'][^>]*>""", RegexOption.IGNORE_CASE)
+            tagRegex.findAll(html).forEach { match ->
+                val valMatch = Regex("""value\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(match.value)
+                val v = valMatch?.groupValues?.getOrNull(1)?.trim()
+                if (!v.isNullOrBlank()) return v
+            }
+            val queryRegex = Regex("""[?&]$fieldName=([a-zA-Z0-9_-]+)""")
+            return queryRegex.find(html)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+        }
+
+        val actionMatch = Regex("""<form\b[^>]*id\s*=\s*["']download-form["'][^>]*action\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+            .find(html)
+            ?: Regex("""<form\b[^>]*action\s*=\s*["'](https://drive[^"']+)["']""", RegexOption.IGNORE_CASE).find(html)
+        val rawAction = actionMatch?.groupValues?.getOrNull(1)?.replace("&amp;", "&")?.trim()
+
+        return DriveConfirmParams(
+            uuid = extractInputValue("uuid"),
+            confirm = extractInputValue("confirm") ?: "t",
+            at = extractInputValue("at"),
+            actionUrl = rawAction?.takeIf { it.isNotBlank() }
+        )
+    }
+
+    fun buildDriveConfirmDownloadUrl(fileId: String, params: DriveConfirmParams): String {
+        val base = (params.actionUrl?.takeIf { it.startsWith("http") } ?: "https://drive.usercontent.google.com/download")
+            .substringBefore("?")
+        val parts = mutableListOf(
+            "id=${Uri.encode(fileId)}",
+            "export=download",
+            "confirm=${Uri.encode(params.confirm.ifBlank { "t" })}"
+        )
+        if (!params.uuid.isNullOrBlank()) parts.add("uuid=${Uri.encode(params.uuid)}")
+        if (!params.at.isNullOrBlank()) parts.add("at=${Uri.encode(params.at)}")
+        return "$base?${parts.joinToString("&")}"
+    }
+
     fun resolveImageUrl(url: String?): String {
         if (url.isNullOrEmpty()) return ""
         val resolved = url.trim()
@@ -192,6 +237,15 @@ object MediaResolver {
             if (!file.exists() || file.length() == 0L) {
                 return ""
             }
+            return resolved
+        }
+
+        // Preserve explicit Drive image fallback variants when requested
+        if (resolved.contains("lh3.googleusercontent.com/d/") ||
+            resolved.contains("export=view") ||
+            (resolved.contains("drive.google.com/thumbnail") && resolved.contains("id="))
+        ) {
+            extractGoogleDriveFileId(resolved)?.let { GoogleDrivePermissionRepairManager.repairPermissionAsync(it) }
             return resolved
         }
 

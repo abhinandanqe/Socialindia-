@@ -118,16 +118,22 @@ object GoogleDriveManager {
 
             val response = client.newCall(request).execute()
             val responseBody = response.body?.string()
+            response.close()
             try { tempFile.delete() } catch (_: Exception) {}
             
             if (response.isSuccessful && responseBody != null) {
                 val json = JSONObject(responseBody)
                 val fileId = json.getString("id")
+                GoogleDrivePermissionRepairManager.cacheBearerToken(token)
                 
-                // Confirm public 'anyone' reader permission before returning
-                val permissionConfirmed = GoogleDrivePermissionRepairManager.ensurePublicPermission(fileId, token)
+                // Confirm public 'anyone' reader permission (up to 4 retries) before publishing so all IDs can play
+                var permissionConfirmed = GoogleDrivePermissionRepairManager.ensurePublicPermission(fileId, token, maxRetries = 4)
                 if (!permissionConfirmed) {
-                    Log.w(TAG, "Public permission confirmation timed out for $fileId. Triggering async repair.")
+                    kotlinx.coroutines.delay(450L)
+                    permissionConfirmed = GoogleDrivePermissionRepairManager.ensurePublicPermission(fileId, token, maxRetries = 2)
+                }
+                if (!permissionConfirmed) {
+                    Log.w(TAG, "Public permission confirmation failed for $fileId after retries; queuing async repair.")
                     GoogleDrivePermissionRepairManager.repairPermissionAsync(fileId)
                 }
                 

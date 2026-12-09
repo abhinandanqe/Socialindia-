@@ -87,12 +87,17 @@ object VideoCacheManager {
         }
     }
 
-    private fun extractDriveUuidFromHtml(html: String): String? {
-        val inputRegex = Regex("""name=["']uuid["']\s+value=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
-        inputRegex.find(html)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }?.let { return it }
-        val paramRegex = Regex("""[?&]uuid=([a-zA-Z0-9_-]+)""")
-        return paramRegex.find(html)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+    private fun isDriveImageRequestUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        return lower.contains("drive.google.com/thumbnail") ||
+            lower.contains("lh3.googleusercontent.com/d/") ||
+            lower.contains("export=view")
     }
+
+    private fun extractDriveUuidFromHtml(html: String): String? =
+        MediaResolver.extractDriveConfirmParams(html).uuid
+
+    fun getSharedDriveOkHttpClient(): OkHttpClient = okHttpClient
 
     private val okHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -106,7 +111,8 @@ object VideoCacheManager {
             val rawUrl = originalReq.url.toString()
             val cleanedRawUrl = MediaResolver.stripExtParam(rawUrl)
             val driveFileId = MediaResolver.extractGoogleDriveFileId(cleanedRawUrl)
-            val sanitizedUrl = if (!driveFileId.isNullOrEmpty() && !cleanedRawUrl.contains("uuid=")) {
+            val isImageReq = isDriveImageRequestUrl(cleanedRawUrl)
+            val sanitizedUrl = if (!driveFileId.isNullOrEmpty() && !isImageReq && !cleanedRawUrl.contains("uuid=") && !cleanedRawUrl.contains("alt=media")) {
                 "https://drive.usercontent.google.com/download?id=$driveFileId&export=download&confirm=t"
             } else {
                 MediaResolver.sanitizeKnownBrokenUrl(cleanedRawUrl)
@@ -145,17 +151,30 @@ object VideoCacheManager {
                 }
 
                 // If this is a Google Drive file and the request failed (e.g. 400/403/404) or returned an HTML virus-scan warning page,
-                // cascade through confirmed download and OAuth Drive API streaming fallbacks.
+                // cascade through confirmed download / view and OAuth Drive API streaming fallbacks.
                 if (!driveFileId.isNullOrEmpty()) {
                     GoogleDrivePermissionRepairManager.repairPermissionAsync(driveFileId)
                     val candidates = mutableListOf<okhttp3.Request>()
 
-                    if (isHtmlResponse) {
-                        val htmlBody = try { response.peekBody(65536).string() } catch (_: Exception) { "" }
-                        val uuid = extractDriveUuidFromHtml(htmlBody)
-                        if (!uuid.isNullOrBlank()) {
-                            val confirmedUuidUrl = "https://drive.usercontent.google.com/download?id=$driveFileId&export=download&confirm=t&uuid=$uuid"
-                            candidates.add(originalReq.newBuilder().url(confirmedUuidUrl).build())
+                    if (isImageReq) {
+                        listOf(
+                            "https://drive.google.com/thumbnail?id=$driveFileId&sz=w1080",
+                            "https://lh3.googleusercontent.com/d/$driveFileId=w1080",
+                            "https://drive.usercontent.google.com/download?id=$driveFileId&export=view",
+                            "https://drive.google.com/uc?id=$driveFileId&export=view"
+                        ).forEach { imgCandidate ->
+                            if (activeReq.url.toString() != imgCandidate) {
+                                candidates.add(originalReq.newBuilder().url(imgCandidate).build())
+                            }
+                        }
+                    } else {
+                        if (isHtmlResponse) {
+                            val htmlBody = try { response.peekBody(65536).string() } catch (_: Exception) { "" }
+                            val confirmParams = MediaResolver.extractDriveConfirmParams(htmlBody)
+                            if (!confirmParams.uuid.isNullOrBlank() || !confirmParams.at.isNullOrBlank() || confirmParams.actionUrl != null) {
+                                val confirmedUrl = MediaResolver.buildDriveConfirmDownloadUrl(driveFileId, confirmParams)
+                                candidates.add(originalReq.newBuilder().url(confirmedUrl).build())
+                            }
                         }
                     }
 
@@ -169,14 +188,16 @@ object VideoCacheManager {
                         )
                     }
 
-                    val directUserContentUrl = "https://drive.usercontent.google.com/download?id=$driveFileId&export=download&confirm=t"
-                    if (activeReq.url.toString() != directUserContentUrl) {
-                        candidates.add(originalReq.newBuilder().url(directUserContentUrl).build())
-                    }
+                    if (!isImageReq) {
+                        val directUserContentUrl = "https://drive.usercontent.google.com/download?id=$driveFileId&export=download&confirm=t"
+                        if (activeReq.url.toString() != directUserContentUrl) {
+                            candidates.add(originalReq.newBuilder().url(directUserContentUrl).build())
+                        }
 
-                    val ucDownloadUrl = "https://drive.google.com/uc?export=download&id=$driveFileId&confirm=t"
-                    if (activeReq.url.toString() != ucDownloadUrl) {
-                        candidates.add(originalReq.newBuilder().url(ucDownloadUrl).build())
+                        val ucDownloadUrl = "https://drive.google.com/uc?export=download&id=$driveFileId&confirm=t"
+                        if (activeReq.url.toString() != ucDownloadUrl) {
+                            candidates.add(originalReq.newBuilder().url(ucDownloadUrl).build())
+                        }
                     }
 
                     for (candidateReq in candidates) {
@@ -191,13 +212,13 @@ object VideoCacheManager {
                             if ((candidateResp.isSuccessful || candidateResp.code == 206) && !candidateIsHtml) {
                                 return@addInterceptor candidateResp
                             }
-                            if (candidateIsHtml) {
+                            if (candidateIsHtml && !isImageReq) {
                                 val htmlBody = try { candidateResp.peekBody(65536).string() } catch (_: Exception) { "" }
-                                val uuid = extractDriveUuidFromHtml(htmlBody)
-                                if (!uuid.isNullOrBlank()) {
+                                val confirmParams = MediaResolver.extractDriveConfirmParams(htmlBody)
+                                if (!confirmParams.uuid.isNullOrBlank() || !confirmParams.at.isNullOrBlank() || confirmParams.actionUrl != null) {
                                     candidateResp.close()
-                                    val uuidUrl = "https://drive.usercontent.google.com/download?id=$driveFileId&export=download&confirm=t&uuid=$uuid"
-                                    val uuidResp = chain.proceed(originalReq.newBuilder().url(uuidUrl).build())
+                                    val confirmedUrl = MediaResolver.buildDriveConfirmDownloadUrl(driveFileId, confirmParams)
+                                    val uuidResp = chain.proceed(originalReq.newBuilder().url(confirmedUrl).build())
                                     val uuidIsHtml = uuidResp.header("Content-Type")?.contains("text/html", ignoreCase = true) == true
                                     if ((uuidResp.isSuccessful || uuidResp.code == 206) && !uuidIsHtml) {
                                         return@addInterceptor uuidResp
@@ -210,6 +231,13 @@ object VideoCacheManager {
                         } catch (_: Exception) {
                             // Try next candidate
                         }
+                    }
+                    // Never feed an HTML confirmation page to Media3/SimpleCache
+                    val finalIsHtml = response.header("Content-Type")?.contains("text/html", ignoreCase = true) == true
+                    if (finalIsHtml) {
+                        val statusCode = response.code
+                        response.close()
+                        throw java.io.IOException("Drive returned HTML interstitial ($statusCode) for $driveFileId")
                     }
                 }
 

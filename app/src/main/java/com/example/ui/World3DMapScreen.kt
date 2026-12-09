@@ -175,11 +175,10 @@ fun World3DMapScreen(
     var mapReady by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
-    // Watchdog: if MapLibre WebView hasn't loaded within 4.5s (slow/offline network or WebView GL issue),
-    // automatically activate the native interactive 3D Earth Globe so the map never appears stuck/empty.
+    // Watchdog: give MapLibre v5 real 3D Globe up to 14s on slow networks before activating offline fallback
     LaunchedEffect(useCanvasFallback, mapReady) {
         if (!useCanvasFallback && !mapReady) {
-            kotlinx.coroutines.delay(4500L)
+            kotlinx.coroutines.delay(14000L)
             if (!mapReady) {
                 useCanvasFallback = true
             }
@@ -269,16 +268,6 @@ fun World3DMapScreen(
             fetchCurrentDeviceLocation()
         } else {
             Toast.makeText(context, "Enable location permission to show your live Earth pin", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    // Timeout safety: if MapLibre CDN cannot load offline within 9 seconds, smoothly fall back to Canvas 3D globe
-    LaunchedEffect(useCanvasFallback) {
-        if (!useCanvasFallback) {
-            delay(9500L)
-            if (!mapReady) {
-                useCanvasFallback = true
-            }
         }
     }
 
@@ -642,28 +631,9 @@ fun World3DMapScreen(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            FilledTonalIconButton(
-                                onClick = {
-                                    useCanvasFallback = !useCanvasFallback
-                                    if (!useCanvasFallback) {
-                                        mapReady = false
-                                    }
-                                },
-                                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = if (useCanvasFallback) Color(0xFF9933FF).copy(alpha = 0.34f) else Color(0xFF10B981).copy(alpha = 0.26f)
-                                ),
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    if (useCanvasFallback) Icons.Default.Public else Icons.Default.TravelExplore,
-                                    contentDescription = "Switch 3D Globe / Live 3D Map",
-                                    tint = if (useCanvasFallback) Color(0xFFE9D5FF) else Color(0xFF6EE7B7),
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            }
                             IconButton(
                                 onClick = { showSearchBar = !showSearchBar },
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
                                     if (showSearchBar) Icons.Default.Close else Icons.Default.Search,
@@ -685,29 +655,14 @@ fun World3DMapScreen(
                                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                                     containerColor = if (isSatelliteLayer) Color(0xFF00E5FF).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.14f)
                                 ),
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
                                     if (isSatelliteLayer) Icons.Default.SatelliteAlt else Icons.Default.Map,
-                                    contentDescription = "Toggle Satellite / 3D Streets",
+                                    contentDescription = "Toggle Satellite / Country Streets",
                                     tint = if (isSatelliteLayer) Color(0xFF00E5FF) else Color.White,
                                     modifier = Modifier.size(17.dp)
                                 )
-                            }
-                            FilledTonalIconButton(
-                                onClick = {
-                                    centerLatDeg = 20.59f
-                                    centerLonDeg = 78.96f
-                                    globeZoom = 1.32f
-                                    webViewRef?.evaluateJavascript(
-                                        "window.flyToLocation && window.flyToLocation(22.5, 78.9, 4.3);",
-                                        null
-                                    )
-                                },
-                                colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color(0xFFFF9933).copy(alpha = 0.25f)),
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Text("🇮🇳", fontSize = 15.sp)
                             }
                         }
                     }
@@ -777,9 +732,13 @@ fun World3DMapScreen(
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = Color(0xFF0A1020).copy(alpha = 0.9f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                    modifier = Modifier.width(44.dp)
                 ) {
-                    Column {
+                    Column(
+                        modifier = Modifier.width(44.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                         IconButton(
                             onClick = {
                                 if (useCanvasFallback) {
@@ -788,11 +747,16 @@ fun World3DMapScreen(
                                     webViewRef?.evaluateJavascript("window.zoomMapBy && window.zoomMapBy(1.5);", null)
                                 }
                             },
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(44.dp)
                         ) {
                             Icon(Icons.Default.Add, contentDescription = "Zoom In", tint = Color.White)
                         }
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(Color.White.copy(alpha = 0.14f))
+                        )
                         IconButton(
                             onClick = {
                                 if (useCanvasFallback) {
@@ -801,11 +765,16 @@ fun World3DMapScreen(
                                     webViewRef?.evaluateJavascript("window.zoomMapBy && window.zoomMapBy(-1.5);", null)
                                 }
                             },
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(44.dp)
                         ) {
                             Icon(Icons.Default.Remove, contentDescription = "Zoom Out", tint = Color.White)
                         }
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(Color.White.copy(alpha = 0.14f))
+                        )
                         IconButton(
                             onClick = {
                                 is3DTiltEnabled = !is3DTiltEnabled
@@ -816,7 +785,7 @@ fun World3DMapScreen(
                                     )
                                 }
                             },
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(44.dp)
                         ) {
                             Text(
                                 "3D",
@@ -1149,16 +1118,16 @@ fun World3DMapScreen(
 private fun android.location.Location.latSafe(): Double = latitude
 private fun android.location.Location.lonSafe(): Double = longitude
 
-private fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
-    val initialPitch = if (tilt3D) 52 else 0
+internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
+    val initialPitch = if (tilt3D) 24 else 0
     return """
 <!DOCTYPE html>
 <html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<link href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+<link href="https://unpkg.com/maplibre-gl@5.1.0/dist/maplibre-gl.css" rel="stylesheet" />
 <style>
-  html, body, #map { margin:0; padding:0; width:100%; height:100%; background:#040914; overflow:hidden; font-family:sans-serif; touch-action:none; }
+  html, body, #map { margin:0; padding:0; width:100%; height:100%; background:radial-gradient(circle at 50% 45%, #0B1938 0%, #040914 75%); overflow:hidden; font-family:sans-serif; touch-action:none; }
   .si-user-pin { display:flex; align-items:center; gap:5px; background:rgba(10,16,32,0.92); color:#fff; border-radius:20px; padding:3px 8px 3px 4px; border:1.5px solid #94A3B8; box-shadow:0 4px 12px rgba(0,0,0,0.45); cursor:pointer; }
   .si-user-pin.online { border-color:#00E676; }
   .si-dot { width:8px; height:8px; border-radius:50%; background:#94A3B8; flex-shrink:0; }
@@ -1171,7 +1140,7 @@ private fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
 </head>
 <body>
 <div id="map"></div>
-<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js" onerror="window._siMlFailed=true;"></script>
+<script src="https://unpkg.com/maplibre-gl@5.1.0/dist/maplibre-gl.js" onerror="window._siMlFailed=true;"></script>
 <script>
   function hasWebGL() {
     try {
@@ -1185,45 +1154,81 @@ private fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
     } else {
       const satStyle = {
         version: 8,
+        projection: { type: 'globe' },
         sources: {
           esri: {
             type: 'raster',
             tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
-            tileSize: 256
+            tileSize: 256,
+            maxzoom: 19
           },
           esriLabels: {
             type: 'raster',
             tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'],
-            tileSize: 256
+            tileSize: 256,
+            maxzoom: 19
           }
         },
         layers: [
           { id: 'esri-sat', type: 'raster', source: 'esri' },
-          { id: 'esri-labels', type: 'raster', source: 'esriLabels' }
+          { id: 'esri-country-boundaries-and-places', type: 'raster', source: 'esriLabels' }
         ]
       };
 
-      const street3DStyle = 'https://tiles.openfreemap.org/styles/liberty';
+      const street3DStyle = {
+        version: 8,
+        projection: { type: 'globe' },
+        sources: {
+          worldStreet: {
+            type: 'raster',
+            tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'],
+            tileSize: 256,
+            maxzoom: 19
+          },
+          osmFallback: {
+            type: 'raster',
+            tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+            tileSize: 256,
+            maxzoom: 19
+          }
+        },
+        layers: [
+          { id: 'world-country-streets', type: 'raster', source: 'worldStreet' }
+        ]
+      };
+
       const map = new maplibregl.Map({
         container: 'map',
         style: ${if (isSatellite) "satStyle" else "street3DStyle"},
         center: [78.96, 20.59],
-        zoom: 4.1,
-        minZoom: 1.4,
+        zoom: 2.35,
+        minZoom: 1.0,
         maxZoom: 18.5,
         pitch: $initialPitch,
-        bearing: -10,
+        bearing: 0,
         attributionControl: false
       });
 
-      map.on('load', () => { AndroidMapBridge.onMapLoaded(); });
+      function applyGlobeProjection() {
+        try {
+          if (typeof map.setProjection === 'function') {
+            map.setProjection({ type: 'globe' });
+          }
+        } catch (e) {}
+      }
+
+      map.on('style.load', applyGlobeProjection);
+      map.on('load', () => {
+        applyGlobeProjection();
+        AndroidMapBridge.onMapLoaded();
+      });
       let glErrCount = 0;
       map.on('error', (ev) => {
         if (ev && ev.error && /webgl|shader|context/i.test(String(ev.error))) {
           AndroidMapBridge.onMapError();
         } else {
           glErrCount++;
-          if (glErrCount > 12) AndroidMapBridge.onMapError();
+          if (glErrCount > 18) AndroidMapBridge.onMapError();
         }
       });
 
@@ -1236,7 +1241,8 @@ private fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
       window.setMapStyle = function(isSat, tilt3d) {
         map.setStyle(isSat ? satStyle : street3DStyle);
         map.once('style.load', () => {
-          map.easeTo({ pitch: tilt3d ? 52 : 0, duration: 500 });
+          applyGlobeProjection();
+          map.easeTo({ pitch: tilt3d ? 38 : 0, duration: 500 });
         });
       };
 
@@ -1245,7 +1251,7 @@ private fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
       };
 
       window.zoomMapBy = function(delta) {
-        map.easeTo({ zoom: Math.min(18.5, Math.max(1.4, map.getZoom() + delta)), duration: 350 });
+        map.easeTo({ zoom: Math.min(18.5, Math.max(1.0, map.getZoom() + delta)), duration: 350 });
       };
 
       window.flyToLocation = function(lat, lon, z) {
