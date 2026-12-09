@@ -1,0 +1,248 @@
+name: Mobile Agent Testers Verification (Android + Web)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  android_emulator_robot:
+    name: Android Emulator (${{ matrix.persona }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - persona: malik
+            profile: pixel_7
+            api: 34
+            font_scale: "1.0"
+            theme: dark
+            increase_contrast: "false"
+            locale: en-US
+            geo: "40.7128,-74.0060"
+          - persona: grace
+            profile: pixel_7
+            api: 34
+            font_scale: "2.0"
+            theme: light
+            increase_contrast: "true"
+            locale: hi-IN
+            geo: "28.6139,77.2090"
+    steps:
+      - name: Checkout Social India
+        uses: actions/checkout@v4
+
+      - name: Checkout mobile-agent-testers
+        uses: actions/checkout@v4
+        with:
+          repository: pierridotite/mobile-agent-testers
+          path: mobile-agent-testers
+          persist-credentials: false
+
+      - name: Run mobile-agent-testers self-tests (first matrix only)
+        if: matrix.persona == 'malik'
+        run: |
+          pip install -q pytest pillow
+          (cd mobile-agent-testers && pytest tests/test_a11y.py tests/test_crawl.py tests/test_android_screen.py)
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK build-tools
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDK_MANAGER=$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | head -n 1)
+          yes | "$SDK_MANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDK_MANAGER" --sdk_root="$SDK_ROOT" "build-tools;35.0.1" "platform-tools" >/dev/null
+
+      - name: Download latest released Social India APK (or fallback build)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release download --repo abhinandanqe/Socialindia- --pattern '*.apk' -D . --clobber; then
+            echo "Release download skipped, building Debug APK..."
+            gradle :app:assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/*.apk SocialIndia-test.apk
+          else
+            mv *.apk SocialIndia-test.apk
+          fi
+          ls -lh SocialIndia-test.apk
+
+      - name: Check device profile
+        id: profile
+        run: |
+          if "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" list device -c 2>/dev/null | grep -qx "${{ matrix.profile }}"; then
+            echo "profile=${{ matrix.profile }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "profile=pixel_6" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+
+      - name: Boot Emulator & Run mobile-agent-testers Crawler + A11y Audit
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: ${{ steps.profile.outputs.profile }}
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            set -uo pipefail
+            adb wait-for-device
+            pip install -q pillow
+            adb install -r -g SocialIndia-test.apk || adb install -r SocialIndia-test.apk
+            adb shell settings put system font_scale "${{ matrix.font_scale }}"
+            if [ "${{ matrix.theme }}" = "dark" ]; then
+              adb shell cmd uimode night yes || true
+            else
+              adb shell cmd uimode night no || true
+            fi
+            if [ "${{ matrix.increase_contrast }}" = "true" ]; then
+              adb shell settings put secure high_text_contrast_enabled 1 || true
+            fi
+            adb emu geo fix 77.2090 28.6139 >/dev/null 2>&1 || true
+            adb logcat -c
+            OUT_DIR="$PWD/mat-results/${{ matrix.persona }}"
+            mkdir -p "$OUT_DIR"
+            cd mobile-agent-testers
+            ECR_REAL_ADB="$(command -v adb)"
+            export ECR_REAL_ADB
+            export PERSONA="${{ matrix.persona }}"
+            PATH="$PWD/scripts/android/shim:$PATH" python3 scripts/android/crawl.py "$OUT_DIR" \
+              --app-id com.socialindia \
+              --persona "${{ matrix.persona }}" \
+              --taps 65 \
+              --minutes 9 || true
+
+            # Run a11y audit on every captured XML dump
+            python3 - <<'PY' "$OUT_DIR" > "$OUT_DIR/a11y_summary.txt"
+            import sys, re, subprocess, xml.etree.ElementTree as ET
+            from pathlib import Path
+            sys.path.insert(0, str(Path("scripts").resolve()))
+            import a11y
+            dpi_out = subprocess.check_output(["adb", "shell", "wm", "density"], text=True, errors="replace")
+            dpi = int((re.findall(r"\d+", dpi_out) or ["420"])[-1])
+            sz_out = subprocess.check_output(["adb", "shell", "wm", "size"], text=True, errors="replace")
+            wh = re.findall(r"(\d+)x(\d+)", sz_out)
+            w, h = (int(wh[-1][0]), int(wh[-1][1])) if wh else (1080, 2400)
+            out_dir = Path(sys.argv[1])
+            xmls = sorted(out_dir.glob("map-*/*.xml"))
+            print(f"Audited {len(xmls)} XML UI trees (screen={w}x{h}, density={dpi}dpi)")
+            for x in xmls:
+                txt = x.read_text(encoding="utf-8", errors="replace")
+                if "<" not in txt:
+                    continue
+                root = ET.fromstring(txt[txt.find("<"):])
+                res = a11y.android(root, dpi, w, h)
+                if res:
+                    print(f"[{x.parent.name}/{x.name}] {res}")
+            PY
+
+            adb logcat -d -b crash > "$OUT_DIR/logcat_crash.txt" 2>&1 || true
+            adb logcat -d AndroidRuntime:E FATAL:E System.err:W "*:S" | tail -n 120 > "$OUT_DIR/logcat_errors.txt" 2>&1 || true
+
+            echo "===== REPORT (${{ matrix.persona }}) ====="
+            cat "$OUT_DIR/report.md" || true
+            echo "===== FINDINGS JSON ====="
+            cat "$OUT_DIR/findings.json" || true
+            echo "===== A11Y AUDIT ====="
+            cat "$OUT_DIR/a11y_summary.txt" || true
+            echo "===== CRASH LOGS ====="
+            cat "$OUT_DIR/logcat_crash.txt" || true
+
+      - name: Upload Emulator Results & Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mat-android-${{ matrix.persona }}
+          path: mat-results/${{ matrix.persona }}/
+          retention-days: 7
+
+  web_mobile_persona_audit:
+    name: Mobile Web Audit (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Social India
+        uses: actions/checkout@v4
+
+      - name: Checkout mobile-agent-testers
+        uses: actions/checkout@v4
+        with:
+          repository: pierridotite/mobile-agent-testers
+          path: mobile-agent-testers
+          persist-credentials: false
+
+      - name: Setup Python & Playwright
+        run: |
+          pip install -q playwright pillow pytest
+          playwright install chromium webkit
+
+      - name: Run mobile-agent-testers web tests + audit Social India Web App
+        run: |
+          (cd mobile-agent-testers && pytest tests/test_web.py tests/test_a11y.py)
+          mkdir -p mat-results/web
+          python3 - <<'PY' > mat-results/web/web_audit.txt
+          from playwright.sync_api import sync_playwright
+
+          targets = [
+              ("Pixel 7 Chromium", "chromium", "Pixel 7", "https://abhinandanqe.github.io/Socialindia-/"),
+              ("iPhone 15 WebKit", "webkit", "iPhone 15", "https://abhinandanqe.github.io/Socialindia-/"),
+              ("Pixel 7 APK Page", "chromium", "Pixel 7", "https://abhinandanqe.github.io/Socialindia-/apk.html"),
+          ]
+
+          with sync_playwright() as p:
+              for label, engine_name, device_name, url in targets:
+                  print(f"\n=== {label} ({url}) ===")
+                  dev = dict(p.devices[device_name])
+                  dev.pop("default_browser_type", None)
+                  browser = getattr(p, engine_name).launch()
+                  ctx = browser.new_context(**dev)
+                  page = ctx.new_page()
+                  console_errors = []
+                  page_errors = []
+                  failed_reqs = []
+                  page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+                  page.on("pageerror", lambda e: page_errors.append(str(e)))
+                  page.on("requestfailed", lambda r: failed_reqs.append(f"{r.url}: {r.failure}"))
+                  page.goto(url, wait_until="networkidle", timeout=45000)
+                  page.wait_for_timeout(2000)
+                  overflow = page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
+                  sw = page.evaluate("document.documentElement.scrollWidth")
+                  iw = page.evaluate("window.innerWidth")
+                  broken_imgs = page.evaluate("""
+                      Array.from(document.querySelectorAll('img')).filter(i => i.complete && i.naturalWidth === 0).map(i => i.src)
+                  """)
+                  title = page.title()
+                  page.screenshot(path=f"mat-results/web/{device_name.replace(' ', '_')}_{'apk' if 'apk' in url else 'home'}.png")
+                  print(f"Title: {title}")
+                  print(f"Horizontal overflow: {overflow} (scrollWidth={sw}, innerWidth={iw})")
+                  print(f"Broken images ({len(broken_imgs)}): {broken_imgs[:5]}")
+                  print(f"Page errors ({len(page_errors)}): {page_errors[:5]}")
+                  print(f"Console errors ({len(console_errors)}): {console_errors[:5]}")
+                  print(f"Failed requests ({len(failed_reqs)}): {failed_reqs[:5]}")
+                  ctx.close()
+                  browser.close()
+          PY
+          cat mat-results/web/web_audit.txt
+
+      - name: Upload Web Audit Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mat-web-audit
+          path: mat-results/web/
+          retention-days: 7
