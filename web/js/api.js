@@ -1076,15 +1076,15 @@ export async function submitWithdrawalWeb(uid, { amount, upiId, holderName }) {
  */
 export async function fetchLatestApkRelease() {
   let result = {
-    versionName: "11.8.1",
-    versionCode: 119,
-    fileSizeMb: 92.06,
-    releaseDate: "2026-12-08",
-    apkName: "SocialIndia-v11.8.1-code119.apk",
-    downloadUrl: `https://github.com/${GITHUB_REPO}/releases/download/v11.8.1-c119-b51/SocialIndia-v11.8.1-code119.apk`,
+    versionName: "11.9.0",
+    versionCode: 121,
+    fileSizeMb: 92.09,
+    releaseDate: "2026-12-09",
+    apkName: "SocialIndia-v11.9.0-code121.apk",
+    downloadUrl: `https://github.com/${GITHUB_REPO}/releases/download/v11.9.0-c121-b55/SocialIndia-v11.9.0-code121.apk`,
     releasePageUrl: GITHUB_RELEASES_PAGE,
-    notes: "• Fixed launch crash in VideoViewModel initialization order\n• Multi-account video switch black-screen & error-box fix\n• Instant public video & reel feed preview right after share\n• Full banned/suspended ID public hiding + Red Alert pop-up",
-    tagName: "v11.8.1-c119-b51",
+    notes: "• Google Drive API video preview, public cross-account playback & black-screen fix\n• Real MapLibre v5 3D Earth Globe with live country maps & uncluttered controls\n• Real ML Kit Instagram-style Video KYC with Human vs Bot detection & Appeal Retry KYC\n• Paid-only Blue Tick verification fix & Wallet balance sync across devices",
+    tagName: "v11.9.0-c121-b55",
     popupBannerUrl: "",
     source: "fallback"
   };
