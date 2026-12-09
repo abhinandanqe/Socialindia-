@@ -522,13 +522,11 @@ fun ProfileScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        val isUserVerified = (profileUser?.isVerified == true || profileUser?.verificationStatus.equals("VERIFIED", ignoreCase = true) || profileUser?.verificationStatus.equals("approved", ignoreCase = true)) &&
-                            profileUser?.accountStatus != "SUSPENDED" &&
-                            profileUser?.isBanned != true
-                        if (isUserVerified) {
+                        val isUserVerified = resolveActiveVerifiedState(profileUser)
+                        if (isUserVerified && profileUser != null) {
                             Spacer(modifier = Modifier.width(5.dp))
                             VerificationBadge(
-                                isVerified = true,
+                                user = profileUser!!,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -1293,9 +1291,7 @@ fun ProfileScreen(
                             // Bio Section
                             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                                 val user = profileUser
-                                val isUserVerified = (user?.isVerified == true || user?.verificationStatus.equals("VERIFIED", ignoreCase = true) || user?.verificationStatus.equals("approved", ignoreCase = true)) &&
-                                    user?.accountStatus != "SUSPENDED" &&
-                                    user?.isBanned != true
+                                val isUserVerified = resolveActiveVerifiedState(user)
 
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     val uName = user?.username ?: ""
@@ -1306,10 +1302,10 @@ fun ProfileScreen(
                                         color = profilePrimaryText,
                                         fontSize = 15.sp
                                     )
-                                    if (isUserVerified) {
+                                    if (isUserVerified && user != null) {
                                         Spacer(modifier = Modifier.width(4.dp))
                                         VerificationBadge(
-                                            isVerified = true,
+                                            user = user,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }

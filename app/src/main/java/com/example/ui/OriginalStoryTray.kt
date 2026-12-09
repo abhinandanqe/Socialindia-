@@ -86,12 +86,7 @@ fun OriginalStoryTray(
     val isPostingStory by com.example.ui.GlobalState.isPostingStory.collectAsStateWithLifecycle()
     val currentUserRealtime by com.example.model.RepositoryManager.currentUserState.collectAsStateWithLifecycle()
     val isMyAccountVerified = remember(currentUserRealtime, stories) {
-        val u = currentUserRealtime
-        val fromUser = u != null && !u.verificationSuspended && (
-            u.isVerified ||
-            u.verificationStatus == "approved" ||
-            u.verificationStatus == com.example.model.VerificationStatus.VERIFIED_ACTIVE
-        )
+        val fromUser = resolveActiveVerifiedState(currentUserRealtime)
         fromUser || (stories.firstOrNull { it.userId == currentUserId }?.isVerified == true)
     }
 
