@@ -85,13 +85,17 @@ fun CreatorLeaderboardScreen(
                             text = "Creator Leaderboard",
                             color = Color.White,
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 18.sp
+                            fontSize = 18.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "Weekly Crown Badges & Coin Rewards",
                             color = Color(0xFFFFD700),
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
@@ -144,13 +148,13 @@ fun CreatorLeaderboardScreen(
                         color = bg,
                         modifier = Modifier
                             .weight(1f)
-                            .height(42.dp)
+                            .defaultMinSize(minHeight = 48.dp)
                             .testTag("leaderboard_cat_$key")
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(horizontal = 6.dp)
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
                         ) {
                             Icon(
                                 icon,
@@ -164,53 +168,63 @@ fun CreatorLeaderboardScreen(
                                 color = if (selected) Color.Black else Color.White,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 11.sp,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
             }
 
-            Row(
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("WEEKLY" to "This Week", "MONTHLY" to "This Month").forEach { (key, label) ->
-                        val active = selectedPeriod == key
-                        FilterChip(
-                            selected = active,
-                            onClick = { selectedPeriod = key },
-                            label = {
-                                Text(
-                                    text = label,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Color(0xFF282040),
-                                selectedLabelColor = Color(0xFFFFD700),
-                                containerColor = Color(0xFF14141F),
-                                labelColor = Color(0xFFB4B4C8)
-                            ),
-                            modifier = Modifier.testTag("leaderboard_period_$key")
-                        )
-                    }
+                listOf("WEEKLY" to "This Week", "MONTHLY" to "This Month").forEach { (key, label) ->
+                    val active = selectedPeriod == key
+                    FilterChip(
+                        selected = active,
+                        onClick = { selectedPeriod = key },
+                        label = {
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFF282040),
+                            selectedLabelColor = Color(0xFFFFD700),
+                            containerColor = Color(0xFF14141F),
+                            labelColor = Color(0xFFB4B4C8)
+                        ),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("leaderboard_period_$key")
+                    )
                 }
 
                 TextButton(
                     onClick = onNavigateToDailyRewards,
-                    modifier = Modifier.testTag("leaderboard_spin_shortcut")
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("leaderboard_spin_shortcut")
                 ) {
                     Text(
                         text = "🎁 Daily Spin",
                         color = Color(0xFF00F0FF),
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }

@@ -201,9 +201,10 @@ fun WalletScreen(
                 if (userDoc.exists()) {
                     val uWallet = userDoc.getDouble("walletBalance") ?: (userDoc.getDouble("earnings") ?: 0.0)
                     val uPend = userDoc.getDouble("pendingBalance") ?: 0.0
-                    inrBalance = maxOf(uWallet, walletSnap.availableBalance)
-                    pendingBalance = maxOf(uPend, walletSnap.pendingBalance)
-                    coinsBalance = userDoc.getLong("coins") ?: (userDoc.getDouble("coins")?.toLong() ?: walletSnap.coinsBalance)
+                    val uCoins = userDoc.getLong("coins") ?: (userDoc.getDouble("coins")?.toLong())
+                    inrBalance = if (userDoc.contains("walletBalance") || walletSnap.availableBalance <= 0.0) uWallet else walletSnap.availableBalance
+                    pendingBalance = if (userDoc.contains("pendingBalance")) uPend else walletSnap.pendingBalance
+                    coinsBalance = uCoins ?: walletSnap.coinsBalance
                     followerCount = userDoc.getLong("followerCount") ?: 0L
                     isUserMonetized = userDoc.getBoolean("isMonetized") ?: false
                     monetizationStatus = userDoc.getString("monetizationStatus") ?: if (isUserMonetized) "ACTIVE" else "NOT_ELIGIBLE"
@@ -1944,8 +1945,19 @@ fun WalletScreen(
                                 )
                                 docRef.set(req).await()
 
-                                RepositoryManager.firestore.collection("users").document(effectiveUid)
-                                    .update("walletBalance", FieldValue.increment(-amt)).await()
+                                val db = RepositoryManager.firestore
+                                val userRef = db.collection("users").document(effectiveUid)
+                                val walletRef = db.collection("wallets").document(effectiveUid)
+                                userRef.update("walletBalance", FieldValue.increment(-amt)).await()
+                                runCatching {
+                                    walletRef.set(
+                                        mapOf(
+                                            "availableBalance" to (inrBalance - amt).coerceAtLeast(0.0),
+                                            "updatedAt" to System.currentTimeMillis()
+                                        ),
+                                        SetOptions.merge()
+                                    ).await()
+                                }
 
                                 inrBalance -= amt
                                 com.example.ui.components.CoinCelebrationController.triggerCoinWithdraw(

@@ -418,7 +418,7 @@ fun SuspendedAccountScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Appeal / Start Video KYC",
+                        text = if (suspensionInfo.reviewStatus == "UNDER_REVIEW") "Appeal / Retry Video KYC" else "Appeal / Start Video KYC",
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                         color = Color.White
@@ -520,6 +520,10 @@ fun SuspendedAccountScreen(
             onAppealSubmitted = {
                 showAppealSheet = false
                 Toast.makeText(context, "Review request submitted successfully.", Toast.LENGTH_SHORT).show()
+            },
+            onRetryKyc = {
+                showAppealSheet = false
+                onNavigateToKyc()
             }
         )
     }

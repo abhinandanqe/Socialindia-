@@ -220,7 +220,10 @@ object ExoPlayerUtils {
             }
         }
 
-        val mediaSourceFactory = DefaultMediaSourceFactory(smartDataSourceFactory)
+        val extractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+            .setConstantBitrateSeekingAlwaysEnabled(false)
+        val mediaSourceFactory = DefaultMediaSourceFactory(smartDataSourceFactory, extractorsFactory)
 
         val lowRamDevice = VideoCacheManager.isLowRam(context) || NetworkMonitor.effectiveLiteMode.value
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
@@ -549,20 +552,52 @@ object ExoPlayerUtils {
                 kotlinx.coroutines.withTimeoutOrNull(6500L) {
                     val retriever = android.media.MediaMetadataRetriever()
                     try {
-                        when {
-                            resolvedUrl.startsWith("content://") -> {
-                                retriever.setDataSource(appCtx, android.net.Uri.parse(resolvedUrl))
+                        val candidates = buildList {
+                            add(resolvedUrl)
+                            if (resolvedUrl.startsWith("http")) {
+                                addAll(MediaResolver.getFallbackVideoUrls(rawVideoUrl))
                             }
-                            resolvedUrl.startsWith("file://") || resolvedUrl.startsWith("/") -> {
-                                retriever.setDataSource(resolvedUrl.removePrefix("file://"))
-                            }
-                            else -> {
-                                retriever.setDataSource(resolvedUrl, emptyMap())
+                        }.distinct()
+                        val bearer = GoogleDrivePermissionRepairManager.getValidBearerToken()
+                            ?.takeIf { !it.startsWith("1//") }
+                        val driveId = MediaResolver.extractGoogleDriveFileId(rawVideoUrl)
+                        var extractedRawBmp: android.graphics.Bitmap? = null
+                        for (candidate in candidates) {
+                            try {
+                                when {
+                                    candidate.startsWith("content://") -> {
+                                        retriever.setDataSource(appCtx, android.net.Uri.parse(candidate))
+                                    }
+                                    candidate.startsWith("file://") || candidate.startsWith("/") -> {
+                                        retriever.setDataSource(candidate.removePrefix("file://"))
+                                    }
+                                    else -> {
+                                        val headers = if (!bearer.isNullOrBlank() && candidate.contains("googleapis.com/drive")) {
+                                            mapOf("Authorization" to "Bearer $bearer")
+                                        } else {
+                                            emptyMap()
+                                        }
+                                        retriever.setDataSource(candidate, headers)
+                                    }
+                                }
+                                extractedRawBmp = retriever.getFrameAtTime(500_000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                    ?: retriever.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                    ?: retriever.frameAtTime
+                                if (extractedRawBmp != null) break
+                            } catch (_: Throwable) {}
+                        }
+                        if (extractedRawBmp == null && !driveId.isNullOrBlank() && !bearer.isNullOrBlank()) {
+                            runCatching {
+                                retriever.setDataSource(
+                                    "https://www.googleapis.com/drive/v3/files/$driveId?alt=media",
+                                    mapOf("Authorization" to "Bearer $bearer")
+                                )
+                                extractedRawBmp = retriever.getFrameAtTime(500_000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                    ?: retriever.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                    ?: retriever.frameAtTime
                             }
                         }
-                        val rawBmp = retriever.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                            ?: retriever.frameAtTime
-                            ?: return@withTimeoutOrNull null
+                        val rawBmp = extractedRawBmp ?: return@withTimeoutOrNull null
                         val maxSide = 720
                         val scale = minOf(1f, maxSide.toFloat() / maxOf(rawBmp.width, rawBmp.height).coerceAtLeast(1))
                         val finalBmp = if (scale < 0.99f) {

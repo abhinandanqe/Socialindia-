@@ -35,8 +35,9 @@ object GoogleDrivePermissionRepairManager {
         .retryOnConnectionFailure(true)
         .build()
 
-    // Cache of file IDs that have already been repaired or verified to avoid redundant API calls
+    // Cache of file IDs that have actually been confirmed as public 'anyone' readers
     private val repairedFileIds = ConcurrentHashMap.newKeySet<String>()
+    private val inFlightRepairs = ConcurrentHashMap.newKeySet<String>()
     private val cachedBearerTokens = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     fun cacheBearerToken(token: String?) {
@@ -107,7 +108,7 @@ object GoogleDrivePermissionRepairManager {
         for (attempt in 1..maxRetries) {
             try {
                 val permRequest = Request.Builder()
-                    .url("https://www.googleapis.com/drive/v3/files/$fileId/permissions")
+                    .url("https://www.googleapis.com/drive/v3/files/$fileId/permissions?supportsAllDrives=true")
                     .addHeader("Authorization", "Bearer $token")
                     .post(permJson.toString().toRequestBody(mediaType))
                     .build()
@@ -143,14 +144,18 @@ object GoogleDrivePermissionRepairManager {
      * Uses linked Admin Drive pool tokens and active Google Sign-In accounts to grant public reader rights.
      */
     fun repairPermissionAsync(fileId: String) {
-        if (fileId.isBlank() || repairedFileIds.contains(fileId)) return
-        repairedFileIds.add(fileId)
+        if (fileId.isBlank() || repairedFileIds.contains(fileId) || !inFlightRepairs.add(fileId)) return
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val tokens = mutableListOf<String>()
 
-                // 1. Gather tokens from Admin Drive Storage Pool accounts
+                // 1. Gather cached tokens and Admin Drive Storage Pool accounts
+                for (tok in cachedBearerTokens) {
+                    if (tok.isNotBlank() && !tok.startsWith("pool_linked_") && !tok.startsWith("1//") && !tokens.contains(tok)) {
+                        tokens.add(tok)
+                    }
+                }
                 try {
                     val accounts = AdminDriveStoragePoolManager.getAllAccounts()
                     for (acc in accounts) {
@@ -184,7 +189,7 @@ object GoogleDrivePermissionRepairManager {
                     Log.w(TAG, "Could not fetch user Google token for repair: ${e.message}")
                 }
 
-                // 3. Attempt repair with each available token
+                // 3. Attempt repair with each available token; only cache in repairedFileIds on real confirmation
                 val permJson = JSONObject().apply {
                     put("role", "reader")
                     put("type", "anyone")
@@ -194,7 +199,7 @@ object GoogleDrivePermissionRepairManager {
                 for (token in tokens) {
                     try {
                         val permRequest = Request.Builder()
-                            .url("https://www.googleapis.com/drive/v3/files/$fileId/permissions")
+                            .url("https://www.googleapis.com/drive/v3/files/$fileId/permissions?supportsAllDrives=true")
                             .addHeader("Authorization", "Bearer $token")
                             .post(permJson.toString().toRequestBody(mediaType))
                             .build()
@@ -203,7 +208,8 @@ object GoogleDrivePermissionRepairManager {
                         val body = resp.body?.string()
                         resp.close()
                         if (resp.isSuccessful || resp.code == 200 || resp.code == 201 || body?.contains("alreadyExists", ignoreCase = true) == true) {
-                            Log.d(TAG, "Retroactive repair successful for fileId: $fileId")
+                            repairedFileIds.add(fileId)
+                            Log.d(TAG, "Retroactive repair confirmed public 'anyone' for fileId: $fileId")
                             break
                         }
                     } catch (_: Exception) {
@@ -212,6 +218,8 @@ object GoogleDrivePermissionRepairManager {
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Error in retroactive permission repair: ${e.message}")
+            } finally {
+                inFlightRepairs.remove(fileId)
             }
         }
     }

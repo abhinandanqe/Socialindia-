@@ -122,22 +122,24 @@ class MyApplication : Application(), ImageLoaderFactory {
 
     override fun newImageLoader(): ImageLoader {
         val isLowRam = com.example.utils.VideoCacheManager.isLowRam(this)
-        val coilClient = okhttp3.OkHttpClient.Builder()
-            .followRedirects(true)
-            .followSslRedirects(true)
+        val coilClient = com.example.utils.VideoCacheManager.getSharedDriveOkHttpClient()
+            .newBuilder()
             .connectTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             .connectionPool(okhttp3.ConnectionPool(8, 5, java.util.concurrent.TimeUnit.MINUTES))
-            .retryOnConnectionFailure(true)
             .build()
         return ImageLoader.Builder(this)
             .okHttpClient(coilClient)
             .components {
                 add(coil.map.Mapper<String, String> { data, _ ->
-                    if (data.contains("drive.google.com") ||
+                    val isExplicitDriveImage = data.contains("lh3.googleusercontent.com/d/") ||
+                        data.contains("export=view") ||
+                        (data.contains("drive.google.com/thumbnail") && data.contains("id="))
+                    if (!isExplicitDriveImage && (
+                        data.contains("drive.google.com") ||
                         data.contains("googleapis.com/drive") ||
                         data.contains("drive.usercontent.google.com")
-                    ) {
+                    )) {
                         com.example.utils.MediaResolver.resolveImageUrl(data).ifEmpty { null }
                     } else {
                         null

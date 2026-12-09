@@ -637,33 +637,53 @@ fun HomeFeedScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
                                     Text(
                                         text = "🔥 Hot Video Templates",
                                         color = MaterialTheme.colorScheme.onBackground,
                                         fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 14.sp
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
                                     Surface(
                                         shape = RoundedCornerShape(50),
                                         color = Color(0xFFEE1D52).copy(alpha = 0.16f)
                                     ) {
                                         Text(
-                                            text = "REELS & BEAT SYNC",
+                                            text = "REELS",
                                             color = Color(0xFFEE1D52),
                                             fontWeight = FontWeight.Black,
                                             fontSize = 9.sp,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     }
                                 }
-                                Text(
-                                    text = "See all →",
-                                    color = Color(0xFF0095F6),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.clickable { onNavigate("templates") }
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        .clickable { onNavigate("templates") }
+                                        .padding(horizontal = 4.dp),
+                                    contentAlignment = Alignment.CenterEnd
+                                ) {
+                                    Text(
+                                        text = "See all →",
+                                        color = Color(0xFF0095F6),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                             androidx.compose.foundation.lazy.LazyRow(
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
@@ -2579,16 +2599,20 @@ fun HomeVideoPostItem(
                         com.example.utils.ExoPlayerUtils.peekExtractedPosterUri(activeMediaUrl)
                             ?: com.example.utils.MediaResolver.resolveVideoPosterUrl(activeMediaUrl, activeThumbUrl)
                     }
+                    var primaryPosterFailed by remember(video.id, primaryPoster) {
+                        mutableStateOf(false)
+                    }
                     var extractedLegacyPoster by remember(video.id, activeMediaUrl, primaryPoster) {
                         mutableStateOf<String?>(null)
                     }
-                    LaunchedEffect(video.id, activeMediaUrl, primaryPoster) {
-                        if (primaryPoster.isBlank() && activeMediaUrl.isNotBlank()) {
+                    LaunchedEffect(video.id, activeMediaUrl, primaryPoster, primaryPosterFailed) {
+                        if ((primaryPoster.isBlank() || primaryPosterFailed) && activeMediaUrl.isNotBlank() && extractedLegacyPoster.isNullOrBlank()) {
                             extractedLegacyPoster = com.example.utils.ExoPlayerUtils.getOrExtractRemoteVideoPoster(context, activeMediaUrl)
                         }
                     }
-                    val posterUrl = remember(primaryPoster, extractedLegacyPoster, video.musicTrackImageUrl, video.user.avatarUrl, video.id) {
-                        primaryPoster.ifBlank { extractedLegacyPoster.orEmpty() }.ifBlank {
+                    val posterUrl = remember(primaryPoster, primaryPosterFailed, extractedLegacyPoster, video.musicTrackImageUrl, video.user.avatarUrl, video.id) {
+                        val effectivePrimary = if (primaryPosterFailed) "" else primaryPoster
+                        effectivePrimary.ifBlank { extractedLegacyPoster.orEmpty() }.ifBlank {
                             video.musicTrackImageUrl?.takeIf { it.isNotBlank() }
                                 ?: video.user.avatarUrl.ifBlank {
                                     "https://ui-avatars.com/api/?name=${android.net.Uri.encode(video.user.username.ifBlank { "S" })}&background=1E2235&color=fff&bold=true"
@@ -2600,7 +2624,12 @@ fun HomeVideoPostItem(
                             context = context,
                             url = posterUrl,
                             widthPx = 720,
-                            heightPx = 960
+                            heightPx = 960,
+                            onError = {
+                                if (!primaryPosterFailed && posterUrl == primaryPoster && primaryPoster.isNotBlank()) {
+                                    primaryPosterFailed = true
+                                }
+                            }
                         )
                     }
 

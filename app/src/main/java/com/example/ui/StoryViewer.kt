@@ -550,7 +550,9 @@ fun StoryPlayerOverlay(
                                 val dataSourceFactory = VideoCacheManager.createCacheDataSourceFactory(context)
                                 val playUrl = com.example.utils.MediaResolver.resolveVideoUrl(resolvedMediaUrl)
                                 if (playUrl.isNotBlank()) {
-                                    val mediaSource = ProgressiveMediaSource.Factory(dataSourceFactory)
+                                    val storyExtractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
+                                        .setConstantBitrateSeekingEnabled(true)
+                                    val mediaSource = ProgressiveMediaSource.Factory(dataSourceFactory, storyExtractorsFactory)
                                         .createMediaSource(
                                             MediaItem.Builder()
                                                 .setUri(Uri.parse(playUrl))
@@ -616,7 +618,12 @@ fun StoryPlayerOverlay(
                 }
             } else if (!isExclusiveStory || isStoryUnlocked) {
                 if (resolvedMediaUrl.isNotEmpty()) {
-                    val resolvedStoryImg = com.example.utils.MediaResolver.resolveImageUrl(resolvedMediaUrl).ifBlank { resolvedMediaUrl }
+                    val storyImgCandidates = remember(resolvedMediaUrl) {
+                        com.example.utils.MediaResolver.getFallbackImageUrls(resolvedMediaUrl)
+                            .ifEmpty { listOf(resolvedMediaUrl) }
+                    }
+                    var storyImgIdx by remember(resolvedMediaUrl) { mutableIntStateOf(0) }
+                    val resolvedStoryImg = storyImgCandidates.getOrElse(storyImgIdx) { resolvedMediaUrl }
                     val storyImgColorFilter = com.example.filters.rememberComposeFilterColorFilter(
                         filterId = pageStory.filterId,
                         intensity = pageStory.filterIntensity,
@@ -629,6 +636,11 @@ fun StoryPlayerOverlay(
                                 .crossfade(true)
                                 .diskCachePolicy(coil.request.CachePolicy.ENABLED)
                                 .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+                                .listener(onError = { _, _ ->
+                                    if (storyImgIdx + 1 < storyImgCandidates.size) {
+                                        storyImgIdx++
+                                    }
+                                })
                                 .build(),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,

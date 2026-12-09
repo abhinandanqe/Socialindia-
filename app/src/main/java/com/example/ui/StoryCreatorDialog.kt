@@ -43,6 +43,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.example.utils.bounceClick
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -768,7 +770,7 @@ fun StoryCreatorDialog(
                                     }
                                 },
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(48.dp)
                                     .background(Color.Black.copy(alpha = 0.4f), CircleShape)
                             ) {
                                 Icon(
@@ -806,7 +808,7 @@ fun StoryCreatorDialog(
                                     }
                                 },
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(48.dp)
                                     .background(Color.Black.copy(alpha = 0.4f), CircleShape)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -832,7 +834,7 @@ fun StoryCreatorDialog(
                                     Toast.makeText(context, "Canvas Mode", Toast.LENGTH_SHORT).show()
                                 },
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(48.dp)
                                     .background(Color.Black.copy(alpha = 0.4f), CircleShape)
                             ) {
                                 Icon(Icons.Default.ColorLens, contentDescription = "Canvas Color", tint = Color.White)
@@ -1022,8 +1024,9 @@ fun StoryCreatorDialog(
                             isGradientStoryMode = true
                         },
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .background(Color.Black.copy(alpha = 0.42f), CircleShape)
+                            .semantics { contentDescription = "Gradient Text Canvas" }
                     ) {
                         Text("Aa", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
                     }
@@ -1034,7 +1037,7 @@ fun StoryCreatorDialog(
                             Toast.makeText(context, if (timerSetting > 0) "Timer ${timerSetting}s Ready" else "Hands-Free Off", Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .background(Color.Black.copy(alpha = 0.42f), CircleShape)
                     ) {
                         Icon(Icons.Default.AllInclusive, contentDescription = "Loop / Hands-Free", tint = if (timerSetting > 0) Color(0xFF10B981) else Color.White, modifier = Modifier.size(20.dp))
@@ -1045,7 +1048,7 @@ fun StoryCreatorDialog(
                             showFiltersCarousel = !showFiltersCarousel
                         },
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .background(Color.Black.copy(alpha = 0.42f), CircleShape)
                     ) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = "Effects", tint = if (selectedFilterId != com.example.filters.InstagramFilterCatalog.ORIGINAL_ID) Color(0xFFFFC107) else Color.White, modifier = Modifier.size(20.dp))
@@ -1095,6 +1098,7 @@ fun StoryCreatorDialog(
                                     shape = CircleShape
                                 )
                                 .padding(6.dp)
+                                .semantics { contentDescription = "Capture Story Photo" }
                                 .clickable {
                                     if (timerSetting > 0) {
                                         scope.launch {

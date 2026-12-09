@@ -613,6 +613,7 @@ fun ShortsApp() {
     } else if (isAccountSuspended) {
         if (showSuspensionKyc) {
             com.example.ui.security.FaceKycScreen(
+                isAppealMode = true,
                 onBack = { showSuspensionKyc = false }
             )
         } else {

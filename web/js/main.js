@@ -97,15 +97,15 @@ const state = {
   renderedKey: "",
   handledDeepLink: false,
   apkInfo: {
-    versionName: "11.8.1",
-    versionCode: 119,
-    fileSizeMb: 92.06,
-    releaseDate: "2026-12-08",
-    apkName: "SocialIndia-v11.8.1-code119.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v11.8.1-c119-b51/SocialIndia-v11.8.1-code119.apk",
+    versionName: "11.9.0",
+    versionCode: 121,
+    fileSizeMb: 92.09,
+    releaseDate: "2026-12-09",
+    apkName: "SocialIndia-v11.9.0-code121.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v11.9.0-c121-b55/SocialIndia-v11.9.0-code121.apk",
     releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases",
     popupBannerUrl: "",
-    notes: "• Multi-account video switch black-screen & error-box fix\n• Instant public video & reel feed preview right after share on Home & Reels\n• Full banned/suspended ID public hiding + Red Alert 'Ye account ban ho chuka hai' pop-up"
+    notes: "• Google Drive API video preview, public cross-account playback & black-screen fix\n• Real MapLibre v5 3D Earth Globe with live country maps & uncluttered controls\n• Real ML Kit Instagram-style Video KYC with Human vs Bot detection & Appeal Retry KYC\n• Paid-only Blue Tick verification fix & Wallet balance sync across devices"
   }
 };
 
@@ -1141,7 +1141,7 @@ function wireAfterViewRender(view) {
     }, { once: true });
   });
 
-  // Fallback video iframe if Google Drive stream fails
+  // Fallback video iframe if Google Drive stream fails, or clean preview card if video expired
   view.querySelectorAll("video.si-video-el").forEach((vid) => {
     vid.addEventListener("error", () => {
       const embed = vid.dataset.driveEmbed;
@@ -1152,6 +1152,13 @@ function wireAfterViewRender(view) {
         iframe.allowFullscreen = true;
         iframe.style.cssText = "width:100%;height:100%;border:0;";
         vid.replaceWith(iframe);
+      } else if (vid.parentElement && !vid.parentElement.querySelector(".si-video-fallback")) {
+        const posterSrc = vid.getAttribute("poster");
+        const fallback = document.createElement("div");
+        fallback.className = "si-video-fallback";
+        fallback.style.cssText = "position:relative;width:100%;height:100%;min-height:240px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:radial-gradient(circle at top,#1f1535,#0c0e18);color:#e5e7eb;padding:20px;text-align:center;";
+        fallback.innerHTML = `${posterSrc ? `<img src="${escapeHtml(posterSrc)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0.28;" onerror="this.remove()" />` : ""}<div style="position:relative;z-index:1;font-size:28px;">🎬</div><div style="position:relative;z-index:1;font-weight:700;font-size:14px;">Preview available in Social India App</div><button type="button" class="si-btn-primary" data-open-apk style="position:relative;z-index:1;font-size:12px;padding:8px 14px;">Open App</button>`;
+        vid.replaceWith(fallback);
       }
     }, { once: true });
   });

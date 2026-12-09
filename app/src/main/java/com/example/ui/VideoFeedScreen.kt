@@ -1823,16 +1823,20 @@ fun VideoPlayerItem(
                             ?: com.example.utils.MediaResolver.resolveVideoPosterUrl(effectiveReelMediaUrl, effectiveThumbForPoster)
                                 .ifBlank { com.example.utils.MediaResolver.resolveImageUrl(effectiveThumbForPoster) }
                     }
+                    var primaryPosterFailed by remember(video.id, primaryPoster) {
+                        mutableStateOf(false)
+                    }
                     var extractedReelPoster by remember(video.id, effectiveReelMediaUrl, primaryPoster) {
                         mutableStateOf<String?>(null)
                     }
-                    LaunchedEffect(video.id, effectiveReelMediaUrl, primaryPoster) {
-                        if (primaryPoster.isBlank() && effectiveReelMediaUrl.isNotBlank()) {
+                    LaunchedEffect(video.id, effectiveReelMediaUrl, primaryPoster, primaryPosterFailed) {
+                        if ((primaryPoster.isBlank() || primaryPosterFailed) && effectiveReelMediaUrl.isNotBlank() && extractedReelPoster.isNullOrBlank()) {
                             extractedReelPoster = com.example.utils.ExoPlayerUtils.getOrExtractRemoteVideoPoster(context, effectiveReelMediaUrl)
                         }
                     }
-                    val resolvedPoster = remember(primaryPoster, extractedReelPoster, video.musicTrackImageUrl, video.user.avatarUrl, video.id) {
-                        primaryPoster.ifBlank { extractedReelPoster.orEmpty() }.ifBlank {
+                    val resolvedPoster = remember(primaryPoster, primaryPosterFailed, extractedReelPoster, video.musicTrackImageUrl, video.user.avatarUrl, video.id) {
+                        val effectivePrimary = if (primaryPosterFailed) "" else primaryPoster
+                        effectivePrimary.ifBlank { extractedReelPoster.orEmpty() }.ifBlank {
                             video.musicTrackImageUrl?.takeIf { it.isNotBlank() }
                                 ?: video.user.avatarUrl.ifBlank { "" }
                         }
@@ -1845,7 +1849,13 @@ fun VideoPlayerItem(
                             url = resolvedPoster,
                             widthPx = 720,
                             heightPx = 1280,
-                            onError = { isPosterFailed = true }
+                            onError = {
+                                if (!primaryPosterFailed && resolvedPoster == primaryPoster && primaryPoster.isNotBlank()) {
+                                    primaryPosterFailed = true
+                                } else {
+                                    isPosterFailed = true
+                                }
+                            }
                         )
                     }
 

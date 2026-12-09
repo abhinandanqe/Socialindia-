@@ -815,9 +815,10 @@ fun LoginView(
                 enabled = !isLoading,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color.White),
+                contentPadding = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .defaultMinSize(minHeight = 52.dp)
                     .testTag("login_submit_button")
             ) {
                 if (isLoading) {

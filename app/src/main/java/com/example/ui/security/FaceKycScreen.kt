@@ -7,9 +7,16 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetectorOptions
+import java.util.concurrent.Executors
+import kotlin.math.abs
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -58,9 +65,133 @@ enum class KycStep {
     RESULT_FAILED
 }
 
+enum class HumanVerdict {
+    IN_PROGRESS,
+    HUMAN_CONFIRMED,
+    SUSPECTED_BOT_OR_STATIC
+}
+
+data class LivenessSignals(
+    val faceDetectedFrames: Int = 0,
+    val blinkCount: Int = 0,
+    val turnedLeft: Boolean = false,
+    val turnedRight: Boolean = false,
+    val smiledOrMoved: Boolean = false,
+    val uniqueTrackingIds: Int = 0,
+    val yawVariance: Float = 0f,
+    val eyeVariance: Float = 0f,
+    val elapsedSeconds: Int = 0
+)
+
+data class LivenessEvaluation(
+    val verdict: HumanVerdict,
+    val confidenceScore: Int,
+    val completedSteps: Int,
+    val reason: String
+)
+
+object KycLivenessEvaluator {
+    fun evaluateHumanVsBot(signals: LivenessSignals): LivenessEvaluation {
+        var score = 0
+        var steps = 0
+        if (signals.faceDetectedFrames >= 3) {
+            score += 25
+            steps++
+        }
+        if (signals.blinkCount >= 1) {
+            score += 25
+            steps++
+        }
+        if (signals.turnedLeft) {
+            score += 22
+            steps++
+        }
+        if (signals.turnedRight) {
+            score += 22
+            steps++
+        }
+        if (signals.smiledOrMoved || signals.yawVariance >= 14f) {
+            score += 6
+        }
+        val finalScore = score.coerceIn(0, 99)
+
+        val allChallengesPassed =
+            signals.faceDetectedFrames >= 3 &&
+                signals.blinkCount >= 1 &&
+                signals.turnedLeft &&
+                signals.turnedRight &&
+                (signals.yawVariance >= 12f || signals.eyeVariance >= 0.18f)
+
+        if (allChallengesPassed) {
+            return LivenessEvaluation(
+                verdict = HumanVerdict.HUMAN_CONFIRMED,
+                confidenceScore = finalScore.coerceAtLeast(88),
+                completedSteps = 4,
+                reason = "Live human facial depth, eye blink & 3D head movement verified ($finalScore%)."
+            )
+        }
+
+        val isStaticOrBotTimeout =
+            signals.elapsedSeconds >= 24 && !allChallengesPassed
+        val isFlatPhotoSpoof =
+            signals.faceDetectedFrames >= 18 &&
+                signals.yawVariance < 3.0f &&
+                signals.eyeVariance < 0.08f &&
+                signals.elapsedSeconds >= 12
+
+        if (isStaticOrBotTimeout || isFlatPhotoSpoof) {
+            val detail = when {
+                signals.faceDetectedFrames < 2 -> "No live face detected inside the ring. Check lighting and Retry Video KYC."
+                signals.blinkCount == 0 -> "No natural eye blink detected (possible static photo or bot). Please blink naturally and Retry Video KYC."
+                else -> "Incomplete 3D head movement (possible static photo or screen spoof). Please turn head left & right and Retry Video KYC."
+            }
+            return LivenessEvaluation(
+                verdict = HumanVerdict.SUSPECTED_BOT_OR_STATIC,
+                confidenceScore = finalScore.coerceAtMost(42),
+                completedSteps = steps,
+                reason = detail
+            )
+        }
+
+        return LivenessEvaluation(
+            verdict = HumanVerdict.IN_PROGRESS,
+            confidenceScore = finalScore,
+            completedSteps = steps,
+            reason = "Follow prompts inside the circle..."
+        )
+    }
+
+    /**
+     * Builds the Firestore update map for completed Video KYC.
+     * IMPORTANT SECURITY RULE: Video KYC confirms human liveness only and NEVER grants
+     * a free Blue Tick ("isVerified" = true) or self-unsuspends a restricted account without payment/admin approval.
+     */
+    fun buildKycSubmissionUpdateMap(
+        verificationReference: String,
+        humanScore: Int,
+        isAppealMode: Boolean,
+        timestampMs: Long = System.currentTimeMillis()
+    ): Map<String, Any> {
+        val updates = mutableMapOf<String, Any>(
+            "kycVideoVerified" to true,
+            "kycHumanVerified" to true,
+            "kycHumanConfidenceScore" to humanScore.coerceIn(1, 100),
+            "kycCompletedAt" to timestampMs,
+            "verificationReference" to verificationReference,
+            "identityKycStatus" to "HUMAN_CONFIRMED"
+        )
+        if (isAppealMode) {
+            updates["reviewStatus"] = "UNDER_REVIEW"
+            updates["appealKycSubmittedAt"] = timestampMs
+        }
+        return updates
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FaceKycScreen(
+    isAppealMode: Boolean = false,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -88,9 +219,12 @@ fun FaceKycScreen(
         )
     }
 
-    // Interactive Liveness Animation State
-    var livenessSubStep by remember { mutableStateOf(1) } // 1: Align, 2: Blink, 3: Hold
+    // Interactive ML Kit Liveness State
+    var livenessSubStep by remember { mutableStateOf(1) } // 1: Face Align, 2: Blink Eyes, 3: Turn Left, 4: Turn Right
     var livenessProgress by remember { mutableFloatStateOf(0f) }
+    var liveHumanConfidence by remember { mutableIntStateOf(0) }
+    var liveGuidanceMessage by remember { mutableStateOf("Center your live face inside the circle") }
+    var livenessSessionKey by remember { mutableIntStateOf(0) }
     var showPermissionFallbackDialog by remember { mutableStateOf(false) }
 
     androidx.activity.compose.BackHandler(enabled = currentStep != KycStep.STATUS_OVERVIEW) {
@@ -152,15 +286,18 @@ fun FaceKycScreen(
                 registration = RepositoryManager.firestore.collection("users").document(uid)
                     .addSnapshotListener { snapshot, _ ->
                         if (snapshot != null && snapshot.exists()) {
-                            val status = snapshot.getString("verificationStatus") ?: "NOT_SET_UP"
+                    val status = snapshot.getString("verificationStatus") ?: "NOT_SET_UP"
                             val isVerified = snapshot.getBoolean("isVerified") ?: false
+                            val kycHumanVerified = snapshot.getBoolean("kycHumanVerified") ?: snapshot.getBoolean("kycVideoVerified") ?: false
                             val ref = snapshot.getString("verificationReference") ?: ""
-                            val date = snapshot.getLong("verifiedAt") ?: 0L
+                            val date = snapshot.getLong("verifiedAt") ?: (snapshot.getLong("kycCompletedAt") ?: 0L)
 
-                            currentStatus = if (isVerified || status.equals("VERIFIED", ignoreCase = true) || status.equals("approved", ignoreCase = true)) {
-                                "VERIFIED"
-                            } else {
-                                status.uppercase()
+                            currentStatus = when {
+                                isVerified -> "VERIFIED"
+                                isAppealMode && snapshot.getString("reviewStatus").equals("UNDER_REVIEW", ignoreCase = true) -> "UNDER_REVIEW"
+                                kycHumanVerified -> "HUMAN_KYC_PASSED"
+                                status.equals("VERIFIED", ignoreCase = true) || status.equals("approved", ignoreCase = true) -> "HUMAN_KYC_PASSED"
+                                else -> status.uppercase()
                             }
                             verificationReference = ref
                             verifiedAtDate = date
@@ -246,66 +383,59 @@ fun FaceKycScreen(
 
                 KycStep.LIVENESS_CAMERA -> {
                     LivenessCameraView(
+                        sessionKey = livenessSessionKey,
                         livenessSubStep = livenessSubStep,
                         livenessProgress = livenessProgress,
+                        humanConfidence = liveHumanConfidence,
+                        liveGuidanceMessage = liveGuidanceMessage,
                         textColor = textColor,
                         subTextColor = subTextColor,
                         cardBg = cardBg,
-                        onStartDetection = {
-                            coroutineScope.launch {
-                                // Step 1: Turn Head Left
-                                livenessSubStep = 1
-                                for (i in 1..25) {
-                                    livenessProgress = i / 100f
-                                    delay(55)
-                                }
-                                // Step 2: Turn Head Right
-                                livenessSubStep = 2
-                                for (i in 26..50) {
-                                    livenessProgress = i / 100f
-                                    delay(55)
-                                }
-                                // Step 3: Tilt Head Up
-                                livenessSubStep = 3
-                                for (i in 51..75) {
-                                    livenessProgress = i / 100f
-                                    delay(55)
-                                }
-                                // Step 4: Nod Head Down
-                                livenessSubStep = 4
-                                for (i in 76..100) {
-                                    livenessProgress = i / 100f
-                                    delay(50)
-                                }
+                        onSignalsUpdated = { signals, eval ->
+                            liveHumanConfidence = eval.confidenceScore
+                            livenessSubStep = when {
+                                signals.faceDetectedFrames < 3 -> 1
+                                signals.blinkCount < 1 -> 2
+                                !signals.turnedLeft -> 3
+                                !signals.turnedRight -> 4
+                                else -> 4
+                            }
+                            livenessProgress = (eval.completedSteps / 4f).coerceIn(0.08f, 1f)
+                            liveGuidanceMessage = when {
+                                signals.faceDetectedFrames < 1 -> "Look into the camera — no face detected yet"
+                                signals.blinkCount < 1 -> "Live face locked! Now blink both eyes naturally"
+                                !signals.turnedLeft -> "Blink confirmed ✓ Now slowly turn head Left"
+                                !signals.turnedRight -> "Turn Left confirmed ✓ Now slowly turn head Right"
+                                else -> "Human verified (${eval.confidenceScore}%) ✓ Completing scan..."
+                            }
 
-                                // Transition to processing
+                            if (eval.verdict == HumanVerdict.HUMAN_CONFIRMED && currentStep == KycStep.LIVENESS_CAMERA) {
                                 currentStep = KycStep.PROCESSING
-                                delay(1600)
-
-                                // Successful Video Selfie KYC verification & Admin submission
-                                val newRef = "SI-KYC-" + UUID.randomUUID().toString().take(8).uppercase()
-                                try {
-                                    RepositoryManager.firestore.collection("users").document(uid).update(
-                                        mapOf(
-                                            "verificationStatus" to "VERIFIED",
-                                            "kycVideoVerified" to true,
-                                            "isVerified" to true,
-                                            "verifiedAt" to System.currentTimeMillis(),
-                                            "verificationReference" to newRef,
-                                            "reviewStatus" to "APPROVED",
-                                            "accountStatus" to "ACTIVE",
-                                            "restrictionType" to "NONE",
-                                            "suspendedUntil" to 0L
+                                coroutineScope.launch {
+                                    delay(950)
+                                    val newRef = "SI-KYC-" + UUID.randomUUID().toString().take(8).uppercase()
+                                    try {
+                                        val kycPayload = KycLivenessEvaluator.buildKycSubmissionUpdateMap(
+                                            verificationReference = newRef,
+                                            humanScore = eval.confidenceScore,
+                                            isAppealMode = isAppealMode
                                         )
-                                    )
-                                    verificationReference = newRef
-                                    verifiedAtDate = System.currentTimeMillis()
-                                    currentStatus = "VERIFIED"
-                                    currentStep = KycStep.RESULT_SUCCESS
-                                } catch (e: Exception) {
-                                    failureReason = e.localizedMessage ?: "Network error during verification upload."
-                                    currentStep = KycStep.RESULT_FAILED
+                                        if (uid.isNotBlank()) {
+                                            RepositoryManager.firestore.collection("users").document(uid)
+                                                .update(kycPayload)
+                                        }
+                                        verificationReference = newRef
+                                        verifiedAtDate = System.currentTimeMillis()
+                                        currentStatus = if (isAppealMode) "UNDER_REVIEW" else "HUMAN_KYC_PASSED"
+                                        currentStep = KycStep.RESULT_SUCCESS
+                                    } catch (e: Exception) {
+                                        failureReason = e.localizedMessage ?: "Network error during verification upload."
+                                        currentStep = KycStep.RESULT_FAILED
+                                    }
                                 }
+                            } else if (eval.verdict == HumanVerdict.SUSPECTED_BOT_OR_STATIC && currentStep == KycStep.LIVENESS_CAMERA) {
+                                failureReason = eval.reason
+                                currentStep = KycStep.RESULT_FAILED
                             }
                         },
                         onCancel = {
@@ -341,9 +471,13 @@ fun FaceKycScreen(
                         subTextColor = subTextColor,
                         cardBg = cardBg,
                         borderColor = borderColor,
-                        onRetry = {
-                            currentStep = KycStep.LIVENESS_CAMERA
-                        },
+                    onRetry = {
+                        livenessSessionKey++
+                        livenessSubStep = 1
+                        livenessProgress = 0f
+                        liveHumanConfidence = 0
+                        currentStep = KycStep.LIVENESS_CAMERA
+                    },
                         onBack = {
                             currentStep = KycStep.STATUS_OVERVIEW
                         }
@@ -404,30 +538,32 @@ private fun StatusOverviewView(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = when (status) {
-                    "VERIFIED" -> Icons.Default.Verified
-                    "PENDING", "UNDER_REVIEW" -> Icons.Outlined.HourglassTop
-                    "FAILED", "REJECTED" -> Icons.Outlined.Cancel
-                    else -> Icons.Outlined.Fingerprint
-                },
-                contentDescription = null,
-                tint = when (status) {
-                    "VERIFIED" -> Color(0xFF10B981)
-                    "PENDING", "UNDER_REVIEW" -> Color(0xFFF59E0B)
-                    "FAILED", "REJECTED" -> Color(0xFFEF4444)
-                    else -> Color(0xFFEE1D52)
-                },
-                modifier = Modifier.size(42.dp)
-            )
+                Icon(
+                    imageVector = when (status) {
+                        "VERIFIED", "HUMAN_KYC_PASSED" -> Icons.Default.Verified
+                        "PENDING", "UNDER_REVIEW" -> Icons.Outlined.HourglassTop
+                        "FAILED", "REJECTED" -> Icons.Outlined.Cancel
+                        else -> Icons.Outlined.Fingerprint
+                    },
+                    contentDescription = null,
+                    tint = when (status) {
+                        "VERIFIED" -> Color(0xFF10B981)
+                        "HUMAN_KYC_PASSED" -> Color(0xFF38BDF8)
+                        "PENDING", "UNDER_REVIEW" -> Color(0xFFF59E0B)
+                        "FAILED", "REJECTED" -> Color(0xFFEF4444)
+                        else -> Color(0xFFEE1D52)
+                    },
+                    modifier = Modifier.size(42.dp)
+                )
         }
 
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
             text = when (status) {
-                "VERIFIED" -> "Identity Verified"
-                "PENDING", "UNDER_REVIEW" -> "Verification Pending"
+                "VERIFIED" -> "Identity & Blue Tick Verified"
+                "HUMAN_KYC_PASSED" -> "Human Liveness Confirmed"
+                "PENDING", "UNDER_REVIEW" -> "Appeal & KYC Under Review"
                 "FAILED" -> "Verification Failed"
                 "REJECTED" -> "Verification Rejected"
                 else -> "Verify Your Identity"
@@ -441,10 +577,11 @@ private fun StatusOverviewView(
 
         Text(
             text = when (status) {
-                "VERIFIED" -> "Your authentic creator identity is confirmed on Social India. You have full access to verification badges, creator studio and monetized payouts."
-                "PENDING", "UNDER_REVIEW" -> "Your verification is currently under review by our safety system. Estimated completion: within 2 hours."
+                "VERIFIED" -> "Your authentic creator identity is confirmed on Social India. Your official Blue Tick badge and monetization payouts are active."
+                "HUMAN_KYC_PASSED" -> "Your live human face check is confirmed (not a bot). Note: Official Blue Tick badge requires verified subscription payment & Admin approval."
+                "PENDING", "UNDER_REVIEW" -> "Your human video KYC & appeal are under compliance review. You can also retry Video KYC below if needed."
                 "FAILED", "REJECTED" -> "Your previous verification attempt could not be completed: $failureReason"
-                else -> "Complete a quick, secure 1-minute face liveness scan to unlock verified status, creator monetization, and account recovery protection."
+                else -> "Complete an Instagram-style live Video Selfie scan to prove you are a real human. (Blue Tick badge is unlocked separately via verified plan payment.)"
             },
             fontSize = 13.sp,
             color = subTextColor,
@@ -531,8 +668,8 @@ private fun StatusOverviewView(
 
         Spacer(modifier = Modifier.height(28.dp))
 
-        // Benefits or Action Button
-        if (status != "VERIFIED" && status != "PENDING" && status != "UNDER_REVIEW") {
+        // Benefits or Action Button — Always allow Retry Video KYC if not officially Blue Tick VERIFIED
+        if (status != "VERIFIED") {
             Button(
                 onClick = onStartKyc,
                 modifier = Modifier
@@ -548,7 +685,11 @@ private fun StatusOverviewView(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (status == "FAILED" || status == "REJECTED") "Retry Verification" else "Start Face Verification",
+                    text = if (status == "FAILED" || status == "REJECTED" || status == "UNDER_REVIEW" || status == "PENDING" || status == "HUMAN_KYC_PASSED") {
+                        "Retry Video KYC"
+                    } else {
+                        "Start Video KYC"
+                    },
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp
                 )
@@ -718,25 +859,74 @@ private fun InstructionRow(
     }
 }
 
+@androidx.annotation.OptIn(ExperimentalGetImage::class)
 @Composable
 private fun LivenessCameraView(
+    sessionKey: Int,
     livenessSubStep: Int,
     livenessProgress: Float,
+    humanConfidence: Int,
+    liveGuidanceMessage: String,
     textColor: Color,
     subTextColor: Color,
     cardBg: Color,
-    onStartDetection: () -> Unit,
+    onSignalsUpdated: (LivenessSignals, LivenessEvaluation) -> Unit,
     onCancel: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    var isCameraStarted by remember { mutableStateOf(false) }
+    val analysisExecutor = remember(sessionKey) { Executors.newSingleThreadExecutor() }
+    val faceDetector = remember(sessionKey) {
+        val opts = FaceDetectorOptions.Builder()
+            .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+            .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
+            .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
+            .enableTracking()
+            .build()
+        FaceDetection.getClient(opts)
+    }
 
-    LaunchedEffect(Unit) {
-        delay(600)
-        isCameraStarted = true
-        onStartDetection()
+    var signalsState by remember(sessionKey) { mutableStateOf(LivenessSignals()) }
+    var elapsedSeconds by remember(sessionKey) { mutableIntStateOf(0) }
+    var blinkLowSeen by remember(sessionKey) { mutableStateOf(false) }
+    var minYawSeen by remember(sessionKey) { mutableFloatStateOf(0f) }
+    var maxYawSeen by remember(sessionKey) { mutableFloatStateOf(0f) }
+    var minEyeOpenSeen by remember(sessionKey) { mutableFloatStateOf(1f) }
+    var maxEyeOpenSeen by remember(sessionKey) { mutableFloatStateOf(0f) }
+    val trackingIdsSeen = remember(sessionKey) { mutableSetOf<Int>() }
+    var verdictDispatched by remember(sessionKey) { mutableStateOf(false) }
+
+    val pulseScale by rememberInfiniteTransition(label = "kyc_ring").animateFloat(
+        initialValue = 0.985f,
+        targetValue = 1.02f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "kyc_pulse"
+    )
+
+    // 1-second timer to detect bot/static photo stalls cleanly
+    LaunchedEffect(sessionKey) {
+        while (!verdictDispatched) {
+            delay(1000L)
+            elapsedSeconds++
+            val updated = signalsState.copy(elapsedSeconds = elapsedSeconds)
+            signalsState = updated
+            val eval = KycLivenessEvaluator.evaluateHumanVsBot(updated)
+            if (eval.verdict != HumanVerdict.IN_PROGRESS && !verdictDispatched) {
+                verdictDispatched = true
+                onSignalsUpdated(updated, eval)
+            }
+        }
+    }
+
+    DisposableEffect(sessionKey) {
+        onDispose {
+            runCatching { faceDetector.close() }
+            runCatching { analysisExecutor.shutdownNow() }
+        }
     }
 
     Column(
@@ -746,46 +936,48 @@ private fun LivenessCameraView(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Step Header (Instagram Video Selfie KYC Guided Head Turns)
+        // Step Header (Instagram Video Selfie KYC Guided Checks + Live Human vs Bot Score)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Surface(
                 color = Color(0xFF0095F6).copy(alpha = 0.14f),
                 shape = RoundedCornerShape(20.dp)
             ) {
                 Text(
-                    text = "VIDEO SELFIE KYC • STEP ${livenessSubStep.coerceIn(1, 4)} OF 4",
-                    fontSize = 11.sp,
+                    text = "LIVE HUMAN VIDEO KYC • STEP ${livenessSubStep.coerceIn(1, 4)} OF 4 • $humanConfidence% HUMAN",
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color(0xFF0095F6),
+                    color = if (humanConfidence >= 75) Color(0xFF10B981) else Color(0xFF0095F6),
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                 )
             }
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = when (livenessSubStep) {
-                    1 -> "⬅️ Slowly Turn Your Head Left"
-                    2 -> "➡️ Slowly Turn Your Head Right"
-                    3 -> "⬆️ Slowly Tilt Your Head Up"
-                    4 -> "⬇️ Slowly Nod Your Head Down"
-                    else -> "Verifying Liveness..."
+                    1 -> "👤 Center Your Live Face Inside Ring"
+                    2 -> "👁️ Blink Both Eyes Naturally"
+                    3 -> "⬅️ Slowly Turn Your Head Left"
+                    4 -> "➡️ Slowly Turn Your Head Right"
+                    else -> "Verifying Human Liveness..."
                 },
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 20.sp,
+                fontSize = 19.sp,
                 color = textColor,
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Position your face inside the circle and follow the arrow prompts",
+                text = liveGuidanceMessage,
                 fontSize = 12.sp,
                 color = subTextColor,
                 textAlign = TextAlign.Center
             )
         }
 
-        // Instagram-Style Circular Live Camera Frame with Animated Progress Ring
+        // Instagram-Style Circular Live Camera Frame with Animated ML Kit Progress Ring
         Box(
-            modifier = Modifier.size(292.dp),
+            modifier = Modifier
+                .size(292.dp)
+                .scale(pulseScale),
             contentAlignment = Alignment.Center
         ) {
             CircularProgressIndicator(
@@ -802,15 +994,14 @@ private fun LivenessCameraView(
                     .clip(CircleShape)
                     .border(
                         3.dp,
-                        if (livenessProgress >= 0.98f) Color(0xFF10B981) else Color.White.copy(alpha = 0.8f),
+                        if (livenessProgress >= 0.98f) Color(0xFF10B981) else Color.White.copy(alpha = 0.85f),
                         CircleShape
                     )
                     .background(Color.Black),
                 contentAlignment = Alignment.Center
             ) {
-                // Front Camera View with clean lifecycle disposal
                 val localCtx = LocalContext.current
-                DisposableEffect(Unit) {
+                DisposableEffect(sessionKey) {
                     onDispose {
                         try {
                             val future = ProcessCameraProvider.getInstance(localCtx)
@@ -829,14 +1020,81 @@ private fun LivenessCameraView(
                             val preview = Preview.Builder().build().also {
                                 it.surfaceProvider = previewView.surfaceProvider
                             }
-                            val cameraSelector = CameraSelector.DEFAULT_FRONT_CAMERA
+                            val imageAnalysis = ImageAnalysis.Builder()
+                                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                .build()
 
+                            imageAnalysis.setAnalyzer(analysisExecutor) { imageProxy ->
+                                val mediaImg = imageProxy.image
+                                if (mediaImg == null || verdictDispatched) {
+                                    imageProxy.close()
+                                    return@setAnalyzer
+                                }
+                                val inputImg = InputImage.fromMediaImage(mediaImg, imageProxy.imageInfo.rotationDegrees)
+                                faceDetector.process(inputImg)
+                                    .addOnSuccessListener { faces ->
+                                        if (verdictDispatched) return@addOnSuccessListener
+                                        if (faces.size == 1) {
+                                            val face = faces.first()
+                                            face.trackingId?.let { trackingIdsSeen.add(it) }
+                                            val yaw = face.headEulerAngleY
+                                            if (yaw < minYawSeen) minYawSeen = yaw
+                                            if (yaw > maxYawSeen) maxYawSeen = yaw
+
+                                            val leftEye = face.leftEyeOpenProbability ?: 0.8f
+                                            val rightEye = face.rightEyeOpenProbability ?: 0.8f
+                                            val avgEye = (leftEye + rightEye) / 2f
+                                            if (avgEye < minEyeOpenSeen) minEyeOpenSeen = avgEye
+                                            if (avgEye > maxEyeOpenSeen) maxEyeOpenSeen = avgEye
+
+                                            var newBlinkCount = signalsState.blinkCount
+                                            if (avgEye < 0.36f) {
+                                                blinkLowSeen = true
+                                            } else if (blinkLowSeen && avgEye > 0.62f) {
+                                                blinkLowSeen = false
+                                                newBlinkCount++
+                                            }
+
+                                            // Front camera often mirrors yaw; checking spread handles both directions naturally
+                                            val newTurnLeft = signalsState.turnedLeft || yaw >= 13f
+                                            val newTurnRight = signalsState.turnedRight || yaw <= -13f
+                                            val smiled = signalsState.smiledOrMoved ||
+                                                ((face.smilingProbability ?: 0f) > 0.45f)
+
+                                            val updated = signalsState.copy(
+                                                faceDetectedFrames = signalsState.faceDetectedFrames + 1,
+                                                blinkCount = newBlinkCount,
+                                                turnedLeft = newTurnLeft,
+                                                turnedRight = newTurnRight,
+                                                smiledOrMoved = smiled,
+                                                uniqueTrackingIds = trackingIdsSeen.size.coerceAtLeast(1),
+                                                yawVariance = abs(maxYawSeen - minYawSeen),
+                                                eyeVariance = (maxEyeOpenSeen - minEyeOpenSeen).coerceAtLeast(0f),
+                                                elapsedSeconds = elapsedSeconds
+                                            )
+                                            signalsState = updated
+                                            val eval = KycLivenessEvaluator.evaluateHumanVsBot(updated)
+                                            if (eval.verdict != HumanVerdict.IN_PROGRESS) {
+                                                verdictDispatched = true
+                                            }
+                                            ContextCompat.getMainExecutor(ctx).execute {
+                                                onSignalsUpdated(updated, eval)
+                                            }
+                                        }
+                                    }
+                                    .addOnCompleteListener {
+                                        imageProxy.close()
+                                    }
+                            }
+
+                            val cameraSelector = CameraSelector.DEFAULT_FRONT_CAMERA
                             try {
                                 cameraProvider.unbindAll()
-                                cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelector, preview)
+                                cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelector, preview, imageAnalysis)
                             } catch (e: Exception) {
                                 try {
-                                    cameraProvider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview)
+                                    cameraProvider.unbindAll()
+                                    cameraProvider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageAnalysis)
                                 } catch (_: Exception) {}
                             }
                         }, ContextCompat.getMainExecutor(ctx))
@@ -849,19 +1107,18 @@ private fun LivenessCameraView(
             }
         }
 
-        // Directional Check Pills (Left, Right, Up, Down)
+        // Challenge Check Pills (Face Lock, Eye Blink, Turn Left, Turn Right)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
         ) {
             listOf(
-                1 to "⬅️ Left",
-                2 to "➡️ Right",
-                3 to "⬆️ Up",
-                4 to "⬇️ Down"
-            ).forEach { (stepIdx, label) ->
-                val done = livenessSubStep > stepIdx || livenessProgress >= 0.99f
-                val active = livenessSubStep == stepIdx
+                Triple(1, "👤 Face", signalsState.faceDetectedFrames >= 3),
+                Triple(2, "👁️ Blink", signalsState.blinkCount >= 1),
+                Triple(3, "⬅️ Left", signalsState.turnedLeft),
+                Triple(4, "➡️ Right", signalsState.turnedRight)
+            ).forEach { (stepIdx, label, done) ->
+                val active = !done && livenessSubStep == stepIdx
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = when {
@@ -887,7 +1144,7 @@ private fun LivenessCameraView(
                             active -> Color(0xFF0095F6)
                             else -> subTextColor
                         },
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
                     )
                 }
             }
@@ -905,13 +1162,13 @@ private fun LivenessCameraView(
                     .fillMaxWidth(0.85f)
                     .height(8.dp)
                     .clip(CircleShape),
-                color = Color(0xFF0095F6),
+                color = if (humanConfidence >= 75) Color(0xFF10B981) else Color(0xFF0095F6),
                 trackColor = Color.Gray.copy(alpha = 0.2f)
             )
 
             Text(
-                text = "${(livenessProgress * 100).toInt()}% Video Selfie Recorded • Encrypted Admin Submission",
-                fontSize = 12.sp,
+                text = "ML Kit Anti-Spoof Tracking • ${(livenessProgress * 100).toInt()}% Complete • Time: ${elapsedSeconds}s/24s",
+                fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = subTextColor
             )
@@ -988,7 +1245,7 @@ private fun SuccessResultView(
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "Verification Successful! 🎉",
+            text = "Human Liveness Confirmed! ✓",
             fontWeight = FontWeight.ExtraBold,
             fontSize = 22.sp,
             color = textColor
@@ -997,7 +1254,7 @@ private fun SuccessResultView(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "Congratulations! Your identity has been authenticated. Your verified creator badge is now active on your Social India profile.",
+            text = "Live human identity check passed with anti-spoofing tracking. Note: Official Blue Tick verification requires subscription payment & Admin approval.",
             fontSize = 13.sp,
             color = subTextColor,
             textAlign = TextAlign.Center,
@@ -1014,11 +1271,16 @@ private fun SuccessResultView(
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Badge", fontSize = 12.sp, color = subTextColor)
+                    Text("Identity Check", fontSize = 12.sp, color = subTextColor)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(Icons.Default.Verified, contentDescription = null, tint = Color(0xFF1DA1F2), modifier = Modifier.size(16.dp))
-                        Text("Verified Creator", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = textColor)
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(16.dp))
+                        Text("Human Confirmed (Not Bot)", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = textColor)
                     }
+                }
+                HorizontalDivider(color = borderColor)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Blue Tick Badge", fontSize = 12.sp, color = subTextColor)
+                    Text("Requires Verified Plan", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = subTextColor)
                 }
                 HorizontalDivider(color = borderColor)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1097,7 +1359,7 @@ private fun FailedResultView(
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEE1D52))
         ) {
-            Text("Try Again", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text("Retry Video KYC", fontWeight = FontWeight.Bold, fontSize = 14.sp)
         }
 
         Spacer(modifier = Modifier.height(10.dp))

@@ -29,7 +29,8 @@ import com.example.security.AccountSuspensionManager
 fun AppealReviewBottomSheet(
     uid: String,
     onDismiss: () -> Unit,
-    onAppealSubmitted: () -> Unit
+    onAppealSubmitted: () -> Unit,
+    onRetryKyc: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val isDark by com.example.utils.ThemePreference.isDarkTheme.collectAsState()
@@ -91,12 +92,27 @@ fun AppealReviewBottomSheet(
                 Spacer(modifier = Modifier.height(24.dp))
 
                 Button(
-                    onClick = onDismiss,
+                    onClick = {
+                        onDismiss()
+                        onRetryKyc()
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp),
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEE1D52))
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0095F6))
+                ) {
+                    Text("Retry Video KYC (Face Check)", fontWeight = FontWeight.Bold)
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     Text("Understood", fontWeight = FontWeight.Bold)
                 }
@@ -259,6 +275,22 @@ fun AppealReviewBottomSheet(
                     } else {
                         Text("Submit Review Request", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onRetryKyc()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF0095F6).copy(alpha = 0.65f))
+                ) {
+                    Text("Retry Video KYC (Human Verification)", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = Color(0xFF0095F6))
                 }
 
                 Spacer(modifier = Modifier.height(24.dp))
