@@ -202,7 +202,7 @@ fun WalletScreen(
                     val uWallet = userDoc.getDouble("walletBalance") ?: (userDoc.getDouble("earnings") ?: 0.0)
                     val uPend = userDoc.getDouble("pendingBalance") ?: 0.0
                     val uCoins = userDoc.getLong("coins") ?: (userDoc.getDouble("coins")?.toLong())
-                    inrBalance = if (userDoc.contains("walletBalance") || !walletSnap.exists) uWallet else walletSnap.availableBalance
+                    inrBalance = if (userDoc.contains("walletBalance") || walletSnap.availableBalance <= 0.0) uWallet else walletSnap.availableBalance
                     pendingBalance = if (userDoc.contains("pendingBalance")) uPend else walletSnap.pendingBalance
                     coinsBalance = uCoins ?: walletSnap.coinsBalance
                     followerCount = userDoc.getLong("followerCount") ?: 0L
