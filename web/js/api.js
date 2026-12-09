@@ -1076,15 +1076,15 @@ export async function submitWithdrawalWeb(uid, { amount, upiId, holderName }) {
  */
 export async function fetchLatestApkRelease() {
   let result = {
-    versionName: "11.8.0",
-    versionCode: 118,
+    versionName: "11.8.1",
+    versionCode: 119,
     fileSizeMb: 92.06,
     releaseDate: "2026-12-08",
-    apkName: "SocialIndia-v11.8.0-code118.apk",
-    downloadUrl: `https://github.com/${GITHUB_REPO}/releases/download/v11.8.0-c118-b50/SocialIndia-v11.8.0-code118.apk`,
+    apkName: "SocialIndia-v11.8.1-code119.apk",
+    downloadUrl: `https://github.com/${GITHUB_REPO}/releases/download/v11.8.1-c119-b51/SocialIndia-v11.8.1-code119.apk`,
     releasePageUrl: GITHUB_RELEASES_PAGE,
-    notes: "• Multi-account video switch black-screen & error-box fix\n• Instant public video & reel feed preview right after share on Home & Reels\n• Full banned/suspended ID public hiding + Red Alert 'Ye account ban ho chuka hai' pop-up",
-    tagName: "v11.8.0-c118-b50",
+    notes: "• Fixed launch crash in VideoViewModel initialization order\n• Multi-account video switch black-screen & error-box fix\n• Instant public video & reel feed preview right after share\n• Full banned/suspended ID public hiding + Red Alert pop-up",
+    tagName: "v11.8.1-c119-b51",
     popupBannerUrl: "",
     source: "fallback"
   };
