@@ -1076,15 +1076,15 @@ export async function submitWithdrawalWeb(uid, { amount, upiId, holderName }) {
  */
 export async function fetchLatestApkRelease() {
   let result = {
-    versionName: "11.9.1",
-    versionCode: 122,
+    versionName: "11.9.2",
+    versionCode: 123,
     fileSizeMb: 92.10,
     releaseDate: "2026-12-09",
-    apkName: "SocialIndia-v11.9.1-code122.apk",
-    downloadUrl: `https://github.com/${GITHUB_REPO}/releases/download/v11.9.1-c122-b57/SocialIndia-v11.9.1-code122.apk`,
+    apkName: "SocialIndia-v11.9.2-code123.apk",
+    downloadUrl: `https://github.com/${GITHUB_REPO}/releases/download/v11.9.2-c123-b58/SocialIndia-v11.9.2-code123.apk`,
     releasePageUrl: GITHUB_RELEASES_PAGE,
-    notes: "• Google Drive API video preview, public cross-account playback & black-screen fix\n• Real MapLibre v5 3D Earth Globe with live country maps & uncluttered controls\n• Real ML Kit Instagram-style Video KYC with Human vs Bot detection & Appeal Retry KYC\n• Paid-only Blue Tick verification fix, Wallet balance sync & Story Ring avatar fallback fix",
-    tagName: "v11.9.1-c122-b57",
+    notes: "• Fixed Profile Blue Tick mismatch so only Admin-verified accounts display verification badge everywhere\n• Google Drive API video preview, public cross-account playback & black-screen fix\n• Real 3D World Map with dual-CDN MapLibre v5 Earth Globe + Leaflet real-country fallback\n• Real ML Kit Instagram-style Video KYC (Human vs Bot) + Appeal Retry KYC & Wallet sync",
+    tagName: "v11.9.2-c123-b58",
     popupBannerUrl: "",
     source: "fallback"
   };
