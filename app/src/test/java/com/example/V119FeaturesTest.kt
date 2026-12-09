@@ -5,7 +5,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.example.model.User
 import com.example.ui.buildFree3DMapHtml
+import com.example.ui.resolveActiveVerifiedState
 import com.example.ui.security.AppealReviewBottomSheet
 import com.example.ui.security.HumanVerdict
 import com.example.ui.security.KycLivenessEvaluator
@@ -102,6 +104,44 @@ class V119FeaturesTest {
         assertTrue(satHtml.contains("World_Imagery/MapServer/tile"))
         assertTrue(satHtml.contains("World_Boundaries_and_Places/MapServer/tile"))
         assertTrue(satHtml.contains("World_Street_Map/MapServer/tile"))
+        assertTrue(satHtml.contains("startLeafletFallback"))
+        assertTrue(satHtml.contains("cdn.jsdelivr.net/npm/maplibre-gl@5.1.0"))
+        assertTrue(satHtml.contains("unpkg.com/maplibre-gl@5.1.0"))
+    }
+
+    @Test
+    fun `verified badge state strictly requires isVerified true and ignores stale verificationStatus`() {
+        val unverifiedWithLegacyStatus = User(
+            id = "roshanhansda_id",
+            username = "roshanhansda",
+            isVerified = false,
+            verificationStatus = "VERIFIED"
+        )
+        assertFalse(resolveActiveVerifiedState(unverifiedWithLegacyStatus))
+
+        val revokedApprovedUser = User(
+            id = "u2",
+            username = "u2",
+            isVerified = false,
+            verificationStatus = "approved"
+        )
+        assertFalse(resolveActiveVerifiedState(revokedApprovedUser))
+
+        val suspendedVerified = User(
+            id = "u3",
+            username = "u3",
+            isVerified = true,
+            accountStatus = "SUSPENDED"
+        )
+        assertFalse(resolveActiveVerifiedState(suspendedVerified))
+
+        val adminApproved = User(
+            id = "u4",
+            username = "pawan",
+            isVerified = true,
+            verificationStatus = "approved"
+        )
+        assertTrue(resolveActiveVerifiedState(adminApproved))
     }
 
     @Test

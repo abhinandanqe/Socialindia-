@@ -494,8 +494,10 @@ class AdminViewModel : ViewModel() {
     fun toggleVerification(userId: String, currentStatus: Boolean, badgeUrl: String? = null) {
         viewModelScope.launch {
             try {
+                val newState = !currentStatus
                 val updates = mutableMapOf<String, Any>(
-                    "isVerified" to !currentStatus,
+                    "isVerified" to newState,
+                    "verificationStatus" to if (newState) "approved" else "REVOKED",
                     "verificationRequested" to false
                 )
                 if (badgeUrl != null) {

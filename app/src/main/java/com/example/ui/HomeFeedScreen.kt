@@ -1717,12 +1717,7 @@ fun HomeVideoPostItem(
                             overflow = TextOverflow.Ellipsis
                         )
                         val isAuthorVerified = remember(video.user, video.userId) {
-                            val u = video.user
-                            !u.verificationSuspended && (
-                                u.isVerified ||
-                                u.verificationStatus == "approved" ||
-                                u.verificationStatus == com.example.model.VerificationStatus.VERIFIED_ACTIVE
-                            )
+                            resolveActiveVerifiedState(video.user)
                         }
                         if (isAuthorVerified) {
                             androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.width(4.dp))

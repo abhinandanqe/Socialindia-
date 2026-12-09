@@ -415,7 +415,7 @@ class VerificationRepository(
             if (suspended) return false
             if (expiry > 0L && now >= expiry) return false
 
-            isVerified || status == "approved" || status == VerificationStatus.VERIFIED_ACTIVE
+            isVerified
         } catch (e: Exception) {
             Log.e(TAG, "Error checking business eligibility", e)
             false

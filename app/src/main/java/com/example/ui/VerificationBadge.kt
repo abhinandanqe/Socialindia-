@@ -147,15 +147,28 @@ fun VerificationBadge(
     }
 }
 
+fun resolveActiveVerifiedState(
+    user: User?,
+    nowMs: Long = System.currentTimeMillis()
+): Boolean {
+    if (user == null) return false
+    if (user.verificationSuspended || user.isBanned) return false
+    if (user.accountStatus.equals("SUSPENDED", ignoreCase = true) ||
+        user.accountStatus.equals("BANNED", ignoreCase = true)
+    ) {
+        return false
+    }
+    if (user.verificationExpiryTimestamp in 1..nowMs) return false
+    return user.isVerified
+}
+
 @Composable
 fun VerificationBadge(
     user: User,
     modifier: Modifier = Modifier.size(16.dp),
     showDialogOnClick: Boolean = true
 ) {
-    val isVerifiedState = user.isVerified ||
-            user.verificationStatus == "approved" ||
-            user.verificationStatus == VerificationStatus.VERIFIED_ACTIVE
+    val isVerifiedState = resolveActiveVerifiedState(user)
 
     VerificationBadge(
         isVerified = isVerifiedState,

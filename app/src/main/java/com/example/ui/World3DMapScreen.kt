@@ -488,14 +488,18 @@ fun World3DMapScreen(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
                         WebView(ctx).apply {
+                            setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
                             setBackgroundColor(AndroidColor.parseColor("#040914"))
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
+                            settings.databaseEnabled = true
+                            settings.allowFileAccess = true
                             settings.cacheMode = WebSettings.LOAD_DEFAULT
                             settings.useWideViewPort = true
                             settings.loadWithOverviewMode = true
                             settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                             settings.allowContentAccess = true
+                            settings.userAgentString = "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
                             webChromeClient = WebChromeClient()
                             addJavascriptInterface(
                                 object {
@@ -539,7 +543,7 @@ fun World3DMapScreen(
                                 }
                             }
                             loadDataWithBaseURL(
-                                "https://socialindia-2cdf0.web.app/",
+                                "https://abhinandanqe.github.io/",
                                 buildFree3DMapHtml(isSatellite = isSatelliteLayer, tilt3D = is3DTiltEnabled),
                                 "text/html",
                                 "UTF-8",
@@ -1125,7 +1129,9 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
 <html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<link href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.1.0/dist/maplibre-gl.css" rel="stylesheet" />
 <link href="https://unpkg.com/maplibre-gl@5.1.0/dist/maplibre-gl.css" rel="stylesheet" />
+<link href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" rel="stylesheet" />
 <style>
   html, body, #map { margin:0; padding:0; width:100%; height:100%; background:radial-gradient(circle at 50% 45%, #0B1938 0%, #040914 75%); overflow:hidden; font-family:sans-serif; touch-action:none; }
   .si-user-pin { display:flex; align-items:center; gap:5px; background:rgba(10,16,32,0.92); color:#fff; border-radius:20px; padding:3px 8px 3px 4px; border:1.5px solid #94A3B8; box-shadow:0 4px 12px rgba(0,0,0,0.45); cursor:pointer; }
@@ -1136,26 +1142,121 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
   .si-handle { font-size:11px; font-weight:700; white-space:nowrap; }
   .si-post-pin { background:#EE1D52; color:#fff; border-radius:14px; padding:3px 8px; font-size:10px; font-weight:800; border:1.5px solid #fff; box-shadow:0 3px 10px rgba(238,29,82,0.55); white-space:nowrap; cursor:pointer; }
   .si-me-dot { width:16px; height:16px; border-radius:50%; background:#00E5FF; border:3px solid #fff; box-shadow:0 0 14px #00E5FF; }
+  .leaflet-div-icon { background:transparent !important; border:none !important; }
 </style>
 </head>
 <body>
 <div id="map"></div>
-<script src="https://unpkg.com/maplibre-gl@5.1.0/dist/maplibre-gl.js" onerror="window._siMlFailed=true;"></script>
 <script>
+  window._siLoadScript = function(urls, onReady, onAllFailed) {
+    let idx = 0;
+    function next() {
+      if (idx >= urls.length) { onAllFailed && onAllFailed(); return; }
+      const s = document.createElement('script');
+      s.src = urls[idx++];
+      s.async = false;
+      s.onload = function() { onReady && onReady(); };
+      s.onerror = next;
+      document.head.appendChild(s);
+    }
+    next();
+  };
+
   function hasWebGL() {
     try {
       var c = document.createElement('canvas');
       return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl')));
     } catch (e) { return false; }
   }
-  try {
-    if (window._siMlFailed || typeof maplibregl === 'undefined' || !hasWebGL()) {
+
+  let latestMarkersState = { users: [], posts: [], myLat: null, myLon: null };
+  let activeMarkers = [];
+  let isSatState = ${if (isSatellite) "true" else "false"};
+  let notifiedReady = false;
+  function notifyReadyOnce() {
+    if (!notifiedReady) {
+      notifiedReady = true;
+      try { AndroidMapBridge.onMapLoaded(); } catch (e) {}
+    }
+  }
+
+  function startLeafletFallback() {
+    window._siLoadScript([
+      'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',
+      'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
+    ], function() {
+      try {
+        if (typeof L === 'undefined') { AndroidMapBridge.onMapError(); return; }
+        const lMap = L.map('map', { zoomControl: false, attributionControl: false, worldCopyJump: true }).setView([20.59, 78.96], 3);
+        const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
+        const refLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
+        const streetLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 });
+        if (isSatState) { satLayer.addTo(lMap); refLayer.addTo(lMap); } else { streetLayer.addTo(lMap); }
+        notifyReadyOnce();
+
+        let lMarkers = [];
+        window.setMapStyle = function(isSat) {
+          isSatState = !!isSat;
+          if (isSatState) {
+            if (lMap.hasLayer(streetLayer)) lMap.removeLayer(streetLayer);
+            if (!lMap.hasLayer(satLayer)) satLayer.addTo(lMap);
+            if (!lMap.hasLayer(refLayer)) refLayer.addTo(lMap);
+          } else {
+            if (lMap.hasLayer(satLayer)) lMap.removeLayer(satLayer);
+            if (lMap.hasLayer(refLayer)) lMap.removeLayer(refLayer);
+            if (!lMap.hasLayer(streetLayer)) streetLayer.addTo(lMap);
+          }
+        };
+        window.set3DTilt = function() {};
+        window.zoomMapBy = function(delta) { lMap.setZoom(Math.min(18, Math.max(2, lMap.getZoom() + delta))); };
+        window.flyToLocation = function(lat, lon, z) { lMap.flyTo([lat, lon], z || 13, { duration: 0.9 }); };
+        window.updateWorldMarkers = function(users, posts, myLat, myLon) {
+          latestMarkersState = { users: users || [], posts: posts || [], myLat, myLon };
+          lMarkers.forEach(m => lMap.removeLayer(m));
+          lMarkers = [];
+          if (myLat !== null && myLon !== null) {
+            const ic = L.divIcon({ className: 'leaflet-div-icon', html: '<div class="si-me-dot"></div>', iconSize: [16, 16] });
+            lMarkers.push(L.marker([myLat, myLon], { icon: ic }).addTo(lMap));
+          }
+          (users || []).forEach(u => {
+            const safeImg = u.avatarUrl || ('https://ui-avatars.com/api/?name=' + encodeURIComponent(u.username || 'U') + '&background=1E293B&color=fff&bold=true');
+            const html = '<div class="si-user-pin ' + (u.isOnline ? 'online' : 'offline') + '"><img class="si-avatar" src="' + safeImg + '" /><span class="si-dot"></span><span class="si-handle">@' + (u.username || 'user') + '</span></div>';
+            const mk = L.marker([u.lat, u.lon], { icon: L.divIcon({ className: 'leaflet-div-icon', html }) }).addTo(lMap);
+            mk.on('click', () => AndroidMapBridge.onUserPinClick(u.userId));
+            lMarkers.push(mk);
+          });
+          (posts || []).forEach(p => {
+            const html = '<div class="si-post-pin">' + (p.isVideo ? '🎬 ' : '📷 ') + '@' + (p.username || 'creator') + '</div>';
+            const mk = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: 'leaflet-div-icon', html }) }).addTo(lMap);
+            mk.on('click', () => AndroidMapBridge.onVideoPinClick(p.postId));
+            lMarkers.push(mk);
+          });
+        };
+        window.updateWorldMarkers(latestMarkersState.users, latestMarkersState.posts, latestMarkersState.myLat, latestMarkersState.myLon);
+      } catch (e) {
+        AndroidMapBridge.onMapError();
+      }
+    }, function() {
       AndroidMapBridge.onMapError();
-    } else {
+    });
+  }
+
+  function startMapLibre() {
+    try {
+      if (typeof maplibregl === 'undefined' || !hasWebGL()) {
+        startLeafletFallback();
+        return;
+      }
       const satStyle = {
         version: 8,
         projection: { type: 'globe' },
         sources: {
+          osmBase: {
+            type: 'raster',
+            tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+            tileSize: 256,
+            maxzoom: 19
+          },
           esri: {
             type: 'raster',
             tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
@@ -1170,6 +1271,7 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
           }
         },
         layers: [
+          { id: 'osm-fallback-underlay', type: 'raster', source: 'osmBase' },
           { id: 'esri-sat', type: 'raster', source: 'esri' },
           { id: 'esri-country-boundaries-and-places', type: 'raster', source: 'esriLabels' }
         ]
@@ -1179,27 +1281,28 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
         version: 8,
         projection: { type: 'globe' },
         sources: {
+          osmBase: {
+            type: 'raster',
+            tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+            tileSize: 256,
+            maxzoom: 19
+          },
           worldStreet: {
             type: 'raster',
             tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'],
             tileSize: 256,
             maxzoom: 19
-          },
-          osmFallback: {
-            type: 'raster',
-            tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-            tileSize: 256,
-            maxzoom: 19
           }
         },
         layers: [
+          { id: 'osm-street-base', type: 'raster', source: 'osmBase' },
           { id: 'world-country-streets', type: 'raster', source: 'worldStreet' }
         ]
       };
 
       const map = new maplibregl.Map({
         container: 'map',
-        style: ${if (isSatellite) "satStyle" else "street3DStyle"},
+        style: isSatState ? satStyle : street3DStyle,
         center: [78.96, 20.59],
         zoom: 2.35,
         minZoom: 1.0,
@@ -1217,29 +1320,31 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
         } catch (e) {}
       }
 
-      map.on('style.load', applyGlobeProjection);
+      map.on('style.load', () => {
+        applyGlobeProjection();
+        notifyReadyOnce();
+      });
       map.on('load', () => {
         applyGlobeProjection();
-        AndroidMapBridge.onMapLoaded();
+        notifyReadyOnce();
       });
-      let glErrCount = 0;
+      setTimeout(notifyReadyOnce, 1800);
+
       map.on('error', (ev) => {
         if (ev && ev.error && /webgl|shader|context/i.test(String(ev.error))) {
-          AndroidMapBridge.onMapError();
-        } else {
-          glErrCount++;
-          if (glErrCount > 18) AndroidMapBridge.onMapError();
+          try { map.remove(); } catch (_) {}
+          startLeafletFallback();
         }
       });
 
-      let activeMarkers = [];
       function clearMarkers() {
         activeMarkers.forEach(m => m.remove());
         activeMarkers = [];
       }
 
       window.setMapStyle = function(isSat, tilt3d) {
-        map.setStyle(isSat ? satStyle : street3DStyle);
+        isSatState = !!isSat;
+        map.setStyle(isSatState ? satStyle : street3DStyle);
         map.once('style.load', () => {
           applyGlobeProjection();
           map.easeTo({ pitch: tilt3d ? 38 : 0, duration: 500 });
@@ -1259,6 +1364,7 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
       };
 
       window.updateWorldMarkers = function(users, posts, myLat, myLon) {
+        latestMarkersState = { users: users || [], posts: posts || [], myLat, myLon };
         clearMarkers();
         if (myLat !== null && myLon !== null) {
           const meEl = document.createElement('div');
@@ -1298,10 +1404,16 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
           activeMarkers.push(new maplibregl.Marker({ element: el, anchor: 'top' }).setLngLat([p.lon, p.lat]).addTo(map));
         });
       };
+      window.updateWorldMarkers(latestMarkersState.users, latestMarkersState.posts, latestMarkersState.myLat, latestMarkersState.myLon);
+    } catch (err) {
+      startLeafletFallback();
     }
-  } catch (err) {
-    AndroidMapBridge.onMapError();
   }
+
+  window._siLoadScript([
+    'https://cdn.jsdelivr.net/npm/maplibre-gl@5.1.0/dist/maplibre-gl.min.js',
+    'https://unpkg.com/maplibre-gl@5.1.0/dist/maplibre-gl.js'
+  ], startMapLibre, startLeafletFallback);
 </script>
 </body>
 </html>
