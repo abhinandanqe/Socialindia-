@@ -97,15 +97,15 @@ const state = {
   renderedKey: "",
   handledDeepLink: false,
   apkInfo: {
-    versionName: "11.9.0",
-    versionCode: 121,
-    fileSizeMb: 92.09,
+    versionName: "11.9.1",
+    versionCode: 122,
+    fileSizeMb: 92.10,
     releaseDate: "2026-12-09",
-    apkName: "SocialIndia-v11.9.0-code121.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v11.9.0-c121-b55/SocialIndia-v11.9.0-code121.apk",
+    apkName: "SocialIndia-v11.9.1-code122.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v11.9.1-c122-b57/SocialIndia-v11.9.1-code122.apk",
     releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases",
     popupBannerUrl: "",
-    notes: "• Google Drive API video preview, public cross-account playback & black-screen fix\n• Real MapLibre v5 3D Earth Globe with live country maps & uncluttered controls\n• Real ML Kit Instagram-style Video KYC with Human vs Bot detection & Appeal Retry KYC\n• Paid-only Blue Tick verification fix & Wallet balance sync across devices"
+    notes: "• Google Drive API video preview, public cross-account playback & black-screen fix\n• Real MapLibre v5 3D Earth Globe with live country maps & uncluttered controls\n• Real ML Kit Instagram-style Video KYC with Human vs Bot detection & Appeal Retry KYC\n• Paid-only Blue Tick verification fix, Wallet balance sync & Story Ring avatar fallback fix"
   }
 };
 

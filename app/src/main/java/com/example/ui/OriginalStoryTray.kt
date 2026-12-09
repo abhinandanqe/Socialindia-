@@ -17,6 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -239,17 +240,34 @@ fun OriginalStoryTray(
                     ) {
                         val currentUserRealtime by com.example.model.RepositoryManager.currentUserState.collectAsStateWithLifecycle()
                         val effectiveAvatar = if (currentUserRealtime?.avatarUrl?.isNotEmpty() == true) currentUserRealtime?.avatarUrl ?: userAvatar else userAvatar
-                        val previewUrl = if (hasStory && myLatestStory?.imageUrl?.isNotEmpty() == true) myLatestStory.imageUrl else effectiveAvatar
-                        if (previewUrl.isNotBlank()) {
+                        var myPreviewFailed by remember(myLatestStory?.id, myLatestStory?.imageUrl) { mutableStateOf(false) }
+                        var myAvatarFailed by remember(effectiveAvatar) { mutableStateOf(false) }
+                        val canUseStoryImg = hasStory && !myPreviewFailed && myLatestStory?.imageUrl?.isNotBlank() == true &&
+                            com.example.utils.MediaResolver.isImage(myLatestStory.imageUrl)
+                        val previewUrl = if (canUseStoryImg) myLatestStory!!.imageUrl else effectiveAvatar
+                        if (previewUrl.isNotBlank() && (!myAvatarFailed || canUseStoryImg)) {
                             val myStoryReq = remember(previewUrl) {
-                                ExoPlayerUtils.buildFastPosterRequest(context, previewUrl, 200, 200)
+                                ExoPlayerUtils.buildFastPosterRequest(
+                                    context = context,
+                                    url = previewUrl,
+                                    widthPx = 200,
+                                    heightPx = 200,
+                                    onError = {
+                                        if (canUseStoryImg && !myPreviewFailed) {
+                                            myPreviewFailed = true
+                                        } else {
+                                            myAvatarFailed = true
+                                        }
+                                    }
+                                )
                             }
                             AsyncImage(
                                 model = myStoryReq,
                                 contentDescription = "My Story",
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .clip(CircleShape),
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF232634)),
                                 contentScale = ContentScale.Crop
                             )
                         } else {
@@ -393,17 +411,34 @@ fun OriginalStoryTray(
                         )
                         .padding(4.2.dp)
                 ) {
-                    val displayPreviewUrl = if (hasExclusiveStory) story.avatarUrl else if (story.imageUrl.isNotBlank()) story.imageUrl else story.avatarUrl
-                    if (displayPreviewUrl.isNotBlank()) {
+                    var storyImgFailed by remember(story.id, story.imageUrl) { mutableStateOf(false) }
+                    var avatarImgFailed by remember(story.id, story.avatarUrl) { mutableStateOf(false) }
+                    val canUseStoryImg = !hasExclusiveStory && !storyImgFailed && story.imageUrl.isNotBlank() &&
+                        com.example.utils.MediaResolver.isImage(story.imageUrl)
+                    val displayPreviewUrl = if (canUseStoryImg) story.imageUrl else story.avatarUrl
+                    if (displayPreviewUrl.isNotBlank() && (!avatarImgFailed || canUseStoryImg)) {
                         val storyImgReq = remember(displayPreviewUrl) {
-                            ExoPlayerUtils.buildFastPosterRequest(context, displayPreviewUrl, 200, 200)
+                            ExoPlayerUtils.buildFastPosterRequest(
+                                context = context,
+                                url = displayPreviewUrl,
+                                widthPx = 200,
+                                heightPx = 200,
+                                onError = {
+                                    if (canUseStoryImg && !storyImgFailed) {
+                                        storyImgFailed = true
+                                    } else {
+                                        avatarImgFailed = true
+                                    }
+                                }
+                            )
                         }
                         AsyncImage(
                             model = storyImgReq,
                             contentDescription = "User Story",
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clip(CircleShape),
+                                .clip(CircleShape)
+                                .background(Color(0xFF232634)),
                             contentScale = ContentScale.Crop
                         )
                     } else {
