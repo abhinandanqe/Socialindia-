@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.example.ui.buildFree3DMapHtml
 import com.example.ui.security.AppealReviewBottomSheet
 import com.example.ui.security.HumanVerdict
@@ -144,8 +145,11 @@ class V119FeaturesTest {
                 onRetryKyc = { retryTriggered = true }
             )
         }
-        composeRule.onNodeWithText("Retry Video KYC (Human Verification)").assertIsDisplayed()
-        composeRule.onNodeWithText("Retry Video KYC (Human Verification)").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Retry Video KYC (Human Verification)")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
         assertTrue(retryTriggered)
     }
 }
