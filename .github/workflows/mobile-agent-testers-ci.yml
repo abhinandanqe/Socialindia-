@@ -1,6 +1,8 @@
 name: Mobile Agent Testers Verification (Android + Web)
 
 on:
+  push:
+    branches: [ test/mobile-agent-testers ]
   workflow_dispatch:
 
 permissions:
