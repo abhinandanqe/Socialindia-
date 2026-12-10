@@ -254,7 +254,7 @@ fun AdminMonetizationTab() {
                                         .padding(8.dp)
                                 ) {
                                     Text(
-                                        "@${rec.username.ifBlank { rec.uid }} (${rec.uid.take(8)}…)",
+                                        "@${rec.username.ifBlank { rec.userId }} (${rec.userId.take(8)}…)",
                                         color = Color.White,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp

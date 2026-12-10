@@ -605,34 +605,32 @@ object ProCreatorSuiteRepository {
         }
         try {
             var actionMsg = "Equipped ${item.name}!"
-            db.runTransaction { tx ->
-                val ref = db.collection("users").document(userId)
-                val doc = tx.get(ref)
-                val owned = (doc.get("ownedCosmetics") as? List<*>)?.filterIsInstance<String>()?.toMutableSet() ?: mutableSetOf()
-                val alreadyOwned = owned.contains(item.id)
-                if (alreadyOwned) {
-                    val currentEquipped = doc.getString(equipField) ?: ""
-                    val nextValue = if (currentEquipped == item.id) {
-                        actionMsg = "Unequipped ${item.name}"
-                        when (item.type) {
-                            "FRAME" -> "frame_none"
-                            "THEME" -> "theme_default"
-                            else -> "entrance_none"
-                        }
-                    } else {
-                        actionMsg = "Equipped ${item.name}!"
-                        item.id
+            val ref = db.collection("users").document(userId)
+            val doc = ref.get().await()
+            val owned = (doc.get("ownedCosmetics") as? List<*>)?.filterIsInstance<String>()?.toMutableSet() ?: mutableSetOf()
+            val alreadyOwned = owned.contains(item.id)
+            if (alreadyOwned) {
+                val currentEquipped = doc.getString(equipField) ?: ""
+                val nextValue = if (currentEquipped == item.id) {
+                    actionMsg = "Unequipped ${item.name}"
+                    when (item.type) {
+                        "FRAME" -> "frame_none"
+                        "THEME" -> "theme_default"
+                        else -> "entrance_none"
                     }
-                    tx.set(ref, mapOf(equipField to nextValue), SetOptions.merge())
                 } else {
-                    val purchaseRes = ServerWalletClient.purchaseCosmetic(item.id)
-                    if (purchaseRes.isFailure) {
-                        throw purchaseRes.exceptionOrNull() ?: IllegalStateException("Cosmetic purchase failed on server")
-                    }
-                    actionMsg = "Unlocked & Equipped ${item.name}!"
-                    db.collection("users").document(userId).set(mapOf(equipField to item.id), SetOptions.merge()).await()
+                    actionMsg = "Equipped ${item.name}!"
+                    item.id
                 }
-            }.let { }
+                ref.set(mapOf(equipField to nextValue), SetOptions.merge()).await()
+            } else {
+                val purchaseRes = ServerWalletClient.purchaseCosmetic(item.id)
+                if (purchaseRes.isFailure) {
+                    throw purchaseRes.exceptionOrNull() ?: IllegalStateException("Cosmetic purchase failed on server")
+                }
+                actionMsg = "Unlocked & Equipped ${item.name}!"
+                ref.set(mapOf(equipField to item.id), SetOptions.merge()).await()
+            }
             Result.success(actionMsg)
         } catch (e: CancellationException) {
             throw e

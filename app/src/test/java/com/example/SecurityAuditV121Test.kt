@@ -59,6 +59,17 @@ class SecurityAuditV121Test {
 
     @Test
     fun `spin off hides spin wheel ui and spin on shows spin button`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+            com.google.firebase.FirebaseApp.initializeApp(
+                context,
+                com.google.firebase.FirebaseOptions.Builder()
+                    .setApplicationId("1:123456789012:android:abcdef123456")
+                    .setApiKey("AIzaSyDummyKeyForUnitTestingOnly12345")
+                    .setProjectId("socialindia-test")
+                    .build()
+            )
+        }
         composeRule.setContent {
             DailyRewardsAndLuckyBoxScreen(
                 onBack = {},

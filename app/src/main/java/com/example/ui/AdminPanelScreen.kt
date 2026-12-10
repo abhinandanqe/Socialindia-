@@ -707,6 +707,7 @@ service cloud.firestore {
                             }
                         }
                     } else if (currentTab == 4) {
+                        var processingDepositIds by remember { mutableStateOf(setOf<String>()) }
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -754,7 +755,6 @@ service cloud.firestore {
                                     }
                                 }
                             }
-                            var processingDepositIds by remember { mutableStateOf(setOf<String>()) }
                             if (deposits.isEmpty()) {
                                 item(key = "empty_deposits") {
                                     Box(modifier = Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {

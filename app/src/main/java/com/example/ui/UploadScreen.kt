@@ -248,6 +248,7 @@ fun UploadScreen(
     // Music Picker State
     var selectedMusicUri by remember { mutableStateOf<Uri?>(null) }
     var selectedMusicName by remember { mutableStateOf<String?>(null) }
+    var selectedMusicEditor by remember { mutableStateOf<com.example.api.ITunesTrack?>(com.example.ui.GlobalState.preselectedMusicTrack.value) }
     var selectedLocationName by remember { mutableStateOf("") }
     var selectedLatitude by remember { mutableStateOf(0.0) }
     var selectedLongitude by remember { mutableStateOf(0.0) }
@@ -417,7 +418,6 @@ fun UploadScreen(
 
     
     var showMusicPickerEditor by remember { mutableStateOf(false) }
-    var selectedMusicEditor by remember { mutableStateOf<com.example.api.ITunesTrack?>(com.example.ui.GlobalState.preselectedMusicTrack.value) }
     
     LaunchedEffect(Unit) {
         val preselected = com.example.ui.GlobalState.preselectedMusicTrack.value

@@ -847,26 +847,40 @@ object InHousePaymentVerificationRepository {
             if (upperDecision == "APPROVED") {
                 if (payment.contentId.isNotBlank()) {
                     val purchaseId = "${payment.userId}_${payment.contentId}"
-                    val res = ServerWalletClient.adminApproveExclusivePayment(purchaseId = purchaseId)
-                    if (res.isFailure && payment.orderId.isNotBlank()) {
+                    val res = ExclusiveContentRepository.adminApproveExclusivePayment(
+                        purchaseId = purchaseId,
+                        adminUid = adminUid
+                    )
+                    if (res !is ExclusiveActionResult.Success && payment.orderId.isNotBlank()) {
                         ServerWalletClient.adminApproveDepositOrder(
                             orderId = payment.orderId,
                             depositId = payment.id,
-                            utrNumber = effectiveUtr
+                            userId = payment.userId,
+                            amountRupees = payment.expectedAmount,
+                            productType = payment.productType,
+                            utrNumber = effectiveUtr,
+                            creatorId = payment.creatorId,
+                            contentId = payment.contentId
                         )
                     }
                 } else if (payment.orderId.isNotBlank()) {
                     ServerWalletClient.adminApproveDepositOrder(
                         orderId = payment.orderId,
                         depositId = payment.id,
-                        utrNumber = effectiveUtr
+                        userId = payment.userId,
+                        amountRupees = payment.expectedAmount,
+                        productType = payment.productType,
+                        utrNumber = effectiveUtr,
+                        creatorId = payment.creatorId,
+                        contentId = payment.contentId
                     )
                 }
             } else if (upperDecision == "REJECTED") {
                 if (payment.contentId.isNotBlank()) {
                     val purchaseId = "${payment.userId}_${payment.contentId}"
-                    ServerWalletClient.adminRejectExclusivePayment(
+                    ExclusiveContentRepository.adminRejectExclusivePayment(
                         purchaseId = purchaseId,
+                        adminUid = adminUid,
                         reason = cleanReason
                     )
                 } else if (payment.orderId.isNotBlank()) {
