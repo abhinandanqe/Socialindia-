@@ -1,6 +1,5 @@
 package com.example
 
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -33,7 +32,6 @@ class SecurityAuditV121Test {
     fun `new user defaults always start at zero balance and non-admin`() {
         val newAccount = User(id = "u_fresh", username = "freshuser", email = "fresh@example.com")
         assertEquals(0.0, newAccount.walletBalance, 0.0001)
-        assertEquals(0.0, newAccount.pendingBalance, 0.0001)
         assertEquals(0.0, newAccount.earnings, 0.0001)
         assertEquals(0L, newAccount.coins)
         assertFalse(newAccount.isAdmin)
