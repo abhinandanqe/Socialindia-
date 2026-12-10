@@ -605,6 +605,76 @@ fun HomeFeedScreen(
                         }
                     }
 
+                    // 2027 Creator Earning & 1 Lakh New Year Bonus Card on Home Page
+                    item(key = "home_2027_creator_bonus_banner", contentType = "promo_banner") {
+                        val hasDismissed2027Popup by com.example.ui.GlobalState.hasDismissed2027BonusPopup.collectAsStateWithLifecycle()
+                        Surface(
+                            onClick = { com.example.ui.GlobalState.hasDismissed2027BonusPopup.value = false },
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color.Transparent,
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.2.dp,
+                                Brush.horizontalGradient(listOf(Color(0xFFEE1D52), Color(0xFFFF9933), Color(0xFF6366F1)))
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.linearGradient(
+                                            colors = if (isAppDark) {
+                                                listOf(Color(0xFF1D1128), Color(0xFF2B1020), Color(0xFF14192D))
+                                            } else {
+                                                listOf(Color(0xFFFFF1F5), Color(0xFFFFF7ED), Color(0xFFEEF2FF))
+                                            }
+                                        )
+                                    )
+                                    .padding(14.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(CircleShape)
+                                            .background(Brush.linearGradient(listOf(Color(0xFFEE1D52), Color(0xFFFF9933)))),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("🎉", fontSize = 20.sp)
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "2027 New Year Offer • 1 Jan Bonus",
+                                            color = if (isAppDark) Color(0xFFFFD54F) else Color(0xFFBE123C),
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 13.sp
+                                        )
+                                        Text(
+                                            text = "1,00,000+ (1 Lakh) users ko bonus! Jitna zyada video upload karenge utna zyada earning fayda milega.",
+                                            color = if (isAppDark) Color.White.copy(alpha = 0.88f) else Color(0xFF334155),
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 15.sp
+                                        )
+                                    }
+                                    Button(
+                                        onClick = { onNavigate("upload") },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEE1D52)),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                    ) {
+                                        Text("Upload", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Instagram-Style Hot Video Templates Showcase right on Home Screen
                     item(key = "home_hot_video_templates_strip", contentType = "templates_strip") {
                         var homeVideoTemplates by remember {
@@ -1414,6 +1484,34 @@ fun HomeFeedScreen(
             )
         }
 
+    // Closable 2027 New Year 1-Lakh Creator Bonus Pop-up on Home Page
+    val hasDismissed2027Bonus by com.example.ui.GlobalState.hasDismissed2027BonusPopup.collectAsStateWithLifecycle()
+    val bonusPrefs = remember { context.getSharedPreferences("si_2027_bonus_prefs", android.content.Context.MODE_PRIVATE) }
+    var show2027BonusPopup by remember {
+        mutableStateOf(!bonusPrefs.getBoolean("closed_jan1_2027_popup_once", false))
+    }
+    if (show2027BonusPopup && !hasDismissed2027Bonus) {
+        NewYear2027CreatorBonusDialog(
+            onUploadNow = {
+                bonusPrefs.edit().putBoolean("closed_jan1_2027_popup_once", true).apply()
+                com.example.ui.GlobalState.hasDismissed2027BonusPopup.value = true
+                show2027BonusPopup = false
+                onNavigate("upload")
+            },
+            onReferNow = {
+                bonusPrefs.edit().putBoolean("closed_jan1_2027_popup_once", true).apply()
+                com.example.ui.GlobalState.hasDismissed2027BonusPopup.value = true
+                show2027BonusPopup = false
+                onNavigate("referrals")
+            },
+            onDismiss = {
+                bonusPrefs.edit().putBoolean("closed_jan1_2027_popup_once", true).apply()
+                com.example.ui.GlobalState.hasDismissed2027BonusPopup.value = true
+                show2027BonusPopup = false
+            }
+        )
+    }
+
     selectedVideoForOptions?.let { video ->
         HomeMoreOptionsBottomSheet(
             video = video,
@@ -1861,6 +1959,7 @@ fun HomeVideoPostItem(
         val context = androidx.compose.ui.platform.LocalContext.current
         var playerState by remember { mutableIntStateOf(androidx.media3.common.Player.STATE_IDLE) }
         var exoPlayer by remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
+        var musicOverlayPlayer by remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
         var isPlayerError by remember(video.videoUrl, isPlaying) { mutableStateOf(false) }
         var hasRenderedFirstFrame by remember(video.videoUrl, isPlaying) { mutableStateOf(false) }
         val isSoundEnabled by com.example.utils.GlobalFeedAudioState.isSoundEnabled.collectAsStateWithLifecycle()
@@ -1887,24 +1986,43 @@ fun HomeVideoPostItem(
             }
         }
 
+        var isManuallyPaused by remember(video.id) { mutableStateOf(false) }
+
         val toggleSound: () -> Unit = {
             if (isImage && hasMusic && !effectiveIsPlaying) {
                 manualPlayRequested = true
             }
             val newSoundState = com.example.utils.GlobalFeedAudioState.toggleSound()
-            exoPlayer?.volume = if (newSoundState) 1f else 0f
+            val mix = com.example.api.MusicClient.computeDualAudioMix(
+                isMuted = !newSoundState,
+                hasSelectedMusic = hasMusic && !isImage
+            )
+            exoPlayer?.volume = mix.videoVolume
+            musicOverlayPlayer?.volume = mix.musicVolume
             if (newSoundState && exoPlayer?.isPlaying == false) {
                 exoPlayer?.play()
+            }
+            if (newSoundState && musicOverlayPlayer?.isPlaying == false && !isManuallyPaused) {
+                musicOverlayPlayer?.play()
             }
             speakerBounceTrigger = !speakerBounceTrigger
             showSoundToast = true
             com.example.utils.SoundManager.playClickSound()
         }
 
-        androidx.compose.runtime.LaunchedEffect(isSoundEnabled) {
+        androidx.compose.runtime.LaunchedEffect(isSoundEnabled, hasMusic, isImage) {
+            val mix = com.example.api.MusicClient.computeDualAudioMix(
+                isMuted = !isSoundEnabled,
+                hasSelectedMusic = hasMusic && !isImage
+            )
             if (exoPlayer != null) {
-                exoPlayer?.volume = if (isSoundEnabled) 1f else 0f
+                exoPlayer?.volume = if (isImage) {
+                    if (isSoundEnabled) 1f else 0f
+                } else {
+                    mix.videoVolume
+                }
             }
+            musicOverlayPlayer?.volume = mix.musicVolume
         }
 
         LaunchedEffect(showSoundToast) {
@@ -1917,7 +2035,6 @@ fun HomeVideoPostItem(
         var retryAttempt by remember(video.id) { mutableIntStateOf(0) }
         var autoRetryCount by remember(video.id, video.videoUrl) { mutableIntStateOf(0) }
         var isAutoRetrying by remember(video.id, video.videoUrl) { mutableStateOf(false) }
-        var isManuallyPaused by remember(video.id) { mutableStateOf(false) }
         var detectedVideoRatio by remember(video.id) {
             mutableFloatStateOf(
                 when {
@@ -2091,8 +2208,16 @@ fun HomeVideoPostItem(
                             } else {
                                 com.example.utils.ExoPlayerUtils.acquireRecycledPlayer(context)
                             }).apply {
+                                val initMix = com.example.api.MusicClient.computeDualAudioMix(
+                                    isMuted = !com.example.utils.GlobalFeedAudioState.isSoundOn(),
+                                    hasSelectedMusic = hasMusic && !isImage
+                                )
                                 repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL
-                                volume = if (com.example.utils.GlobalFeedAudioState.isSoundOn()) 1f else 0f
+                                volume = if (isImage) {
+                                    if (com.example.utils.GlobalFeedAudioState.isSoundOn()) 1f else 0f
+                                } else {
+                                    initMix.videoVolume
+                                }
                                 val audioAttributes = androidx.media3.common.AudioAttributes.Builder()
                                     .setUsage(androidx.media3.common.C.USAGE_MEDIA)
                                     .setContentType(if (isImage) androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC else androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -2165,6 +2290,52 @@ fun HomeVideoPostItem(
                                 playWhenReady = !isManuallyPaused
                             }
                             exoPlayer = player
+
+                            // Play selected song simultaneously on Video Posts at high volume alongside video sound
+                            if (!isImage && !resolvedMusicUrl.isNullOrBlank()) {
+                                runCatching {
+                                    com.example.utils.ExoPlayerUtils.safeRelease(musicOverlayPlayer)
+                                    val musicPlayUrl = com.example.utils.MediaResolver.resolveVideoUrl(resolvedMusicUrl)
+                                        .ifBlank { resolvedMusicUrl }
+                                    val overlayMix = com.example.api.MusicClient.computeDualAudioMix(
+                                        isMuted = !com.example.utils.GlobalFeedAudioState.isSoundOn(),
+                                        hasSelectedMusic = true
+                                    )
+                                    val overlayPlayer = com.example.utils.ExoPlayerUtils.createExoPlayer(context, isMusic = true).apply {
+                                        repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL
+                                        volume = overlayMix.musicVolume
+                                        val musicAttrs = androidx.media3.common.AudioAttributes.Builder()
+                                            .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                                            .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC)
+                                            .build()
+                                        setAudioAttributes(musicAttrs, false)
+                                        var musicFallbackTried = false
+                                        com.example.utils.ExoPlayerUtils.bindItemListener(this, object : androidx.media3.common.Player.Listener {
+                                            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                                                if (!musicFallbackTried) {
+                                                    musicFallbackTried = true
+                                                    runCatching {
+                                                        setMediaItem(
+                                                            androidx.media3.common.MediaItem.fromUri(
+                                                                android.net.Uri.parse(com.example.utils.MediaResolver.FALLBACK_AUDIO_URL)
+                                                            )
+                                                        )
+                                                        prepare()
+                                                        playWhenReady = !isManuallyPaused
+                                                    }
+                                                }
+                                            }
+                                        })
+                                        setMediaItem(androidx.media3.common.MediaItem.fromUri(android.net.Uri.parse(musicPlayUrl)))
+                                        prepare()
+                                        playWhenReady = !isManuallyPaused
+                                    }
+                                    musicOverlayPlayer = overlayPlayer
+                                }
+                            } else {
+                                com.example.utils.ExoPlayerUtils.safeRelease(musicOverlayPlayer)
+                                musicOverlayPlayer = null
+                            }
                         }
                     } catch (e: Throwable) {
                         android.util.Log.d("HomeFeedScreen", "Handled player create: ${e.message}")
@@ -2173,21 +2344,38 @@ fun HomeVideoPostItem(
                     exoPlayer?.pause()
                     com.example.utils.ExoPlayerUtils.releaseToPool(exoPlayer)
                     exoPlayer = null
+                    musicOverlayPlayer?.pause()
+                    com.example.utils.ExoPlayerUtils.safeRelease(musicOverlayPlayer)
+                    musicOverlayPlayer = null
                 }
             } else {
                 exoPlayer?.pause()
                 com.example.utils.ExoPlayerUtils.releaseToPool(exoPlayer)
                 exoPlayer = null
+                musicOverlayPlayer?.pause()
+                com.example.utils.ExoPlayerUtils.safeRelease(musicOverlayPlayer)
+                musicOverlayPlayer = null
             }
         }
         
-        DisposableEffect(lifecycleOwner, exoPlayer) {
+        DisposableEffect(lifecycleOwner, exoPlayer, musicOverlayPlayer) {
             val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
                 if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
                     exoPlayer?.pause()
+                    musicOverlayPlayer?.pause()
                 } else if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && effectiveIsPlaying && !isManuallyPaused && com.example.utils.GlobalMediaSessionManager.isHomeFeedPlaybackAllowed.value) {
+                    val resumeMix = com.example.api.MusicClient.computeDualAudioMix(
+                        isMuted = !com.example.utils.GlobalFeedAudioState.isSoundOn(),
+                        hasSelectedMusic = hasMusic && !isImage
+                    )
                     exoPlayer?.play()
-                    exoPlayer?.volume = if (com.example.utils.GlobalFeedAudioState.isSoundOn()) 1f else 0f
+                    exoPlayer?.volume = if (isImage) {
+                        if (com.example.utils.GlobalFeedAudioState.isSoundOn()) 1f else 0f
+                    } else {
+                        resumeMix.videoVolume
+                    }
+                    musicOverlayPlayer?.play()
+                    musicOverlayPlayer?.volume = resumeMix.musicVolume
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
@@ -2195,6 +2383,8 @@ fun HomeVideoPostItem(
             val emergencyPause = {
                 exoPlayer?.pause()
                 exoPlayer?.volume = 0f
+                musicOverlayPlayer?.pause()
+                musicOverlayPlayer?.volume = 0f
             }
             com.example.utils.GlobalMediaSessionManager.registerPauseCallback(emergencyPause)
 
@@ -2212,6 +2402,8 @@ fun HomeVideoPostItem(
                     com.example.utils.ExoPlayerUtils.releaseToPool(exoPlayer)
                 }
                 exoPlayer = null
+                com.example.utils.ExoPlayerUtils.safeRelease(musicOverlayPlayer)
+                musicOverlayPlayer = null
             }
         }
 
@@ -3011,8 +3203,10 @@ fun HomeVideoPostItem(
                                     isManuallyPaused = !isManuallyPaused
                                     if (isManuallyPaused) {
                                         exoPlayer?.pause()
+                                        musicOverlayPlayer?.pause()
                                     } else {
                                         exoPlayer?.play()
+                                        musicOverlayPlayer?.play()
                                     }
                                 },
                             contentAlignment = Alignment.Center
@@ -4162,6 +4356,152 @@ private fun InstagramFeedLikeButton(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun NewYear2027CreatorBonusDialog(
+    onUploadNow: () -> Unit,
+    onReferNow: () -> Unit = {},
+    onDismiss: () -> Unit
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = Color.White,
+            border = androidx.compose.foundation.BorderStroke(
+                1.5.dp,
+                Brush.horizontalGradient(listOf(Color(0xFFEE1D52), Color(0xFFFF9933), Color(0xFF6366F1)))
+            ),
+            shadowElevation = 18.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("new_year_2027_bonus_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xFFFFF1F5),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEE1D52).copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = "✨ 2027 NEW YEAR OFFER",
+                            color = Color(0xFFDC2626),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("close_2027_bonus_popup_icon")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close 2027 Bonus Popup",
+                            tint = Color(0xFF334155)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(Color(0xFFEE1D52), Color(0xFFFF9933), Color(0xFF6366F1)))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("🎉", fontSize = 30.sp)
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "1,00,000+ (1 Lakh) Users ko 1 January ko Bonus!",
+                    color = Color(0xFF0F172A),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    lineHeight = 23.sp
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFFF8FAFC),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "2027 aane wala hai! Aap jitna zyada videos & reels upload karenge, utna hi zyada aapko creator earning aur 1 January New Year Bonus ka fayda milega.",
+                        color = Color(0xFF334155),
+                        fontSize = 13.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        lineHeight = 18.sp,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Button(
+                    onClick = onUploadNow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEE1D52))
+                ) {
+                    Text(
+                        text = "🎬 Upload Video & Earn 2027 Bonus",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onReferNow,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Refer & Earn", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color(0xFF0F172A))
+                    }
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("close_2027_bonus_popup_button")
+                    ) {
+                        Text("Close", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFF64748B))
+                    }
+                }
             }
         }
     }

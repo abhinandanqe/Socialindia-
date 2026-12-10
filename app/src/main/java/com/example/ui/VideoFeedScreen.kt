@@ -1125,11 +1125,22 @@ fun VideoPlayerItem(
     var showPlayPauseIcon by remember { mutableStateOf(false) }
     var exoPlayer by remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
     var audioPlayer by remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
+    val resolvedReelMusicUrl = remember(video.musicTrackUrl, video.musicTrack) {
+        com.example.api.MusicClient.resolveAudioUrlForTrack(video.musicTrackUrl, video.musicTrack)
+    }
+    val hasReelMusic = !resolvedReelMusicUrl.isNullOrBlank()
 
     val toggleSound: () -> Unit = {
         val newSoundState = com.example.utils.GlobalFeedAudioState.toggleSound()
-        exoPlayer?.volume = if (newSoundState) 1f else 0f
-        audioPlayer?.volume = if (newSoundState) 1f else 0f
+        val mix = com.example.api.MusicClient.computeDualAudioMix(
+            isMuted = !newSoundState,
+            hasSelectedMusic = hasReelMusic
+        )
+        exoPlayer?.volume = mix.videoVolume
+        audioPlayer?.volume = mix.musicVolume
+        if (newSoundState && !isManuallyPaused) {
+            if (audioPlayer?.isPlaying == false) audioPlayer?.play()
+        }
         showMuteIcon = true
         com.example.utils.SoundManager.playClickSound()
     }
@@ -1369,8 +1380,12 @@ fun VideoPlayerItem(
                             } else {
                                 com.example.utils.MediaPreloadManager.buildCachedMediaSource(context, playUrl)
                             }
+                            val reelMix = com.example.api.MusicClient.computeDualAudioMix(
+                                isMuted = !isVisible || isMuted,
+                                hasSelectedMusic = hasReelMusic
+                            )
                             setMediaSource(videoSource)
-                            volume = if (isVisible && !isMuted) 1.0f else 0f
+                            volume = reelMix.videoVolume
                             prepare()
                             playWhenReady = isVisible && !isManuallyPaused
                         }
@@ -1379,8 +1394,13 @@ fun VideoPlayerItem(
                 } catch (e: Throwable) {
                     android.util.Log.d("VideoFeedScreen", "Handled create exoPlayer: ${e.message}")
                 }
-            } else if (isImage && !video.musicTrackUrl.isNullOrEmpty() && audioPlayer == null) {
+            }
+            if (!resolvedReelMusicUrl.isNullOrBlank() && audioPlayer == null) {
                 try {
+                    val overlayMix = com.example.api.MusicClient.computeDualAudioMix(
+                        isMuted = !isVisible || isMuted,
+                        hasSelectedMusic = true
+                    )
                     val player = com.example.utils.ExoPlayerUtils.createExoPlayer(context, isMusic = true).apply {
                         repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL
                         val speedToSet = if (isLongPress2x) 2.0f else currentSpeed
@@ -1392,23 +1412,28 @@ fun VideoPlayerItem(
                                 if (audioRetryCount < 1) {
                                     audioRetryCount++
                                     try {
+                                        setMediaItem(
+                                            androidx.media3.common.MediaItem.fromUri(
+                                                android.net.Uri.parse(com.example.utils.MediaResolver.FALLBACK_AUDIO_URL)
+                                            )
+                                        )
                                         prepare()
                                         playWhenReady = isVisible && !isManuallyPaused
                                     } catch (_: Exception) {}
                                 }
                             }
                         })
-                        val rawMusicUrl = video.musicTrackUrl ?: ""
-                        val audioUrl = com.example.utils.MediaResolver.resolveVideoUrl(rawMusicUrl)
+                        val audioUrl = com.example.utils.MediaResolver.resolveVideoUrl(resolvedReelMusicUrl)
+                            .ifBlank { resolvedReelMusicUrl }
                         val mediaItem = androidx.media3.common.MediaItem.Builder().setUri(android.net.Uri.parse(audioUrl)).build()
                         setMediaItem(mediaItem)
-                        volume = if (isVisible && !isMuted) 1f else 0f
+                        volume = overlayMix.musicVolume
                         prepare()
                         playWhenReady = isVisible && !isManuallyPaused
                     }
                     audioPlayer = player
                 } catch (e: Throwable) {
-                    android.util.Log.d("VideoFeedScreen", "Handled photo audioPlayer create: ${e.message}")
+                    android.util.Log.d("VideoFeedScreen", "Handled reel audioPlayer create: ${e.message}")
                 }
             }
         } else {
@@ -1429,10 +1454,14 @@ fun VideoPlayerItem(
         }
     }
 
-    LaunchedEffect(isVisible, isManuallyPaused, isMuted, exoPlayer, audioPlayer) {
+    LaunchedEffect(isVisible, isManuallyPaused, isMuted, exoPlayer, audioPlayer, hasReelMusic) {
+        val syncMix = com.example.api.MusicClient.computeDualAudioMix(
+            isMuted = !isVisible || isMuted,
+            hasSelectedMusic = hasReelMusic
+        )
         exoPlayer?.let { player ->
             if (isVisible) {
-                player.volume = if (isMuted) 0f else 1f
+                player.volume = if (isImage) 0f else syncMix.videoVolume
                 player.playWhenReady = !isManuallyPaused
             } else {
                 player.volume = 0f
@@ -1441,7 +1470,7 @@ fun VideoPlayerItem(
         }
         audioPlayer?.let { player ->
             if (isVisible) {
-                player.volume = if (isMuted) 0f else 1f
+                player.volume = syncMix.musicVolume
                 player.playWhenReady = !isManuallyPaused
             } else {
                 player.volume = 0f

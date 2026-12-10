@@ -1076,15 +1076,15 @@ export async function submitWithdrawalWeb(uid, { amount, upiId, holderName }) {
  */
 export async function fetchLatestApkRelease() {
   let result = {
-    versionName: "11.9.2",
-    versionCode: 123,
-    fileSizeMb: 92.10,
-    releaseDate: "2026-12-09",
-    apkName: "SocialIndia-v11.9.2-code123.apk",
-    downloadUrl: `https://github.com/${GITHUB_REPO}/releases/download/v11.9.2-c123-b58/SocialIndia-v11.9.2-code123.apk`,
+    versionName: "12.0.0",
+    versionCode: 124,
+    fileSizeMb: 92.12,
+    releaseDate: "2026-12-10",
+    apkName: "SocialIndia-v12.0.0-code124.apk",
+    downloadUrl: `https://github.com/${GITHUB_REPO}/releases/download/v12.0.0-c124-b60/SocialIndia-v12.0.0-code124.apk`,
     releasePageUrl: GITHUB_RELEASES_PAGE,
-    notes: "• Fixed Profile Blue Tick mismatch so only Admin-verified accounts display verification badge everywhere\n• Google Drive API video preview, public cross-account playback & black-screen fix\n• Real 3D World Map with dual-CDN MapLibre v5 Earth Globe + Leaflet real-country fallback\n• Real ML Kit Instagram-style Video KYC (Human vs Bot) + Appeal Retry KYC & Wallet sync",
-    tagName: "v11.9.2-c123-b58",
+    notes: "• Fixed selected songs playback on Video Posts & Reels with high music volume + original video audio\n• Fixed 3D World Map black screen with live globe underlay & Google/Esri Leaflet fallback\n• New 2027 White-Theme Opening Animation + 1 Lakh Users Jan 1 Creator Bonus Pop-up\n• Boosted Refer & Earn Coins with official GitHub APK download links",
+    tagName: "v12.0.0-c124-b60",
     popupBannerUrl: "",
     source: "fallback"
   };
