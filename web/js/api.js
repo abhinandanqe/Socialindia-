@@ -279,7 +279,7 @@ export async function signUpAccount({ email, password, username, fullName }) {
     profilePicUrl: "",
     avatarUrl: "",
     bio: "",
-    coins: 50,
+    coins: 0,
     walletBalance: 0,
     streakDay: 0,
     createdAt: Date.now(),
@@ -326,7 +326,7 @@ export async function loginWithGoogle() {
         displayName: u.displayName || candidate,
         profilePicUrl: u.photoURL || "",
         avatarUrl: u.photoURL || "",
-        coins: 50,
+        coins: 0,
         walletBalance: 0,
         createdAt: Date.now(),
         followerCount: 0,
@@ -1007,31 +1007,32 @@ export function subscribeMyWallet(uid, callback) {
   };
 }
 
+async function callSecureServerFunction(fnName, data = {}) {
+  const user = auth.currentUser;
+  if (!user) throw new Error("Sign in required.");
+  const token = await user.getIdToken(false);
+  const resp = await fetch(`https://us-central1-socialindia-2cdf0.cloudfunctions.net/${fnName}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify({ data })
+  });
+  const text = await resp.text();
+  let json = {};
+  try { json = JSON.parse(text); } catch {}
+  if (!resp.ok) {
+    throw new Error(json?.error?.message || `Server endpoint error (${resp.status})`);
+  }
+  return json.result ?? json.data ?? json;
+}
+
 export async function claimDailyCheckInWeb(uid) {
   if (!uid) throw new Error("Sign in required.");
-  const today = todayDateKey();
-  const userRef = doc(db, "users", uid);
-  let awardedCoins = 15;
-  let nextDay = 1;
-  await runTransaction(db, async (tx) => {
-    const snap = await tx.get(userRef);
-    const data = snap.exists() ? snap.data() : {};
-    if (data.lastCheckInDate === today) {
-      throw new Error("Already checked in today! Come back tomorrow.");
-    }
-    const currentStreak = Number(data.streakDay || 0);
-    nextDay = currentStreak >= 7 ? 1 : currentStreak + 1;
-    awardedCoins = DAILY_STREAK_REWARDS[Math.max(0, Math.min(DAILY_STREAK_REWARDS.length - 1, nextDay - 1))];
-    const prevCoins = Number(data.coins || 0);
-    tx.set(userRef, {
-      coins: prevCoins + awardedCoins,
-      streakDay: nextDay,
-      lastCheckInDate: today,
-      totalStreakClaims: Number(data.totalStreakClaims || 0) + 1
-    }, { merge: true });
-  });
+  const res = await callSecureServerFunction("claimDailyCheckIn", {});
   userProfileCache.delete(uid);
-  return { day: nextDay, coins: awardedCoins };
+  return { day: Number(res?.day || 1), coins: Number(res?.coins || 0) };
 }
 
 export async function submitWithdrawalWeb(uid, { amount, upiId, holderName }) {
@@ -1041,30 +1042,13 @@ export async function submitWithdrawalWeb(uid, { amount, upiId, holderName }) {
   if (!Number.isFinite(amt) || amt < 100) throw new Error("Minimum withdrawal is ₹100.");
   if (!cleanUpi.includes("@")) throw new Error("Enter a valid UPI ID (e.g. name@upi).");
 
-  const me = await getUserProfile(uid, true);
-  if (me?.walletLocked) {
-    throw new Error(`Wallet Locked by Admin: ${me.walletLockReason || "Contact support"}`);
-  }
-  const bal = Number(me?.walletBalance || 0);
-  if (amt > bal) throw new Error(`Insufficient cash balance (Available: ₹${bal.toFixed(2)}).`);
-
-  const wRef = doc(collection(db, "withdrawals"));
-  await setDoc(wRef, {
-    id: wRef.id,
-    userId: uid,
-    username: me?.username || "Creator",
+  const txnId = `WDR_WEB_${uid}_${Date.now()}`;
+  await callSecureServerFunction("requestWithdrawal", {
     amount: amt,
     payoutMethod: "UPI",
     upiId: cleanUpi,
-    bankName: `UPI Direct (${cleanUpi})`,
-    accountNumber: cleanUpi,
-    ifscCode: "UPI",
-    accountHolderName: String(holderName || me?.displayName || me?.username || "").trim(),
-    status: "Pending",
-    timestamp: Date.now()
-  });
-  await updateDoc(doc(db, "users", uid), {
-    walletBalance: increment(-amt)
+    accountHolderName: String(holderName || "").trim(),
+    transactionId: txnId
   });
   userProfileCache.delete(uid);
   return amt;

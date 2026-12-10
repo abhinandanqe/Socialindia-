@@ -1126,111 +1126,24 @@ fun CreatorSuperTipSheet(
                         triggerCrispMicroHaptic(context, strong = true)
                         isSendingCoinTip = true
                         tipStatusError = null
+                        val tipTxnId = com.example.repository.ServerWalletClient.newTransactionId("TIP_${postId.take(8)}")
                         scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                            try {
-                                val db = FirebaseFirestore.getInstance()
-                                val nowMs = System.currentTimeMillis()
-                                val tipId = "TIP_COIN_${nowMs}_${currentUid.take(6)}"
-                                val coinsToSpend = effectiveCoins.toLong()
-                                val inrVal = (coinsToSpend / com.example.repository.MonetizationRepository.getActiveCoinsPerInr().coerceAtLeast(1.0)).coerceAtLeast(1.0)
-                                db.runTransaction { txn ->
-                                    val buyerRef = db.collection("users").document(currentUid)
-                                    val buyerWalletRef = db.collection("wallets").document(currentUid)
-                                    val creatorRef = db.collection("users").document(creatorId)
-                                    val buyerSnap = txn.get(buyerRef)
-                                    val walletSnap = txn.get(buyerWalletRef)
-                                    val uCoins = buyerSnap.getLong("coins") ?: (buyerSnap.getDouble("coins")?.toLong() ?: 0L)
-                                    val wCoins = walletSnap.getLong("coinsBalance") ?: 0L
-                                    if (uCoins < coinsToSpend && wCoins < coinsToSpend) {
-                                        throw IllegalStateException("Not enough Credit Coins")
-                                    }
-                                    if (uCoins >= coinsToSpend) {
-                                        txn.update(
-                                            buyerRef,
-                                            mapOf(
-                                                "coins" to (uCoins - coinsToSpend),
-                                                "coinBalance" to (uCoins - coinsToSpend)
-                                            )
-                                        )
-                                    }
-                                    if (wCoins >= coinsToSpend) {
-                                        txn.update(buyerWalletRef, mapOf("coinsBalance" to (wCoins - coinsToSpend)))
-                                    }
-                                    if (creatorId.isNotBlank() && creatorId != currentUid) {
-                                        val cSnap = txn.get(creatorRef)
-                                        val cWallet = cSnap.getDouble("walletBalance") ?: 0.0
-                                        val cEarn = cSnap.getDouble("earnings") ?: 0.0
-                                        txn.update(
-                                            creatorRef,
-                                            mapOf(
-                                                "walletBalance" to (cWallet + inrVal),
-                                                "earnings" to (cEarn + inrVal)
-                                            )
-                                        )
-                                    }
-                                    txn.set(
-                                        db.collection("super_tips").document(tipId),
-                                        mapOf(
-                                            "id" to tipId,
-                                            "senderId" to currentUid,
-                                            "senderName" to senderUsername,
-                                            "creatorId" to creatorId,
-                                            "creatorName" to creatorName,
-                                            "reelId" to postId,
-                                            "coinsSpent" to coinsToSpend,
-                                            "amount" to inrVal,
-                                            "message" to tipMessage,
-                                            "paymentMethod" to "CREDIT_COINS",
-                                            "status" to "VERIFIED",
-                                            "timestamp" to nowMs
-                                        )
-                                    )
-                                    txn.set(
-                                        db.collection("exclusive_purchases").document(tipId),
-                                        mapOf(
-                                            "id" to tipId,
-                                            "buyerId" to currentUid,
-                                            "buyerUsername" to senderUsername,
-                                            "contentId" to postId.ifBlank { tipId },
-                                            "contentType" to "TIP_COINS",
-                                            "creatorId" to creatorId,
-                                            "creatorUsername" to creatorName,
-                                            "amount" to inrVal,
-                                            "coinsSpent" to coinsToSpend,
-                                            "creatorNetAmount" to inrVal,
-                                            "status" to "approved",
-                                            "adminPayoutStatus" to "approved",
-                                            "paymentVerified" to true,
-                                            "paymentMethod" to "CREDIT_COINS",
-                                            "transactionRef" to "COINS_$coinsToSpend",
-                                            "timestamp" to nowMs
-                                        )
-                                    )
-                                    if (creatorId.isNotBlank() && creatorId != currentUid) {
-                                        txn.set(
-                                            db.collection("users").document(creatorId).collection("notifications").document("notif_$tipId"),
-                                            mapOf(
-                                                "type" to "tip",
-                                                "actorId" to currentUid,
-                                                "actorUid" to currentUid,
-                                                "actorUsername" to senderUsername,
-                                                "postId" to postId,
-                                                "text" to "@$senderUsername tipped you $coinsToSpend Credit Coins!",
-                                                "createdAt" to com.google.firebase.Timestamp.now(),
-                                                "isRead" to false
-                                            )
-                                        )
-                                    }
-                                    null
-                                }.await()
-                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                    isSendingCoinTip = false
+                            val res = com.example.repository.ServerWalletClient.sendGiftOrTip(
+                                creatorId = creatorId,
+                                coins = effectiveCoins,
+                                giftId = "super_tip_${effectiveCoins}",
+                                giftName = if (tipMessage.isNotBlank()) "Super Tip: ${tipMessage.take(32)}" else "Super Tip",
+                                emoji = "💎",
+                                contentId = postId,
+                                contentType = "TIP_COINS",
+                                transactionId = tipTxnId
+                            )
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                isSendingCoinTip = false
+                                res.onSuccess {
                                     onTipSuccess(effectiveCoins)
-                                }
-                            } catch (e: Exception) {
-                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                    isSendingCoinTip = false
-                                    tipStatusError = e.localizedMessage ?: "Failed to send Credit Coins tip"
+                                }.onFailure { err ->
+                                    tipStatusError = err.localizedMessage ?: "Failed to send Credit Coins tip"
                                 }
                             }
                         }

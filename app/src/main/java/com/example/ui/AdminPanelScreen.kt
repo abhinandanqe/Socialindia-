@@ -74,34 +74,25 @@ fun AdminPanelScreen(
                 return@LaunchedEffect
             }
 
-            var isUserAdmin = false
-            var userEmail = ""
-            if (userId.isNotEmpty()) {
+            val isUserRoleAdmin = if (userId.isNotEmpty()) {
                 val doc = com.example.model.RepositoryManager.firestore.collection("users").document(userId).get().await()
-                userEmail = (doc.get("email") as? String).orEmpty().trim()
-                isUserAdmin = when (val adm = doc.get("isAdmin")) {
+                val admFlag = when (val adm = doc.get("isAdmin")) {
                     is Boolean -> adm
                     is Number -> adm.toInt() != 0
                     is String -> adm.equals("true", ignoreCase = true)
                     else -> false
                 }
-            }
+                admFlag || doc.getString("role").equals("admin", ignoreCase = true)
+            } else false
 
-            val isMaster = authEmail.equals("abhinandankumar7867@gmail.com", ignoreCase = true) ||
-                           userEmail.equals("abhinandankumar7867@gmail.com", ignoreCase = true)
+            val isVerifiedAllowlist = authUser?.isEmailVerified == true &&
+                authEmail.equals("abhinandankumar7867@gmail.com", ignoreCase = true)
 
-            if (isMaster && userId.isNotEmpty() && !isUserAdmin) {
-                try {
-                    com.example.model.RepositoryManager.firestore.collection("users").document(userId)
-                        .update(mapOf("isAdmin" to true, "isVerified" to true))
-                } catch (e: Exception) {}
-                isUserAdmin = true
-            }
-
-            isAuthorized = isMaster || isUserAdmin
+            isAuthorized = isUserRoleAdmin || isVerifiedAllowlist
         } catch (e: Exception) {
-            val authEmail = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.email.orEmpty()
-            isAuthorized = authEmail.equals("abhinandankumar7867@gmail.com", ignoreCase = true)
+            val authUser = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+            isAuthorized = authUser?.isEmailVerified == true &&
+                authUser.email.orEmpty().equals("abhinandankumar7867@gmail.com", ignoreCase = true)
         } finally {
             checkingAuth = false
         }
@@ -763,6 +754,7 @@ service cloud.firestore {
                                     }
                                 }
                             }
+                            var processingDepositIds by remember { mutableStateOf(setOf<String>()) }
                             if (deposits.isEmpty()) {
                                 item(key = "empty_deposits") {
                                     Box(modifier = Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
@@ -848,10 +840,14 @@ service cloud.firestore {
                                             }
 
                                             if (deposit.status == "Pending") {
+                                                val isDepositBusy = deposit.id in processingDepositIds
                                                 Spacer(modifier = Modifier.height(14.dp))
                                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                                                     Button(
+                                                        enabled = !isDepositBusy,
                                                         onClick = {
+                                                            if (deposit.id in processingDepositIds) return@Button
+                                                            processingDepositIds = processingDepositIds + deposit.id
                                                             adminScope.launch(Dispatchers.IO) {
                                                                 val res = com.example.payments.SocialIndiaPaymentOrchestrator.adminApprovePaymentOrder(
                                                                     orderId = deposit.orderId.ifBlank { deposit.id },
@@ -864,6 +860,7 @@ service cloud.firestore {
                                                                     contentId = deposit.contentId
                                                                 )
                                                                 kotlinx.coroutines.withContext(Dispatchers.Main) {
+                                                                    processingDepositIds = processingDepositIds - deposit.id
                                                                     if (res.isSuccess) {
                                                                         Toast.makeText(context, "Approved ₹${deposit.amount.toInt()}! Entitlement activated & user notified.", Toast.LENGTH_LONG).show()
                                                                     } else {
@@ -875,10 +872,13 @@ service cloud.firestore {
                                                         modifier = Modifier.weight(1f),
                                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
                                                     ) {
-                                                        Text("Approve Payment", color = Color.White, fontWeight = FontWeight.Bold)
+                                                        Text(if (isDepositBusy) "Working..." else "Approve Payment", color = Color.White, fontWeight = FontWeight.Bold)
                                                     }
                                                     Button(
+                                                        enabled = !isDepositBusy,
                                                         onClick = {
+                                                            if (deposit.id in processingDepositIds) return@Button
+                                                            processingDepositIds = processingDepositIds + deposit.id
                                                             adminScope.launch(Dispatchers.IO) {
                                                                 com.example.payments.SocialIndiaPaymentOrchestrator.adminRejectPaymentOrder(
                                                                     orderId = deposit.orderId.ifBlank { deposit.id },
@@ -887,6 +887,7 @@ service cloud.firestore {
                                                                     utrNumber = deposit.utrNumber
                                                                 )
                                                                 kotlinx.coroutines.withContext(Dispatchers.Main) {
+                                                                    processingDepositIds = processingDepositIds - deposit.id
                                                                     Toast.makeText(context, "Payment Rejected & user notified.", Toast.LENGTH_SHORT).show()
                                                                 }
                                                             }

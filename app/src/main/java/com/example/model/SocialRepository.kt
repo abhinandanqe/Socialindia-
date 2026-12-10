@@ -15,41 +15,16 @@ import java.util.UUID
 class SocialRepository(context: Context) {
 
     suspend fun sendLiveGift(liveId: String, senderId: String, receiverId: String, giftId: String, giftName: String, coins: Int) {
-        val transaction = GiftTransaction(
-            id = firestore.collection("gifts").document().id,
-            senderId = senderId,
-            receiverId = receiverId,
+        val res = com.example.repository.ServerWalletClient.sendGiftOrTip(
+            creatorId = receiverId,
+            coins = coins,
             giftId = giftId,
             giftName = giftName,
-            coins = coins,
+            emoji = "🎁",
             liveId = liveId,
-            timestamp = System.currentTimeMillis()
+            contentType = "LIVE"
         )
-        
-        firestore.runTransaction { tx ->
-            val senderRef = firestore.collection("users").document(senderId)
-            val receiverRef = firestore.collection("users").document(receiverId)
-            
-            val senderSnapshot = tx.get(senderRef)
-            val receiverSnapshot = tx.get(receiverRef)
-            
-            val senderBalance = senderSnapshot.getDouble("walletBalance") ?: 0.0
-            if (senderBalance < coins) {
-                // If not enough balance, just give free coins for demo logic but prompt says "real backend, anti-spam".
-                // Since this is real data, we throw.
-                throw Exception("Insufficient balance")
-            }
-            
-            val receiverEarnings = receiverSnapshot.getDouble("earnings") ?: 0.0
-            val receiverWallet = receiverSnapshot.getDouble("walletBalance") ?: 0.0
-            
-            tx.update(senderRef, "walletBalance", senderBalance - coins)
-            tx.update(receiverRef, "earnings", receiverEarnings + coins)
-            tx.update(receiverRef, "walletBalance", receiverWallet + coins)
-            
-            val giftRef = firestore.collection("gifts").document(transaction.id)
-            tx.set(giftRef, transaction)
-        }.await()
+        res.getOrThrow()
     }
 
     fun observeLiveGifts(liveId: String): kotlinx.coroutines.flow.Flow<List<GiftTransaction>> = kotlinx.coroutines.flow.callbackFlow {

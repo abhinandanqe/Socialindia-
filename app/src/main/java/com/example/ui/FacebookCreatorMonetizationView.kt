@@ -1163,81 +1163,17 @@ private fun DailyCreatorMissionsCard() {
                                 }
                             }
                         } else {
-                            Button(
-                                onClick = {
-                                    if (currentUid.isEmpty() || claimingId != null) return@Button
-                                    claimingId = mission.id
-                                    scope.launch {
-                                        try {
-                                            val docId = "${mission.id}_$todayKey"
-                                            val userRef = RepositoryManager.firestore.collection("users").document(currentUid)
-                                            val missionRef = userRef.collection("daily_missions").document(docId)
-                                            val ledgerId = "mission_${currentUid.take(6)}_$docId"
-                                            RepositoryManager.firestore.runTransaction { tx ->
-                                                if (tx.get(missionRef).exists()) return@runTransaction
-                                                val uDoc = tx.get(userRef)
-                                                val curCoins = uDoc.getLong("coins") ?: 0L
-                                                val curEarnings = uDoc.getDouble("earnings") ?: 0.0
-                                                val curWallet = uDoc.getDouble("walletBalance") ?: 0.0
-                                                tx.update(
-                                                    userRef,
-                                                    mapOf(
-                                                        "coins" to (curCoins + mission.rewardCoins),
-                                                        "earnings" to (curEarnings + mission.rewardRupees),
-                                                        "walletBalance" to (curWallet + mission.rewardRupees)
-                                                    )
-                                                )
-                                                tx.set(
-                                                    missionRef,
-                                                    mapOf(
-                                                        "missionId" to mission.id,
-                                                        "date" to todayKey,
-                                                        "rewardCoins" to mission.rewardCoins,
-                                                        "rewardRupees" to mission.rewardRupees,
-                                                        "claimedAt" to System.currentTimeMillis()
-                                                    )
-                                                )
-                                                tx.set(
-                                                    RepositoryManager.firestore.collection("creator_earnings_ledger").document(ledgerId),
-                                                    mapOf(
-                                                        "id" to ledgerId,
-                                                        "creatorUid" to currentUid,
-                                                        "payerUid" to "SOCIAL_INDIA_REWARDS",
-                                                        "payerUsername" to "Social India",
-                                                        "sourceType" to "DAILY_MISSION",
-                                                        "description" to "${mission.emoji} ${mission.title} Bonus",
-                                                        "grossAmount" to mission.rewardRupees,
-                                                        "platformFee" to 0.0,
-                                                        "netCreatorAmount" to mission.rewardRupees,
-                                                        "status" to "CREDITED",
-                                                        "timestamp" to System.currentTimeMillis()
-                                                    )
-                                                )
-                                            }.await()
-                                            claimedIds = claimedIds + mission.id
-                                            Toast.makeText(
-                                                context,
-                                                "Earned +₹${mission.rewardRupees.toInt()} & +${mission.rewardCoins} Coins! 🎉",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        } catch (e: Exception) {
-                                            Toast.makeText(context, "Could not claim reward right now", Toast.LENGTH_SHORT).show()
-                                        } finally {
-                                            claimingId = null
-                                        }
-                                    }
-                                },
-                                enabled = !isBusy,
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1877F2)),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                modifier = Modifier.height(32.dp)
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFF1E293B)
                             ) {
-                                if (isBusy) {
-                                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
-                                } else {
-                                    Text("Claim", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                                }
+                                Text(
+                                    text = "Server Verified",
+                                    color = Color(0xFF94A3B8),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
                             }
                         }
                     }

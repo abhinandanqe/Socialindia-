@@ -578,35 +578,21 @@ fun AdminCreatorPayoutsTab() {
                             isProcessingPostPayout = true
                             scope.launch {
                                 try {
+                                    val creditRes = com.example.repository.ServerWalletClient.adminAdjustWallet(
+                                        userId = creator.userId,
+                                        isCredit = true,
+                                        amountInr = amt,
+                                        coinsDelta = 0L,
+                                        reason = "Video Revenue Payout: ${post.title}",
+                                        transactionId = "VID_PAY_${post.postId}"
+                                    )
+                                    creditRes.getOrThrow()
                                     val db = FirebaseFirestore.getInstance()
-                                    val batch = db.batch()
-
-                                    // 1. Mark video as paid in posts collection
-                                    val postRef = db.collection("posts").document(post.postId)
-                                    batch.update(postRef, mapOf(
+                                    db.collection("posts").document(post.postId).update(mapOf(
                                         "isMonetizationPaid" to true,
                                         "paidRevenueAmount" to amt,
                                         "monetizationPaidAt" to System.currentTimeMillis()
-                                    ))
-
-                                    // 2. Credit amount into user's walletBalance
-                                    val userRef = db.collection("users").document(creator.userId)
-                                    batch.update(userRef, "walletBalance", FieldValue.increment(amt))
-
-                                    // 3. Add record in universal wallet transactions
-                                    val txnRef = db.collection("wallet_conversions").document()
-                                    batch.set(txnRef, mapOf(
-                                        "id" to txnRef.id,
-                                        "userId" to creator.userId,
-                                        "postId" to post.postId,
-                                        "type" to "VIDEO_REVENUE",
-                                        "inrAmount" to amt,
-                                        "title" to "Video Revenue Payout",
-                                        "subtitle" to "Admin paid ₹${String.format(Locale.US, "%.2f", amt)} for '${post.title}'",
-                                        "timestamp" to System.currentTimeMillis()
-                                    ))
-
-                                    batch.commit().await()
+                                    )).await()
                                     SoundManager.playClickSound()
                                     Toast.makeText(context, "₹${amt} paid for video! Creator wallet credited.", Toast.LENGTH_SHORT).show()
 
@@ -670,24 +656,13 @@ fun AdminCreatorPayoutsTab() {
                             isProcessingManualCredit = true
                             scope.launch {
                                 try {
-                                    val db = FirebaseFirestore.getInstance()
-                                    val batch = db.batch()
-
-                                    val userRef = db.collection("users").document(creator.userId)
-                                    batch.update(userRef, "walletBalance", FieldValue.increment(amt))
-
-                                    val txnRef = db.collection("wallet_conversions").document()
-                                    batch.set(txnRef, mapOf(
-                                        "id" to txnRef.id,
-                                        "userId" to creator.userId,
-                                        "type" to "VIDEO_REVENUE",
-                                        "inrAmount" to amt,
-                                        "title" to "Admin Direct Creator Payout",
-                                        "subtitle" to "Direct settlement to creator wallet",
-                                        "timestamp" to System.currentTimeMillis()
-                                    ))
-
-                                    batch.commit().await()
+                                    com.example.repository.ServerWalletClient.adminAdjustWallet(
+                                        userId = creator.userId,
+                                        isCredit = true,
+                                        amountInr = amt,
+                                        coinsDelta = 0L,
+                                        reason = "Admin Direct Creator Payout"
+                                    ).getOrThrow()
                                     SoundManager.playClickSound()
                                     Toast.makeText(context, "₹${amt} credited to creator wallet!", Toast.LENGTH_SHORT).show()
                                     showManualCreditDialog = null

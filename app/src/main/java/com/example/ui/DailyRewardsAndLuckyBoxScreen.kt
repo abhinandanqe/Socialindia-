@@ -54,7 +54,8 @@ import kotlin.random.Random
 @Composable
 fun DailyRewardsAndLuckyBoxScreen(
     onBack: () -> Unit,
-    onNavigateToCosmetics: () -> Unit = {}
+    onNavigateToCosmetics: () -> Unit = {},
+    spinEnabledOverride: Boolean? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -64,6 +65,15 @@ fun DailyRewardsAndLuckyBoxScreen(
     val rewardsState by remember(currentUserId) {
         ProCreatorSuiteRepository.observeDailyRewardsState(currentUserId)
     }.collectAsStateWithLifecycle(initialValue = DailyRewardsState())
+
+    val firestoreSpinEnabled by remember(spinEnabledOverride) {
+        if (spinEnabledOverride != null) {
+            kotlinx.coroutines.flow.flowOf(spinEnabledOverride)
+        } else {
+            ProCreatorSuiteRepository.observeSpinEnabled()
+        }
+    }.collectAsStateWithLifecycle(initialValue = spinEnabledOverride ?: true)
+    val isSpinEnabled = spinEnabledOverride ?: firestoreSpinEnabled
 
     val activeLuckyBoxes by remember {
         ProCreatorSuiteRepository.observeActiveLuckyBoxes()
@@ -324,7 +334,8 @@ fun DailyRewardsAndLuckyBoxScreen(
                 }
             }
 
-            // 2. Pro Interactive Spin Wheel
+            // 2. Pro Interactive Spin Wheel (hidden cleanly when Admin turns Spin OFF)
+            if (isSpinEnabled) {
             item(key = "spin_wheel") {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
@@ -434,37 +445,43 @@ fun DailyRewardsAndLuckyBoxScreen(
                                     Toast.makeText(context, "Please sign in first to spin the wheel", Toast.LENGTH_SHORT).show()
                                     return@Button
                                 }
+                                if (!isSpinEnabled) {
+                                    Toast.makeText(context, "Spin Wheel is currently disabled by Admin", Toast.LENGTH_SHORT).show()
+                                    return@Button
+                                }
                                 if (isSpinning || !rewardsState.canSpinToday) return@Button
                                 isSpinning = true
-                                val targetIdx = Random.nextInt(segments.size)
-                                val wonCoins = segments[targetIdx].first
-                                val sweep = 360f / segments.size
-                                val targetSliceCenter = targetIdx * sweep + sweep / 2f
-                                val currentMod = ((wheelRotation.value % 360f) + 360f) % 360f
-                                val desiredAngleMod = (360f - targetSliceCenter + 360f) % 360f
-                                val delta = ((desiredAngleMod - currentMod) + 360f) % 360f
-                                val finalTarget = wheelRotation.value + (360f * 6f) + delta
 
                                 scope.launch {
-                                    wheelRotation.animateTo(
-                                        targetValue = finalTarget,
-                                        animationSpec = tween(durationMillis = 3600, easing = FastOutSlowInEasing)
-                                    )
-                                    val res = ProCreatorSuiteRepository.claimSpinWheelReward(currentUserId, wonCoins)
-                                    isSpinning = false
-                                    res.onSuccess { awarded ->
-                                        lastWonBanner = "🎉 JACKPOT SPIN! You won +$awarded Coins!"
+                                    // Server decides the winning segment & credits coins atomically once.
+                                    val serverRes = ProCreatorSuiteRepository.spinWheelOnServer(currentUserId)
+                                    serverRes.onSuccess { spinOutcome ->
+                                        val targetIdx = spinOutcome.segmentIndex.coerceIn(0, segments.lastIndex)
+                                        val sweep = 360f / segments.size
+                                        val targetSliceCenter = targetIdx * sweep + sweep / 2f
+                                        val currentMod = ((wheelRotation.value % 360f) + 360f) % 360f
+                                        val desiredAngleMod = (360f - targetSliceCenter + 360f) % 360f
+                                        val delta = ((desiredAngleMod - currentMod) + 360f) % 360f
+                                        val finalTarget = wheelRotation.value + (360f * 6f) + delta
+
+                                        wheelRotation.animateTo(
+                                            targetValue = finalTarget,
+                                            animationSpec = tween(durationMillis = 3600, easing = FastOutSlowInEasing)
+                                        )
+                                        isSpinning = false
+                                        lastWonBanner = "🎉 JACKPOT SPIN! You won +${spinOutcome.wonCoins} Coins!"
                                         com.example.ui.components.CoinCelebrationController.triggerCoinCollect(
                                             context = context,
-                                            amountLabel = "+$awarded Coins Won!",
+                                            amountLabel = "+${spinOutcome.wonCoins} Coins Won!",
                                             subtitle = "Lucky Creator Spin Wheel"
                                         )
                                     }.onFailure { err ->
+                                        isSpinning = false
                                         Toast.makeText(context, err.message ?: "Spin failed", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             },
-                            enabled = rewardsState.canSpinToday && !isSpinning,
+                            enabled = isSpinEnabled && rewardsState.canSpinToday && !isSpinning,
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color(0xFF8B5CF6),
@@ -488,6 +505,7 @@ fun DailyRewardsAndLuckyBoxScreen(
                         }
                     }
                 }
+            }
             }
 
             // 3. Live Lucky Coin Boxes Section (Drop & Claim!)

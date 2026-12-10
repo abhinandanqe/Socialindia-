@@ -520,15 +520,7 @@ class PostRepository {
         try {
             db.collection("posts").document(postId)
                 .update("viewsCount", FieldValue.increment(1)).await()
-                
-            val postDoc = db.collection("posts").document(postId).get().await()
-            val creatorId = postDoc.getString("creatorId")
-            if (creatorId != null) {
-                db.collection("users").document(creatorId).update(
-                    "walletBalance", FieldValue.increment(0.0005),
-                    "earnings", FieldValue.increment(0.0005)
-                ).await()
-            }
+            // Wallet/earnings are never credited from unverified client view events.
         } catch (e: Exception) {
             e.printStackTrace()
         }

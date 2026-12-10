@@ -202,9 +202,9 @@ fun WalletScreen(
                     val uWallet = userDoc.getDouble("walletBalance") ?: (userDoc.getDouble("earnings") ?: 0.0)
                     val uPend = userDoc.getDouble("pendingBalance") ?: 0.0
                     val uCoins = userDoc.getLong("coins") ?: (userDoc.getDouble("coins")?.toLong())
-                    inrBalance = if (userDoc.contains("walletBalance") || walletSnap.availableBalance <= 0.0) uWallet else walletSnap.availableBalance
-                    pendingBalance = if (userDoc.contains("pendingBalance")) uPend else walletSnap.pendingBalance
-                    coinsBalance = uCoins ?: walletSnap.coinsBalance
+                    inrBalance = (if (walletSnap.availableBalance > 0.0) walletSnap.availableBalance else uWallet).coerceAtLeast(0.0)
+                    pendingBalance = (if (walletSnap.pendingBalance > 0.0) walletSnap.pendingBalance else uPend).coerceAtLeast(0.0)
+                    coinsBalance = (uCoins ?: walletSnap.coinsBalance).coerceAtLeast(0L)
                     followerCount = userDoc.getLong("followerCount") ?: 0L
                     isUserMonetized = userDoc.getBoolean("isMonetized") ?: false
                     monetizationStatus = userDoc.getString("monetizationStatus") ?: if (isUserMonetized) "ACTIVE" else "NOT_ELIGIBLE"
@@ -1672,8 +1672,12 @@ fun WalletScreen(
     // --- DIALOG 2: CONVERT COINS TO REAL CASH (INR) ---
     if (showConvertCoinsDialog) {
         val rate = monetizationSettings.coinsToInrRate
+        var isConvertingCoins by remember { mutableStateOf(false) }
+        val convertTxnId = remember(showConvertCoinsDialog) {
+            com.example.repository.ServerWalletClient.newTransactionId("C2I")
+        }
         AlertDialog(
-            onDismissRequest = { showConvertCoinsDialog = false },
+            onDismissRequest = { if (!isConvertingCoins) showConvertCoinsDialog = false },
             title = { Text("Convert Live Coins to Cash", fontWeight = FontWeight.Bold, color = Color.White) },
             text = {
                 Column(
@@ -1707,40 +1711,37 @@ fun WalletScreen(
             },
             confirmButton = {
                 Button(
+                    enabled = !isConvertingCoins,
                     onClick = {
+                        if (isConvertingCoins) return@Button
                         val enteredCoins = coinsToConvertText.toLongOrNull() ?: 0L
                         if (enteredCoins in 1..coinsBalance) {
+                            isConvertingCoins = true
                             coroutineScope.launch {
-                                val cashYield = enteredCoins * rate
-                                val effectiveUid = if (userId.isNotEmpty()) userId else RepositoryManager.getCurrentUserId()
-                                val batch = RepositoryManager.firestore.batch()
-
-                                val userRef = RepositoryManager.firestore.collection("users").document(effectiveUid)
-                                batch.update(userRef, "coins", FieldValue.increment(-enteredCoins))
-                                batch.update(userRef, "walletBalance", FieldValue.increment(cashYield))
-
-                                val convRef = RepositoryManager.firestore.collection("wallet_conversions").document()
-                                batch.set(convRef, mapOf(
-                                    "id" to convRef.id,
-                                    "userId" to effectiveUid,
-                                    "type" to "COINS_TO_INR",
-                                    "coinsAmount" to enteredCoins,
-                                    "inrAmount" to cashYield,
-                                    "timestamp" to System.currentTimeMillis()
-                                ))
-                                batch.commit().await()
-
-                                coinsBalance -= enteredCoins
-                                inrBalance += cashYield
-                                com.example.ui.components.CoinCelebrationController.triggerCoinWithdraw(
-                                    context = context,
-                                    amountLabel = "+₹${String.format(Locale.US, "%.2f", cashYield)} Cashout",
-                                    subtitle = "$enteredCoins Coins Converted"
+                                val res = com.example.repository.ServerWalletClient.convertCurrency(
+                                    mode = "COINS_TO_INR",
+                                    coinsAmount = enteredCoins,
+                                    transactionId = convertTxnId
                                 )
-                                Toast.makeText(context, "Successfully converted $enteredCoins coins into ₹${String.format(Locale.US, "%.2f", cashYield)}!", Toast.LENGTH_SHORT).show()
-                                showConvertCoinsDialog = false
-                                coinsToConvertText = ""
-                                refreshWalletData()
+                                isConvertingCoins = false
+                                res.onSuccess { json ->
+                                    val cashYield = json.optDouble("inrAmount", enteredCoins * rate)
+                                    val afterInr = json.optDouble("afterInr", inrBalance + cashYield)
+                                    val afterCoins = json.optLong("afterCoins", coinsBalance - enteredCoins)
+                                    coinsBalance = afterCoins
+                                    inrBalance = afterInr
+                                    com.example.ui.components.CoinCelebrationController.triggerCoinWithdraw(
+                                        context = context,
+                                        amountLabel = "+₹${String.format(Locale.US, "%.2f", cashYield)} Cashout",
+                                        subtitle = "$enteredCoins Coins Converted"
+                                    )
+                                    Toast.makeText(context, "Successfully converted $enteredCoins coins into ₹${String.format(Locale.US, "%.2f", cashYield)}!", Toast.LENGTH_SHORT).show()
+                                    showConvertCoinsDialog = false
+                                    coinsToConvertText = ""
+                                    refreshWalletData()
+                                }.onFailure { err ->
+                                    Toast.makeText(context, err.message ?: "Server conversion failed", Toast.LENGTH_LONG).show()
+                                }
                             }
                         } else {
                             Toast.makeText(context, "Invalid coins amount (Max: $coinsBalance)", Toast.LENGTH_SHORT).show()
@@ -1748,11 +1749,11 @@ fun WalletScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B))
                 ) {
-                    Text("Convert Now", color = Color.White)
+                    Text(if (isConvertingCoins) "Converting..." else "Convert Now", color = Color.White)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showConvertCoinsDialog = false }) { Text("Cancel", color = Color(0xFF94A3B8)) }
+                TextButton(enabled = !isConvertingCoins, onClick = { showConvertCoinsDialog = false }) { Text("Cancel", color = Color(0xFF94A3B8)) }
             },
             containerColor = Color(0xFF1E293B)
         )
@@ -1761,8 +1762,12 @@ fun WalletScreen(
     // --- DIALOG 3: CONVERT CASH TO COINS (INR TO COINS) ---
     if (showConvertInrToCoinsDialog) {
         val inrRate = monetizationSettings.inrToCoinsRate
+        var isBuyingCoins by remember { mutableStateOf(false) }
+        val buyCoinsTxnId = remember(showConvertInrToCoinsDialog) {
+            com.example.repository.ServerWalletClient.newTransactionId("I2C")
+        }
         AlertDialog(
-            onDismissRequest = { showConvertInrToCoinsDialog = false },
+            onDismissRequest = { if (!isBuyingCoins) showConvertInrToCoinsDialog = false },
             title = { Text("Buy Coins with Cash", fontWeight = FontWeight.Bold, color = Color.White) },
             text = {
                 Column(
@@ -1805,40 +1810,37 @@ fun WalletScreen(
             },
             confirmButton = {
                 Button(
+                    enabled = !isBuyingCoins,
                     onClick = {
+                        if (isBuyingCoins) return@Button
                         val enteredInr = inrToConvertText.toDoubleOrNull() ?: 0.0
                         if (enteredInr > 0 && enteredInr <= inrBalance) {
+                            isBuyingCoins = true
                             coroutineScope.launch {
-                                val coinsYield = (enteredInr * inrRate).toLong()
-                                val effectiveUid = if (userId.isNotEmpty()) userId else RepositoryManager.getCurrentUserId()
-                                val batch = RepositoryManager.firestore.batch()
-
-                                val userRef = RepositoryManager.firestore.collection("users").document(effectiveUid)
-                                batch.update(userRef, "walletBalance", FieldValue.increment(-enteredInr))
-                                batch.update(userRef, "coins", FieldValue.increment(coinsYield))
-
-                                val convRef = RepositoryManager.firestore.collection("wallet_conversions").document()
-                                batch.set(convRef, mapOf(
-                                    "id" to convRef.id,
-                                    "userId" to effectiveUid,
-                                    "type" to "INR_TO_COINS",
-                                    "coinsAmount" to coinsYield,
-                                    "inrAmount" to enteredInr,
-                                    "timestamp" to System.currentTimeMillis()
-                                ))
-                                batch.commit().await()
-
-                                inrBalance -= enteredInr
-                                coinsBalance += coinsYield
-                                com.example.ui.components.CoinCelebrationController.triggerCoinCollect(
-                                    context = context,
-                                    amountLabel = "+$coinsYield Coins Added!",
-                                    subtitle = "Wallet Coins Top-Up"
+                                val res = com.example.repository.ServerWalletClient.convertCurrency(
+                                    mode = "INR_TO_COINS",
+                                    inrAmount = enteredInr,
+                                    transactionId = buyCoinsTxnId
                                 )
-                                Toast.makeText(context, "Successfully purchased $coinsYield coins for ₹${String.format(Locale.US, "%.2f", enteredInr)}!", Toast.LENGTH_SHORT).show()
-                                showConvertInrToCoinsDialog = false
-                                inrToConvertText = ""
-                                refreshWalletData()
+                                isBuyingCoins = false
+                                res.onSuccess { json ->
+                                    val coinsYield = json.optLong("coinsAmount", (enteredInr * inrRate).toLong())
+                                    val afterInr = json.optDouble("afterInr", inrBalance - enteredInr)
+                                    val afterCoins = json.optLong("afterCoins", coinsBalance + coinsYield)
+                                    inrBalance = afterInr
+                                    coinsBalance = afterCoins
+                                    com.example.ui.components.CoinCelebrationController.triggerCoinCollect(
+                                        context = context,
+                                        amountLabel = "+$coinsYield Coins Added!",
+                                        subtitle = "Wallet Coins Top-Up"
+                                    )
+                                    Toast.makeText(context, "Successfully purchased $coinsYield coins for ₹${String.format(Locale.US, "%.2f", enteredInr)}!", Toast.LENGTH_SHORT).show()
+                                    showConvertInrToCoinsDialog = false
+                                    inrToConvertText = ""
+                                    refreshWalletData()
+                                }.onFailure { err ->
+                                    Toast.makeText(context, err.message ?: "Server conversion failed", Toast.LENGTH_LONG).show()
+                                }
                             }
                         } else {
                             Toast.makeText(context, "Invalid amount (Max: ₹${String.format(Locale.US, "%.2f", inrBalance)})", Toast.LENGTH_SHORT).show()
@@ -1846,11 +1848,11 @@ fun WalletScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0EA5E9))
                 ) {
-                    Text("Buy Coins", color = Color.White)
+                    Text(if (isBuyingCoins) "Buying..." else "Buy Coins", color = Color.White)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showConvertInrToCoinsDialog = false }) { Text("Cancel", color = Color(0xFF94A3B8)) }
+                TextButton(enabled = !isBuyingCoins, onClick = { showConvertInrToCoinsDialog = false }) { Text("Cancel", color = Color(0xFF94A3B8)) }
             },
             containerColor = Color(0xFF1E293B)
         )
@@ -1859,8 +1861,12 @@ fun WalletScreen(
     // --- DIALOG 4: WITHDRAW TO CREATOR UPI OR INDIAN BANK ---
     if (showWithdrawDialog) {
         var selectedPayoutType by remember { mutableStateOf(if (isUpiLinked) "UPI" else "BANK") }
+        var isSubmittingWithdrawal by remember { mutableStateOf(false) }
+        val withdrawTxnId = remember(showWithdrawDialog) {
+            com.example.repository.ServerWalletClient.newTransactionId("WDR")
+        }
         AlertDialog(
-            onDismissRequest = { showWithdrawDialog = false },
+            onDismissRequest = { if (!isSubmittingWithdrawal) showWithdrawDialog = false },
             title = { Text("Request Creator Payout", fontWeight = FontWeight.Bold, color = Color.White) },
             text = {
                 Column(
@@ -1914,7 +1920,9 @@ fun WalletScreen(
             },
             confirmButton = {
                 Button(
+                    enabled = !isSubmittingWithdrawal,
                     onClick = {
+                        if (isSubmittingWithdrawal) return@Button
                         val amt = withdrawAmountText.toDoubleOrNull() ?: 0.0
                         if (isWalletLocked) {
                             Toast.makeText(context, "🔒 Wallet is locked: ${walletLockReason.ifBlank { "Contact Admin" }}", Toast.LENGTH_LONG).show()
@@ -1925,14 +1933,10 @@ fun WalletScreen(
                         } else if (amt > inrBalance) {
                             Toast.makeText(context, "Insufficient cash balance", Toast.LENGTH_SHORT).show()
                         } else {
+                            isSubmittingWithdrawal = true
                             coroutineScope.launch {
-                                val effectiveUid = if (userId.isNotEmpty()) userId else RepositoryManager.getCurrentUserId()
-                                val docRef = RepositoryManager.firestore.collection("withdrawals").document()
                                 val useUpi = selectedPayoutType == "UPI" && isUpiLinked
-                                val req = WithdrawalRequest(
-                                    id = docRef.id,
-                                    userId = effectiveUid,
-                                    username = currentUsername.ifBlank { "Creator_${effectiveUid.take(5)}" },
+                                val res = com.example.repository.ServerWalletClient.requestWithdrawal(
                                     amount = amt,
                                     payoutMethod = if (useUpi) "UPI" else "BANK",
                                     upiId = if (useUpi) creatorUpiId else "",
@@ -1940,45 +1944,33 @@ fun WalletScreen(
                                     accountNumber = if (useUpi) creatorUpiId else bankAccountNumber,
                                     ifscCode = if (useUpi) "UPI" else bankIfscCode,
                                     accountHolderName = bankAccountHolder.ifBlank { currentUsername },
-                                    status = "Pending",
-                                    timestamp = System.currentTimeMillis()
+                                    transactionId = withdrawTxnId
                                 )
-                                docRef.set(req).await()
-
-                                val db = RepositoryManager.firestore
-                                val userRef = db.collection("users").document(effectiveUid)
-                                val walletRef = db.collection("wallets").document(effectiveUid)
-                                userRef.update("walletBalance", FieldValue.increment(-amt)).await()
-                                runCatching {
-                                    walletRef.set(
-                                        mapOf(
-                                            "availableBalance" to (inrBalance - amt).coerceAtLeast(0.0),
-                                            "updatedAt" to System.currentTimeMillis()
-                                        ),
-                                        SetOptions.merge()
-                                    ).await()
+                                isSubmittingWithdrawal = false
+                                res.onSuccess { json ->
+                                    inrBalance = json.optDouble("afterInr", (inrBalance - amt).coerceAtLeast(0.0))
+                                    com.example.ui.components.CoinCelebrationController.triggerCoinWithdraw(
+                                        context = context,
+                                        amountLabel = "₹${amt.toInt()} Withdrawal Requested",
+                                        subtitle = "Sent to Server & Admin Queue"
+                                    )
+                                    Toast.makeText(context, "Payout request of ₹$amt submitted to Admin Panel!", Toast.LENGTH_LONG).show()
+                                    showWithdrawDialog = false
+                                    withdrawAmountText = ""
+                                    refreshWalletData()
+                                }.onFailure { err ->
+                                    Toast.makeText(context, err.message ?: "Withdrawal failed on server", Toast.LENGTH_LONG).show()
                                 }
-
-                                inrBalance -= amt
-                                com.example.ui.components.CoinCelebrationController.triggerCoinWithdraw(
-                                    context = context,
-                                    amountLabel = "₹${amt.toInt()} Withdrawal Requested",
-                                    subtitle = "Coins & Payout Sent for Approval"
-                                )
-                                Toast.makeText(context, "Payout request of ₹$amt submitted to Admin Panel!", Toast.LENGTH_LONG).show()
-                                showWithdrawDialog = false
-                                withdrawAmountText = ""
-                                refreshWalletData()
                             }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEE1D52))
                 ) {
-                    Text("Submit Payout Request", color = Color.White)
+                    Text(if (isSubmittingWithdrawal) "Submitting..." else "Submit Payout Request", color = Color.White)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showWithdrawDialog = false }) { Text("Cancel", color = Color(0xFF94A3B8)) }
+                TextButton(enabled = !isSubmittingWithdrawal, onClick = { showWithdrawDialog = false }) { Text("Cancel", color = Color(0xFF94A3B8)) }
             },
             containerColor = Color(0xFF1E293B)
         )

@@ -1170,18 +1170,14 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                             val userId = com.example.model.RepositoryManager.getCurrentUserId()
                             if (userId.isEmpty()) return@LaunchedEffect
                             val doc = com.example.model.RepositoryManager.firestore.collection("users").document(userId).get().await()
-                            val authEmail = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.email ?: ""
-                            val userEmail = doc.getString("email") ?: ""
-                            val isMasterEmail = authEmail.equals("abhinandankumar7867@gmail.com", ignoreCase = true) || 
-                                                userEmail.equals("abhinandankumar7867@gmail.com", ignoreCase = true)
-                            isAdmin = (doc.getBoolean("isAdmin") ?: false) || isMasterEmail
-                            isVerified = (doc.getBoolean("isVerified") ?: false) || isMasterEmail
-                            if (isMasterEmail && (doc.getBoolean("isAdmin") != true)) {
-                                try {
-                                    com.example.model.RepositoryManager.firestore.collection("users").document(userId)
-                                        .update(mapOf("isAdmin" to true, "isVerified" to true))
-                                } catch (_: Exception) {}
-                            }
+                            val authUser = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+                            val authEmail = authUser?.email.orEmpty()
+                            val isEmailVerified = authUser?.isEmailVerified == true
+                            val isAllowlistedAdmin = isEmailVerified && authEmail.equals("abhinandankumar7867@gmail.com", ignoreCase = true)
+                            isAdmin = (doc.getBoolean("isAdmin") ?: false) ||
+                                doc.getString("role").equals("admin", ignoreCase = true) ||
+                                isAllowlistedAdmin
+                            isVerified = doc.getBoolean("isVerified") ?: false
                         } catch (_: Exception) {}
                     }
                     SettingsScreen(

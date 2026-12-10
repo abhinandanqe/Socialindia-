@@ -426,50 +426,32 @@ object ProCreatorSuiteRepository {
 
     suspend fun claimWeeklyLeaderboardBonus(userId: String, rank: Int): Result<Int> = withContext(Dispatchers.IO) {
         if (userId.isBlank()) return@withContext Result.failure(Exception("Sign in required"))
-        val weekKey = SimpleDateFormat("yyyy-'W'ww", Locale.US).format(Date())
-        val bonus = when (rank) {
-            1 -> 50
-            2 -> 30
-            3 -> 20
-            in 4..10 -> 10
-            else -> 5
-        }
-        try {
-            db.runTransaction { tx ->
-                val userRef = db.collection("users").document(userId)
-                val snap = tx.get(userRef)
-                val lastClaim = snap.getString("lastLeaderboardRewardWeek") ?: ""
-                if (lastClaim == weekKey) {
-                    throw IllegalStateException("Already claimed this week's leaderboard reward!")
-                }
-                val currentCoins = snap.getLong("coins") ?: 0L
-                val tier = when (rank) {
-                    1 -> "GOLD"
-                    2 -> "SILVER"
-                    3 -> "BRONZE"
-                    else -> snap.getString("creatorBadgeTier") ?: ""
-                }
-                tx.set(
-                    userRef,
-                    mapOf(
-                        "coins" to (currentCoins + bonus),
-                        "lastLeaderboardRewardWeek" to weekKey,
-                        "creatorBadgeTier" to tier,
-                        "weeklyScore" to ((snap.getLong("weeklyScore") ?: 0L) + 25L)
-                    ),
-                    SetOptions.merge()
-                )
-            }.await()
-            leaderboardCache.clear()
-            Result.success(bonus)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+        val res = ServerWalletClient.claimLeaderboardBonus(rank)
+        if (res.isSuccess) leaderboardCache.clear()
+        res
     }
 
     // ==================== 3. DAILY CHECK-IN STREAK, SPIN WHEEL & LUCKY BOX ====================
+
+    fun observeSpinEnabled(): Flow<Boolean> = callbackFlow {
+        val reg = db.collection("app_config").document("spin_config")
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    trySend(true)
+                    return@addSnapshotListener
+                }
+                val enabled = if (snap != null && snap.exists()) {
+                    snap.getBoolean("enabled") ?: true
+                } else {
+                    true
+                }
+                trySend(enabled)
+            }
+        awaitClose { reg.remove() }
+    }
+
+    suspend fun setSpinEnabled(enabled: Boolean): Result<Boolean> =
+        ServerWalletClient.adminSetSpinEnabled(enabled)
 
     fun observeDailyRewardsState(userId: String): Flow<DailyRewardsState> = callbackFlow {
         if (userId.isBlank()) {
@@ -501,70 +483,18 @@ object ProCreatorSuiteRepository {
 
     suspend fun claimDailyCheckIn(userId: String): Result<Pair<Int, Int>> = withContext(Dispatchers.IO) {
         if (userId.isBlank()) return@withContext Result.failure(Exception("Sign in required"))
-        val today = todayKey()
-        try {
-            var awardedCoins = 15
-            var nextDay = 1
-            db.runTransaction { tx ->
-                val ref = db.collection("users").document(userId)
-                val doc = tx.get(ref)
-                val lastDate = doc.getString("lastCheckInDate") ?: ""
-                if (lastDate == today) {
-                    throw IllegalStateException("Already checked in today! Come back tomorrow.")
-                }
-                val currentStreak = (doc.getLong("streakDay") ?: 0L).toInt()
-                nextDay = if (currentStreak >= 7) 1 else (currentStreak + 1)
-                awardedCoins = DAILY_STREAK_REWARDS[(nextDay - 1).coerceIn(0, DAILY_STREAK_REWARDS.lastIndex)]
-                val coins = doc.getLong("coins") ?: 0L
-                val totalClaims = (doc.getLong("totalStreakClaims") ?: 0L) + 1L
-                tx.set(
-                    ref,
-                    mapOf(
-                        "coins" to (coins + awardedCoins),
-                        "streakDay" to nextDay,
-                        "lastCheckInDate" to today,
-                        "totalStreakClaims" to totalClaims,
-                        "weeklyScore" to ((doc.getLong("weeklyScore") ?: 0L) + 15L)
-                    ),
-                    SetOptions.merge()
-                )
-            }.await()
-            Result.success(nextDay to awardedCoins)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+        ServerWalletClient.claimDailyCheckIn()
     }
 
+    suspend fun spinWheelOnServer(userId: String): Result<SpinWheelServerResult> = withContext(Dispatchers.IO) {
+        if (userId.isBlank()) return@withContext Result.failure(Exception("Sign in required"))
+        ServerWalletClient.spinWheel()
+    }
+
+    @Deprecated("Server decides outcome via spinWheelOnServer")
     suspend fun claimSpinWheelReward(userId: String, wonCoins: Int): Result<Int> = withContext(Dispatchers.IO) {
         if (userId.isBlank()) return@withContext Result.failure(Exception("Sign in required"))
-        val today = todayKey()
-        try {
-            db.runTransaction { tx ->
-                val ref = db.collection("users").document(userId)
-                val doc = tx.get(ref)
-                val lastSpin = doc.getString("lastSpinDate") ?: ""
-                if (lastSpin == today) {
-                    throw IllegalStateException("You already used today's free spin!")
-                }
-                val coins = doc.getLong("coins") ?: 0L
-                tx.set(
-                    ref,
-                    mapOf(
-                        "coins" to (coins + wonCoins),
-                        "lastSpinDate" to today,
-                        "weeklyScore" to ((doc.getLong("weeklyScore") ?: 0L) + 20L)
-                    ),
-                    SetOptions.merge()
-                )
-            }.await()
-            Result.success(wonCoins)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+        ServerWalletClient.spinWheel().map { it.wonCoins }
     }
 
     fun observeActiveLuckyBoxes(): Flow<List<LuckyCoinBox>> = callbackFlow {
@@ -616,94 +546,16 @@ object ProCreatorSuiteRepository {
         maxClaimants: Int
     ): Result<String> = withContext(Dispatchers.IO) {
         if (creatorId.isBlank()) return@withContext Result.failure(Exception("Sign in required"))
-        if (totalCoins < 20) return@withContext Result.failure(Exception("Minimum 20 coins required"))
-        try {
-            val boxId = "box_${UUID.randomUUID().toString().take(10)}"
-            val now = System.currentTimeMillis()
-            db.runTransaction { tx ->
-                val userRef = db.collection("users").document(creatorId)
-                val userDoc = tx.get(userRef)
-                val currentCoins = userDoc.getLong("coins") ?: 0L
-                if (currentCoins < totalCoins) {
-                    throw IllegalStateException("Need $totalCoins coins (you have $currentCoins). Claim Daily Streak or Spin first!")
-                }
-                tx.set(userRef, mapOf("coins" to (currentCoins - totalCoins)), SetOptions.merge())
-                val boxRef = db.collection("lucky_boxes").document(boxId)
-                tx.set(
-                    boxRef,
-                    mapOf(
-                        "creatorId" to creatorId,
-                        "creatorUsername" to creatorUsername,
-                        "creatorAvatar" to creatorAvatar,
-                        "isCreatorVerified" to isVerified,
-                        "title" to title.ifBlank { "Lucky Coin Drop 🎁" },
-                        "totalCoins" to totalCoins,
-                        "remainingCoins" to totalCoins,
-                        "maxClaimants" to maxClaimants.coerceIn(2, 50),
-                        "claimedBy" to emptyMap<String, Int>(),
-                        "createdAt" to now,
-                        "expiresAt" to (now + 24L * 60 * 60 * 1000L)
-                    )
-                )
-            }.await()
-            Result.success(boxId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+        ServerWalletClient.dropLuckyBox(
+            title = title,
+            totalCoins = totalCoins,
+            maxClaimants = maxClaimants
+        )
     }
 
     suspend fun claimLuckyCoinBox(boxId: String, userId: String): Result<Int> = withContext(Dispatchers.IO) {
         if (userId.isBlank()) return@withContext Result.failure(Exception("Sign in required"))
-        try {
-            var claimedAmount = 0
-            db.runTransaction { tx ->
-                val boxRef = db.collection("lucky_boxes").document(boxId)
-                val userRef = db.collection("users").document(userId)
-                val boxDoc = tx.get(boxRef)
-                val userDoc = tx.get(userRef)
-                if (!boxDoc.exists()) throw IllegalStateException("Lucky box expired")
-
-                val remaining = (boxDoc.getLong("remainingCoins") ?: 0L).toInt()
-                val maxClaimants = (boxDoc.getLong("maxClaimants") ?: 10L).toInt()
-                val rawClaimed = (boxDoc.get("claimedBy") as? Map<*, *>) ?: emptyMap<String, Any>()
-                if (rawClaimed.containsKey(userId)) {
-                    throw IllegalStateException("You already claimed from this Lucky Box!")
-                }
-                if (remaining <= 0 || rawClaimed.size >= maxClaimants) {
-                    throw IllegalStateException("All coins in this Lucky Box have been claimed!")
-                }
-                val slotsLeft = (maxClaimants - rawClaimed.size).coerceAtLeast(1)
-                claimedAmount = if (slotsLeft == 1) {
-                    remaining
-                } else {
-                    val avg = (remaining / slotsLeft).coerceAtLeast(1)
-                    val maxSlice = (avg * 2).coerceAtMost(remaining - (slotsLeft - 1)).coerceAtLeast(1)
-                    Random.nextInt(1, maxSlice + 1)
-                }
-
-                val updatedClaimed = rawClaimed.entries.associate { (k, v) ->
-                    k.toString() to ((v as? Number)?.toInt() ?: 0)
-                }.toMutableMap()
-                updatedClaimed[userId] = claimedAmount
-
-                tx.update(
-                    boxRef,
-                    mapOf(
-                        "remainingCoins" to (remaining - claimedAmount).coerceAtLeast(0),
-                        "claimedBy" to updatedClaimed
-                    )
-                )
-                val userCoins = userDoc.getLong("coins") ?: 0L
-                tx.set(userRef, mapOf("coins" to (userCoins + claimedAmount)), SetOptions.merge())
-            }.await()
-            Result.success(claimedAmount)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+        ServerWalletClient.claimLuckyBox(boxId)
     }
 
     // ==================== 5. COSMETICS: PROFILE THEMES, AVATAR FRAMES, VIP BADGES ====================
@@ -773,23 +625,14 @@ object ProCreatorSuiteRepository {
                     }
                     tx.set(ref, mapOf(equipField to nextValue), SetOptions.merge())
                 } else {
-                    val coins = doc.getLong("coins") ?: 0L
-                    if (coins < item.priceCoins) {
-                        throw IllegalStateException("Need ${item.priceCoins} coins (you have $coins). Spin daily wheel to earn free coins!")
+                    val purchaseRes = ServerWalletClient.purchaseCosmetic(item.id)
+                    if (purchaseRes.isFailure) {
+                        throw purchaseRes.exceptionOrNull() ?: IllegalStateException("Cosmetic purchase failed on server")
                     }
-                    owned.add(item.id)
                     actionMsg = "Unlocked & Equipped ${item.name}!"
-                    tx.set(
-                        ref,
-                        mapOf(
-                            "coins" to (coins - item.priceCoins),
-                            "ownedCosmetics" to owned.toList(),
-                            equipField to item.id
-                        ),
-                        SetOptions.merge()
-                    )
+                    db.collection("users").document(userId).set(mapOf(equipField to item.id), SetOptions.merge()).await()
                 }
-            }.await()
+            }.let { }
             Result.success(actionMsg)
         } catch (e: CancellationException) {
             throw e
@@ -968,67 +811,9 @@ object ProCreatorSuiteRepository {
         if (brandUserId.isBlank()) return@withContext Result.failure(Exception("Sign in required"))
         if (brandUserId == creator.userId) return@withContext Result.failure(Exception("You cannot book your own rate card"))
         if (brief.isBlank()) return@withContext Result.failure(Exception("Please add campaign details"))
-        try {
-            val bookingId = "collab_${UUID.randomUUID().toString().take(12)}"
-            val now = System.currentTimeMillis()
-            db.runTransaction { tx ->
-                val buyerRef = db.collection("users").document(brandUserId)
-                val buyerDoc = tx.get(buyerRef)
-                val coins = buyerDoc.getLong("coins") ?: 0L
-                val wallet = buyerDoc.getDouble("walletBalance") ?: 0.0
-                val totalAvail = coins + wallet.toLong()
-                if (totalAvail < amountCoins) {
-                    throw IllegalStateException("Need $amountCoins coins in escrow (available: $totalAvail)")
-                }
-                if (coins >= amountCoins) {
-                    tx.set(buyerRef, mapOf("coins" to (coins - amountCoins)), SetOptions.merge())
-                } else {
-                    val shortfall = amountCoins - coins
-                    tx.set(
-                        buyerRef,
-                        mapOf("coins" to 0L, "walletBalance" to (wallet - shortfall).coerceAtLeast(0.0)),
-                        SetOptions.merge()
-                    )
-                }
-                tx.set(
-                    db.collection("brand_collabs").document(bookingId),
-                    mapOf(
-                        "creatorId" to creator.userId,
-                        "creatorUsername" to creator.username,
-                        "creatorAvatar" to creator.avatarUrl,
-                        "brandUserId" to brandUserId,
-                        "brandUsername" to brandUsername,
-                        "brandAvatar" to brandAvatar,
-                        "packageType" to packageType,
-                        "brief" to brief.trim(),
-                        "amountCoins" to amountCoins,
-                        "status" to "ESCROW_HELD",
-                        "deliverableNote" to "",
-                        "createdAt" to now
-                    )
-                )
-            }.await()
-
-            try {
-                db.collection("users").document(creator.userId).collection("notifications").add(
-                    mapOf(
-                        "type" to "BRAND_COLLAB",
-                        "actorId" to brandUserId,
-                        "actorUsername" to brandUsername,
-                        "actorAvatar" to brandAvatar,
-                        "message" to "booked a $packageType ($amountCoins coins in escrow)!",
-                        "timestamp" to FieldValue.serverTimestamp(),
-                        "isRead" to false
-                    )
-                )
-            } catch (_: Exception) {}
-
-            Result.success(bookingId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+        if (amountCoins <= 0) return@withContext Result.failure(Exception("Invalid escrow amount"))
+        // Collab coin escrows must be settled through a verified server endpoint (never direct client wallet/coin writes).
+        Result.failure(IllegalStateException("Server escrow booking endpoint required to debit wallet/coins safely."))
     }
 
     fun observeMyCollabBookings(userId: String): Flow<List<CollabBooking>> = callbackFlow {
@@ -1074,83 +859,20 @@ object ProCreatorSuiteRepository {
         newStatus: String,
         deliverableNote: String = ""
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (newStatus == "COMPLETED" || newStatus == "DECLINED") {
+            return@withContext Result.failure(IllegalStateException("Collab payout/refund settlement requires verified server endpoint."))
+        }
         try {
-            db.runTransaction { tx ->
-                val bookingRef = db.collection("brand_collabs").document(bookingId)
-                val bDoc = tx.get(bookingRef)
-                if (!bDoc.exists()) throw IllegalStateException("Booking not found")
-                val currentStatus = bDoc.getString("status") ?: ""
-                val creatorId = bDoc.getString("creatorId") ?: ""
-                val brandUserId = bDoc.getString("brandUserId") ?: ""
-                val amount = (bDoc.getLong("amountCoins") ?: 0L).toInt()
-
-                if (currentStatus == "COMPLETED" || currentStatus == "DECLINED") {
-                    throw IllegalStateException("Booking is already finalized")
-                }
-
-                when (newStatus) {
-                    "COMPLETED" -> {
-                        val creatorRef = db.collection("users").document(creatorId)
-                        val cDoc = tx.get(creatorRef)
-                        val netCoins = if (amount > 0) (amount * 0.90).toLong().coerceAtLeast(1L) else 0L
-                        val netRupees = if (amount > 0) amount * 0.90 else 0.0
-                        val cCoins = cDoc.getLong("coins") ?: 0L
-                        val cEarn = cDoc.getDouble("earnings") ?: 0.0
-                        val cWallet = cDoc.getDouble("walletBalance") ?: 0.0
-                        val deals = (cDoc.getLong("collabCompletedDeals") ?: 0L) + 1L
-                        tx.set(
-                            creatorRef,
-                            mapOf(
-                                "coins" to (cCoins + netCoins),
-                                "earnings" to (cEarn + netRupees),
-                                "walletBalance" to (cWallet + netRupees),
-                                "collabCompletedDeals" to deals
-                            ),
-                            SetOptions.merge()
-                        )
-                        if (amount > 0) {
-                            val ledgerId = "collab_pay_${UUID.randomUUID().toString().take(10)}"
-                            tx.set(
-                                db.collection("creator_earnings_ledger").document(ledgerId),
-                                mapOf(
-                                    "id" to ledgerId,
-                                    "creatorUid" to creatorId,
-                                    "payerUid" to brandUserId,
-                                    "payerUsername" to (bDoc.getString("brandUsername") ?: "Brand"),
-                                    "sourceType" to "BRAND_COLLAB",
-                                    "contentId" to bookingId,
-                                    "description" to "Paid Shoutout/Collab (${bDoc.getString("packageType")})",
-                                    "grossAmount" to amount.toDouble(),
-                                    "platformFee" to (amount * 0.10),
-                                    "netCreatorAmount" to netRupees,
-                                    "status" to "CREDITED",
-                                    "timestamp" to System.currentTimeMillis()
-                                )
-                            )
-                        }
-                        tx.update(bookingRef, "status", "COMPLETED")
-                    }
-                    "DECLINED" -> {
-                        val buyerRef = db.collection("users").document(brandUserId)
-                        val buyerDoc = tx.get(buyerRef)
-                        val buyerCoins = buyerDoc.getLong("coins") ?: 0L
-                        tx.set(buyerRef, mapOf("coins" to (buyerCoins + amount)), SetOptions.merge())
-                        tx.update(bookingRef, "status", "DECLINED")
-                    }
-                    "DELIVERED" -> {
-                        tx.update(
-                            bookingRef,
-                            mapOf(
-                                "status" to "DELIVERED",
-                                "deliverableNote" to deliverableNote.ifBlank { "Campaign published & live!" }
-                            )
-                        )
-                    }
-                    else -> {
-                        tx.update(bookingRef, "status", newStatus)
-                    }
-                }
-            }.await()
+            if (newStatus == "DELIVERED") {
+                db.collection("brand_collabs").document(bookingId).update(
+                    mapOf(
+                        "status" to "DELIVERED",
+                        "deliverableNote" to deliverableNote.ifBlank { "Campaign published & live!" }
+                    )
+                ).await()
+            } else {
+                db.collection("brand_collabs").document(bookingId).update("status", newStatus).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

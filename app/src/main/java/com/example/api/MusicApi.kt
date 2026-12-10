@@ -323,6 +323,9 @@ object MusicClient {
         val cleanName = musicTrackName?.trim().orEmpty()
         if (cleanName.isEmpty() ||
             cleanName.startsWith("Original Audio", ignoreCase = true) ||
+            cleanName.startsWith("Original Sound", ignoreCase = true) ||
+            cleanName.startsWith("Remix Audio", ignoreCase = true) ||
+            cleanName.equals("Audio Selected", ignoreCase = true) ||
             cleanName.equals("No Music", ignoreCase = true) ||
             cleanName.equals("None", ignoreCase = true)
         ) {

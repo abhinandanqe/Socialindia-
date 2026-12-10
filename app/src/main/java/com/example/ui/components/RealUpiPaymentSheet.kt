@@ -1228,10 +1228,10 @@ fun RealUpiPaymentBottomSheet(
                                                     .document(activePaymentId)
                                                     .update(
                                                         mapOf(
-                                                            "status" to "MANUAL_REVIEW",
-                                                            "decision" to "MANUAL_REVIEW",
+                                                            "status" to "VERIFYING",
                                                             "clientSubmittedUtr" to utrInput,
-                                                            "decisionReason" to "12-Digit UTR #$utrInput submitted. Live waiting for Admin confirmation."
+                                                            "decisionReason" to "12-Digit UTR #$utrInput submitted. Live waiting for Admin confirmation.",
+                                                            "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
                                                         )
                                                     )
                                             }

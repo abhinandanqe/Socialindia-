@@ -531,21 +531,8 @@ object MonetizationRepository {
      * Real Ledger: Record verified earning transaction and update creator wallet.
      */
     suspend fun recordEarningTransaction(txn: EarningTransaction): Boolean {
-        return try {
-            firestore.collection("earning_transactions").document(txn.transactionId)
-                .set(txn)
-                .await()
-
-            // Credit creator wallet balance
-            if (txn.creatorAmount > 0) {
-                firestore.collection("users").document(txn.creatorUid)
-                    .update("walletBalance", FieldValue.increment(txn.creatorAmount))
-                    .await()
-            }
-            true
-        } catch (e: Exception) {
-            false
-        }
+        // Earnings & wallet balances are written exclusively by server Cloud Functions.
+        return false
     }
 
     /**
@@ -601,42 +588,16 @@ object MonetizationRepository {
      * Submits a payout request from creator's wallet.
      */
     suspend fun requestPayout(payout: CreatorPayout): Result<String> {
-        return try {
-            // 1. Check user wallet balance
-            val userRef = firestore.collection("users").document(payout.userId)
-            val userDoc = userRef.get().await()
-            val balance = userDoc.getDouble("walletBalance") ?: (userDoc.getDouble("earnings") ?: 0.0)
-
-            if (payout.amount <= 0 || payout.amount > balance) {
-                return Result.failure(Exception("Insufficient wallet balance or invalid amount"))
-            }
-
-            // 2. Save payout request
-            firestore.collection("creator_payouts")
-                .document(payout.id)
-                .set(payout)
-                .await()
-
-            // 3. Deduct from wallet balance and record transaction
-            userRef.update("walletBalance", FieldValue.increment(-payout.amount)).await()
-
-            val txn = WalletTransaction(
-                userId = payout.userId,
-                creatorId = payout.userId,
-                type = "WITHDRAWAL",
-                source = "Payout Request (${payout.paymentMethod})",
-                amount = -payout.amount,
-                currency = payout.currency,
-                status = "Pending",
-                referenceId = payout.id,
-                description = "Payout to ${payout.accountDetails}"
-            )
-            firestore.collection("wallet_transactions").document(txn.transactionId).set(txn).await()
-
-            Result.success(payout.id)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+        return com.example.repository.ServerWalletClient.requestWithdrawal(
+            amount = payout.amount,
+            payoutMethod = payout.paymentMethod,
+            upiId = if (payout.paymentMethod.equals("UPI", ignoreCase = true)) payout.accountDetails else "",
+            bankName = payout.paymentMethod,
+            accountNumber = payout.accountDetails,
+            ifscCode = payout.ifscOrRouting,
+            accountHolderName = payout.creatorName,
+            transactionId = payout.id
+        ).map { payout.id }
     }
 
     /**
@@ -856,65 +817,12 @@ object MonetizationRepository {
         remarks: String = "",
         utrReference: String = ""
     ): Boolean {
-        return try {
-            val now = System.currentTimeMillis()
-            val withdrawDoc = firestore.collection("withdrawals").document(withdrawalId).get().await()
-            val previousStatus = withdrawDoc.getString("status") ?: "Pending"
-            val amount = withdrawDoc.getDouble("amount") ?: 0.0
-
-            val updates = mutableMapOf<String, Any>(
-                "status" to newStatus,
-                "adminRemarks" to remarks,
-                "updatedAt" to now
-            )
-            if (utrReference.isNotBlank()) {
-                updates["utrReference"] = utrReference.trim()
-            }
-
-            firestore.collection("withdrawals").document(withdrawalId).set(
-                updates,
-                SetOptions.merge()
-            ).await()
-
-            // If rejected (and wasn't already rejected), refund the amount back to user's wallet
-            if (newStatus == "Rejected" && previousStatus != "Rejected" && amount > 0 && userId.isNotBlank()) {
-                firestore.collection("users").document(userId)
-                    .set(mapOf("walletBalance" to FieldValue.increment(amount)), SetOptions.merge())
-                    .await()
-            }
-
-            // Sync with creator_payouts if exists
-            syncCreatorPayoutDoc(
-                withdrawalId = withdrawalId,
-                newStatus = newStatus,
-                remarks = remarks,
-                utrReference = utrReference,
-                processedAt = now
-            )
-
-            // Send real-time in-app notification to creator
-            if (userId.isNotBlank()) {
-                val (notifTitle, notifBody) = when (newStatus) {
-                    "Processing" -> "Payout Processing (₹${amount.toInt()}) ⏳" to "Your creator withdrawal request of ₹${amount.toInt()} is now being processed by Admin."
-                    "Paid", "Completed" -> {
-                        val utrMsg = if (utrReference.isNotBlank()) " (UTR: $utrReference)" else ""
-                        "Payout Sent: ₹${amount.toInt()} ✅" to "Your creator payout of ₹${amount.toInt()} has been transferred to your linked UPI/Bank account$utrMsg."
-                    }
-                    "Rejected" -> "Payout Refunded (₹${amount.toInt()})" to "Your payout request of ₹${amount.toInt()} was returned to your Wallet Balance. Reason: ${remarks.ifBlank { "Verification issue" }}"
-                    else -> "Payout Status Updated" to "Your payout of ₹${amount.toInt()} is now $newStatus."
-                }
-                com.example.payments.SocialIndiaPaymentOrchestrator.sendUserNotification(
-                    targetUserId = userId,
-                    title = notifTitle,
-                    message = notifBody,
-                    type = "payout_update"
-                )
-            }
-
-            true
-        } catch (e: Exception) {
-            false
-        }
+        return com.example.repository.ServerWalletClient.adminProcessWithdrawal(
+            withdrawalId = withdrawalId,
+            status = newStatus,
+            remarks = remarks,
+            utrReference = utrReference
+        ).isSuccess
     }
 
     private suspend fun syncCreatorPayoutDoc(

@@ -3,6 +3,11 @@ const admin = require("firebase-admin");
 const crypto = require("crypto");
 admin.initializeApp();
 
+const {
+  createWalletSecurityHandlers,
+  ADMIN_ALLOWLIST_EMAIL,
+} = require("./walletSecurity");
+
 const APPROVAL_WINDOW_MS = 48 * 60 * 60 * 1000;
 
 async function verifyRazorpayPaymentViaApi(paymentId, orderId, expectedAmountInr) {
@@ -31,11 +36,16 @@ async function verifyRazorpayPaymentViaApi(paymentId, orderId, expectedAmountInr
   };
 }
 
-const ADMIN_ALLOWLIST_EMAIL = "abhinandankumar7867@gmail.com";
-
 async function isAdminCaller(db, auth) {
   if (!auth || !auth.uid) return false;
-  if (auth.token && (auth.token.admin === true || auth.token.email === ADMIN_ALLOWLIST_EMAIL)) {
+  if (auth.token && auth.token.admin === true) {
+    return true;
+  }
+  if (
+    auth.token &&
+    auth.token.email_verified === true &&
+    String(auth.token.email || "").trim().toLowerCase() === ADMIN_ALLOWLIST_EMAIL
+  ) {
     return true;
   }
   const callerDoc = await db.collection("users").doc(auth.uid).get();
@@ -43,6 +53,36 @@ async function isAdminCaller(db, auth) {
     callerDoc.exists &&
     (callerDoc.data().isAdmin === true || callerDoc.data().role === "admin")
   );
+}
+
+function mapToHttpsError(err) {
+  if (err instanceof functions.https.HttpsError) return err;
+  const code = err && typeof err.code === "string" ? err.code : "internal";
+  const validCodes = new Set([
+    "invalid-argument",
+    "failed-precondition",
+    "unauthenticated",
+    "permission-denied",
+    "not-found",
+    "already-exists",
+    "internal",
+  ]);
+  return new functions.https.HttpsError(
+    validCodes.has(code) ? code : "internal",
+    err && err.message ? err.message : "Server error"
+  );
+}
+
+function wrapSecureCallable(handlerName) {
+  return functions.https.onCall(async (data, context) => {
+    const db = admin.firestore();
+    const handlers = createWalletSecurityHandlers({ db });
+    try {
+      return await handlers[handlerName](data || {}, context);
+    } catch (err) {
+      throw mapToHttpsError(err);
+    }
+  });
 }
 
 async function getAuthoritativeContentMeta(db, contentId, requestedType = "POST") {
@@ -1352,11 +1392,19 @@ exports.adminApproveExclusivePayment = functions.https.onCall(async (data, conte
     }
     const pData = pSnap.data() || {};
     const payoutStatus = String(pData.adminPayoutStatus || "pending").toLowerCase();
-    if (payoutStatus === "approved") {
-      throw new functions.https.HttpsError(
-        "failed-precondition",
-        "Payment already approved — cannot approve twice."
-      );
+    const idempKey = `EX_ADM_APP_${purchaseId}`;
+    const idempRef = db.collection("idempotency_keys").doc(idempKey);
+    const idempSnap = await txn.get(idempRef);
+    if (payoutStatus === "approved" || idempSnap.exists) {
+      result = {
+        approved: true,
+        alreadyApproved: true,
+        deduplicated: true,
+        purchaseId,
+        transactionId: idempKey,
+        adminPayoutStatus: "approved",
+      };
+      return;
     }
     if (payoutStatus !== "pending") {
       throw new functions.https.HttpsError(
@@ -1457,6 +1505,7 @@ exports.adminApproveExclusivePayment = functions.https.onCall(async (data, conte
     const wTxnId = `EX_ADM_APP_${purchaseId}`;
     txn.set(db.collection("wallet_transactions").doc(wTxnId), {
       id: wTxnId,
+      transactionId: wTxnId,
       userId: creatorId,
       counterpartyId: buyerId,
       contentId,
@@ -1464,10 +1513,30 @@ exports.adminApproveExclusivePayment = functions.https.onCall(async (data, conte
       type: "EXCLUSIVE_APPROVED",
       direction: "CREDIT_AVAILABLE",
       amount: creatorNetAmount,
+      deltaInr: creatorNetAmount,
       grossAmount,
       status: "approved",
       adminPayoutStatus: "approved",
       description: `Admin approved payout from @${buyerUsername} (₹${creatorNetAmount.toFixed(2)} credited)`,
+      timestamp: now,
+    });
+    txn.set(idempRef, {
+      transactionId: wTxnId,
+      userId: creatorId,
+      purchaseId,
+      type: "EXCLUSIVE_APPROVED",
+      deltaInr: creatorNetAmount,
+      createdAt: now,
+    });
+    txn.set(db.collection("wallet_audit_logs").doc(wTxnId), {
+      auditId: wTxnId,
+      transactionId: wTxnId,
+      targetUid: creatorId,
+      actorUid: context.auth.uid,
+      type: "EXCLUSIVE_APPROVED",
+      direction: "CREDIT_AVAILABLE",
+      deltaInr: creatorNetAmount,
+      reason: `Admin approved exclusive payout ${purchaseId}`,
       timestamp: now,
     });
 
@@ -1693,6 +1762,12 @@ exports.approveExclusiveRequest = functions.https.onCall(async (data, context) =
   }
   const db = admin.firestore();
   const isAdmin = await isAdminCaller(db, context.auth);
+  if (!isAdmin) {
+    throw new functions.https.HttpsError(
+      "permission-denied",
+      "Paid content payouts go to Admin first and can only be released after Admin approval."
+    );
+  }
   return await settleExclusiveApproval({ purchaseId, actorUid: context.auth.uid, isAdmin });
 });
 
@@ -2244,41 +2319,20 @@ async function fulfillApprovedInHousePayment(db, paymentId, paymentData, verifie
       console.error("Exclusive unlock fulfillment error:", err);
     }
   } else if (productType === "WALLET_DEPOSIT") {
-    const userRef = db.collection("users").doc(userId);
-    const walletRef = db.collection("wallets").doc(userId);
+    const handlers = createWalletSecurityHandlers({ db });
     await db.runTransaction(async (txn) => {
-      const uSnap = await txn.get(userRef);
-      const wSnap = await txn.get(walletRef);
-      if (uSnap.exists) {
-        txn.update(userRef, {
-          walletBalance: admin.firestore.FieldValue.increment(amountInr),
-        });
-      }
-      if (wSnap.exists) {
-        txn.update(walletRef, {
-          availableBalance: admin.firestore.FieldValue.increment(amountInr),
-          updatedAt: now,
-        });
-      } else {
-        const curBal = uSnap.exists ? Number(uSnap.data().walletBalance || 0) : 0;
-        txn.set(walletRef, {
-          userId,
-          availableBalance: curBal + amountInr,
-          pendingBalance: 0,
-          currency: "INR",
-          updatedAt: now,
-        });
-      }
-      const wTxnId = `DEP_AI_${paymentId}`;
-      txn.set(db.collection("wallet_transactions").doc(wTxnId), {
-        id: wTxnId,
-        userId,
+      await handlers.executeAtomicWalletMutation({
+        db,
+        txn,
+        uid: userId,
+        transactionId: `DEP_AI_${paymentId}`,
         type: "WALLET_DEPOSIT",
         direction: "CREDIT_AVAILABLE",
-        amount: amountInr,
-        status: "approved",
         description: `UPI Wallet Deposit verified (UTR: ${verifiedUtr || paymentId})`,
-        timestamp: now,
+        actorUid: "SYSTEM_PAYMENT_AI",
+        deltaInr: amountInr,
+        deltaCoins: Math.floor(amountInr * 10),
+        nowMs: now,
       });
     });
   } else if (productType === "BLUE_TICK_VERIFICATION") {
@@ -2888,4 +2942,61 @@ exports.adminResolveManualPayment = onCall(
     };
   }
 );
+
+// ============================================================================
+// SERVER-AUTHORITATIVE WALLET, SPIN, GIFT, REFERRAL & ADMIN SECURITY ENDPOINTS
+// ============================================================================
+exports.walletConvertCurrency = wrapSecureCallable("convertCurrency");
+exports.requestWithdrawal = wrapSecureCallable("requestWithdrawal");
+exports.adminProcessWithdrawal = wrapSecureCallable("adminProcessWithdrawal");
+exports.spinWheel = wrapSecureCallable("spinWheel");
+exports.adminSetSpinEnabled = wrapSecureCallable("adminSetSpinEnabled");
+exports.claimDailyCheckIn = wrapSecureCallable("claimDailyCheckIn");
+exports.sendGiftOrTip = wrapSecureCallable("sendGiftOrTip");
+exports.redeemReferralCode = wrapSecureCallable("redeemReferralCode");
+exports.claimReferralMilestone = wrapSecureCallable("claimReferralMilestone");
+exports.claimLeaderboardBonus = wrapSecureCallable("claimLeaderboardBonus");
+exports.purchaseCosmetic = wrapSecureCallable("purchaseCosmetic");
+exports.dropLuckyBox = wrapSecureCallable("dropLuckyBox");
+exports.claimLuckyBox = wrapSecureCallable("claimLuckyBox");
+exports.adminAdjustWallet = wrapSecureCallable("adminAdjustWallet");
+exports.adminToggleWalletLock = wrapSecureCallable("adminToggleWalletLock");
+exports.adminApproveDepositOrder = wrapSecureCallable("adminApproveDepositOrder");
+exports.adminRejectDepositOrder = wrapSecureCallable("adminRejectDepositOrder");
+exports.adminScanWrongBalances = wrapSecureCallable("adminScanWrongBalances");
+
+exports.adminSetUserRole = functions.https.onCall(async (data, context) => {
+  const db = admin.firestore();
+  const handlers = createWalletSecurityHandlers({ db });
+  let adminUid;
+  try {
+    adminUid = await handlers.assertAdminCaller(db, context.auth);
+  } catch (err) {
+    throw mapToHttpsError(err);
+  }
+  const targetUid = String(data?.userId || "").trim();
+  const makeAdmin = Boolean(data?.isAdmin);
+  if (!targetUid) {
+    throw new functions.https.HttpsError("invalid-argument", "userId required");
+  }
+  await db.collection("users").doc(targetUid).set(
+    {
+      isAdmin: makeAdmin,
+      role: makeAdmin ? "admin" : "user",
+    },
+    { merge: true }
+  );
+  await db.collection("admin_logs").doc(`ROLE_${targetUid}_${Date.now()}`).set({
+    paymentId: targetUid,
+    userId: targetUid,
+    amount: 0,
+    previousStatus: makeAdmin ? "USER" : "ADMIN",
+    newStatus: makeAdmin ? "APPROVED" : "REJECTED",
+    action: makeAdmin ? "APPROVE_MANUAL_PAYMENT" : "REJECT_MANUAL_PAYMENT",
+    reason: `Admin role set to ${makeAdmin} by ${adminUid}`,
+    adminId: adminUid,
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  return { success: true, userId: targetUid, isAdmin: makeAdmin };
+});
 

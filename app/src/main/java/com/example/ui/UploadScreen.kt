@@ -299,13 +299,7 @@ fun UploadScreen(
     ) { uris: List<Uri> ->
         if (uris.isNotEmpty()) {
             selectedMediaUris = uris
-            if (selectedMusicName == null) {
-                val pickedSong = TRENDING_BACKGROUND_SONGS.random()
-                selectedMusicName = pickedSong
-                com.example.api.MusicClient.resolveAudioUrlForTrack(null, pickedSong)?.let {
-                    selectedMusicUri = android.net.Uri.parse(it)
-                }
-            }
+            // Default is NO song — keep original video audio unless the user explicitly picks music.
             coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 val cachedUris = uris.map { runCatching { copyUriToCache(context, it) }.getOrDefault(it) }
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
@@ -370,6 +364,15 @@ fun UploadScreen(
             selectedFilterId = com.example.filters.InstagramFilterCatalog.ORIGINAL_ID
             selectedFilterIntensity = 1f
             isSelectedFilterBaked = false
+            selectedMusicUri = null
+            selectedMusicName = null
+            selectedMusicEditor = null
+            com.example.ui.GlobalState.preselectedMusic.value = null
+            com.example.ui.GlobalState.preselectedMusicUrl.value = null
+            com.example.ui.GlobalState.preselectedMusicTrack.value = null
+            selectedLocationName = ""
+            selectedLatitude = 0.0
+            selectedLongitude = 0.0
             isReadyToPost = false
             showPublishingOverlay = false
             onNavigateToHome()
@@ -488,6 +491,12 @@ fun UploadScreen(
                 selectedFilterId = com.example.filters.InstagramFilterCatalog.ORIGINAL_ID
                 selectedFilterIntensity = 1f
                 isSelectedFilterBaked = false
+                selectedMusicUri = null
+                selectedMusicName = null
+                selectedMusicEditor = null
+                com.example.ui.GlobalState.preselectedMusic.value = null
+                com.example.ui.GlobalState.preselectedMusicUrl.value = null
+                com.example.ui.GlobalState.preselectedMusicTrack.value = null
             },
             onNavigateNext = {
                 isReadyToPost = true
@@ -1795,14 +1804,20 @@ fun UploadScreen(
                             val isVideo = isVideoUri(context, firstUri)
                             val urisToUpload = selectedMediaUris.toList()
                             val cap = description
-                            val musicName = selectedMusicName?.takeIf { it.isNotBlank() }
-                                ?: if (isVideo) "Original Audio" else null
-                            // Preserve original video audio track unless user explicitly selected an external audio track for an image post
-                            val musicUrl = if (isVideo && selectedMusicEditor == null && selectedMusicUri == null) {
-                                null
+                            val explicitMusicSelected = !selectedMusicName.isNullOrBlank() ||
+                                selectedMusicUri != null ||
+                                selectedMusicEditor != null
+                            val musicName = if (explicitMusicSelected) {
+                                selectedMusicName?.takeIf { it.isNotBlank() } ?: selectedMusicEditor?.name
                             } else {
+                                null
+                            }
+                            // Preserve original video audio track unless user explicitly selected a song
+                            val musicUrl = if (explicitMusicSelected) {
                                 selectedMusicUri?.toString()
                                     ?: selectedMusicEditor?.previewUrl
+                            } else {
+                                null
                             }
                             val collabIds = selectedCollaborators.map { it.id }
                             val mentionsList = selectedMentions.toList()
@@ -1942,6 +1957,15 @@ fun UploadScreen(
                     selectedFilterId = com.example.filters.InstagramFilterCatalog.ORIGINAL_ID
                     selectedFilterIntensity = 1f
                     isSelectedFilterBaked = false
+                    selectedMusicUri = null
+                    selectedMusicName = null
+                    selectedMusicEditor = null
+                    com.example.ui.GlobalState.preselectedMusic.value = null
+                    com.example.ui.GlobalState.preselectedMusicUrl.value = null
+                    com.example.ui.GlobalState.preselectedMusicTrack.value = null
+                    selectedLocationName = ""
+                    selectedLatitude = 0.0
+                    selectedLongitude = 0.0
                     isReadyToPost = false
                     showPublishingOverlay = false
                     onNavigateToHome()
@@ -1962,11 +1986,9 @@ fun UploadScreen(
             onTemplateReadyForEditor = { snapshot, uris, usedTemplate ->
                 resumedOfflineDraft = snapshot
                 selectedMediaUris = uris
-                if (usedTemplate.audio.name.isNotBlank()) {
+                if (usedTemplate.audio.name.isNotBlank() && usedTemplate.audio.url.isNotBlank()) {
                     selectedMusicName = usedTemplate.audio.name
-                    if (usedTemplate.audio.url.isNotBlank()) {
-                        selectedMusicUri = Uri.parse(usedTemplate.audio.url)
-                    }
+                    selectedMusicUri = Uri.parse(usedTemplate.audio.url)
                 }
                 if (usedTemplate.type == "quick_story" && usedTemplate.promptText.isNotBlank()) {
                     addYoursPromptText = usedTemplate.promptText
@@ -2578,13 +2600,6 @@ fun UploadScreen(
                                                     isSelectedFilterBaked = false
                                                     selectedMediaUris = listOf(rawUri)
                                                 }
-                                                if (selectedMusicName == null) {
-                                                    val pickedSong = TRENDING_BACKGROUND_SONGS.random()
-                                                    selectedMusicName = pickedSong
-                                                    com.example.api.MusicClient.resolveAudioUrlForTrack(null, pickedSong)?.let {
-                                                        selectedMusicUri = android.net.Uri.parse(it)
-                                                    }
-                                                }
                                             }
                                         }
                                     )
@@ -2647,13 +2662,6 @@ fun UploadScreen(
                                                         } else {
                                                             isSelectedFilterBaked = false
                                                             selectedMediaUris = listOf(rawVideoUri)
-                                                        }
-                                                        if (selectedMusicName == null) {
-                                                            val pickedSong = TRENDING_BACKGROUND_SONGS.random()
-                                                            selectedMusicName = pickedSong
-                                                            com.example.api.MusicClient.resolveAudioUrlForTrack(null, pickedSong)?.let {
-                                                                selectedMusicUri = android.net.Uri.parse(it)
-                                                            }
                                                         }
                                                     } else {
                                                         android.util.Log.e("Camera", "Video capture error: ${recordEvent.error}")
@@ -2829,11 +2837,9 @@ fun UploadScreen(
                 pendingTemplatePostId = null
                 resumedOfflineDraft = snapshot
                 selectedMediaUris = uris
-                if (usedTemplate.audio.name.isNotBlank()) {
+                if (usedTemplate.audio.name.isNotBlank() && usedTemplate.audio.url.isNotBlank()) {
                     selectedMusicName = usedTemplate.audio.name
-                    if (usedTemplate.audio.url.isNotBlank()) {
-                        selectedMusicUri = Uri.parse(usedTemplate.audio.url)
-                    }
+                    selectedMusicUri = Uri.parse(usedTemplate.audio.url)
                 }
                 if (usedTemplate.promptText.isNotBlank()) {
                     addYoursPromptText = usedTemplate.promptText

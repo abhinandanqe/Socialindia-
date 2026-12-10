@@ -192,135 +192,15 @@ object ReferralRepository {
         currentUserId: String,
         rawCode: String
     ): Result<String> = withContext(Dispatchers.IO) {
-        try {
-            val code = rawCode.trim().uppercase(Locale.US)
-            if (currentUserId.isBlank()) return@withContext Result.failure(IllegalStateException("Please sign in first"))
-            if (code.length < 4) return@withContext Result.failure(IllegalArgumentException("Enter a valid referral code"))
-
-            val db = RepositoryManager.firestore
-            val configSnap = db.collection(SETTINGS_COLLECTION).document(SETTINGS_DOC).get().await()
-            val isEnabled = configSnap.getBoolean("isEnabled") ?: true
-            if (!isEnabled) {
-                return@withContext Result.failure(IllegalStateException("Referral rewards program is currently paused by Admin"))
-            }
-            val referrerReward = (configSnap.getLong("referrerRewardCoins") ?: 250L).coerceAtLeast(250L)
-            val refereeBonus = (configSnap.getLong("refereeBonusCoins") ?: 150L).coerceAtLeast(150L)
-            val dailyLimit = (configSnap.getLong("dailyReferralLimit") ?: 50L).toInt().coerceAtLeast(50)
-
-            val codeSnap = db.collection(CODES_COLLECTION).document(code).get().await()
-            if (!codeSnap.exists()) {
-                return@withContext Result.failure(IllegalArgumentException("Referral code \"$code\" not found"))
-            }
-            val referrerId = codeSnap.getString("userId").orEmpty()
-            val referrerUsername = codeSnap.getString("username").orEmpty().ifBlank { "Creator" }
-            if (referrerId.isBlank() || referrerId == currentUserId) {
-                return@withContext Result.failure(IllegalArgumentException("You cannot redeem your own referral code"))
-            }
-
-            // Check daily referral cap for referrer
-            val dayAgo = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
-            val recentClaims = db.collection(CLAIMS_COLLECTION)
-                .whereEqualTo("referrerId", referrerId)
-                .limit(500)
-                .get()
-                .await()
-            val todayCount = recentClaims.documents.count { (it.getLong("timestamp") ?: 0L) >= dayAgo }
-            if (todayCount >= dailyLimit) {
-                return@withContext Result.failure(IllegalStateException("This creator has reached today's referral limit"))
-            }
-
-            val currentUserRef = db.collection("users").document(currentUserId)
-            val referrerRef = db.collection("users").document(referrerId)
-            val claimRef = db.collection(CLAIMS_COLLECTION).document("claim_$currentUserId")
-
-            db.runTransaction { tx ->
-                val meSnap = tx.get(currentUserRef)
-                val existingCode = meSnap.getString("referredByCode").orEmpty()
-                val existingClaim = tx.get(claimRef)
-                if (existingCode.isNotBlank() || existingClaim.exists()) {
-                    throw IllegalStateException("You have already redeemed a referral code")
-                }
-
-                val myUsername = meSnap.getString("username").orEmpty().ifBlank { "User" }
-                val myAvatar = meSnap.getString("profilePicUrl") ?: meSnap.getString("avatar_url") ?: ""
-
-                tx.set(
-                    currentUserRef,
-                    mapOf(
-                        "referredByCode" to code,
-                        "referredByUserId" to referrerId,
-                        "coins" to FieldValue.increment(refereeBonus)
-                    ),
-                    SetOptions.merge()
-                )
-                tx.set(
-                    referrerRef,
-                    mapOf(
-                        "coins" to FieldValue.increment(referrerReward),
-                        "totalReferrals" to FieldValue.increment(1L),
-                        "referralCoinsEarned" to FieldValue.increment(referrerReward)
-                    ),
-                    SetOptions.merge()
-                )
-                tx.set(
-                    claimRef,
-                    mapOf(
-                        "referrerId" to referrerId,
-                        "referrerUsername" to referrerUsername,
-                        "refereeId" to currentUserId,
-                        "refereeUsername" to myUsername,
-                        "refereeAvatarUrl" to myAvatar,
-                        "referralCode" to code,
-                        "referrerCoins" to referrerReward,
-                        "refereeCoins" to refereeBonus,
-                        "timestamp" to System.currentTimeMillis()
-                    )
-                )
-            }.await()
-
-            Result.success("Congrats! +$refereeBonus coins added to your wallet & +$referrerReward coins awarded to @$referrerUsername!")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w("ReferralRepo", "Redeem failed: ${e.message}")
-            Result.failure(e)
-        }
+        if (currentUserId.isBlank()) return@withContext Result.failure(IllegalStateException("Please sign in first"))
+        val code = rawCode.trim().uppercase(Locale.US)
+        if (code.length < 4) return@withContext Result.failure(IllegalArgumentException("Enter a valid referral code"))
+        ServerWalletClient.redeemReferralCode(code)
     }
 
     suspend fun claimMilestoneBonus(userId: String, milestone: ReferralMilestone): Result<Long> = withContext(Dispatchers.IO) {
-        try {
-            val db = RepositoryManager.firestore
-            val userRef = db.collection("users").document(userId)
-            db.runTransaction { tx ->
-                val snap = tx.get(userRef)
-                val invites = (snap.getLong("totalReferrals") ?: 0L).toInt()
-                val claimed = (snap.get("claimedReferralMilestones") as? List<*>)
-                    ?.mapNotNull { (it as? Number)?.toInt() }
-                    ?.toMutableList()
-                    ?: mutableListOf()
-                if (invites < milestone.requiredInvites) {
-                    throw IllegalStateException("Invite ${milestone.requiredInvites - invites} more friends to unlock this tier")
-                }
-                if (claimed.contains(milestone.requiredInvites)) {
-                    throw IllegalStateException("Milestone already claimed")
-                }
-                claimed.add(milestone.requiredInvites)
-                tx.set(
-                    userRef,
-                    mapOf(
-                        "claimedReferralMilestones" to claimed,
-                        "coins" to FieldValue.increment(milestone.bonusCoins),
-                        "referralCoinsEarned" to FieldValue.increment(milestone.bonusCoins)
-                    ),
-                    SetOptions.merge()
-                )
-            }.await()
-            Result.success(milestone.bonusCoins)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+        if (userId.isBlank()) return@withContext Result.failure(IllegalStateException("Please sign in first"))
+        ServerWalletClient.claimReferralMilestone(milestone.requiredInvites)
     }
 
     fun listenUserReferralClaims(referrerId: String): Flow<List<ReferralClaim>> = callbackFlow {

@@ -24,6 +24,13 @@ object DatabaseInitializer {
                 updateData["normalizedUsername"] = initialName.lowercase()
                 updateData["profilePicUrl"] = currentAuthUser?.photoUrl?.toString() ?: ""
                 updateData["createdAt"] = FieldValue.serverTimestamp()
+                updateData["isAdmin"] = false
+                updateData["isVerified"] = false
+                updateData["walletBalance"] = 0.0
+                updateData["pendingBalance"] = 0.0
+                updateData["earnings"] = 0.0
+                updateData["coins"] = 0L
+                updateData["isBanned"] = false
             } else {
                 val currentUsername = doc.getString("username")
                 val currentNormalized = doc.getString("normalizedUsername")
@@ -37,34 +44,16 @@ object DatabaseInitializer {
                 }
             }
             
-            val authUser = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
-            val authEmail = authUser?.email.orEmpty().trim()
-            val userEmail = doc.getString("email").orEmpty().trim()
-            val isMasterAdmin = authEmail.equals("abhinandankumar7867@gmail.com", ignoreCase = true) ||
-                                userEmail.equals("abhinandankumar7867@gmail.com", ignoreCase = true)
-
             val safeDefaults = mutableMapOf<String, Any>(
                 "bio" to "",
                 "profilePicUrl" to "",
-                "followerCount" to 0,
-                "followingCount" to 0,
                 "postsCount" to 0,
                 "reelsCount" to 0,
-                "isVerified" to false,
                 "accountType" to "PERSONAL",
                 "isProfessionalAccount" to false,
-                "walletBalance" to 0.0,
-                "isBanned" to false,
                 "securityLevel" to "HIGH",
                 "accountStatus" to "ACTIVE"
             )
-
-            if (isMasterAdmin) {
-                updateData["isAdmin"] = true
-                updateData["isVerified"] = true
-                updateData["verificationStatus"] = "approved"
-                updateData["verificationBadgeUrl"] = "https://i.ibb.co/5g7pLKGW/checklist.png"
-            }
             
             for ((key, value) in safeDefaults) {
                 if (!doc.contains(key)) {

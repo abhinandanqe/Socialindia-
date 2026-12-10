@@ -1805,23 +1805,11 @@ fun FlagshipMessageBubble(
                         isMine = isMine,
                         onClaimCoins = { bonusCoins ->
                             if (!isMine && bonusCoins > 0 && currentUserId.isNotEmpty()) {
-                                scope.launch {
-                                    try {
-                                        com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                                            .collection("users").document(currentUserId)
-                                            .update("coins", com.google.firebase.firestore.FieldValue.increment(bonusCoins.toLong()))
-                                        com.example.ui.components.CoinCelebrationController.triggerCoinCollect(
-                                            context = context,
-                                            amountLabel = "+$bonusCoins Bonus Coins!",
-                                            subtitle = "Claimed from Gift Box"
-                                        )
-                                        android.widget.Toast.makeText(
-                                            context,
-                                            "🎉 Claimed +$bonusCoins Bonus Coins from Gift Box!",
-                                            android.widget.Toast.LENGTH_SHORT
-                                        ).show()
-                                    } catch (e: Exception) {}
-                                }
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Gift Box coin claims are server-verified only — client balance credits are disabled.",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
                             }
                         }
                     )

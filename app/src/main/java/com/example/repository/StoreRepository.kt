@@ -112,14 +112,17 @@ object StoreRepository {
     suspend fun checkIsAdmin(userId: String): Boolean = withContext(Dispatchers.IO) {
         if (userId.isBlank()) return@withContext false
         try {
-            val currentEmail = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.email?.lowercase() ?: ""
-            if (currentEmail == "abhinandankumar7867@gmail.com" || currentEmail == "socialindia.official@gmail.com") {
+            val authUser = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+            val currentEmail = authUser?.email?.lowercase() ?: ""
+            if (authUser?.isEmailVerified == true &&
+                (currentEmail == "abhinandankumar7867@gmail.com" || currentEmail == "socialindia.official@gmail.com")
+            ) {
                 return@withContext true
             }
             val doc = firestore.collection("users").document(userId).get().await()
             val isAdmin = doc.getBoolean("isAdmin") ?: false
-            val email = doc.getString("email")?.lowercase() ?: ""
-            isAdmin || email == "abhinandankumar7867@gmail.com" || email == "socialindia.official@gmail.com"
+            val isRoleAdmin = doc.getString("role").equals("admin", ignoreCase = true)
+            isAdmin || isRoleAdmin
         } catch (e: Exception) {
             Log.w(TAG, "Error checking admin status: ${e.message}")
             false

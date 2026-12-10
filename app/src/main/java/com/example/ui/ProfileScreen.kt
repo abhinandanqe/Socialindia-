@@ -2914,62 +2914,19 @@ fun ProfileScreen(
                             scope.launch {
                                 isProcessingSub = true
                                 try {
-                                    val userDoc = RepositoryManager.firestore.collection("users").document(currentUserId).get().await()
-                                    val balance = userDoc.getDouble("walletBalance") ?: 0.0
-
-                                    if (balance < plan.price) {
-                                        Toast.makeText(context, "Opening UPI Payment Gateway...", Toast.LENGTH_SHORT).show()
-                                        try {
-                                            val intent = android.content.Intent(context, com.example.ui.SubscriptionActivity::class.java).apply {
-                                                putExtra("creatorId", creator.id)
-                                                putExtra("creatorName", creator.username.ifEmpty { "Creator" })
-                                                putExtra("amount", String.format(java.util.Locale.US, "%.2f", plan.price))
-                                                putExtra("purpose", "CREATOR_EXCLUSIVE")
-                                            }
-                                            context.startActivity(intent)
-                                        } catch (_: Exception) {
-                                            Toast.makeText(context, "Unable to open UPI checkout", Toast.LENGTH_SHORT).show()
-                                        }
-                                        showSubscribeDialog = false
-                                        return@launch
+                                    Toast.makeText(context, "Opening UPI Payment Gateway for Admin-verified Subscription...", Toast.LENGTH_SHORT).show()
+                                    val intent = android.content.Intent(context, com.example.ui.SubscriptionActivity::class.java).apply {
+                                        putExtra("creatorId", creator.id)
+                                        putExtra("creatorName", creator.username.ifEmpty { "Creator" })
+                                        putExtra("amount", String.format(java.util.Locale.US, "%.2f", plan.price))
+                                        putExtra("purpose", "CREATOR_EXCLUSIVE")
                                     }
-
-                                    // 1. Deduct from subscriber wallet
-                                    RepositoryManager.firestore.collection("users").document(currentUserId)
-                                        .update("walletBalance", com.google.firebase.firestore.FieldValue.increment(-plan.price))
-                                        .await()
-
-                                    // 2. Add verified subscription record
-                                    val subRecord = com.example.model.AuthoritativeSubscription(
-                                        subscriberId = currentUserId,
-                                        creatorId = creator.id,
-                                        planId = plan.planId,
-                                        pricePaid = plan.price
-                                    )
-                                    RepositoryManager.firestore.collection("subscriptions").document(subRecord.id).set(subRecord).await()
-
-                                    // 3. Record verified immutable transaction on creator's earnings ledger
-                                    val platformFee = plan.price * 0.15 // 15% platform fee
-                                    val creatorNet = plan.price - platformFee
-                                    val earningTxn = com.example.model.EarningTransaction(
-                                        creatorUid = creator.id,
-                                        senderUid = currentUserId,
-                                        sourceType = "SUBSCRIPTION",
-                                        sourceId = subRecord.id,
-                                        grossAmount = plan.price,
-                                        platformFee = platformFee,
-                                        creatorAmount = creatorNet,
-                                        status = "AVAILABLE",
-                                        contentTitle = "Monthly Subscription Pass"
-                                    )
-                                    MonetizationRepository.recordEarningTransaction(earningTxn)
-
-                                    Toast.makeText(context, "Successfully subscribed to @${creator.username}! 🎉", Toast.LENGTH_SHORT).show()
+                                    context.startActivity(intent)
                                     showSubscribeDialog = false
                                 } catch (e: kotlinx.coroutines.CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
-                                    Toast.makeText(context, "Subscription failed: ${e.localizedMessage ?: "Please try again"}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Subscription failed: ${e.localizedMessage ?: "Unable to open UPI checkout"}", Toast.LENGTH_SHORT).show()
                                 } finally {
                                     isProcessingSub = false
                                 }

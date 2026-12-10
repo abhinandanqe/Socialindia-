@@ -293,42 +293,33 @@ object ExclusiveContentRepository {
         }
     }
 
+    /**
+     * Read-only wallet snapshot helper: reads authoritative balance from `wallets/{userId}`
+     * (falling back to `users/{userId}` only when wallet doc is absent). Never writes balances client-side.
+     */
     suspend fun ensureWalletDocument(userId: String): WalletSnapshot {
         if (userId.isBlank()) return WalletSnapshot()
         return try {
+            val walletSnap = runCatching { db.collection("wallets").document(userId).get().await() }.getOrNull()
             val userSnap = db.collection("users").document(userId).get().await()
-            val walletRef = db.collection("wallets").document(userId)
-            val walletSnap = walletRef.get().await()
 
             val userAvailable = userSnap.getDouble("walletBalance") ?: userSnap.getDouble("earnings") ?: 0.0
             val userPending = userSnap.getDouble("pendingBalance") ?: 0.0
             val userCoins = userSnap.getLong("coins") ?: (userSnap.getDouble("coins")?.toLong() ?: 0L)
 
-            if (!walletSnap.exists()) {
-                val initData = hashMapOf(
-                    "userId" to userId,
-                    "availableBalance" to userAvailable,
-                    "pendingBalance" to userPending,
-                    "coinsBalance" to userCoins,
-                    "currency" to "INR",
-                    "updatedAt" to System.currentTimeMillis()
-                )
-                walletRef.set(initData, SetOptions.merge()).await()
+            if (walletSnap != null && walletSnap.exists()) {
                 WalletSnapshot(
                     userId = userId,
-                    availableBalance = userAvailable,
-                    pendingBalance = userPending,
-                    coinsBalance = userCoins
+                    availableBalance = (walletSnap.getDouble("availableBalance") ?: userAvailable).coerceAtLeast(0.0),
+                    pendingBalance = (walletSnap.getDouble("pendingBalance") ?: userPending).coerceAtLeast(0.0),
+                    coinsBalance = (walletSnap.getLong("coinsBalance") ?: userCoins).coerceAtLeast(0L)
                 )
             } else {
-                val wAvail = walletSnap.getDouble("availableBalance") ?: userAvailable
-                val wPend = walletSnap.getDouble("pendingBalance") ?: userPending
-                val wCoins = walletSnap.getLong("coinsBalance") ?: userCoins
                 WalletSnapshot(
                     userId = userId,
-                    availableBalance = maxOf(userAvailable, wAvail),
-                    pendingBalance = maxOf(userPending, wPend),
-                    coinsBalance = maxOf(userCoins, wCoins)
+                    availableBalance = userAvailable.coerceAtLeast(0.0),
+                    pendingBalance = userPending.coerceAtLeast(0.0),
+                    coinsBalance = userCoins.coerceAtLeast(0L)
                 )
             }
         } catch (e: CancellationException) {
@@ -522,11 +513,12 @@ object ExclusiveContentRepository {
     suspend fun getUserWalletBalance(userId: String): Double {
         if (userId.isBlank()) return 0.0
         return try {
+            val walletDoc = runCatching { db.collection("wallets").document(userId).get().await() }.getOrNull()
+            if (walletDoc != null && walletDoc.exists()) {
+                return (walletDoc.getDouble("availableBalance") ?: 0.0).coerceAtLeast(0.0)
+            }
             val userDoc = db.collection("users").document(userId).get().await()
-            val walletDoc = db.collection("wallets").document(userId).get().await()
-            val uBal = userDoc.getDouble("walletBalance") ?: (userDoc.getDouble("earnings") ?: 0.0)
-            val wBal = walletDoc.getDouble("availableBalance") ?: 0.0
-            maxOf(uBal, wBal)
+            (userDoc.getDouble("walletBalance") ?: (userDoc.getDouble("earnings") ?: 0.0)).coerceAtLeast(0.0)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -537,11 +529,12 @@ object ExclusiveContentRepository {
     suspend fun getUserCoinsBalance(userId: String): Long {
         if (userId.isBlank()) return 0L
         return try {
+            val walletDoc = runCatching { db.collection("wallets").document(userId).get().await() }.getOrNull()
+            if (walletDoc != null && walletDoc.exists()) {
+                return (walletDoc.getLong("coinsBalance") ?: 0L).coerceAtLeast(0L)
+            }
             val userDoc = db.collection("users").document(userId).get().await()
-            val walletDoc = db.collection("wallets").document(userId).get().await()
-            val uCoins = userDoc.getLong("coins") ?: (userDoc.getDouble("coins")?.toLong() ?: 0L)
-            val wCoins = walletDoc.getLong("coinsBalance") ?: 0L
-            maxOf(uCoins, wCoins)
+            (userDoc.getLong("coins") ?: (userDoc.getDouble("coins")?.toLong() ?: 0L)).coerceAtLeast(0L)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -555,11 +548,8 @@ object ExclusiveContentRepository {
     }
 
     /**
-     * Unified atomic Firestore transaction for unlocking High-Quality Exclusive Content using:
-     * 1) SocialIndia 3D Coins alone (when `preferCoinsFirst = true` and coins cover the price),
-     * 2) Cash Wallet alone (when `preferCoinsFirst = false` and wallet covers the price), OR
-     * 3) Combined Wallet + SocialIndia 3D Coins in one go ("Ek Baar Mein") when either balance alone is insufficient
-     *    but together (`walletInr + coinsInrValue >= priceInr`) they cover the price!
+     * Authoritative server-side wallet/coin payment for Exclusive Content.
+     * Debits buyer atomically on the server and places creator payout in Admin Pending until Admin approves.
      */
     private suspend fun executeWalletAndCoinUnlockTransaction(
         buyerId: String,
@@ -582,233 +572,48 @@ object ExclusiveContentRepository {
             return@withContext ExclusiveUnlockResult.Success("${buyerId}_${contentId}", media, alreadyOwned = true)
         }
 
-        // Refresh admin monetization settings if needed so coin rate is authoritative
-        try {
-            MonetizationRepository.getMonetizationSettings()
-        } catch (_: Exception) {}
+        val payload = JSONObject().apply {
+            put("contentId", contentId)
+            put("contentType", contentType.uppercase(Locale.US))
+            put("title", title)
+            put("teaserCaption", teaserCaption)
+            put("blurredThumbnailUrl", blurredThumbnailUrl)
+            put("creatorUsername", creatorUsername)
+            put("creatorAvatar", creatorAvatar)
+            put("preferCoinsFirst", preferCoinsFirst)
+            put("transactionId", ServerWalletClient.newTransactionId("EXW_${buyerId.take(6)}"))
+        }
 
-        val coinValueInr = MonetizationRepository.getActiveCoinValueInr()
-        val coinsPerInr = MonetizationRepository.getActiveCoinsPerInr()
-        val requiredCoins = calculateRequiredCoinsForInr(priceInr)
-        val purchaseId = "${buyerId}_${contentId}"
-        val nowMs = System.currentTimeMillis()
-        val split = computeExclusiveSplit(priceInr, 15.0)
-
-        try {
-            val buyerUserRef = db.collection("users").document(buyerId)
-            val buyerWalletRef = db.collection("wallets").document(buyerId)
-            val creatorUserRef = db.collection("users").document(creatorId)
-            val creatorWalletRef = db.collection("wallets").document(creatorId)
-            val purchaseRef = db.collection("exclusive_purchases").document(purchaseId)
-            val entitlementRef = db.collection("content_entitlements").document(purchaseId)
-            val txnRef = db.collection("wallet_transactions").document("UNLOCK_${purchaseId}_$nowMs")
-
-            var insufficientWalletBal: Double? = null
-            var insufficientCoinsBal: Long? = null
-
-            db.runTransaction { txn ->
-                val buyerSnap = txn.get(buyerUserRef)
-                val buyerWalletSnap = txn.get(buyerWalletRef)
-
-                val buyerWalletLocked = (buyerSnap.getBoolean("walletLocked") == true) ||
-                    (buyerWalletSnap.exists() && buyerWalletSnap.getBoolean("walletLocked") == true)
-                if (buyerWalletLocked) {
-                    val lockReason = buyerSnap.getString("walletLockReason")?.ifBlank { null }
-                        ?: buyerWalletSnap.getString("walletLockReason")?.ifBlank { null }
-                        ?: "Wallet locked by Admin"
-                    throw IllegalStateException("Wallet Locked: $lockReason")
-                }
-
-                val uWallet = buyerSnap.getDouble("walletBalance") ?: (buyerSnap.getDouble("earnings") ?: 0.0)
-                val wWallet = if (buyerWalletSnap.exists()) (buyerWalletSnap.getDouble("availableBalance") ?: 0.0) else 0.0
-                val currentWalletInr = maxOf(uWallet, wWallet).coerceAtLeast(0.0)
-
-                val uCoins = buyerSnap.getLong("coins") ?: (buyerSnap.getDouble("coins")?.toLong() ?: 0L)
-                val wCoins = if (buyerWalletSnap.exists()) (buyerWalletSnap.getLong("coinsBalance") ?: 0L) else 0L
-                val currentCoins = maxOf(uCoins, wCoins).coerceAtLeast(0L)
-
-                var deductedInr = 0.0
-                var deductedCoins = 0L
-
-                if (preferCoinsFirst) {
-                    if (currentCoins >= requiredCoins) {
-                        deductedCoins = requiredCoins
-                        deductedInr = 0.0
-                    } else {
-                        // Use all available coins + remaining INR from Wallet in 1 tap ("Ek Baar Mein")
-                        val coinsInrContribution = (currentCoins * coinValueInr).coerceAtMost(priceInr)
-                        val remainingInrNeeded = (priceInr - coinsInrContribution).coerceAtLeast(0.0)
-                        if (currentWalletInr + 0.01 >= remainingInrNeeded) {
-                            deductedCoins = currentCoins
-                            deductedInr = remainingInrNeeded.coerceAtMost(currentWalletInr)
-                        } else {
-                            insufficientCoinsBal = currentCoins
-                            insufficientWalletBal = currentWalletInr
-                            return@runTransaction null
-                        }
-                    }
-                } else {
-                    if (currentWalletInr + 0.01 >= priceInr) {
-                        deductedInr = priceInr.coerceAtMost(currentWalletInr)
-                        deductedCoins = 0L
-                    } else {
-                        // Use all available Wallet INR + remaining from SocialIndia Coins in 1 tap ("Ek Baar Mein")
-                        val shortfallInr = (priceInr - currentWalletInr).coerceAtLeast(0.0)
-                        val coinsNeededForShortfall = kotlin.math.ceil(shortfallInr * coinsPerInr).toLong().coerceAtLeast(1L)
-                        if (currentCoins >= coinsNeededForShortfall) {
-                            deductedInr = currentWalletInr
-                            deductedCoins = coinsNeededForShortfall
-                        } else {
-                            insufficientWalletBal = currentWalletInr
-                            insufficientCoinsBal = currentCoins
-                            return@runTransaction null
-                        }
-                    }
-                }
-
-                val newBuyerWalletInr = (currentWalletInr - deductedInr).coerceAtLeast(0.0)
-                val newBuyerCoins = (currentCoins - deductedCoins).coerceAtLeast(0L)
-                val buyerName = buyerSnap.getString("username") ?: (buyerSnap.getString("name") ?: "fan")
-
-                // Update buyer user & wallet atomically
-                val buyerUserUpdates = mutableMapOf<String, Any>(
-                    "walletBalance" to newBuyerWalletInr,
-                    "coins" to newBuyerCoins
-                )
-                if (buyerSnap.contains("earnings") && (buyerSnap.getDouble("earnings") ?: 0.0) > newBuyerWalletInr) {
-                    buyerUserUpdates["earnings"] = newBuyerWalletInr
-                }
-                txn.set(buyerUserRef, buyerUserUpdates, SetOptions.merge())
-                txn.set(
-                    buyerWalletRef,
-                    mapOf(
-                        "userId" to buyerId,
-                        "availableBalance" to newBuyerWalletInr,
-                        "coinsBalance" to newBuyerCoins,
-                        "updatedAt" to nowMs
-                    ),
-                    SetOptions.merge()
-                )
-
-                val creatorNetCoins = if (deductedCoins > 0L) (deductedCoins * 85L) / 100L else 0L
-                val creatorUserUpdates = mutableMapOf<String, Any>(
-                    "pendingBalance" to FieldValue.increment(split.creatorNetAmount)
-                )
-                val creatorWalletUpdates = mutableMapOf<String, Any>(
-                    "userId" to creatorId,
-                    "pendingBalance" to FieldValue.increment(split.creatorNetAmount),
-                    "updatedAt" to nowMs
-                )
-                if (creatorNetCoins > 0L) {
-                    creatorUserUpdates["coins"] = FieldValue.increment(creatorNetCoins)
-                    creatorWalletUpdates["coinsBalance"] = FieldValue.increment(creatorNetCoins)
-                }
-                txn.set(creatorUserRef, creatorUserUpdates, SetOptions.merge())
-                txn.set(creatorWalletRef, creatorWalletUpdates, SetOptions.merge())
-
-                val methodUsed = when {
-                    deductedInr > 0.0 && deductedCoins > 0L -> "WALLET_AND_COINS"
-                    deductedCoins > 0L -> "SOCIALINDIA_COINS"
-                    else -> "WALLET"
-                }
-
-                txn.set(
-                    entitlementRef,
-                    mapOf(
-                        "entitlementId" to purchaseId,
-                        "userId" to buyerId,
-                        "creatorId" to creatorId,
-                        "contentId" to contentId,
-                        "entitlementType" to "INDIVIDUAL_POST",
-                        "validUntil" to -1L,
-                        "active" to true,
-                        "purchaseTxnId" to "${methodUsed}_$nowMs",
-                        "grantedAt" to nowMs
-                    ),
-                    SetOptions.merge()
-                )
-
-                txn.set(
-                    purchaseRef,
-                    mapOf(
-                        "id" to purchaseId,
-                        "buyerId" to buyerId,
-                        "buyerUsername" to buyerName,
-                        "contentId" to contentId,
-                        "contentType" to contentType.uppercase(Locale.US),
-                        "creatorId" to creatorId,
-                        "creatorUsername" to creatorUsername,
-                        "creatorAvatar" to creatorAvatar,
-                        "title" to title,
-                        "teaserCaption" to teaserCaption,
-                        "blurredThumbnailUrl" to blurredThumbnailUrl,
-                        "amount" to priceInr,
-                        "platformCommissionPct" to split.commissionPct,
-                        "platformCommissionAmount" to split.commissionAmount,
-                        "creatorNetAmount" to split.creatorNetAmount,
-                        "status" to "approved",
-                        "adminPayoutStatus" to "pending",
-                        "paymentMethod" to methodUsed,
-                        "paymentVerified" to true,
-                        "transactionRef" to "${methodUsed}_$nowMs",
-                        "approvedAt" to nowMs,
-                        "timestamp" to nowMs
-                    ),
-                    SetOptions.merge()
-                )
-
-                val summaryDesc = when (methodUsed) {
-                    "WALLET_AND_COINS" -> "Unlocked High Quality ${contentType.uppercase(Locale.US)} (@$creatorUsername) with ₹${String.format(Locale.US, "%.2f", deductedInr)} Wallet + $deductedCoins SocialIndia Coins"
-                    "SOCIALINDIA_COINS" -> "Unlocked High Quality ${contentType.uppercase(Locale.US)} (@$creatorUsername) with $deductedCoins SocialIndia Coins"
-                    else -> "Unlocked High Quality ${contentType.uppercase(Locale.US)} (@$creatorUsername) with ₹${String.format(Locale.US, "%.2f", deductedInr)} Wallet"
-                }
-
-                txn.set(
-                    txnRef,
-                    mapOf(
-                        "id" to txnRef.id,
-                        "userId" to buyerId,
-                        "type" to "${methodUsed}_UNLOCK",
-                        "direction" to "DEBIT",
-                        "amount" to priceInr,
-                        "walletInrDeducted" to deductedInr,
-                        "coinsAmount" to deductedCoins,
-                        "status" to "Completed",
-                        "description" to summaryDesc,
-                        "timestamp" to nowMs
-                    )
-                )
-                null
-            }.await()
-
-            val lowW = insufficientWalletBal
-            val lowC = insufficientCoinsBal
-            if (lowW != null || lowC != null) {
-                val wVal = lowW ?: 0.0
-                val cVal = lowC ?: 0L
-                return@withContext if (!preferCoinsFirst && cVal == 0L) {
-                    ExclusiveUnlockResult.InsufficientWallet(currentBalance = wVal, requiredAmount = priceInr)
-                } else {
-                    ExclusiveUnlockResult.Failure(
-                        "Insufficient Balance: Wallet has ₹${String.format(Locale.US, "%.0f", wVal)} & Coins: $cVal (Need ₹${priceInr.toInt()} or $requiredCoins Coins)."
-                    )
-                }
+        val serverRes = ServerWalletClient.callFunction("payExclusiveWithWallet", payload)
+        if (serverRes.isFailure) {
+            val msg = serverRes.exceptionOrNull()?.message.orEmpty()
+            return@withContext if (msg.contains("Insufficient wallet balance", ignoreCase = true)) {
+                val curBal = getUserWalletBalance(buyerId)
+                ExclusiveUnlockResult.InsufficientWallet(currentBalance = curBal, requiredAmount = priceInr)
+            } else {
+                ExclusiveUnlockResult.Failure(msg.ifBlank { "Server wallet payment verification required." })
             }
+        }
 
-            EntitlementRepository.markUnlockedLocally(buyerId, contentId)
+        val data = serverRes.getOrNull()
+        val unlockedOnServer = data?.optBoolean("unlocked", false) == true
+        if (!unlockedOnServer) {
+            return@withContext ExclusiveUnlockResult.Failure("Server did not confirm payment unlock.")
+        }
+        val purchaseId = data?.optString("purchaseId")?.ifBlank { "${buyerId}_${contentId}" } ?: "${buyerId}_${contentId}"
+        val alreadyOwned = data?.optBoolean("alreadyOwned", false) == true
+
+        EntitlementRepository.markUnlockedLocally(buyerId, contentId)
+        if (!alreadyOwned) {
             EntitlementRepository.emitManualUnlockPopupEvent(
                 contentId = contentId,
                 creatorId = creatorId,
                 title = title.ifBlank { "High Quality Video" },
                 amountInr = priceInr
             )
-            val unlockedMedia = resolveUnlockedMedia(contentId, forceRefresh = true)
-            ExclusiveUnlockResult.Success(purchaseId, unlockedMedia, alreadyOwned = false)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            ExclusiveUnlockResult.Failure(e.localizedMessage ?: "Unlock transaction failed. Please try again.")
         }
+        val unlockedMedia = resolveUnlockedMedia(contentId, forceRefresh = true)
+        ExclusiveUnlockResult.Success(purchaseId, unlockedMedia, alreadyOwned = alreadyOwned)
     }
 
     /**
@@ -950,67 +755,21 @@ object ExclusiveContentRepository {
             put("creatorAvatar", creatorAvatar)
             put("testMode", testMode)
         }
-        val res = callAuthenticatedCloudFunction("verifyExclusiveRazorpayPayment", payload)
+        val res = ServerWalletClient.callFunction("verifyExclusiveRazorpayPayment", payload)
         if (res.isSuccess) {
             val data = res.getOrNull()
-            val purchaseId = data?.optString("purchaseId")?.ifBlank { "${buyerId}_${contentId}" }
-                ?: "${buyerId}_${contentId}"
-            val alreadyOwned = data?.optBoolean("alreadyOwned", false) == true
+            if (data?.optBoolean("unlocked", false) != true) {
+                return ExclusiveUnlockResult.Failure("Server payment verification did not unlock content.")
+            }
+            val purchaseId = data.optString("purchaseId").ifBlank { "${buyerId}_${contentId}" }
+            val alreadyOwned = data.optBoolean("alreadyOwned", false)
             EntitlementRepository.markUnlockedLocally(buyerId, contentId)
             val unlockedMedia = resolveUnlockedMedia(contentId, forceRefresh = true)
             return ExclusiveUnlockResult.Success(purchaseId, unlockedMedia, alreadyOwned = alreadyOwned)
         }
-        // Fallback: if AI/In-House UPI already verified the payment, grant entitlement directly in Firestore
-        return try {
-            val purchaseId = "${buyerId}_${contentId}"
-            val nowMs = System.currentTimeMillis()
-            val split = computeExclusiveSplit(amountInr, 15.0)
-            db.collection("content_entitlements").document(purchaseId).set(
-                mapOf(
-                    "entitlementId" to purchaseId,
-                    "userId" to buyerId,
-                    "creatorId" to creatorId,
-                    "contentId" to contentId,
-                    "entitlementType" to "INDIVIDUAL_POST",
-                    "validUntil" to -1L,
-                    "active" to true,
-                    "purchaseTxnId" to razorpayPaymentId.ifBlank { "UPI_$nowMs" },
-                    "grantedAt" to nowMs
-                ),
-                SetOptions.merge()
-            ).await()
-            db.collection("exclusive_purchases").document(purchaseId).set(
-                mapOf(
-                    "id" to purchaseId,
-                    "buyerId" to buyerId,
-                    "contentId" to contentId,
-                    "contentType" to contentType.uppercase(Locale.US),
-                    "creatorId" to creatorId,
-                    "creatorUsername" to creatorUsername,
-                    "creatorAvatar" to creatorAvatar,
-                    "title" to title,
-                    "teaserCaption" to teaserCaption,
-                    "blurredThumbnailUrl" to blurredThumbnailUrl,
-                    "amount" to amountInr,
-                    "platformCommissionPct" to split.commissionPct,
-                    "platformCommissionAmount" to split.commissionAmount,
-                    "creatorNetAmount" to split.creatorNetAmount,
-                    "status" to "approved",
-                    "adminPayoutStatus" to "pending",
-                    "paymentMethod" to "IN_HOUSE_UPI_AI",
-                    "paymentVerified" to true,
-                    "transactionRef" to razorpayPaymentId.ifBlank { "UPI_$nowMs" },
-                    "approvedAt" to nowMs,
-                    "timestamp" to nowMs
-                ),
-                SetOptions.merge()
-            ).await()
-            EntitlementRepository.markUnlockedLocally(buyerId, contentId)
-            val unlockedMedia = resolveUnlockedMedia(contentId, forceRefresh = true)
-            ExclusiveUnlockResult.Success(purchaseId, unlockedMedia, alreadyOwned = false)
-        } catch (e: Exception) {
-            ExclusiveUnlockResult.Failure(e.localizedMessage ?: "Payment verification failed.")
-        }
+        return ExclusiveUnlockResult.Failure(
+            res.exceptionOrNull()?.message ?: "Server payment verification failed. Content stays locked."
+        )
     }
 
     /**
@@ -1182,197 +941,19 @@ object ExclusiveContentRepository {
         if (purchaseId.isBlank() || creatorId.isBlank()) {
             return ExclusiveActionResult.Failure("Invalid request.")
         }
-        val cloudRes = callAuthenticatedCloudFunction(
+        val cloudRes = ServerWalletClient.callFunction(
             "approveExclusiveRequest",
             JSONObject().put("purchaseId", purchaseId)
         )
-        if (cloudRes.isSuccess) {
-            return ExclusiveActionResult.Success("Request approved! Earnings moved to Available Balance.")
-        }
-
-        val now = System.currentTimeMillis()
-        val pRef = db.collection("exclusive_purchases").document(purchaseId)
-        val entRef = db.collection("content_entitlements").document(purchaseId)
-
-        return try {
-            var buyerIdToNotify = ""
-            var creatorNameToNotify = "Creator"
-            var contentIdToNotify = ""
-            var contentTypeToNotify = "POST"
-            var settledNet = 0.0
-
-            db.runTransaction { txn ->
-                val pSnap = txn.get(pRef)
-                if (!pSnap.exists()) throw IllegalStateException("Request not found")
-                val ownerId = pSnap.getString("creatorId") ?: ""
-                if (ownerId != creatorId) throw IllegalStateException("Only the creator can approve")
-
-                val curStatus = pSnap.getString("status")
-                if (isExclusiveStatusUnlocked(curStatus)) {
-                    return@runTransaction null
-                }
-                if (!isExclusiveStatusPending(curStatus)) {
-                    throw IllegalStateException("Request is already $curStatus")
-                }
-
-                val expiresAt = pSnap.getLong("expiresAt") ?: 0L
-                if (expiresAt > 0L && now >= expiresAt) {
-                    throw IllegalStateException("Request expired after 48h and will be refunded")
-                }
-
-                buyerIdToNotify = pSnap.getString("buyerId") ?: ""
-                contentIdToNotify = pSnap.getString("contentId") ?: ""
-                contentTypeToNotify = (pSnap.getString("contentType") ?: "POST").uppercase()
-                creatorNameToNotify = pSnap.getString("creatorUsername") ?: "Creator"
-                val buyerName = pSnap.getString("buyerUsername") ?: "fan"
-                val gross = pSnap.getDouble("amount") ?: 0.0
-                val fee = pSnap.getDouble("platformCommissionAmount") ?: 0.0
-                val pct = pSnap.getDouble("platformCommissionPct") ?: 15.0
-                settledNet = pSnap.getDouble("creatorNetAmount") ?: (gross - fee).coerceAtLeast(0.0)
-
-                val cUserRef = db.collection("users").document(creatorId)
-                val cUserSnap = txn.get(cUserRef)
-                val cWalletRef = db.collection("wallets").document(creatorId)
-                val cWalletSnap = txn.get(cWalletRef)
-                val contentCollection = if (contentTypeToNotify == "STORY") "stories" else "posts"
-                val contentRef = if (contentIdToNotify.isNotBlank()) db.collection(contentCollection).document(contentIdToNotify) else null
-                val contentSnap = contentRef?.let { txn.get(it) }
-
-                val userTransition = computeApprovalBalanceTransition(
-                    currentPendingBalance = cUserSnap.getDouble("pendingBalance") ?: 0.0,
-                    currentAvailableBalance = cUserSnap.getDouble("walletBalance") ?: 0.0,
-                    netAmount = settledNet
-                )
-                val curEarnings = cUserSnap.getDouble("earnings") ?: 0.0
-
-                txn.update(
-                    cUserRef,
-                    mapOf(
-                        "pendingBalance" to userTransition.newPendingBalance,
-                        "walletBalance" to userTransition.newAvailableBalance,
-                        "earnings" to (curEarnings + settledNet)
-                    )
-                )
-
-                val wTransition = computeApprovalBalanceTransition(
-                    currentPendingBalance = cWalletSnap.getDouble("pendingBalance") ?: settledNet,
-                    currentAvailableBalance = cWalletSnap.getDouble("availableBalance") ?: (cUserSnap.getDouble("walletBalance") ?: 0.0),
-                    netAmount = settledNet
-                )
-                txn.set(
-                    cWalletRef,
-                    mapOf(
-                        "userId" to creatorId,
-                        "pendingBalance" to wTransition.newPendingBalance,
-                        "availableBalance" to wTransition.newAvailableBalance,
-                        "currency" to "INR",
-                        "updatedAt" to now
-                    ),
-                    SetOptions.merge()
-                )
-
-                txn.update(
-                    pRef,
-                    mapOf(
-                        "status" to "approved",
-                        "approvedAt" to now,
-                        "approvedBy" to creatorId
-                    )
-                )
-
-                txn.set(
-                    entRef,
-                    mapOf(
-                        "entitlementId" to purchaseId,
-                        "userId" to buyerIdToNotify,
-                        "creatorId" to creatorId,
-                        "contentId" to contentIdToNotify,
-                        "contentType" to contentTypeToNotify,
-                        "entitlementType" to "EXCLUSIVE_UNLOCK",
-                        "active" to true,
-                        "amountPaid" to gross,
-                        "validUntil" to -1L,
-                        "grantedAt" to now
-                    ),
-                    SetOptions.merge()
-                )
-
-                if (contentRef != null && contentSnap != null && contentSnap.exists()) {
-                    val unlocks = (contentSnap.getLong("unlockCount") ?: 0L).toInt()
-                    val rev = contentSnap.getDouble("exclusiveRevenue") ?: 0.0
-                    txn.update(
-                        contentRef,
-                        mapOf(
-                            "unlockCount" to (unlocks + 1),
-                            "exclusiveRevenue" to (rev + settledNet)
-                        )
-                    )
-                }
-
-                val ledgerRef = db.collection("creator_earnings_ledger").document("LEDGER_APP_${purchaseId}_$now")
-                txn.set(
-                    ledgerRef,
-                    mapOf(
-                        "ledgerId" to ledgerRef.id,
-                        "creatorId" to creatorId,
-                        "buyerId" to buyerIdToNotify,
-                        "orderId" to purchaseId,
-                        "contentId" to contentIdToNotify,
-                        "sourceType" to "EXCLUSIVE_UNLOCK",
-                        "grossAmount" to gross,
-                        "platformFee" to fee,
-                        "platformCommissionPct" to pct,
-                        "netAmount" to settledNet,
-                        "status" to "CREDITED",
-                        "createdAt" to now
-                    )
-                )
-
-                val wTxRef = db.collection("wallet_transactions").document("WTX_APP_${purchaseId}_$now")
-                txn.set(
-                    wTxRef,
-                    mapOf(
-                        "id" to wTxRef.id,
-                        "userId" to creatorId,
-                        "purchaseId" to purchaseId,
-                        "contentId" to contentIdToNotify,
-                        "type" to "EXCLUSIVE_APPROVED",
-                        "direction" to "CREDIT_AVAILABLE",
-                        "amount" to settledNet,
-                        "grossAmount" to gross,
-                        "status" to "approved",
-                        "description" to "Approved unlock by @$buyerName (Moved ₹${String.format(Locale.US, "%.2f", settledNet)} to Available)",
-                        "timestamp" to now
-                    )
-                )
-
-                null
-            }.await()
-
-            if (buyerIdToNotify.isNotBlank()) {
-                dispatchBuyerApprovedNotification(
-                    buyerId = buyerIdToNotify,
-                    creatorId = creatorId,
-                    creatorUsername = creatorNameToNotify,
-                    contentId = contentIdToNotify,
-                    contentType = contentTypeToNotify
-                )
-            }
-
-            ExclusiveActionResult.Success("Approved! ₹${String.format(Locale.US, "%.2f", settledNet)} moved to Available Balance.")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "approveExclusiveRequest failed for $purchaseId", e)
-            ExclusiveActionResult.Failure(e.message ?: "Could not approve request.")
+        return if (cloudRes.isSuccess) {
+            ExclusiveActionResult.Success("Request approved! Earnings moved to Available Balance.")
+        } else {
+            ExclusiveActionResult.Failure(
+                cloudRes.exceptionOrNull()?.message ?: "Admin approval on server is required before crediting creator wallet."
+            )
         }
     }
 
-    /**
-     * Creator rejects (or system/user settles expired 48h) an exclusive request ->
-     * refunds buyer's available wallet, subtracts from creator's `pendingBalance`, marks `"rejected"` or `"refunded"`,
-     * and notifies both parties.
-     */
     suspend fun rejectExclusiveRequest(
         purchaseId: String,
         actorId: String,
@@ -1382,145 +963,16 @@ object ExclusiveContentRepository {
         if (purchaseId.isBlank() || actorId.isBlank()) {
             return ExclusiveActionResult.Failure("Invalid request.")
         }
-        if (newStatus == "rejected") {
-            val cloudRes = callAuthenticatedCloudFunction(
-                "rejectExclusiveRequest",
-                JSONObject().put("purchaseId", purchaseId).put("reason", reason)
+        val cloudRes = ServerWalletClient.callFunction(
+            "rejectExclusiveRequest",
+            JSONObject().put("purchaseId", purchaseId).put("reason", reason)
+        )
+        return if (cloudRes.isSuccess) {
+            ExclusiveActionResult.Success("Request rejected and buyer refunded on server.")
+        } else {
+            ExclusiveActionResult.Failure(
+                cloudRes.exceptionOrNull()?.message ?: "Server refund verification failed."
             )
-            if (cloudRes.isSuccess) {
-                return ExclusiveActionResult.Success("Request rejected and buyer refunded.")
-            }
-        }
-
-        val now = System.currentTimeMillis()
-        val pRef = db.collection("exclusive_purchases").document(purchaseId)
-        val entRef = db.collection("content_entitlements").document(purchaseId)
-
-        return try {
-            var buyerId = ""
-            var creatorId = ""
-            var buyerName = "Buyer"
-            var creatorName = "Creator"
-            var contentId = ""
-            var contentType = "POST"
-            var refundAmount = 0.0
-
-            db.runTransaction { txn ->
-                val pSnap = txn.get(pRef)
-                if (!pSnap.exists()) throw IllegalStateException("Request not found")
-                val curStatus = pSnap.getString("status")
-                if (curStatus == "refunded" || curStatus == "REFUNDED" || curStatus == "rejected") {
-                    return@runTransaction null
-                }
-                if (!isExclusiveStatusPending(curStatus)) {
-                    throw IllegalStateException("Cannot refund request in status: $curStatus")
-                }
-
-                buyerId = pSnap.getString("buyerId") ?: ""
-                creatorId = pSnap.getString("creatorId") ?: ""
-                buyerName = pSnap.getString("buyerUsername") ?: "fan"
-                creatorName = pSnap.getString("creatorUsername") ?: "creator"
-                contentId = pSnap.getString("contentId") ?: ""
-                contentType = (pSnap.getString("contentType") ?: "POST").uppercase()
-                refundAmount = pSnap.getDouble("amount") ?: 0.0
-                val creatorNet = pSnap.getDouble("creatorNetAmount") ?: 0.0
-
-                val buyerRef = if (buyerId.isNotBlank()) db.collection("users").document(buyerId) else null
-                val buyerSnap = buyerRef?.let { txn.get(it) }
-                val buyerWalletRef = if (buyerId.isNotBlank()) db.collection("wallets").document(buyerId) else null
-                val buyerWalletSnap = buyerWalletRef?.let { txn.get(it) }
-
-                val creatorRef = if (creatorId.isNotBlank()) db.collection("users").document(creatorId) else null
-                val creatorSnap = creatorRef?.let { txn.get(it) }
-                val creatorWalletRef = if (creatorId.isNotBlank()) db.collection("wallets").document(creatorId) else null
-                val creatorWalletSnap = creatorWalletRef?.let { txn.get(it) }
-
-                if (buyerRef != null && buyerSnap != null && buyerSnap.exists() && refundAmount > 0.0) {
-                    val curBuyerBal = buyerSnap.getDouble("walletBalance") ?: 0.0
-                    txn.update(buyerRef, mapOf("walletBalance" to (curBuyerBal + refundAmount)))
-                }
-                if (buyerWalletRef != null && refundAmount > 0.0) {
-                    val curW = buyerWalletSnap?.getDouble("availableBalance") ?: (buyerSnap?.getDouble("walletBalance") ?: 0.0)
-                    txn.set(
-                        buyerWalletRef,
-                        mapOf(
-                            "userId" to buyerId,
-                            "availableBalance" to (curW + refundAmount),
-                            "currency" to "INR",
-                            "updatedAt" to now
-                        ),
-                        SetOptions.merge()
-                    )
-                }
-
-                if (creatorRef != null && creatorSnap != null && creatorSnap.exists() && creatorNet > 0.0) {
-                    val curPend = creatorSnap.getDouble("pendingBalance") ?: 0.0
-                    txn.update(creatorRef, mapOf("pendingBalance" to (curPend - creatorNet).coerceAtLeast(0.0)))
-                }
-                if (creatorWalletRef != null && creatorNet > 0.0) {
-                    val curWPend = creatorWalletSnap?.getDouble("pendingBalance") ?: creatorNet
-                    txn.set(
-                        creatorWalletRef,
-                        mapOf(
-                            "userId" to creatorId,
-                            "pendingBalance" to (curWPend - creatorNet).coerceAtLeast(0.0),
-                            "currency" to "INR",
-                            "updatedAt" to now
-                        ),
-                        SetOptions.merge()
-                    )
-                }
-
-                txn.update(
-                    pRef,
-                    mapOf(
-                        "status" to newStatus,
-                        "refundedAt" to now,
-                        "refundReason" to reason
-                    )
-                )
-                txn.set(entRef, mapOf("active" to false), SetOptions.merge())
-
-                if (buyerId.isNotBlank()) {
-                    val wRef = db.collection("wallet_transactions").document("WTX_REF_${purchaseId}_$now")
-                    txn.set(
-                        wRef,
-                        mapOf(
-                            "id" to wRef.id,
-                            "userId" to buyerId,
-                            "purchaseId" to purchaseId,
-                            "contentId" to contentId,
-                            "type" to "EXCLUSIVE_REFUND",
-                            "direction" to "CREDIT_AVAILABLE",
-                            "amount" to refundAmount,
-                            "status" to newStatus,
-                            "description" to "Refunded ₹${refundAmount.toInt()} ($reason)",
-                            "timestamp" to now
-                        )
-                    )
-                }
-
-                null
-            }.await()
-
-            dispatchRefundNotifications(
-                buyerId = buyerId,
-                buyerUsername = buyerName,
-                creatorId = creatorId,
-                creatorUsername = creatorName,
-                contentId = contentId,
-                contentType = contentType,
-                amount = refundAmount,
-                reason = reason,
-                isAutoExpired = (newStatus == "refunded")
-            )
-
-            ExclusiveActionResult.Success("Refunded ₹${refundAmount.toInt()} to buyer's wallet.")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "rejectExclusiveRequest failed for $purchaseId", e)
-            ExclusiveActionResult.Failure(e.message ?: "Could not refund request.")
         }
     }
 
@@ -2035,163 +1487,33 @@ object ExclusiveContentRepository {
     }
 
     /**
-     * Admin Approve a Pending Exclusive Payment (strictly idempotent — cannot approve twice):
-     * - Calls server Cloud Function `adminApproveExclusivePayment` first.
-     * - Falls back to `isAdmin()`-protected atomic Firestore transaction ONLY if endpoint is HTTP 404.
-     * - Moves `creatorNetAmount` from Creator `pendingBalance` -> Available Wallet + history + notification.
+     * Authoritative Server Admin Approval of a Pending Exclusive Payment:
+     * Calls Cloud Function `adminApproveExclusivePayment` (server verifies admin role & transaction idempotency).
      */
     suspend fun adminApproveExclusivePayment(purchaseId: String, adminUid: String): ExclusiveActionResult {
         if (purchaseId.isBlank() || adminUid.isBlank()) {
             return ExclusiveActionResult.Failure("Invalid payment ID.")
         }
-        val cloudRes = callAuthenticatedCloudFunction(
+        val cloudRes = ServerWalletClient.callFunction(
             "adminApproveExclusivePayment",
             JSONObject().put("purchaseId", purchaseId)
         )
-        if (cloudRes.isSuccess) {
-            return ExclusiveActionResult.Success("Payment approved! Creator wallet credited.")
-        }
-
-        // Fallback atomic transaction guarded by Firestore Rules (`isAdmin()` + `adminPayoutStatus == 'pending'`)
-        val now = System.currentTimeMillis()
-        val pRef = db.collection("exclusive_purchases").document(purchaseId)
-        val entRef = db.collection("content_entitlements").document(purchaseId)
-        return try {
-            var creatorIdToNotify = ""
-            var buyerIdToNotify = ""
-            var buyerNameToNotify = "Fan"
-            var contentIdToNotify = ""
-            var contentTypeToNotify = "POST"
-            var settledNet = 0.0
-
-            db.runTransaction { txn ->
-                val pSnap = txn.get(pRef)
-                if (!pSnap.exists()) throw IllegalStateException("Payment record not found")
-                val payoutStatus = pSnap.getString("adminPayoutStatus") ?: "pending"
-                if (!canAdminProcessExclusivePayout(payoutStatus)) {
-                    throw IllegalStateException("Payment already processed ($payoutStatus) — cannot approve twice.")
-                }
-
-                buyerIdToNotify = pSnap.getString("buyerId") ?: ""
-                creatorIdToNotify = pSnap.getString("creatorId") ?: ""
-                contentIdToNotify = pSnap.getString("contentId") ?: ""
-                contentTypeToNotify = (pSnap.getString("contentType") ?: "POST").uppercase()
-                buyerNameToNotify = pSnap.getString("buyerUsername") ?: "fan"
-                val gross = pSnap.getDouble("amount") ?: 0.0
-                val fee = pSnap.getDouble("platformCommissionAmount") ?: 0.0
-                val pct = pSnap.getDouble("platformCommissionPct") ?: 15.0
-                settledNet = pSnap.getDouble("creatorNetAmount") ?: (gross - fee).coerceAtLeast(0.0)
-
-                val cUserRef = db.collection("users").document(creatorIdToNotify)
-                val cUserSnap = txn.get(cUserRef)
-                val cWalletRef = db.collection("wallets").document(creatorIdToNotify)
-                val cWalletSnap = txn.get(cWalletRef)
-
-                val userTransition = computeApprovalBalanceTransition(
-                    currentPendingBalance = cUserSnap.getDouble("pendingBalance") ?: 0.0,
-                    currentAvailableBalance = cUserSnap.getDouble("walletBalance") ?: 0.0,
-                    netAmount = settledNet
-                )
-                val curEarnings = cUserSnap.getDouble("earnings") ?: 0.0
-                txn.update(
-                    cUserRef,
-                    mapOf(
-                        "pendingBalance" to userTransition.newPendingBalance,
-                        "walletBalance" to userTransition.newAvailableBalance,
-                        "earnings" to (curEarnings + settledNet)
-                    )
-                )
-
-                val wTransition = computeApprovalBalanceTransition(
-                    currentPendingBalance = cWalletSnap.getDouble("pendingBalance") ?: settledNet,
-                    currentAvailableBalance = cWalletSnap.getDouble("availableBalance") ?: (cUserSnap.getDouble("walletBalance") ?: 0.0),
-                    netAmount = settledNet
-                )
-                txn.set(
-                    cWalletRef,
-                    mapOf(
-                        "userId" to creatorIdToNotify,
-                        "pendingBalance" to wTransition.newPendingBalance,
-                        "availableBalance" to wTransition.newAvailableBalance,
-                        "currency" to "INR",
-                        "updatedAt" to now
-                    ),
-                    SetOptions.merge()
-                )
-
-                txn.update(
-                    pRef,
-                    mapOf(
-                        "status" to "approved",
-                        "adminPayoutStatus" to "approved",
-                        "adminApprovedAt" to now,
-                        "adminApprovedBy" to adminUid
-                    )
-                )
-                txn.set(entRef, mapOf("active" to true), SetOptions.merge())
-
-                val wTxRef = db.collection("wallet_transactions").document("EX_ADM_APP_${purchaseId}")
-                txn.set(
-                    wTxRef,
-                    mapOf(
-                        "id" to wTxRef.id,
-                        "userId" to creatorIdToNotify,
-                        "counterpartyId" to buyerIdToNotify,
-                        "purchaseId" to purchaseId,
-                        "contentId" to contentIdToNotify,
-                        "type" to "EXCLUSIVE_APPROVED",
-                        "direction" to "CREDIT_AVAILABLE",
-                        "amount" to settledNet,
-                        "grossAmount" to gross,
-                        "status" to "approved",
-                        "adminPayoutStatus" to "approved",
-                        "description" to "Admin approved payout from @$buyerNameToNotify (₹${String.format(Locale.US, "%.2f", settledNet)})",
-                        "timestamp" to now
-                    )
-                )
-                null
-            }.await()
-
-            if (creatorIdToNotify.isNotBlank()) {
-                try {
-                    val msg = "Admin approved ₹${settledNet.toInt()} payout for @$buyerNameToNotify's unlock! Added to your Available Wallet."
-                    db.collection("users").document(creatorIdToNotify).collection("notifications").add(
-                        mapOf(
-                            "recipientUid" to creatorIdToNotify,
-                            "type" to "exclusive_payout_approved",
-                            "title" to "Payout Added to Wallet!",
-                            "message" to msg,
-                            "text" to msg,
-                            "actorUid" to buyerIdToNotify,
-                            "actorUsername" to buyerNameToNotify,
-                            "senderId" to adminUid,
-                            "targetId" to contentIdToNotify,
-                            "targetType" to contentTypeToNotify.lowercase(),
-                            "postId" to contentIdToNotify,
-                            "deepLink" to "wallet",
-                            "createdAt" to now,
-                            "timestamp" to now,
-                            "read" to false,
-                            "isRead" to false
-                        )
-                    ).await()
-                } catch (_: Exception) {}
+        return if (cloudRes.isSuccess) {
+            val json = cloudRes.getOrNull()
+            if (json?.optBoolean("alreadyApproved", false) == true) {
+                ExclusiveActionResult.Success("Already approved earlier (no duplicate transaction created).")
+            } else {
+                ExclusiveActionResult.Success("Payment approved! Creator wallet credited on server.")
             }
-
-            ExclusiveActionResult.Success("Approved! ₹${String.format(Locale.US, "%.2f", settledNet)} added to creator wallet.")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "adminApproveExclusivePayment failed for $purchaseId", e)
-            ExclusiveActionResult.Failure(e.message ?: "Approval failed.")
+        } else {
+            ExclusiveActionResult.Failure(
+                cloudRes.exceptionOrNull()?.message ?: "Server Admin approval failed."
+            )
         }
     }
 
     /**
-     * Admin Reject a Pending Exclusive Payment:
-     * - Refunds exact `amount` to Buyer Wallet
-     * - Subtracts from Creator `pendingBalance`
-     * - Sets `status = "rejected"`, `adminPayoutStatus = "rejected"`, and `content_entitlements.active = false`
+     * Authoritative Server Admin Rejection of a Pending Exclusive Payment.
      */
     suspend fun adminRejectExclusivePayment(
         purchaseId: String,
@@ -2201,200 +1523,27 @@ object ExclusiveContentRepository {
         if (purchaseId.isBlank() || adminUid.isBlank()) {
             return ExclusiveActionResult.Failure("Invalid payment ID.")
         }
-        val cloudRes = callAuthenticatedCloudFunction(
+        val cloudRes = ServerWalletClient.callFunction(
             "adminRejectExclusivePayment",
             JSONObject().put("purchaseId", purchaseId).put("reason", reason)
         )
-        if (cloudRes.isSuccess) {
-            return ExclusiveActionResult.Success("Payment rejected & buyer refunded.")
-        }
-
-        val now = System.currentTimeMillis()
-        val pRef = db.collection("exclusive_purchases").document(purchaseId)
-        val entRef = db.collection("content_entitlements").document(purchaseId)
-        return try {
-            var buyerId = ""
-            var creatorId = ""
-            var buyerName = "Fan"
-            var creatorName = "Creator"
-            var contentId = ""
-            var contentType = "POST"
-            var refundAmount = 0.0
-
-            db.runTransaction { txn ->
-                val pSnap = txn.get(pRef)
-                if (!pSnap.exists()) throw IllegalStateException("Payment record not found")
-                val payoutStatus = pSnap.getString("adminPayoutStatus") ?: "pending"
-                if (!canAdminProcessExclusivePayout(payoutStatus)) {
-                    throw IllegalStateException("Payment already processed ($payoutStatus).")
-                }
-
-                buyerId = pSnap.getString("buyerId") ?: ""
-                creatorId = pSnap.getString("creatorId") ?: ""
-                buyerName = pSnap.getString("buyerUsername") ?: "fan"
-                creatorName = pSnap.getString("creatorUsername") ?: "creator"
-                contentId = pSnap.getString("contentId") ?: ""
-                contentType = (pSnap.getString("contentType") ?: "POST").uppercase()
-                refundAmount = pSnap.getDouble("amount") ?: 0.0
-                val creatorNet = pSnap.getDouble("creatorNetAmount") ?: 0.0
-
-                val buyerRef = if (buyerId.isNotBlank()) db.collection("users").document(buyerId) else null
-                val buyerSnap = buyerRef?.let { txn.get(it) }
-                val buyerWalletRef = if (buyerId.isNotBlank()) db.collection("wallets").document(buyerId) else null
-                val buyerWalletSnap = buyerWalletRef?.let { txn.get(it) }
-
-                val creatorRef = if (creatorId.isNotBlank()) db.collection("users").document(creatorId) else null
-                val creatorSnap = creatorRef?.let { txn.get(it) }
-                val creatorWalletRef = if (creatorId.isNotBlank()) db.collection("wallets").document(creatorId) else null
-                val creatorWalletSnap = creatorWalletRef?.let { txn.get(it) }
-
-                if (buyerRef != null && buyerSnap != null && buyerSnap.exists() && refundAmount > 0.0) {
-                    val curBal = buyerSnap.getDouble("walletBalance") ?: 0.0
-                    txn.update(buyerRef, mapOf("walletBalance" to (curBal + refundAmount)))
-                }
-                if (buyerWalletRef != null && refundAmount > 0.0) {
-                    val curW = buyerWalletSnap?.getDouble("availableBalance") ?: (buyerSnap?.getDouble("walletBalance") ?: 0.0)
-                    txn.set(
-                        buyerWalletRef,
-                        mapOf(
-                            "userId" to buyerId,
-                            "availableBalance" to (curW + refundAmount),
-                            "currency" to "INR",
-                            "updatedAt" to now
-                        ),
-                        SetOptions.merge()
-                    )
-                }
-
-                if (creatorRef != null && creatorSnap != null && creatorSnap.exists() && creatorNet > 0.0) {
-                    val curPend = creatorSnap.getDouble("pendingBalance") ?: 0.0
-                    txn.update(creatorRef, mapOf("pendingBalance" to (curPend - creatorNet).coerceAtLeast(0.0)))
-                }
-                if (creatorWalletRef != null && creatorNet > 0.0) {
-                    val curWPend = creatorWalletSnap?.getDouble("pendingBalance") ?: creatorNet
-                    txn.set(
-                        creatorWalletRef,
-                        mapOf(
-                            "userId" to creatorId,
-                            "pendingBalance" to (curWPend - creatorNet).coerceAtLeast(0.0),
-                            "currency" to "INR",
-                            "updatedAt" to now
-                        ),
-                        SetOptions.merge()
-                    )
-                }
-
-                txn.update(
-                    pRef,
-                    mapOf(
-                        "status" to "rejected",
-                        "adminPayoutStatus" to "rejected",
-                        "adminRejectedAt" to now,
-                        "adminRejectedBy" to adminUid,
-                        "refundReason" to reason,
-                        "refundedAt" to now
-                    )
-                )
-                txn.set(entRef, mapOf("active" to false), SetOptions.merge())
-
-                if (buyerId.isNotBlank()) {
-                    val wRef = db.collection("wallet_transactions").document("EX_ADM_REJ_${purchaseId}")
-                    txn.set(
-                        wRef,
-                        mapOf(
-                            "id" to wRef.id,
-                            "userId" to buyerId,
-                            "counterpartyId" to creatorId,
-                            "purchaseId" to purchaseId,
-                            "contentId" to contentId,
-                            "type" to "EXCLUSIVE_REFUND",
-                            "direction" to "CREDIT_AVAILABLE",
-                            "amount" to refundAmount,
-                            "status" to "rejected",
-                            "adminPayoutStatus" to "rejected",
-                            "description" to "Admin rejected & refunded ₹${refundAmount.toInt()} ($reason)",
-                            "timestamp" to now
-                        )
-                    )
-                }
-                null
-            }.await()
-
-            dispatchRefundNotifications(
-                buyerId = buyerId,
-                buyerUsername = buyerName,
-                creatorId = creatorId,
-                creatorUsername = creatorName,
-                contentId = contentId,
-                contentType = contentType,
-                amount = refundAmount,
-                reason = reason,
-                isAutoExpired = false
+        return if (cloudRes.isSuccess) {
+            ExclusiveActionResult.Success("Payment rejected & buyer refunded on server.")
+        } else {
+            ExclusiveActionResult.Failure(
+                cloudRes.exceptionOrNull()?.message ?: "Server Admin rejection failed."
             )
-            ExclusiveActionResult.Success("Rejected & refunded ₹${refundAmount.toInt()} to buyer.")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "adminRejectExclusivePayment failed for $purchaseId", e)
-            ExclusiveActionResult.Failure(e.message ?: "Rejection failed.")
         }
     }
 
     /**
-     * Admin: Atomically refunds a purchase (whether pending_approval OR approved/COMPLETED) back to buyer's wallet,
-     * settles creator's pendingBalance or walletBalance appropriately, revokes entitlement, and marks `refunded`.
+     * Authoritative Server Admin Refund.
      */
     suspend fun adminRefundPurchase(purchaseId: String, reason: String = "Admin refund"): Boolean {
         if (purchaseId.isBlank()) return false
-        return try {
-            val purchaseRef = db.collection("exclusive_purchases").document(purchaseId)
-            val entitlementRef = db.collection("content_entitlements").document(purchaseId)
-            val now = System.currentTimeMillis()
-
-            db.runTransaction { txn ->
-                val pSnap = txn.get(purchaseRef)
-                if (!pSnap.exists()) return@runTransaction null
-                val curStatus = pSnap.getString("status")
-                if (curStatus.equals("refunded", ignoreCase = true)) return@runTransaction null
-
-                val buyerId = pSnap.getString("buyerId") ?: return@runTransaction null
-                val creatorId = pSnap.getString("creatorId") ?: ""
-                val amount = pSnap.getDouble("amount") ?: 0.0
-                val creatorNet = pSnap.getDouble("creatorNetAmount") ?: 0.0
-                val adminPayout = pSnap.getString("adminPayoutStatus") ?: "pending"
-
-                val buyerRef = db.collection("users").document(buyerId)
-                val buyerSnap = txn.get(buyerRef)
-                val creatorRef = if (creatorId.isNotBlank()) db.collection("users").document(creatorId) else null
-                val creatorSnap = creatorRef?.let { txn.get(it) }
-
-                if (buyerSnap.exists() && amount > 0) {
-                    val curBuyerBal = buyerSnap.getDouble("walletBalance") ?: 0.0
-                    txn.update(buyerRef, mapOf("walletBalance" to (curBuyerBal + amount)))
-                }
-                if (creatorRef != null && creatorSnap != null && creatorSnap.exists() && creatorNet > 0) {
-                    if (isAdminPayoutPending(adminPayout, curStatus)) {
-                        val curPend = creatorSnap.getDouble("pendingBalance") ?: 0.0
-                        txn.update(creatorRef, mapOf("pendingBalance" to (curPend - creatorNet).coerceAtLeast(0.0)))
-                    } else if (isExclusiveStatusUnlocked(curStatus)) {
-                        val curCreatorBal = creatorSnap.getDouble("walletBalance") ?: 0.0
-                        txn.update(creatorRef, mapOf("walletBalance" to (curCreatorBal - creatorNet).coerceAtLeast(0.0)))
-                    }
-                }
-
-                txn.update(
-                    purchaseRef,
-                    mapOf("status" to "refunded", "adminPayoutStatus" to "rejected", "refundReason" to reason, "refundedAt" to now)
-                )
-                txn.set(entitlementRef, mapOf("active" to false), SetOptions.merge())
-                null
-            }.await()
-            true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Admin refund failed for $purchaseId", e)
-            false
-        }
+        return ServerWalletClient.callFunction(
+            "refundExclusivePurchase",
+            JSONObject().put("purchaseId", purchaseId).put("reason", reason)
+        ).isSuccess
     }
 }

@@ -230,16 +230,7 @@ class AuthViewModel(
                     gender = draft.gender
                 )
 
-                // Step 3: Admin check
-                val normalizedEmail = draft.email.trim().lowercase()
-                if (normalizedEmail == "abhinandankumar7867@gmail.com" || normalizedEmail == "abhinandankumar7867@gamil.com" || normalizedEmail == "abhi1234@gmail.com") {
-                    try {
-                        RepositoryManager.firestore.collection("users").document(userId)
-                            .update("isAdmin", true, "isVerified", true).await()
-                    } catch (e: Exception) {
-                        android.util.Log.e("AuthViewModel", "Failed to auto-admin on signup", e)
-                    }
-                }
+                // Step 3: Admin roles are assigned strictly on the server (never promoted on client signup)
 
                 // Step 4: MultiAccountManager compatibility
                 com.example.auth.MultiAccountManager.recordSuccessfulLogin(
@@ -270,17 +261,7 @@ class AuthViewModel(
             try {
                 authRepository.signUp(email, pass, username)
                 val userId = auth.currentUser?.uid
-                if (userId != null) {
-                    val normalizedEmail = email.trim().lowercase()
-                    if (normalizedEmail == "abhinandankumar7867@gmail.com" || normalizedEmail == "abhinandankumar7867@gamil.com" || normalizedEmail == "abhi1234@gmail.com") {
-                        try {
-                            RepositoryManager.firestore.collection("users").document(userId)
-                                .update("isAdmin", true, "isVerified", true).await()
-                        } catch (e: Exception) {
-                            android.util.Log.e("AuthViewModel", "Failed to auto-admin on signup", e)
-                        }
-                    }
-                }
+                // Admin role must be verified/assigned server-side only
                 _authState.value = AuthState.Success("Account created successfully")
                 val context = try { com.example.myAppInstance } catch(e: Exception) { null }
                 if (context != null && userId != null) {

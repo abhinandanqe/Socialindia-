@@ -280,420 +280,36 @@ object SocialIndiaPaymentOrchestrator {
             return@withContext Result.failure(IllegalStateException("Payment status: ${responseData.status}"))
         }
 
+        // Client must NEVER fulfill wallet balances, coins, blue tick, or entitlements directly from an unverified UPI string.
+        // Instead, submit the returned approvalRef/txnId into the server/Admin verification queue so the server verifies and fulfills once.
         try {
-            val dynamicExclusiveCommissionRate = try {
-                val settingsDoc = firestore.collection("admin_settings")
-                    .document("monetization_settings")
-                    .get()
-                    .await()
-                val pct = settingsDoc.getDouble("exclusiveCommissionPct") ?: 15.0
-                (pct / 100.0).coerceIn(0.0, 0.50)
-            } catch (_: Exception) {
-                0.15
+            val orderSnap = firestore.collection("payment_orders").document(orderId).get().await()
+            if (!orderSnap.exists()) {
+                return@withContext Result.failure(IllegalStateException("Payment Order $orderId not found"))
+            }
+            val currentStatus = orderSnap.getString("status") ?: PaymentOrderStatus.PENDING.name
+            val existingObj = try { orderSnap.toObject(PaymentOrder::class.java) } catch (_: Exception) { null }
+                ?: PaymentOrder(orderId = orderId, status = currentStatus)
+            if (currentStatus == PaymentOrderStatus.VERIFIED.name) {
+                return@withContext Result.success(existingObj.copy(status = PaymentOrderStatus.VERIFIED.name))
             }
 
-            val updatedOrder = firestore.runTransaction { transaction ->
-                val orderRef = firestore.collection("payment_orders").document(orderId)
-                val orderDoc = transaction.get(orderRef)
-
-                if (!orderDoc.exists()) {
-                    throw IllegalStateException("Payment Order $orderId does not exist.")
-                }
-
-                val currentStatus = orderDoc.getString("status") ?: PaymentOrderStatus.PENDING.name
-                val userId = orderDoc.getString("userId") ?: ""
-                val userName = orderDoc.getString("userName") ?: ""
-                val productTypeStr = orderDoc.getString("productType") ?: PaymentProductType.CREATOR_SUBSCRIPTION.name
-                val productId = orderDoc.getString("productId") ?: ""
-                val creatorId = orderDoc.getString("creatorId") ?: ""
-                val contentId = orderDoc.getString("contentId") ?: ""
-                val targetTitle = orderDoc.getString("targetTitle") ?: ""
-                val amountRupees = orderDoc.getDouble("amountRupees") ?: 0.0
-                val existingUtr = orderDoc.getString("utrNumber") ?: ""
-
-                // IDEMPOTENCY CHECK: If already verified, do not re-fulfill!
-                if (currentStatus == PaymentOrderStatus.VERIFIED.name) {
-                    Log.i(TAG, "Order $orderId was already verified. Returning existing record without duplicate credit.")
-                    return@runTransaction try {
-                        orderDoc.toObject(PaymentOrder::class.java)
-                    } catch (_: Exception) { null } ?: PaymentOrder(
-                        orderId = orderId,
-                        userId = userId,
-                        userName = userName,
-                        creatorId = creatorId,
-                        contentId = contentId,
-                        amountRupees = amountRupees,
-                        status = PaymentOrderStatus.VERIFIED.name
-                    )
-                }
-
-                val verifiedAt = System.currentTimeMillis()
-                val txnId = responseData.txnId.ifBlank {
-                    existingUtr.ifBlank { "TXN_${System.currentTimeMillis()}" }
-                }
-                val approvalRef = responseData.approvalRefNo.ifBlank { existingUtr.ifBlank { txnId } }
-
-                // All reads inside Firestore transaction MUST happen before writes
-                val userRef = if (userId.isNotBlank()) firestore.collection("users").document(userId) else null
-                val userSnap = userRef?.let { transaction.get(it) }
-
-                val creatorRef = if (creatorId.isNotBlank() && creatorId != userId) {
-                    firestore.collection("users").document(creatorId)
-                } else null
-                val creatorSnap = creatorRef?.let { transaction.get(it) }
-
-                // 1. Mark Order as VERIFIED
-                transaction.update(
-                    orderRef,
-                    mapOf(
-                        "status" to PaymentOrderStatus.VERIFIED.name,
-                        "verifiedAt" to verifiedAt,
-                        "providerTxnId" to txnId,
-                        "utrNumber" to existingUtr.ifBlank { approvalRef },
-                        "providerResponse" to rawResponse
-                    )
+            val refCode = responseData.approvalRefNo.ifBlank { responseData.txnId }
+            return@withContext if (refCode.length == 12 && refCode.all { it.isDigit() }) {
+                submitUtrForVerification(
+                    order = existingObj,
+                    utrNumber = refCode,
+                    upiIdUsed = existingObj.upiIdUsed.ifBlank { UpiPaymentManager.getAdminUpiId() },
+                    customNote = "Returned from UPI app (${provider.providerId})"
                 )
-
-                // 2. Write Immutable Transaction Audit Record
-                val txnRef = firestore.collection("payment_transactions").document(txnId)
-                val txnRecord = PaymentTransactionRecord(
-                    txnId = txnId,
-                    orderId = orderId,
-                    userId = userId,
-                    creatorId = creatorId,
-                    productType = productTypeStr,
-                    amountRupees = amountRupees,
-                    currency = "INR",
-                    paymentMode = provider.providerId,
-                    payeeUpiId = UpiPaymentManager.getAdminUpiId(),
-                    status = "SUCCESS",
-                    providerRef = approvalRef,
-                    timestamp = verifiedAt
+            } else {
+                Result.failure(
+                    IllegalStateException("Payment submitted — upload screenshot or enter 12-digit UTR for server/Admin verification.")
                 )
-                transaction.set(txnRef, txnRecord)
-
-                // 3. Fulfill Entitlement based on product type
-                when (productTypeStr) {
-                    PaymentProductType.INDIVIDUAL_POST_UNLOCK.name -> {
-                        val entitlementId = "${userId}_${contentId}"
-                        val entitlementRef = firestore.collection("content_entitlements").document(entitlementId)
-                        val entitlement = ContentEntitlement(
-                            entitlementId = entitlementId,
-                            userId = userId,
-                            creatorId = creatorId,
-                            contentId = contentId,
-                            entitlementType = "EXCLUSIVE_UNLOCK",
-                            validUntil = -1L,
-                            active = true,
-                            purchaseTxnId = txnId,
-                            grantedAt = verifiedAt
-                        )
-                        transaction.set(entitlementRef, entitlement)
-
-                        val commissionPct = ((dynamicExclusiveCommissionRate ?: 0.15).coerceIn(0.0, 0.50)) * 100.0
-                        val commissionAmt = (amountRupees * commissionPct) / 100.0
-                        val creatorNet = (amountRupees - commissionAmt).coerceAtLeast(0.0)
-                        val expiresAt = verifiedAt + com.example.repository.EXCLUSIVE_APPROVAL_WINDOW_MS
-
-                        val exPurchaseRef = firestore.collection("exclusive_purchases").document(entitlementId)
-                        transaction.set(
-                            exPurchaseRef,
-                            mapOf(
-                                "id" to entitlementId,
-                                "buyerId" to userId,
-                                "buyerUsername" to userName.ifBlank { "Someone" },
-                                "contentId" to contentId,
-                                "contentType" to "POST",
-                                "creatorId" to creatorId,
-                                "amount" to amountRupees,
-                                "platformCommissionPct" to commissionPct,
-                                "platformCommissionAmount" to commissionAmt,
-                                "creatorNetAmount" to creatorNet,
-                                "status" to "approved",
-                                "adminPayoutStatus" to "pending",
-                                "paymentMethod" to "SOCIAL_INDIA_PAY",
-                                "paymentVerified" to true,
-                                "transactionRef" to txnId,
-                                "expiresAt" to expiresAt,
-                                "timestamp" to verifiedAt
-                            ),
-                            SetOptions.merge()
-                        )
-
-                        if (creatorRef != null && creatorSnap != null && creatorSnap.exists()) {
-                            val curPending = creatorSnap.getDouble("pendingBalance") ?: 0.0
-                            transaction.update(creatorRef, mapOf("pendingBalance" to (curPending + creatorNet)))
-                            val creatorWalletRef = firestore.collection("wallets").document(creatorId)
-                            transaction.set(
-                                creatorWalletRef,
-                                mapOf(
-                                    "userId" to creatorId,
-                                    "pendingBalance" to FieldValue.increment(creatorNet),
-                                    "currency" to "INR",
-                                    "updatedAt" to verifiedAt
-                                ),
-                                SetOptions.merge()
-                            )
-                        }
-                    }
-
-                    PaymentProductType.CREATOR_SUBSCRIPTION.name -> {
-                        val entitlementId = "${userId}_${creatorId}_SUB"
-                        val thirtyDaysMillis = 30L * 24 * 60 * 60 * 1000
-                        val expiryTimestamp = verifiedAt + thirtyDaysMillis
-
-                        val entitlementRef = firestore.collection("content_entitlements").document(entitlementId)
-                        val entitlement = ContentEntitlement(
-                            entitlementId = entitlementId,
-                            userId = userId,
-                            creatorId = creatorId,
-                            contentId = "",
-                            entitlementType = "CREATOR_MEMBERSHIP",
-                            validUntil = expiryTimestamp,
-                            active = true,
-                            purchaseTxnId = txnId,
-                            grantedAt = verifiedAt
-                        )
-                        transaction.set(entitlementRef, entitlement)
-
-                        val subRef = firestore.collection("authoritative_subscriptions").document(orderId)
-                        val subRecord = AuthoritativeSubscription(
-                            id = orderId,
-                            subscriberId = userId,
-                            creatorId = creatorId,
-                            planId = "MONTHLY_PASS",
-                            status = "ACTIVE",
-                            startDate = verifiedAt,
-                            expiresAt = expiryTimestamp,
-                            pricePaid = amountRupees,
-                            paymentTransactionId = txnId
-                        )
-                        transaction.set(subRef, subRecord)
-
-                        if (creatorRef != null && creatorSnap != null && creatorSnap.exists()) {
-                            creditCreatorLedger(
-                                transaction = transaction,
-                                creatorRef = creatorRef,
-                                creatorId = creatorId,
-                                buyerId = userId,
-                                sourceType = "SUBSCRIPTION",
-                                orderId = orderId,
-                                contentId = "",
-                                grossAmount = amountRupees,
-                                timestamp = verifiedAt
-                            )
-                        }
-                    }
-
-                    PaymentProductType.WALLET_DEPOSIT.name -> {
-                        if (userRef != null && userSnap != null) {
-                            val coinsToAdd = (amountRupees * 10).toLong()
-                            val currentWallet = userSnap.getDouble("walletBalance") ?: 0.0
-                            val currentCash = userSnap.getDouble("cashBalance") ?: currentWallet
-                            val currentCoins = userSnap.getLong("coins") ?: (userSnap.getLong("coinBalance") ?: 0L)
-                            transaction.set(
-                                userRef,
-                                mapOf(
-                                    "walletBalance" to (currentWallet + amountRupees),
-                                    "cashBalance" to (currentCash + amountRupees),
-                                    "coins" to (currentCoins + coinsToAdd),
-                                    "coinBalance" to (currentCoins + coinsToAdd)
-                                ),
-                                SetOptions.merge()
-                            )
-
-                            val walletTxRef = firestore.collection("users").document(userId)
-                                .collection("transactions").document(orderId)
-                            transaction.set(
-                                walletTxRef,
-                                mapOf(
-                                    "id" to orderId,
-                                    "type" to "deposit",
-                                    "amount" to amountRupees,
-                                    "coinsAdded" to coinsToAdd,
-                                    "description" to "Wallet UPI Top-Up (Ref: $approvalRef)",
-                                    "status" to "Completed",
-                                    "utrNumber" to approvalRef,
-                                    "timestamp" to Timestamp.now()
-                                )
-                            )
-                        }
-                    }
-
-                    PaymentProductType.VIP_PRO_PASS.name -> {
-                        if (userRef != null) {
-                            transaction.set(
-                                userRef,
-                                mapOf(
-                                    "isPremium" to true,
-                                    "isVerified" to true,
-                                    "subscriptionTier" to "VIP_PRO",
-                                    "subscriptionActive" to true,
-                                    "subscriptionExpiry" to Timestamp(Date(verifiedAt + 30L * 24 * 60 * 60 * 1000))
-                                ),
-                                SetOptions.merge()
-                            )
-                        }
-                    }
-
-                    PaymentProductType.BLUE_TICK_VERIFICATION.name -> {
-                        if (userRef != null) {
-                            transaction.set(
-                                userRef,
-                                mapOf(
-                                    "isVerified" to true,
-                                    "blueTick" to true,
-                                    "verificationStatus" to "Verified",
-                                    "verificationPaid" to true,
-                                    "verificationTxnId" to txnId,
-                                    "verifiedAt" to verifiedAt
-                                ),
-                                SetOptions.merge()
-                            )
-                        }
-                    }
-
-                    PaymentProductType.CREATOR_TIP.name -> {
-                        val tipRef = firestore.collection("super_tips").document(orderId)
-                        transaction.set(
-                            tipRef,
-                            mapOf(
-                                "id" to orderId,
-                                "orderId" to orderId,
-                                "senderId" to userId,
-                                "senderName" to userName.ifBlank { "Supporter" },
-                                "creatorId" to creatorId,
-                                "creatorName" to targetTitle,
-                                "reelId" to contentId,
-                                "amount" to amountRupees,
-                                "utrNumber" to approvalRef,
-                                "txnId" to txnId,
-                                "status" to "VERIFIED",
-                                "timestamp" to verifiedAt
-                            )
-                        )
-                        if (creatorRef != null && creatorSnap != null && creatorSnap.exists()) {
-                            creditCreatorLedger(
-                                transaction = transaction,
-                                creatorRef = creatorRef,
-                                creatorId = creatorId,
-                                buyerId = userId,
-                                sourceType = "SUPER_TIP",
-                                orderId = orderId,
-                                contentId = contentId,
-                                grossAmount = amountRupees,
-                                timestamp = verifiedAt
-                            )
-                        }
-                    }
-
-                    PaymentProductType.AD_BOOST_PROMOTION.name -> {
-                        val campaignId = contentId.ifBlank { productId }
-                        if (campaignId.isNotBlank()) {
-                            val campaignRef = firestore.collection("campaigns").document(campaignId)
-                            transaction.set(
-                                campaignRef,
-                                mapOf(
-                                    "paymentStatus" to "VERIFIED",
-                                    "paymentOrderId" to orderId,
-                                    "paymentTxnId" to txnId,
-                                    "utrNumber" to approvalRef,
-                                    "status" to "ACTIVE",
-                                    "verifiedAt" to verifiedAt
-                                ),
-                                SetOptions.merge()
-                            )
-                            val adRef = firestore.collection("advertisements").document(campaignId)
-                            transaction.set(
-                                adRef,
-                                mapOf(
-                                    "paymentStatus" to "VERIFIED",
-                                    "paymentOrderId" to orderId,
-                                    "paymentTxnId" to txnId,
-                                    "utrNumber" to approvalRef,
-                                    "isActive" to true,
-                                    "verifiedAt" to verifiedAt
-                                ),
-                                SetOptions.merge()
-                            )
-                        }
-                    }
-
-                    PaymentProductType.STORE_PURCHASE.name -> {
-                        val targetStoreOrderId = contentId.ifBlank { orderId }
-                        val storeOrderRef = firestore.collection("store_orders").document(targetStoreOrderId)
-                        val storeOrder = mapOf(
-                            "orderId" to targetStoreOrderId,
-                            "paymentOrderId" to orderId,
-                            "productId" to productId.ifBlank { contentId },
-                            "buyerId" to userId,
-                            "amount" to amountRupees,
-                            "txnId" to txnId,
-                            "utrNumber" to approvalRef,
-                            "status" to "VERIFIED_PAID",
-                            "paymentMode" to provider.providerId,
-                            "verifiedAt" to verifiedAt
-                        )
-                        transaction.set(storeOrderRef, storeOrder, SetOptions.merge())
-                    }
-                }
-
-                // Also mark deposit_requests and pending_utr_verifications if present
-                val depRef = firestore.collection("deposit_requests").document(orderId)
-                transaction.set(
-                    depRef,
-                    mapOf(
-                        "status" to "Approved",
-                        "verifiedAt" to verifiedAt,
-                        "utrNumber" to approvalRef
-                    ),
-                    SetOptions.merge()
-                )
-                if (existingUtr.isNotBlank()) {
-                    val utrRef = firestore.collection("pending_utr_verifications").document(existingUtr)
-                    transaction.set(
-                        utrRef,
-                        mapOf(
-                            "status" to "APPROVED",
-                            "verifiedAt" to verifiedAt
-                        ),
-                        SetOptions.merge()
-                    )
-                }
-
-                PaymentOrder(
-                    orderId = orderId,
-                    userId = userId,
-                    userName = userName,
-                    productType = productTypeStr,
-                    productId = productId,
-                    creatorId = creatorId,
-                    contentId = contentId,
-                    targetTitle = targetTitle,
-                    amountRupees = amountRupees,
-                    status = PaymentOrderStatus.VERIFIED.name,
-                    utrNumber = existingUtr.ifBlank { approvalRef },
-                    providerTxnId = txnId,
-                    verifiedAt = verifiedAt
-                )
-            }.await()
-
-            // Send in-app notifications outside transaction
-            sendFulfillmentNotifications(updatedOrder)
-
-            OnDevicePaymentTracker.recordVerified(
-                orderId = updatedOrder.orderId,
-                utrNumber = updatedOrder.utrNumber,
-                title = updatedOrder.targetTitle.ifBlank { updatedOrder.productType.replace("_", " ") },
-                amount = updatedOrder.amountRupees,
-                payeeUpi = UpiPaymentManager.getAdminUpiId()
-            )
-
-            Log.d(TAG, "Order $orderId verified and fulfilled successfully!")
-            Result.success(updatedOrder)
+            }
         } catch (e: Exception) {
             OnDevicePaymentTracker.recordFailed(orderId = orderId)
-            Log.e(TAG, "Transaction fulfillment failed for order $orderId", e)
+            Log.e(TAG, "Order check failed for $orderId", e)
             Result.failure(e)
         }
     }
@@ -713,59 +329,20 @@ object SocialIndiaPaymentOrchestrator {
         creatorId: String = "",
         contentId: String = ""
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUtr = utrNumber.trim().ifBlank { "ADMIN_VERIFIED_${System.currentTimeMillis()}" }
-            val targetOrderId = orderId.ifBlank { depositId }
-
-            if (targetOrderId.isNotBlank()) {
-                val orderSnap = firestore.collection("payment_orders").document(targetOrderId).get().await()
-                if (orderSnap.exists()) {
-                    val rawSyntheticResponse = "Status=SUCCESS&txnId=$cleanUtr&ApprovalRefNo=$cleanUtr&responseCode=00"
-                    val result = verifyAndFulfillOrder(targetOrderId, rawSyntheticResponse)
-                    if (result.isFailure) {
-                        return@withContext Result.failure(result.exceptionOrNull() ?: Exception("Order fulfillment failed"))
-                    }
-                    if (depositId.isNotBlank() && depositId != targetOrderId) {
-                        firestore.collection("deposit_requests").document(depositId)
-                            .set(mapOf("status" to "Approved", "verifiedAt" to System.currentTimeMillis()), SetOptions.merge())
-                            .await()
-                    }
-                    return@withContext Result.success(Unit)
-                }
-            }
-
-            // Fallback for legacy deposit_requests that did not create a payment_orders doc first
-            val createdOrderResult = createPaymentOrder(
-                userId = userId,
-                productType = try { PaymentProductType.valueOf(productType) } catch (_: Exception) { PaymentProductType.WALLET_DEPOSIT },
-                creatorId = creatorId,
-                contentId = contentId,
-                amountRupees = amountRupees
-            )
-            val createdOrder = createdOrderResult.getOrThrow()
-            val rawSyntheticResponse = "Status=SUCCESS&txnId=$cleanUtr&ApprovalRefNo=$cleanUtr&responseCode=00"
-            verifyAndFulfillOrder(createdOrder.orderId, rawSyntheticResponse).getOrThrow()
-
-            if (depositId.isNotBlank()) {
-                firestore.collection("deposit_requests").document(depositId)
-                    .set(mapOf("status" to "Approved", "orderId" to createdOrder.orderId, "verifiedAt" to System.currentTimeMillis()), SetOptions.merge())
-                    .await()
-            }
-            if (utrNumber.isNotBlank()) {
-                firestore.collection("pending_utr_verifications").document(utrNumber.trim())
-                    .set(mapOf("status" to "APPROVED", "verifiedAt" to System.currentTimeMillis()), SetOptions.merge())
-                    .await()
-            }
-
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Log.e(TAG, "Admin approval failed", e)
-            Result.failure(e)
-        }
+        com.example.repository.ServerWalletClient.adminApproveDepositOrder(
+            orderId = orderId.ifBlank { depositId },
+            depositId = depositId,
+            userId = userId,
+            amountRupees = amountRupees,
+            productType = productType,
+            utrNumber = utrNumber,
+            creatorId = creatorId,
+            contentId = contentId
+        ).map { }
     }
 
     /**
-     * 5. Admin Panel Payment / UTR Rejection
+     * 5. Admin Panel Payment / UTR Rejection (Server-verified & atomic)
      */
     suspend fun adminRejectPaymentOrder(
         orderId: String,
@@ -774,49 +351,12 @@ object SocialIndiaPaymentOrchestrator {
         utrNumber: String,
         reason: String = "UTR could not be verified in bank statement"
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        try {
-            val now = System.currentTimeMillis()
-            val batch = firestore.batch()
-
-            if (orderId.isNotBlank()) {
-                val orderRef = firestore.collection("payment_orders").document(orderId)
-                batch.set(
-                    orderRef,
-                    mapOf("status" to PaymentOrderStatus.FAILED.name, "adminRemarks" to reason, "updatedAt" to now),
-                    SetOptions.merge()
-                )
-            }
-            if (depositId.isNotBlank()) {
-                val depRef = firestore.collection("deposit_requests").document(depositId)
-                batch.set(
-                    depRef,
-                    mapOf("status" to "Rejected", "adminRemarks" to reason, "updatedAt" to now),
-                    SetOptions.merge()
-                )
-            }
-            if (utrNumber.isNotBlank()) {
-                val utrRef = firestore.collection("pending_utr_verifications").document(utrNumber.trim())
-                batch.set(
-                    utrRef,
-                    mapOf("status" to "REJECTED", "adminRemarks" to reason, "updatedAt" to now),
-                    SetOptions.merge()
-                )
-            }
-            batch.commit().await()
-
-            if (userId.isNotBlank()) {
-                sendUserNotification(
-                    targetUserId = userId,
-                    title = "Payment Verification Update",
-                    message = "Your payment (UTR: ${utrNumber.ifBlank { orderId.takeLast(6) }}) was not approved: $reason",
-                    type = "payment_rejected"
-                )
-            }
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Log.e(TAG, "Admin rejection failed", e)
-            Result.failure(e)
-        }
+        com.example.repository.ServerWalletClient.adminRejectDepositOrder(
+            orderId = orderId.ifBlank { depositId },
+            depositId = depositId,
+            utrNumber = utrNumber,
+            reason = reason
+        ).map { }
     }
 
     private suspend fun sendFulfillmentNotifications(order: PaymentOrder) {
@@ -922,71 +462,5 @@ object SocialIndiaPaymentOrchestrator {
         } catch (e: Exception) {
             Log.w(TAG, "Failed to write user notification", e)
         }
-    }
-
-    /**
-     * Credit Creator Ledger atomically using admin-configured commission rate (default 10% or exclusiveCommissionPct)
-     */
-    private fun creditCreatorLedger(
-        transaction: com.google.firebase.firestore.Transaction,
-        creatorRef: com.google.firebase.firestore.DocumentReference,
-        creatorId: String,
-        buyerId: String,
-        sourceType: String,
-        orderId: String,
-        contentId: String,
-        grossAmount: Double,
-        timestamp: Long,
-        commissionRateOverride: Double = 0.10
-    ) {
-        val safeRate = commissionRateOverride.coerceIn(0.0, 0.50)
-        val platformFee = grossAmount * safeRate
-        val netCreatorAmount = (grossAmount - platformFee).coerceAtLeast(0.0)
-
-        val ledgerId = "LEDGER_${timestamp}_${UUID.randomUUID().toString().take(6).uppercase()}"
-        val ledgerRef = firestore.collection("creator_earnings_ledger").document(ledgerId)
-
-        val entry = CreatorEarningsEntry(
-            ledgerId = ledgerId,
-            creatorId = creatorId,
-            buyerId = buyerId,
-            sourceType = sourceType,
-            orderId = orderId,
-            contentId = contentId,
-            grossAmount = grossAmount,
-            platformFee = platformFee,
-            netCreatorAmount = netCreatorAmount,
-            status = "AVAILABLE",
-            currency = "INR",
-            timestamp = timestamp
-        )
-        transaction.set(ledgerRef, entry)
-
-        val legacyEarningRef = firestore.collection("earning_transactions").document(ledgerId)
-        val legacyEarning = EarningTransaction(
-            transactionId = ledgerId,
-            creatorUid = creatorId,
-            senderUid = buyerId,
-            sourceType = sourceType,
-            sourceId = contentId.ifBlank { orderId },
-            grossAmount = grossAmount,
-            platformFee = platformFee,
-            creatorAmount = netCreatorAmount,
-            currency = "INR",
-            status = "AVAILABLE",
-            createdAt = timestamp,
-            availableAt = timestamp
-        )
-        transaction.set(legacyEarningRef, legacyEarning)
-
-        transaction.set(
-            creatorRef,
-            mapOf(
-                "walletBalance" to FieldValue.increment(netCreatorAmount),
-                "earnings" to FieldValue.increment(netCreatorAmount),
-                "totalCreatorRevenue" to FieldValue.increment(grossAmount)
-            ),
-            SetOptions.merge()
-        )
     }
 }

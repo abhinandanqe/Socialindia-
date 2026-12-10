@@ -227,55 +227,18 @@ class GiftRepository(private val firestore: FirebaseFirestore = FirebaseFirestor
         if (streamerId.isEmpty()) return@withContext Result.failure(Exception("Streamer not found"))
 
         try {
-            var newBalance = 0.0
-            firestore.runTransaction { transaction ->
-                val senderRef = firestore.collection("users").document(senderId)
-                val streamerRef = firestore.collection("users").document(streamerId)
-
-                val senderDoc = transaction.get(senderRef)
-                val streamerDoc = transaction.get(streamerRef)
-
-                val senderCoins = senderDoc.getLong("coins") ?: 0L
-                val senderCash = senderDoc.getDouble("walletBalance")
-                    ?: (senderDoc.getDouble("earnings") ?: 0.0)
-                val totalAvailable = senderCoins + senderCash.toLong()
-
-                if (totalAvailable < gift.coins) {
-                    throw IllegalStateException("Insufficient coins: need ${gift.coins}, have ${totalAvailable.toInt()}")
-                }
-
-                if (senderCoins >= gift.coins) {
-                    transaction.update(senderRef, "coins", senderCoins - gift.coins)
-                    newBalance = senderCash
-                } else {
-                    val remaining = gift.coins - senderCoins
-                    transaction.update(senderRef, "coins", 0L)
-                    newBalance = (senderCash - remaining).coerceAtLeast(0.0)
-                    transaction.update(senderRef, "walletBalance", newBalance)
-                }
-
-                val streamerCoins = streamerDoc.getLong("coins") ?: 0L
-                transaction.update(streamerRef, "coins", streamerCoins + gift.coins)
-                val streamerEarnings = streamerDoc.getDouble("earnings") ?: 0.0
-                transaction.update(streamerRef, "earnings", streamerEarnings + gift.coins)
-
-                // Record gift in "gifts" collection
-                val giftRecord = hashMapOf(
-                    "id" to UUID.randomUUID().toString(),
-                    "senderId" to senderId,
-                    "senderUsername" to senderUsername,
-                    "senderAvatar" to senderAvatar,
-                    "receiverId" to streamerId,
-                    "giftId" to gift.id,
-                    "giftName" to gift.name,
-                    "emoji" to gift.emoji,
-                    "sticker3dUrl" to gift.sticker3dUrl,
-                    "coins" to gift.coins,
-                    "liveId" to liveStoryId,
-                    "timestamp" to System.currentTimeMillis()
-                )
-                transaction.set(firestore.collection("gifts").document(), giftRecord)
-            }.await()
+            val res = ServerWalletClient.sendGiftOrTip(
+                creatorId = streamerId,
+                coins = gift.coins,
+                giftId = gift.id,
+                giftName = gift.name,
+                emoji = gift.emoji,
+                sticker3dUrl = gift.sticker3dUrl,
+                liveId = liveStoryId,
+                contentType = "LIVE"
+            )
+            if (res.isFailure) return@withContext res
+            val newBalance = res.getOrDefault(0.0)
 
             // Post announcement comment in Live Chat
             try {
@@ -337,82 +300,19 @@ class GiftRepository(private val firestore: FirebaseFirestore = FirebaseFirestor
         if (senderId == creatorId) return@withContext Result.failure(Exception("Cannot gift your own content"))
 
         try {
-            var remainingWallet = 0.0
-            val ledgerId = "gift_${UUID.randomUUID().toString().take(12)}"
+            val res = ServerWalletClient.sendGiftOrTip(
+                creatorId = creatorId,
+                coins = gift.coins,
+                giftId = gift.id,
+                giftName = gift.name,
+                emoji = gift.emoji,
+                sticker3dUrl = gift.sticker3dUrl,
+                contentId = contentId,
+                contentType = contentType
+            )
+            if (res.isFailure) return@withContext res
+            val remainingWallet = res.getOrDefault(0.0)
             val netCreatorRupees = gift.coins * 0.90
-            val platformFeeRupees = gift.coins * 0.10
-
-            firestore.runTransaction { tx ->
-                val senderRef = firestore.collection("users").document(senderId)
-                val creatorRef = firestore.collection("users").document(creatorId)
-
-                val senderDoc = tx.get(senderRef)
-                val creatorDoc = tx.get(creatorRef)
-
-                val senderCoins = senderDoc.getLong("coins") ?: 0L
-                val senderWallet = senderDoc.getDouble("walletBalance") ?: 0.0
-                val totalAvailable = senderCoins + senderWallet.toLong()
-
-                if (totalAvailable < gift.coins) {
-                    throw IllegalStateException("Need ${gift.coins} coins (you have ${totalAvailable.toInt()}). Claim daily free coins!")
-                }
-
-                if (senderCoins >= gift.coins) {
-                    tx.update(senderRef, "coins", senderCoins - gift.coins)
-                    remainingWallet = senderWallet
-                } else {
-                    val shortfall = gift.coins - senderCoins
-                    tx.update(senderRef, "coins", 0L)
-                    remainingWallet = (senderWallet - shortfall).coerceAtLeast(0.0)
-                    tx.update(senderRef, "walletBalance", remainingWallet)
-                }
-
-                val creatorCoins = creatorDoc.getLong("coins") ?: 0L
-                val creatorEarnings = creatorDoc.getDouble("earnings") ?: 0.0
-                val creatorWallet = creatorDoc.getDouble("walletBalance") ?: 0.0
-
-                tx.update(
-                    creatorRef,
-                    mapOf(
-                        "coins" to (creatorCoins + gift.coins),
-                        "earnings" to (creatorEarnings + netCreatorRupees),
-                        "walletBalance" to (creatorWallet + netCreatorRupees)
-                    )
-                )
-
-                val nowMs = System.currentTimeMillis()
-                val giftRecord = hashMapOf(
-                    "id" to ledgerId,
-                    "senderId" to senderId,
-                    "senderUsername" to senderUsername,
-                    "senderAvatar" to senderAvatar,
-                    "receiverId" to creatorId,
-                    "giftId" to gift.id,
-                    "giftName" to gift.name,
-                    "emoji" to gift.emoji,
-                    "coins" to gift.coins,
-                    "contentId" to contentId,
-                    "contentType" to contentType,
-                    "timestamp" to nowMs
-                )
-                tx.set(firestore.collection("gifts").document(ledgerId), giftRecord)
-
-                val ledgerEntry = hashMapOf(
-                    "id" to ledgerId,
-                    "creatorUid" to creatorId,
-                    "payerUid" to senderId,
-                    "payerUsername" to senderUsername,
-                    "sourceType" to "${contentType}_GIFT",
-                    "contentId" to contentId,
-                    "description" to "${gift.emoji} ${gift.name} on $contentType from @$senderUsername",
-                    "grossAmount" to gift.coins.toDouble(),
-                    "platformFee" to platformFeeRupees,
-                    "netCreatorAmount" to netCreatorRupees,
-                    "status" to "CREDITED",
-                    "timestamp" to nowMs
-                )
-                tx.set(firestore.collection("creator_earnings_ledger").document(ledgerId), ledgerEntry)
-            }.await()
 
             try {
                 val label = when (contentType) {

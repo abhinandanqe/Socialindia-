@@ -21,7 +21,12 @@ service cloud.firestore {
         ) ||
         (
           exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true
+          (
+            ('isAdmin' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true) ||
+            ('role' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
+          )
         )
       );
     }
@@ -192,17 +197,27 @@ service cloud.firestore {
              (!('adminEmail' in data) || (data.adminEmail is string && data.adminEmail.size() <= 200));
     }
 
-    // Privileged user fields that normal users must NEVER modify on their own or others' accounts
+    // Privileged user, monetary, reward, spin, referral & server-controlled fields
+    // that NO client (not even the account owner) may modify directly.
     function touchesPrivilegedUserFields() {
       return request.resource.data.diff(resource.data).affectedKeys().hasAny([
         'isAdmin',
+        'role',
         'isVerified',
         'verified',
+        'blueTick',
         'verificationStatus',
         'verificationBadgeUrl',
         'verificationSuspended',
+        'verificationPaid',
+        'verificationTxnId',
+        'verifiedAt',
         'isMonetized',
         'monetizationStatus',
+        'isPremium',
+        'subscriptionTier',
+        'subscriptionActive',
+        'subscriptionExpiry',
         'isBanned',
         'accountStatus',
         'restrictionType',
@@ -213,8 +228,105 @@ service cloud.firestore {
         'strikesCount',
         'liveAccessOverride',
         'kycVideoVerified',
-        'reviewStatus'
+        'reviewStatus',
+        'walletBalance',
+        'availableBalance',
+        'pendingBalance',
+        'earnings',
+        'coins',
+        'coinBalance',
+        'cashBalance',
+        'totalCreatorRevenue',
+        'walletLocked',
+        'walletLockReason',
+        'lastWalletAdminAdjustmentAt',
+        'lastSpinDate',
+        'lastCheckInDate',
+        'streakDay',
+        'totalStreakClaims',
+        'lastLeaderboardRewardWeek',
+        'referralCoinsEarned',
+        'totalReferrals',
+        'claimedReferralMilestones',
+        'referredByCode',
+        'referredByUserId',
+        'ownedCosmetics',
+        'collabCompletedDeals'
       ]);
+    }
+
+    // Server-only monetary, spin, check-in, and role fields that even client-side
+    // Admin updates on users/{userId} MUST NOT touch (Admin SDK / Cloud Functions only).
+    function touchesServerOnlyMonetaryOrRoleFields() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasAny([
+        'walletBalance',
+        'availableBalance',
+        'pendingBalance',
+        'earnings',
+        'coins',
+        'coinBalance',
+        'cashBalance',
+        'walletLocked',
+        'walletLockReason',
+        'lastWalletAdminAdjustmentAt',
+        'lastSpinDate',
+        'lastCheckInDate',
+        'isAdmin',
+        'role'
+      ]);
+    }
+
+    // Prevent spoofing monetary balances, rewards, verification, or admin roles on account creation.
+    function isValidUserCreate(data) {
+      return (!('walletBalance' in data) || data.walletBalance == 0) &&
+             (!('availableBalance' in data) || data.availableBalance == 0) &&
+             (!('pendingBalance' in data) || data.pendingBalance == 0) &&
+             (!('earnings' in data) || data.earnings == 0) &&
+             (!('coins' in data) || data.coins == 0) &&
+             (!('coinBalance' in data) || data.coinBalance == 0) &&
+             (!('cashBalance' in data) || data.cashBalance == 0) &&
+             (!('totalCreatorRevenue' in data) || data.totalCreatorRevenue == 0) &&
+             (!('isAdmin' in data) || data.isAdmin == false) &&
+             (!('role' in data) || data.role != 'admin') &&
+             (!('isVerified' in data) || data.isVerified == false) &&
+             (!('verified' in data) || data.verified == false) &&
+             (!('blueTick' in data) || data.blueTick == false) &&
+             (!('verificationPaid' in data) || data.verificationPaid == false) &&
+             (!('isMonetized' in data) || data.isMonetized == false) &&
+             (!('isPremium' in data) || data.isPremium == false) &&
+             (!('subscriptionActive' in data) || data.subscriptionActive == false) &&
+             (!('walletLocked' in data) || data.walletLocked == false) &&
+             (!('streakDay' in data) || data.streakDay == 0) &&
+             (!('totalStreakClaims' in data) || data.totalStreakClaims == 0) &&
+             (!('totalReferrals' in data) || data.totalReferrals == 0) &&
+             (!('referralCoinsEarned' in data) || data.referralCoinsEarned == 0) &&
+             (!('collabCompletedDeals' in data) || data.collabCompletedDeals == 0) &&
+             (!('strikesCount' in data) || data.strikesCount == 0) &&
+             (!('kycVideoVerified' in data) || data.kycVideoVerified == false) &&
+             (!('liveAccessOverride' in data) || data.liveAccessOverride == false) &&
+             (!('ownedCosmetics' in data) || (data.ownedCosmetics is list && data.ownedCosmetics.size() == 0)) &&
+             (!('claimedReferralMilestones' in data) || (data.claimedReferralMilestones is list && data.claimedReferralMilestones.size() == 0));
+    }
+
+    // Strict validator for initial client-created pending deposit/payment/UTR submissions.
+    // Prohibits client self-approval and enforces positive monetary amounts.
+    function isValidPendingPaymentSubmission(data) {
+      let hasPositiveAmount =
+        (('amount' in data) && data.amount is number && data.amount > 0 && data.amount <= 500000) ||
+        (('amountRupees' in data) && data.amountRupees is number && data.amountRupees > 0 && data.amountRupees <= 500000);
+      let notApprovedStatus =
+        !('status' in data) ||
+        (
+          data.status is string &&
+          !(data.status in [
+            'VERIFIED', 'verified',
+            'APPROVED', 'Approved', 'approved',
+            'Completed', 'COMPLETED', 'completed',
+            'SUCCESS', 'success',
+            'PAID', 'paid'
+          ])
+        );
+      return hasPositiveAmount && notApprovedStatus;
     }
 
     // Admin-Only Secrets (Merchant gateway secrets, AI provider keys)
@@ -222,7 +334,12 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
-    // Public App Configuration (Update info, ZEGO live flags) — Admin-only writes
+    // Admin Google Drive Storage Pool Accounts (OAuth tokens — strictly Admin-only)
+    match /admin_drive_accounts/{accountId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Public App Configuration (Update info, ZEGO live flags, spin config) — Admin-only writes
     match /app_config/{configId} {
       allow read: if true;
       allow write: if isAdmin();
@@ -231,22 +348,15 @@ service cloud.firestore {
     // User Profiles
     match /users/{userId} {
       allow read: if true;
-      allow create: if isOwner(userId) &&
-                    (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == false) &&
-                    (!('isVerified' in request.resource.data) || request.resource.data.isVerified == false) &&
-                    (!('isMonetized' in request.resource.data) || request.resource.data.isMonetized == false);
-      allow update: if isAdmin() ||
+      allow create: if isOwner(userId) && isValidUserCreate(request.resource.data);
+      allow update: if (isAdmin() && !touchesServerOnlyMonetaryOrRoleFields()) ||
                     (isOwner(userId) && !touchesPrivilegedUserFields()) ||
                     (
                       isSignedIn() &&
                       request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                         'followerCount',
                         'followersCount',
-                        'followingCount',
-                        'walletBalance',
-                        'pendingBalance',
-                        'earnings',
-                        'coins'
+                        'followingCount'
                       ]) &&
                       !touchesPrivilegedUserFields()
                     );
@@ -477,42 +587,14 @@ service cloud.firestore {
     }
 
     // Exclusive Purchases Ledger (Idempotent doc ID: {buyerId}_{contentId})
-    // Monetary settlements & adminPayoutStatus transitions are server/Admin-only; double approval blocked.
+    // 100% Server Admin SDK managed — clients cannot fabricate or approve purchases.
     match /exclusive_purchases/{purchaseId} {
       allow read: if isSignedIn() && (
+                    isAdmin() ||
                     resource.data.buyerId == request.auth.uid ||
-                    resource.data.creatorId == request.auth.uid ||
-                    isAdmin()
+                    resource.data.creatorId == request.auth.uid
                   );
-      allow create: if isAdmin() || (
-                    isSignedIn() &&
-                    request.resource.data.buyerId == request.auth.uid &&
-                    request.resource.data.amount >= 1 &&
-                    request.resource.data.status in ['pending_approval', 'PENDING', 'approved'] &&
-                    (!('adminPayoutStatus' in request.resource.data) || request.resource.data.adminPayoutStatus == 'pending') &&
-                    purchaseId == (request.auth.uid + '_' + request.resource.data.contentId)
-                  );
-      allow update: if (
-                      isAdmin() &&
-                      (
-                        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['adminPayoutStatus']) ||
-                        (
-                          (!('adminPayoutStatus' in resource.data) || resource.data.adminPayoutStatus == 'pending') &&
-                          request.resource.data.adminPayoutStatus in ['approved', 'rejected']
-                        )
-                      )
-                    ) || (
-                      isSignedIn() &&
-                      resource.data.creatorId == request.auth.uid &&
-                      resource.data.status in ['pending_approval', 'PENDING'] &&
-                      request.resource.data.status in ['approved', 'rejected', 'refunded']
-                    ) || (
-                      isSignedIn() &&
-                      resource.data.buyerId == request.auth.uid &&
-                      (!('adminPayoutStatus' in request.resource.data) || request.resource.data.adminPayoutStatus == 'pending') &&
-                      request.resource.data.status in ['pending_approval', 'PENDING', 'approved', 'refunded']
-                    );
-      allow delete: if isAdmin();
+      allow create, update, delete: if false;
     }
 
     // Exclusive Content Moderation Reports
@@ -543,74 +625,57 @@ service cloud.firestore {
       allow update, delete: if isSignedIn() && (resource.data.mentionedUserId == request.auth.uid || resource.data.actorId == request.auth.uid || isAdmin());
     }
 
-    // Direct UPI Payment Orders (Owner or Admin scoped)
+    // Direct UPI Payment Orders (Owner or Admin read; pending create only; Server Admin SDK updates)
     match /payment_orders/{orderId} {
-      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || resource.data.buyerId == request.auth.uid || isAdmin());
-      allow create: if isSignedIn() && (request.resource.data.userId == request.auth.uid || request.resource.data.buyerId == request.auth.uid);
-      allow update: if isAdmin() || (isSignedIn() && (resource.data.userId == request.auth.uid || resource.data.buyerId == request.auth.uid));
-      allow delete: if isAdmin();
+      allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid || resource.data.buyerId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                    (request.resource.data.get('userId', '') == request.auth.uid || request.resource.data.get('buyerId', '') == request.auth.uid) &&
+                    isValidPendingPaymentSubmission(request.resource.data);
+      allow update, delete: if false;
     }
 
-    // Immutable Payment Transaction Records (Owner or Admin scoped)
+    // Payment Transaction Records (Owner or Admin read; pending create only; Server Admin SDK updates)
     match /payment_transactions/{txnId} {
-      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || resource.data.buyerId == request.auth.uid || resource.data.creatorId == request.auth.uid || isAdmin());
-      allow create: if isSignedIn() && (request.resource.data.userId == request.auth.uid || request.resource.data.buyerId == request.auth.uid);
-      allow update, delete: if isAdmin();
+      allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid || resource.data.buyerId == request.auth.uid || resource.data.creatorId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                    (request.resource.data.get('userId', '') == request.auth.uid || request.resource.data.get('buyerId', '') == request.auth.uid) &&
+                    isValidPendingPaymentSubmission(request.resource.data);
+      allow update, delete: if false;
     }
 
-    // Authoritative Content Entitlements (Strictly bound to buyer UID)
+    // Authoritative Content Entitlements (Unlocked ONLY by Server Admin SDK after verifying payment)
     match /content_entitlements/{entitlementId} {
-      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || resource.data.creatorId == request.auth.uid || isAdmin());
-      allow create: if isAdmin() || (
-                      isSignedIn() &&
-                      request.resource.data.userId == request.auth.uid &&
-                      (
-                        entitlementId == (request.auth.uid + '_' + request.resource.data.contentId) ||
-                        request.resource.data.entitlementType == 'CREATOR_MEMBERSHIP'
-                      )
-                    );
-      allow update: if isAdmin() || (
-                      isSignedIn() &&
-                      (
-                        resource.data.creatorId == request.auth.uid ||
-                        resource.data.userId == request.auth.uid
-                      )
-                    );
-      allow delete: if isAdmin();
+      allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid || resource.data.creatorId == request.auth.uid);
+      allow create, update, delete: if false;
     }
 
-    // Permanent Content Purchases
+    // Permanent Content Purchases (100% Server Admin SDK managed after payment verification)
     match /content_purchases/{purchaseId} {
       allow read: if isSignedIn() && (resource.data.buyerId == request.auth.uid || resource.data.userId == request.auth.uid || resource.data.creatorId == request.auth.uid || isAdmin());
-      allow create: if isSignedIn() && (request.resource.data.buyerId == request.auth.uid || request.resource.data.userId == request.auth.uid);
-      allow update, delete: if isAdmin();
+      allow create, update, delete: if false;
     }
 
-    // Creator Earnings Ledger (Creator or Admin read-only after creation)
+    // Creator Earnings Ledger (100% Server Admin SDK immutable ledger)
     match /creator_earnings_ledger/{ledgerId} {
-      allow read: if isSignedIn() && (resource.data.creatorId == request.auth.uid || resource.data.buyerId == request.auth.uid || isAdmin());
-      allow create: if isSignedIn() && (request.resource.data.buyerId == request.auth.uid || request.resource.data.senderId == request.auth.uid || isAdmin());
-      allow update, delete: if isAdmin();
+      allow read: if isSignedIn() && (isAdmin() || resource.data.creatorId == request.auth.uid || resource.data.buyerId == request.auth.uid);
+      allow create, update, delete: if false;
     }
 
-    // Earning Transactions
+    // Earning Transactions (100% Server Admin SDK immutable ledger)
     match /earning_transactions/{txnId} {
-      allow read: if isSignedIn() && (resource.data.creatorId == request.auth.uid || resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if isSignedIn();
-      allow update, delete: if isAdmin();
+      allow read: if isSignedIn() && (isAdmin() || resource.data.creatorUid == request.auth.uid || resource.data.creatorId == request.auth.uid || resource.data.userId == request.auth.uid);
+      allow create, update, delete: if false;
     }
 
-    // Recurring Subscriptions (Subscriber, Creator, or Admin)
+    // Recurring Subscriptions (100% Server Admin SDK managed)
     match /authoritative_subscriptions/{subId} {
-      allow read: if isSignedIn() && (resource.data.subscriberId == request.auth.uid || resource.data.creatorId == request.auth.uid || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.subscriberId == request.auth.uid;
-      allow update, delete: if isAdmin();
+      allow read: if isSignedIn() && (isAdmin() || resource.data.subscriberId == request.auth.uid || resource.data.creatorId == request.auth.uid);
+      allow create, update, delete: if false;
     }
 
     match /subscriptions/{subId} {
       allow read: if isSignedIn() && (resource.data.subscriberId == request.auth.uid || resource.data.creatorId == request.auth.uid || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.subscriberId == request.auth.uid;
-      allow update, delete: if isAdmin();
+      allow create, update, delete: if false;
     }
 
     // Admin Settings (Public non-secret settings: UPI ID, payee name, monetization %, referral config)
@@ -636,48 +701,63 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Creator Payouts & Withdrawals (Owner or Admin scoped)
+    // Creator Payouts & Withdrawals (100% Server Admin SDK managed)
     match /creator_payouts/{payoutId} {
-      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || resource.data.creatorId == request.auth.uid || isAdmin());
-      allow create: if isSignedIn() && (request.resource.data.userId == request.auth.uid || request.resource.data.creatorId == request.auth.uid);
-      allow update, delete: if isAdmin();
+      allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid || resource.data.creatorId == request.auth.uid);
+      allow create, update, delete: if false;
     }
 
     match /withdrawals/{withdrawalId} {
-      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if isAdmin();
+      allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create, update, delete: if false;
     }
 
-    // Unified Wallets & Wallet Transactions Ledger
+    // Unified Wallets & Immutable Financial Ledgers (100% Server Admin SDK writes only)
     match /wallets/{userId} {
-      allow read: if isSignedIn();
-      allow create: if isAdmin() || isOwner(userId) || isSignedIn();
-      allow update: if isAdmin() || isOwner(userId) || (
-                      isSignedIn() &&
-                      request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-                        'userId',
-                        'pendingBalance',
-                        'availableBalance',
-                        'coinsBalance',
-                        'currency',
-                        'updatedAt'
-                      ])
-                    );
-      allow delete: if isAdmin();
+      allow read: if isOwner(userId) || isAdmin();
+      allow create, update, delete: if false;
     }
 
     match /wallet_transactions/{txnId} {
-      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || resource.data.counterpartyId == request.auth.uid || isAdmin());
-      allow create: if isSignedIn();
-      allow update, delete: if isAdmin();
+      allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid || resource.data.counterpartyId == request.auth.uid);
+      allow create, update, delete: if false;
     }
 
-    // Live Gifts and Coins
+    match /wallet_audit_logs/{logId} {
+      allow read: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /wallet_conversions/{convId} {
+      allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    match /idempotency_keys/{key} {
+      allow read: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /super_tips/{tipId} {
+      allow read: if isSignedIn() && (isAdmin() || resource.data.senderId == request.auth.uid || resource.data.creatorId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    // Live Gifts and Coins (100% Server Admin SDK managed)
     match /gifts/{giftId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn() && (request.resource.data.senderId == request.auth.uid || request.resource.data.fromUserId == request.auth.uid);
-      allow update, delete: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // Lucky Boxes & Brand Collabs (100% Server Admin SDK escrow/claims/settlement)
+    match /lucky_boxes/{boxId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if false;
+    }
+
+    match /brand_collabs/{bookingId} {
+      allow read: if isSignedIn() && (isAdmin() || resource.data.creatorId == request.auth.uid || resource.data.brandUserId == request.auth.uid);
+      allow create, update, delete: if false;
     }
 
     // Interactive Feed Polls & Quizzes
@@ -696,9 +776,8 @@ service cloud.firestore {
     }
 
     match /referral_claims/{claimId} {
-      allow read: if isSignedIn() && (resource.data.referrerId == request.auth.uid || resource.data.refereeId == request.auth.uid || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.refereeId == request.auth.uid;
-      allow update, delete: if isAdmin();
+      allow read: if isSignedIn() && (isAdmin() || resource.data.referrerId == request.auth.uid || resource.data.refereeId == request.auth.uid);
+      allow create, update, delete: if false;
     }
 
     // Creator Drafts & Scheduled Content (Owner-Scoped)
@@ -920,17 +999,22 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Legacy Deposit & UTR Queue collections (kept for compatibility with Admin Panel)
+    // Legacy Deposit & UTR Queue collections (pending create only; Server Admin SDK verifies/rejects)
     match /deposit_requests/{reqId} {
-      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if isAdmin();
+      allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                    request.resource.data.userId == request.auth.uid &&
+                    isValidPendingPaymentSubmission(request.resource.data);
+      allow update, delete: if false;
     }
 
     match /pending_utr_verifications/{utr} {
-      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if isAdmin();
+      allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                    isValidUtrId(utr) &&
+                    request.resource.data.userId == request.auth.uid &&
+                    isValidPendingPaymentSubmission(request.resource.data);
+      allow update, delete: if false;
     }
 
     // Default Deny — block unauthorized access to any unlisted collection

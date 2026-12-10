@@ -125,6 +125,160 @@ fun AdminMonetizationTab() {
 
         Spacer(modifier = Modifier.height(8.dp))
 
+        // Spin Wheel ON/OFF Switch + Read-Only Balance Anomaly Audit
+        val adminViewModel: com.example.viewmodel.AdminViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+        val isSpinEnabled by remember {
+            com.example.repository.ProCreatorSuiteRepository.observeSpinEnabled()
+        }.collectAsStateWithLifecycle(initialValue = true)
+        var isUpdatingSpinToggle by remember { mutableStateOf(false) }
+        val wrongBalancesResult by adminViewModel.wrongBalancesResult.collectAsStateWithLifecycle()
+        val isScanningBalances by adminViewModel.isScanningBalances.collectAsStateWithLifecycle()
+        var showAnomalyList by remember { mutableStateOf(false) }
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF161822)),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Lucky Spin Wheel",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            if (isSpinEnabled) "ON — Visible in app & accepted by server" else "OFF — Hidden in app & blocked on server",
+                            color = if (isSpinEnabled) Color(0xFF4ADE80) else Color(0xFFF87171),
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(
+                        checked = isSpinEnabled,
+                        enabled = !isUpdatingSpinToggle,
+                        onCheckedChange = { targetState ->
+                            if (isUpdatingSpinToggle) return@Switch
+                            isUpdatingSpinToggle = true
+                            scope.launch {
+                                val res = com.example.repository.ProCreatorSuiteRepository.setSpinEnabled(targetState)
+                                isUpdatingSpinToggle = false
+                                res.onSuccess {
+                                    Toast.makeText(
+                                        context,
+                                        if (targetState) "Spin Wheel enabled on server" else "Spin Wheel turned OFF on server",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }.onFailure { err ->
+                                    Toast.makeText(
+                                        context,
+                                        err.message ?: "Failed to update Spin setting",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        },
+                        modifier = Modifier.testTag("admin_spin_toggle_switch")
+                    )
+                }
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Wallet Balance Audit (Read-Only)",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            wrongBalancesResult?.let {
+                                "Scanned ${it.scannedUsers} users • ${it.anomalies.size} suspicious balances (never auto-changed)"
+                            } ?: "Scan accounts for negative, mismatched, or unbacked balances",
+                            color = Color(0xFF94A3B8),
+                            fontSize = 11.sp
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (isScanningBalances) return@OutlinedButton
+                            showAnomalyList = true
+                            adminViewModel.scanWrongBalancesForReview { errMsg ->
+                                Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        enabled = !isScanningBalances,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            if (isScanningBalances) "Scanning..." else "Review Balances",
+                            fontSize = 11.sp,
+                            color = Color(0xFF38BDF8)
+                        )
+                    }
+                }
+
+                if (showAnomalyList && wrongBalancesResult != null) {
+                    val anomalies = wrongBalancesResult!!.anomalies
+                    if (anomalies.isEmpty()) {
+                        Text(
+                            "No anomalous balances found among scanned accounts.",
+                            color = Color(0xFF4ADE80),
+                            fontSize = 11.sp
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 180.dp)
+                                .verticalScroll(rememberScrollState())
+                                .background(Color(0xFF0E1017), RoundedCornerShape(10.dp))
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            anomalies.forEach { rec ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(Color(0xFF1B1E2B), RoundedCornerShape(8.dp))
+                                        .padding(8.dp)
+                                ) {
+                                    Text(
+                                        "@${rec.username.ifBlank { rec.uid }} (${rec.uid.take(8)}…)",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp
+                                    )
+                                    Text(
+                                        "User: ₹${rec.userWalletBalance} / ${rec.userCoins}c • WalletDoc: ₹${rec.walletAvailableBalance ?: 0.0} / ${rec.walletCoins ?: 0L}c",
+                                        color = Color(0xFFFACC15),
+                                        fontSize = 10.sp
+                                    )
+                                    Text(
+                                        rec.reasons.joinToString(" | "),
+                                        color = Color(0xFFFCA5A5),
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
         // Section Switcher: Pending Payments vs Applications vs Exclusive Reports
         Row(
             modifier = Modifier

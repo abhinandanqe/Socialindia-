@@ -368,86 +368,9 @@ fun CreatorGiftBottomSheet(
                 }
             }
 
-            // Free Daily Bonus Strip (so users with 0 balance can earn coins & tip immediately)
-            if (!claimedDailyToday && currentUid.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF00E676).copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, Color(0xFF00E676).copy(alpha = 0.5f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("claim_daily_gift_coins_button")
-                        .clickable(enabled = !isClaimingDaily) {
-                            isClaimingDaily = true
-                            scope.launch {
-                                try {
-                                    val bonusCoins = 5L
-                                    val userRef = RepositoryManager.firestore.collection("users").document(currentUid)
-                                    val missionRef = userRef.collection("daily_missions").document("daily_gift_bonus_$todayKey")
-                                    RepositoryManager.firestore.runTransaction { tx ->
-                                        if (tx.get(missionRef).exists()) return@runTransaction
-                                        val userDoc = tx.get(userRef)
-                                        val curCoins = userDoc.getLong("coins") ?: 0L
-                                        tx.update(userRef, "coins", curCoins + bonusCoins)
-                                        tx.set(
-                                            missionRef,
-                                            mapOf(
-                                                "missionId" to "daily_gift_bonus",
-                                                "date" to todayKey,
-                                                "rewardCoins" to bonusCoins,
-                                                "claimedAt" to System.currentTimeMillis()
-                                            )
-                                        )
-                                    }.await()
-                                    claimedDailyToday = true
-                                    Toast.makeText(context, "+5 Daily Coins added!", Toast.LENGTH_SHORT).show()
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, "Unable to claim right now", Toast.LENGTH_SHORT).show()
-                                } finally {
-                                    isClaimingDaily = false
-                                }
-                            }
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Text("🎉", fontSize = 18.sp)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    "Claim +5 Free Daily Coins",
-                                    color = Color(0xFF00E676),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                )
-                                Text(
-                                    "Use coins to gift creators or save in your wallet",
-                                    color = Color.White.copy(alpha = 0.7f),
-                                    fontSize = 11.sp
-                                )
-                            }
-                        }
-                        if (isClaimingDaily) {
-                            CircularProgressIndicator(
-                                color = Color(0xFF00E676),
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        } else {
-                            Text(
-                                "CLAIM",
-                                color = Color(0xFF00E676),
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                }
+            // Wallet/Coins are never minted client-side; users earn coins only via server-verified rewards or deposits.
+            if (false && !claimedDailyToday && currentUid.isNotEmpty() && isClaimingDaily) {
+                isClaimingDaily = false
             }
 
             Spacer(modifier = Modifier.height(14.dp))

@@ -842,142 +842,41 @@ object InHousePaymentVerificationRepository {
         effectiveUtr: String,
         adminUid: String
     ) {
-        val nowMs = System.currentTimeMillis()
         try {
+            // SECURITY: Balances, entitlements, and coins are mutated exclusively on the server via ServerWalletClient.
             if (upperDecision == "APPROVED") {
                 if (payment.contentId.isNotBlank()) {
                     val purchaseId = "${payment.userId}_${payment.contentId}"
-                    val netCreator = (payment.expectedAmount * 0.85).coerceAtLeast(0.0)
-                    // 1. Grant permanent High-Quality content entitlement
-                    db.collection("content_entitlements").document(purchaseId).set(
-                        mapOf(
-                            "entitlementId" to purchaseId,
-                            "userId" to payment.userId,
-                            "creatorId" to payment.creatorId,
-                            "contentId" to payment.contentId,
-                            "entitlementType" to "INDIVIDUAL_POST",
-                            "validUntil" to -1L,
-                            "active" to true,
-                            "purchaseTxnId" to effectiveUtr.ifBlank { payment.id },
-                            "grantedAt" to nowMs
-                        ),
-                        SetOptions.merge()
-                    ).await()
-
-                    // 2. Update exclusive_purchases to approved
-                    db.collection("exclusive_purchases").document(purchaseId).set(
-                        mapOf(
-                            "id" to purchaseId,
-                            "buyerId" to payment.userId,
-                            "buyerUsername" to payment.userName,
-                            "contentId" to payment.contentId,
-                            "contentType" to payment.productType,
-                            "creatorId" to payment.creatorId,
-                            "amount" to payment.expectedAmount,
-                            "creatorNetAmount" to netCreator,
-                            "status" to "approved",
-                            "adminPayoutStatus" to "approved",
-                            "adminApprovedAt" to nowMs,
-                            "adminApprovedBy" to adminUid,
-                            "paymentVerified" to true,
-                            "transactionRef" to effectiveUtr.ifBlank { payment.id },
-                            "approvedAt" to nowMs
-                        ),
-                        SetOptions.merge()
-                    ).await()
-
-                    // 3. Credit creator's wallet balance
-                    if (payment.creatorId.isNotBlank()) {
-                        db.collection("users").document(payment.creatorId).update(
-                            mapOf(
-                                "walletBalance" to FieldValue.increment(netCreator),
-                                "earnings" to FieldValue.increment(netCreator)
-                            )
-                        )
-                        db.collection("wallets").document(payment.creatorId).set(
-                            mapOf(
-                                "userId" to payment.creatorId,
-                                "availableBalance" to FieldValue.increment(netCreator),
-                                "updatedAt" to nowMs
-                            ),
-                            SetOptions.merge()
+                    val res = ServerWalletClient.adminApproveExclusivePayment(purchaseId = purchaseId)
+                    if (res.isFailure && payment.orderId.isNotBlank()) {
+                        ServerWalletClient.adminApproveDepositOrder(
+                            orderId = payment.orderId,
+                            depositId = payment.id,
+                            utrNumber = effectiveUtr
                         )
                     }
-                } else if (payment.productType.contains("WALLET", ignoreCase = true) ||
-                    payment.productType.contains("DEPOSIT", ignoreCase = true) ||
-                    payment.productType.contains("COIN", ignoreCase = true)
-                ) {
-                    val coinsPerInr = MonetizationRepository.getActiveCoinsPerInr().coerceAtLeast(1.0)
-                    val coinsToCredit = kotlin.math.ceil(payment.expectedAmount * coinsPerInr).toLong().coerceAtLeast(1L)
-                    db.collection("users").document(payment.userId).update(
-                        mapOf(
-                            "walletBalance" to FieldValue.increment(payment.expectedAmount),
-                            "cashBalance" to FieldValue.increment(payment.expectedAmount),
-                            "coins" to FieldValue.increment(coinsToCredit),
-                            "coinBalance" to FieldValue.increment(coinsToCredit)
-                        )
-                    ).await()
-                    db.collection("wallets").document(payment.userId).set(
-                        mapOf(
-                            "userId" to payment.userId,
-                            "availableBalance" to FieldValue.increment(payment.expectedAmount),
-                            "coinsBalance" to FieldValue.increment(coinsToCredit),
-                            "updatedAt" to nowMs
-                        ),
-                        SetOptions.merge()
-                    ).await()
-                }
-
-                // 4. Send real-time video unlock notification to buyer
-                val notifId = "NOTIF_UNLOCK_${payment.id}"
-                db.collection("notifications").document(notifId).set(
-                    mapOf(
-                        "id" to notifId,
-                        "userId" to payment.userId,
-                        "fromUserId" to payment.creatorId.ifBlank { adminUid },
-                        "username" to "SocialIndia Admin",
-                        "type" to "VIDEO_UNLOCK_APPROVED",
-                        "postId" to payment.contentId,
-                        "text" to "🎬 High Quality Video Unlocked! Admin approved your ₹${payment.expectedAmount.toInt()} payment. Tap to watch in full HD now!",
-                        "timestamp" to Timestamp.now(),
-                        "isRead" to false
+                } else if (payment.orderId.isNotBlank()) {
+                    ServerWalletClient.adminApproveDepositOrder(
+                        orderId = payment.orderId,
+                        depositId = payment.id,
+                        utrNumber = effectiveUtr
                     )
-                ).await()
+                }
             } else if (upperDecision == "REJECTED") {
                 if (payment.contentId.isNotBlank()) {
                     val purchaseId = "${payment.userId}_${payment.contentId}"
-                    db.collection("exclusive_purchases").document(purchaseId).set(
-                        mapOf(
-                            "id" to purchaseId,
-                            "buyerId" to payment.userId,
-                            "buyerUsername" to payment.userName,
-                            "contentId" to payment.contentId,
-                            "creatorId" to payment.creatorId,
-                            "amount" to payment.expectedAmount,
-                            "status" to "rejected",
-                            "adminPayoutStatus" to "rejected",
-                            "adminRejectedAt" to nowMs,
-                            "adminRejectedBy" to adminUid,
-                            "refundReason" to cleanReason
-                        ),
-                        SetOptions.merge()
-                    ).await()
-                }
-
-                val notifId = "NOTIF_REJECT_${payment.id}"
-                db.collection("notifications").document(notifId).set(
-                    mapOf(
-                        "id" to notifId,
-                        "userId" to payment.userId,
-                        "fromUserId" to adminUid,
-                        "username" to "SocialIndia Admin",
-                        "type" to "PAYMENT_REJECTED",
-                        "postId" to payment.contentId,
-                        "text" to "❌ Payment of ₹${payment.expectedAmount.toInt()} rejected ($cleanReason). Tap to retry or unlock instantly with SocialIndia 3D Coins!",
-                        "timestamp" to Timestamp.now(),
-                        "isRead" to false
+                    ServerWalletClient.adminRejectExclusivePayment(
+                        purchaseId = purchaseId,
+                        reason = cleanReason
                     )
-                ).await()
+                } else if (payment.orderId.isNotBlank()) {
+                    ServerWalletClient.adminRejectDepositOrder(
+                        orderId = payment.orderId,
+                        depositId = payment.id,
+                        utrNumber = effectiveUtr,
+                        reason = cleanReason
+                    )
+                }
             }
         } catch (e: Exception) {
             Log.w(TAG, "fulfillAndNotifyAfterAdminDecision warning: ${e.message}")

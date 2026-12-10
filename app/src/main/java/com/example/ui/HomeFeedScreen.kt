@@ -569,10 +569,17 @@ fun HomeFeedScreen(
                             thickness = 0.5.dp
                         )
                         // Creator Pro Suite Quick-Launch Strip
-                        val proSuiteShortcuts = remember {
+                        val isSpinEnabled by remember {
+                            com.example.repository.ProCreatorSuiteRepository.observeSpinEnabled()
+                        }.collectAsStateWithLifecycle(initialValue = true)
+                        val proSuiteShortcuts = remember(isSpinEnabled) {
                             listOf(
                                 Triple("🏆 Leaderboard", "leaderboard", Color(0xFFFFB300)),
-                                Triple("🎡 Daily Spin & Box", "daily_rewards", Color(0xFFFF2A6D)),
+                                Triple(
+                                    if (isSpinEnabled) "🎡 Daily Spin & Box" else "🎁 Lucky Boxes",
+                                    "daily_rewards",
+                                    Color(0xFFFF2A6D)
+                                ),
                                 Triple("✨ Frames & Themes", "cosmetics_store", Color(0xFF9C27B0)),
                                 Triple("🤝 Brand Collabs", "brand_collabs", Color(0xFF10B981)),
                                 Triple("🎬 Watch Party", "watch_party/new", Color(0xFF00BCD4)),

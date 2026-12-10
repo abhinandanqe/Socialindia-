@@ -552,12 +552,11 @@ class AdminViewModel : ViewModel() {
 
     fun toggleAdminUser(userId: String, currentStatus: Boolean) {
         viewModelScope.launch {
-            try {
-                firestore.collection("users").document(userId)
-                    .update("isAdmin", !currentStatus).await()
-            } catch (e: Exception) {
-                Log.e("AdminViewModel", "Error toggling admin status", e)
-                viewModelScope.launch { _errorMessages.emit("Failed: ${e.message ?: "Permission Denied"}") }
+            val res = com.example.repository.ServerWalletClient.adminSetUserRole(userId, !currentStatus)
+            if (res.isFailure) {
+                val msg = res.exceptionOrNull()?.message ?: "Permission Denied"
+                Log.e("AdminViewModel", "Error toggling admin status: $msg")
+                _errorMessages.emit("Failed: $msg")
             }
         }
     }
@@ -681,6 +680,55 @@ class AdminViewModel : ViewModel() {
      * Atomically credits or debits a user's Cash Wallet (INR) and/or 3D Coins across both
      * `users/{userId}` and `wallets/{userId}`, logging an immutable `wallet_transactions` entry.
      */
+    private val _wrongBalancesResult = MutableStateFlow<com.example.repository.BalanceAnomalyScanResult?>(null)
+    val wrongBalancesResult: StateFlow<com.example.repository.BalanceAnomalyScanResult?> = _wrongBalancesResult
+
+    private val _isScanningBalances = MutableStateFlow(false)
+    val isScanningBalances: StateFlow<Boolean> = _isScanningBalances
+
+    /**
+     * Scans and lists existing wrong/mismatched/unbacked balances for Admin review without modifying them automatically.
+     */
+    fun scanWrongBalancesForReview(onError: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            _isScanningBalances.value = true
+            val serverRes = com.example.repository.ServerWalletClient.adminScanWrongBalances()
+            if (serverRes.isSuccess) {
+                _wrongBalancesResult.value = serverRes.getOrNull()
+                _isScanningBalances.value = false
+                return@launch
+            }
+            // Read-only local scan from already-loaded admin user snapshots if server scan isn't reachable yet (never writes balances)
+            val fallbackAnomalies = _users.value.mapNotNull { u ->
+                val reasons = mutableListOf<String>()
+                if (u.walletBalance < 0.0 || u.coins < 0L) reasons.add("NEGATIVE_BALANCE")
+                if (u.walletBalance > 0.0 || u.coins > 0L) {
+                    reasons.add("UNVERIFIED_OFFLINE_BALANCE_REVIEW")
+                }
+                if (reasons.isEmpty()) null else com.example.repository.BalanceAnomalyRecord(
+                    userId = u.id,
+                    username = u.username,
+                    email = u.email,
+                    userWalletBalance = u.walletBalance,
+                    walletAvailableBalance = null,
+                    userCoins = u.coins,
+                    walletCoins = null,
+                    reasons = reasons
+                )
+            }
+            _wrongBalancesResult.value = com.example.repository.BalanceAnomalyScanResult(
+                scannedUsers = _users.value.size,
+                anomalies = fallbackAnomalies,
+                modifiedAutomatically = false
+            )
+            onError(serverRes.exceptionOrNull()?.message ?: "Showing read-only client snapshot review")
+            _isScanningBalances.value = false
+        }
+    }
+
+    /**
+     * Authoritative Admin Wallet Credit/Debit via Server Cloud Function (`adminAdjustWallet`).
+     */
     fun adjustUserWallet(
         userId: String,
         amountInr: Double,
@@ -689,118 +737,37 @@ class AdminViewModel : ViewModel() {
         reason: String,
         onComplete: (Boolean, String) -> Unit = { _, _ -> }
     ) {
-        if (userId.isBlank() || (amountInr <= 0.0 && coinsDelta <= 0L)) {
-            onComplete(false, "Enter a valid ₹ amount or coins > 0")
+        if (userId.isBlank() || amountInr < 0.0 || coinsDelta < 0L || (amountInr <= 0.0 && coinsDelta <= 0L)) {
+            onComplete(false, "Enter a valid positive ₹ amount or coins > 0")
             return
         }
         viewModelScope.launch {
-            try {
-                val now = System.currentTimeMillis()
-                val adminId = RepositoryManager.getCurrentUserId()
-                val cleanReason = reason.trim().ifBlank {
-                    if (isCredit) "Admin Wallet Credit" else "Admin Wallet Debit"
-                }
-                val userRef = firestore.collection("users").document(userId)
-                val walletRef = firestore.collection("wallets").document(userId)
-
-                var finalInr = 0.0
-                var finalCoins = 0L
-
-                firestore.runTransaction { txn ->
-                    val userSnap = txn.get(userRef)
-                    val walletSnap = txn.get(walletRef)
-
-                    val curUserInr = userSnap.getDouble("walletBalance") ?: (userSnap.getDouble("earnings") ?: 0.0)
-                    val curWalletInr = if (walletSnap.exists()) (walletSnap.getDouble("availableBalance") ?: curUserInr) else curUserInr
-                    val baseInr = maxOf(curUserInr, curWalletInr).coerceAtLeast(0.0)
-
-                    val curUserCoins = userSnap.getLong("coins") ?: (userSnap.getDouble("coins")?.toLong() ?: 0L)
-                    val curWalletCoins = if (walletSnap.exists()) (walletSnap.getLong("coinsBalance") ?: curUserCoins) else curUserCoins
-                    val baseCoins = maxOf(curUserCoins, curWalletCoins).coerceAtLeast(0L)
-
-                    finalInr = if (isCredit) {
-                        baseInr + amountInr
-                    } else {
-                        (baseInr - amountInr).coerceAtLeast(0.0)
-                    }
-                    finalCoins = if (isCredit) {
-                        baseCoins + coinsDelta
-                    } else {
-                        (baseCoins - coinsDelta).coerceAtLeast(0L)
-                    }
-
-                    txn.set(
-                        userRef,
-                        mapOf(
-                            "walletBalance" to finalInr,
-                            "coins" to finalCoins,
-                            "lastWalletAdminAdjustmentAt" to now
-                        ),
-                        com.google.firebase.firestore.SetOptions.merge()
-                    )
-                    txn.set(
-                        walletRef,
-                        mapOf(
-                            "userId" to userId,
-                            "availableBalance" to finalInr,
-                            "coinsBalance" to finalCoins,
-                            "updatedAt" to now
-                        ),
-                        com.google.firebase.firestore.SetOptions.merge()
-                    )
-
-                    if (amountInr > 0.0) {
-                        val cashTxnRef = firestore.collection("wallet_transactions").document("ADM_CASH_${userId}_$now")
-                        txn.set(
-                            cashTxnRef,
-                            mapOf(
-                                "userId" to userId,
-                                "type" to if (isCredit) "ADMIN_WALLET_CREDIT" else "ADMIN_WALLET_DEBIT",
-                                "direction" to if (isCredit) "CREDIT_AVAILABLE" else "DEBIT",
-                                "amount" to amountInr,
-                                "description" to cleanReason,
-                                "status" to "Completed",
-                                "adminId" to adminId,
-                                "timestamp" to now
-                            )
-                        )
-                    }
-                    if (coinsDelta > 0L) {
-                        val coinTxnRef = firestore.collection("wallet_transactions").document("ADM_COIN_${userId}_${now + 1}")
-                        txn.set(
-                            coinTxnRef,
-                            mapOf(
-                                "userId" to userId,
-                                "type" to if (isCredit) "ADMIN_COINS_CREDIT" else "ADMIN_COINS_DEBIT",
-                                "direction" to if (isCredit) "CREDIT_AVAILABLE" else "DEBIT",
-                                "amount" to coinsDelta.toDouble(),
-                                "coins" to coinsDelta,
-                                "description" to "$cleanReason ($coinsDelta Coins)",
-                                "status" to "Completed",
-                                "adminId" to adminId,
-                                "timestamp" to now + 1
-                            )
-                        )
-                    }
-                }.await()
-
+            val res = com.example.repository.ServerWalletClient.adminAdjustWallet(
+                userId = userId,
+                isCredit = isCredit,
+                amountInr = amountInr,
+                coinsDelta = coinsDelta,
+                reason = reason.trim().ifBlank { if (isCredit) "Admin Wallet Credit" else "Admin Wallet Debit" }
+            )
+            if (res.isSuccess) {
+                val json = res.getOrNull()
+                val finalInr = json?.optDouble("afterInr", 0.0) ?: 0.0
                 val msg = if (isCredit) {
                     "Credited ₹${String.format("%.2f", amountInr)} / +$coinsDelta Coins • Balance: ₹${String.format("%.2f", finalInr)}"
                 } else {
                     "Debited ₹${String.format("%.2f", amountInr)} / -$coinsDelta Coins • Balance: ₹${String.format("%.2f", finalInr)}"
                 }
                 onComplete(true, msg)
-            } catch (e: Exception) {
-                Log.e("AdminViewModel", "Error adjusting user wallet", e)
-                val errMsg = e.message ?: "Wallet update failed"
-                viewModelScope.launch { _errorMessages.emit("Failed: $errMsg") }
+            } else {
+                val errMsg = res.exceptionOrNull()?.message ?: "Server wallet adjustment failed"
+                _errorMessages.emit("Failed: $errMsg")
                 onComplete(false, errMsg)
             }
         }
     }
 
     /**
-     * Locks or unlocks a user's wallet immediately across `users/{userId}` and `wallets/{userId}`.
+     * Authoritative Admin Wallet Lock/Unlock via Server Cloud Function (`adminToggleWalletLock`).
      */
     fun toggleWalletLock(
         userId: String,
@@ -809,42 +776,16 @@ class AdminViewModel : ViewModel() {
         onComplete: (Boolean, String) -> Unit = { _, _ -> }
     ) {
         viewModelScope.launch {
-            try {
-                val now = System.currentTimeMillis()
-                val adminId = RepositoryManager.getCurrentUserId()
-                val cleanReason = if (lock) reason.trim().ifBlank { "Wallet locked by Admin for verification" } else ""
-
-                val userRef = firestore.collection("users").document(userId)
-                val walletRef = firestore.collection("wallets").document(userId)
-
-                firestore.runTransaction { txn ->
-                    txn.set(
-                        userRef,
-                        mapOf(
-                            "walletLocked" to lock,
-                            "walletLockReason" to cleanReason,
-                            "walletLockedAt" to if (lock) now else 0L,
-                            "walletLockedBy" to if (lock) adminId else ""
-                        ),
-                        com.google.firebase.firestore.SetOptions.merge()
-                    )
-                    txn.set(
-                        walletRef,
-                        mapOf(
-                            "userId" to userId,
-                            "walletLocked" to lock,
-                            "walletLockReason" to cleanReason,
-                            "updatedAt" to now
-                        ),
-                        com.google.firebase.firestore.SetOptions.merge()
-                    )
-                }.await()
-
-                onComplete(true, if (lock) "Wallet locked" else "Wallet unlocked")
-            } catch (e: Exception) {
-                Log.e("AdminViewModel", "Error toggling wallet lock", e)
-                val errMsg = e.message ?: "Wallet lock failed"
-                viewModelScope.launch { _errorMessages.emit("Failed: $errMsg") }
+            val res = com.example.repository.ServerWalletClient.adminToggleWalletLock(
+                userId = userId,
+                lock = lock,
+                reason = reason
+            )
+            if (res.isSuccess) {
+                onComplete(true, if (lock) "Wallet locked on server" else "Wallet unlocked on server")
+            } else {
+                val errMsg = res.exceptionOrNull()?.message ?: "Wallet lock failed"
+                _errorMessages.emit("Failed: $errMsg")
                 onComplete(false, errMsg)
             }
         }

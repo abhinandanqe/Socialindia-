@@ -189,15 +189,15 @@ fun GiftBoxWrapDialog(
                     }
 
                     scope.launch {
-                        // Deduct coins if attached
-                        if (selectedCoins > 0 && currentUserId.isNotEmpty()) {
-                            try {
-                                FirebaseFirestore.getInstance().collection("users").document(currentUserId)
-                                    .update("coins", FieldValue.increment(-selectedCoins.toLong()))
-                                    .await()
-                            } catch (e: Exception) {}
+                        // Coin balances cannot be modified directly from the client.
+                        if (selectedCoins > 0) {
+                            Toast.makeText(
+                                context,
+                                "Use Verified Gifts on reels/profiles to send Coins. Sending wrapped gift note only.",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
-                        onSendGiftBox(cleanText, selectedStyleKey, selectedCoins)
+                        onSendGiftBox(cleanText, selectedStyleKey, 0)
                         Toast.makeText(context, "Gift Box wrapped & sent! 🎁", Toast.LENGTH_SHORT).show()
                         onDismiss()
                     }
