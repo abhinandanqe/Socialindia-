@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import com.example.api.MusicClient
 import com.example.model.User
+import com.example.repository.CloudFunctionNotDeployedException
 import com.example.repository.ServerWalletClient
 import com.example.repository.isAdminPayoutPending
 import com.example.ui.DailyRewardsAndLuckyBoxScreen
@@ -88,5 +89,15 @@ class SecurityAuditV121Test {
         assertTrue(isAdminPayoutPending("pending", "VERIFIED"))
         assertFalse(isAdminPayoutPending("approved", "approved"))
         assertFalse(isAdminPayoutPending("rejected", "rejected"))
+    }
+
+    @Test
+    fun `cloud function 404 exception type is distinct for verified admin firestore bridge`() {
+        val notDeployed = CloudFunctionNotDeployedException("adminProcessWithdrawal", "HTTP 404")
+        assertEquals("adminProcessWithdrawal", notDeployed.functionName)
+        assertTrue(notDeployed is CloudFunctionNotDeployedException)
+
+        val forbidden = IllegalStateException("403 Forbidden")
+        assertFalse(forbidden is CloudFunctionNotDeployedException)
     }
 }

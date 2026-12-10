@@ -204,6 +204,8 @@ service cloud.firestore {
         var adminMerchantSecretInput by remember { mutableStateOf(com.example.utils.UpiPaymentManager.getMerchantKeySecret()) }
         var isSavingUpiConfig by remember { mutableStateOf(false) }
         var payoutDialogTarget by remember { mutableStateOf<WithdrawalRequest?>(null) }
+        var rejectWithdrawalTarget by remember { mutableStateOf<WithdrawalRequest?>(null) }
+        var processingWithdrawalIds by remember { mutableStateOf(setOf<String>()) }
         var payoutUtrInput by remember { mutableStateOf("") }
         var payoutRemarksInput by remember { mutableStateOf("Transferred via UPI/IMPS by Admin") }
         val adminScope = rememberCoroutineScope()
@@ -305,12 +307,15 @@ service cloud.firestore {
                 },
                 confirmButton = {
                     Button(
+                        enabled = targetWithdrawal.id !in processingWithdrawalIds,
                         onClick = {
                             val utr = payoutUtrInput.trim().ifBlank { "UTR${System.currentTimeMillis().toString().takeLast(9)}" }
                             val target = targetWithdrawal
+                            if (target.id in processingWithdrawalIds) return@Button
+                            processingWithdrawalIds = processingWithdrawalIds + target.id
                             payoutDialogTarget = null
                             adminScope.launch(Dispatchers.IO) {
-                                com.example.repository.MonetizationRepository.updateWithdrawalStatus(
+                                val res = com.example.repository.MonetizationRepository.updateWithdrawalStatusDetailed(
                                     withdrawalId = target.id,
                                     userId = target.userId,
                                     newStatus = "Completed",
@@ -318,7 +323,12 @@ service cloud.firestore {
                                     utrReference = utr
                                 )
                                 kotlinx.coroutines.withContext(Dispatchers.Main) {
-                                    Toast.makeText(context, "Payout marked Paid (UTR: $utr) & Creator notified!", Toast.LENGTH_LONG).show()
+                                    processingWithdrawalIds = processingWithdrawalIds - target.id
+                                    res.onSuccess {
+                                        Toast.makeText(context, "Payout marked Paid (UTR: $utr) & Creator notified!", Toast.LENGTH_LONG).show()
+                                    }.onFailure { err ->
+                                        Toast.makeText(context, "Payout update failed: ${err.localizedMessage ?: "Try again"}", Toast.LENGTH_LONG).show()
+                                    }
                                 }
                             }
                         },
@@ -329,6 +339,133 @@ service cloud.firestore {
                 },
                 dismissButton = {
                     TextButton(onClick = { payoutDialogTarget = null }) {
+                        Text("Cancel", color = Color.LightGray)
+                    }
+                },
+                containerColor = Color(0xFF1E293B)
+            )
+        }
+
+        rejectWithdrawalTarget?.let { targetWithdrawal ->
+            var alsoResetIllegalWallet by remember(targetWithdrawal.id) { mutableStateOf(false) }
+            val isRejectBusy = targetWithdrawal.id in processingWithdrawalIds
+            AlertDialog(
+                onDismissRequest = { if (!isRejectBusy) rejectWithdrawalTarget = null },
+                title = {
+                    Text(
+                        "Reject Withdrawal (₹${targetWithdrawal.amount.toInt()})",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "User: @${targetWithdrawal.username.ifBlank { targetWithdrawal.userId.take(10) }}\nChoose whether to reject without refund (for illegal/auto-credited money) or refund back to wallet.",
+                            color = Color(0xFFCBD5E1),
+                            fontSize = 12.5.sp
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { alsoResetIllegalWallet = !alsoResetIllegalWallet }
+                                .padding(vertical = 4.dp)
+                        ) {
+                            Checkbox(
+                                checked = alsoResetIllegalWallet,
+                                onCheckedChange = { alsoResetIllegalWallet = it }
+                            )
+                            Text(
+                                "Also reset user's Wallet & Coins to ₹0 / 0 (confiscate illegal balance)",
+                                color = Color(0xFFFCA5A5),
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = !isRejectBusy,
+                            onClick = {
+                                if (targetWithdrawal.id in processingWithdrawalIds) return@Button
+                                processingWithdrawalIds = processingWithdrawalIds + targetWithdrawal.id
+                                rejectWithdrawalTarget = null
+                                adminScope.launch(Dispatchers.IO) {
+                                    val res = com.example.repository.MonetizationRepository.updateWithdrawalStatusDetailed(
+                                        withdrawalId = targetWithdrawal.id,
+                                        userId = targetWithdrawal.userId,
+                                        newStatus = "Rejected",
+                                        remarks = "Rejected by Admin (Illegal/Unverified Balance — No Refund)",
+                                        refundToWallet = false
+                                    )
+                                    var resetNote = ""
+                                    if (res.isSuccess && alsoResetIllegalWallet && targetWithdrawal.userId.isNotBlank()) {
+                                        val targetUser = users.firstOrNull { it.id == targetWithdrawal.userId }
+                                        val clearInr = (targetUser?.walletBalance ?: targetWithdrawal.amount).coerceAtLeast(targetWithdrawal.amount)
+                                        val clearCoins = (targetUser?.coins ?: 0L).coerceAtLeast(0L)
+                                        if (clearInr > 0.0 || clearCoins > 0L) {
+                                            com.example.repository.ServerWalletClient.adminAdjustWallet(
+                                                userId = targetWithdrawal.userId,
+                                                isCredit = false,
+                                                amountInr = clearInr,
+                                                coinsDelta = clearCoins,
+                                                reason = "Admin confiscated illegal wallet/coin balance on withdrawal reject",
+                                                transactionId = "CONF_${targetWithdrawal.id}",
+                                                clampFloorZero = true
+                                            )
+                                            resetNote = " & wallet reset to ₹0"
+                                        }
+                                    }
+                                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                                        processingWithdrawalIds = processingWithdrawalIds - targetWithdrawal.id
+                                        res.onSuccess {
+                                            Toast.makeText(context, "Illegal withdrawal rejected (No Refund)$resetNote!", Toast.LENGTH_LONG).show()
+                                        }.onFailure { err ->
+                                            Toast.makeText(context, "Reject failed: ${err.localizedMessage ?: "Try again"}", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Reject Illegal (No Refund)", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            enabled = !isRejectBusy,
+                            onClick = {
+                                if (targetWithdrawal.id in processingWithdrawalIds) return@OutlinedButton
+                                processingWithdrawalIds = processingWithdrawalIds + targetWithdrawal.id
+                                rejectWithdrawalTarget = null
+                                adminScope.launch(Dispatchers.IO) {
+                                    val res = com.example.repository.MonetizationRepository.updateWithdrawalStatusDetailed(
+                                        withdrawalId = targetWithdrawal.id,
+                                        userId = targetWithdrawal.userId,
+                                        newStatus = "Rejected",
+                                        remarks = "Rejected by Admin - refunded to wallet",
+                                        refundToWallet = true
+                                    )
+                                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                                        processingWithdrawalIds = processingWithdrawalIds - targetWithdrawal.id
+                                        res.onSuccess {
+                                            Toast.makeText(context, "Withdrawal rejected & refunded to wallet.", Toast.LENGTH_LONG).show()
+                                        }.onFailure { err ->
+                                            Toast.makeText(context, "Reject failed: ${err.localizedMessage ?: "Try again"}", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                }
+                            },
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF59E0B)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Reject & Refund Wallet", color = Color(0xFFF59E0B), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(enabled = !isRejectBusy, onClick = { rejectWithdrawalTarget = null }) {
                         Text("Cancel", color = Color.LightGray)
                     }
                 },
@@ -648,18 +785,28 @@ service cloud.firestore {
                                             }
 
                                             if (withdrawal.status == "Pending" || withdrawal.status == "Processing") {
+                                                val isWithdrawalBusy = withdrawal.id in processingWithdrawalIds
                                                 Spacer(modifier = Modifier.height(14.dp))
                                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     if (withdrawal.status == "Pending") {
                                                         OutlinedButton(
+                                                            enabled = !isWithdrawalBusy,
                                                             onClick = {
+                                                                if (withdrawal.id in processingWithdrawalIds) return@OutlinedButton
+                                                                processingWithdrawalIds = processingWithdrawalIds + withdrawal.id
                                                                 adminScope.launch(Dispatchers.IO) {
-                                                                    com.example.repository.MonetizationRepository.updateWithdrawalStatus(
+                                                                    val res = com.example.repository.MonetizationRepository.updateWithdrawalStatusDetailed(
                                                                         withdrawalId = withdrawal.id,
                                                                         userId = withdrawal.userId,
                                                                         newStatus = "Processing",
                                                                         remarks = "Payout is being processed by Admin"
                                                                     )
+                                                                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                                                                        processingWithdrawalIds = processingWithdrawalIds - withdrawal.id
+                                                                        res.onFailure { err ->
+                                                                            Toast.makeText(context, "Error: ${err.localizedMessage ?: "Try again"}", Toast.LENGTH_LONG).show()
+                                                                        }
+                                                                    }
                                                                 }
                                                             },
                                                             modifier = Modifier.weight(1f),
@@ -667,10 +814,11 @@ service cloud.firestore {
                                                             border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF38BDF8)),
                                                             shape = RoundedCornerShape(8.dp)
                                                         ) {
-                                                            Text("Processing", fontSize = 11.sp)
+                                                            Text(if (isWithdrawalBusy) "Working..." else "Processing", fontSize = 11.sp)
                                                         }
                                                     }
                                                     Button(
+                                                        enabled = !isWithdrawalBusy,
                                                         onClick = {
                                                             payoutUtrInput = ""
                                                             payoutDialogTarget = withdrawal
@@ -682,16 +830,8 @@ service cloud.firestore {
                                                         Text("Mark Paid (UTR)", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
                                                     }
                                                     OutlinedButton(
-                                                        onClick = {
-                                                            adminScope.launch(Dispatchers.IO) {
-                                                                com.example.repository.MonetizationRepository.updateWithdrawalStatus(
-                                                                    withdrawalId = withdrawal.id,
-                                                                    userId = withdrawal.userId,
-                                                                    newStatus = "Rejected",
-                                                                    remarks = "Rejected by Admin - refunded to wallet"
-                                                                )
-                                                            }
-                                                        },
+                                                        enabled = !isWithdrawalBusy,
+                                                        onClick = { rejectWithdrawalTarget = withdrawal },
                                                         modifier = Modifier.weight(1f),
                                                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFEF4444)),
                                                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444)),

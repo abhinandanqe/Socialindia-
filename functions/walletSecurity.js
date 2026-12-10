@@ -506,6 +506,7 @@ function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntF
     const newStatus = String(data?.status || "").trim();
     const remarks = String(data?.remarks || "").trim();
     const utrReference = String(data?.utrReference || "").trim();
+    const refundToWallet = data?.refundToWallet !== false;
     if (!["Processing", "Paid", "Completed", "Rejected"].includes(newStatus)) {
       throw makeHttpsError("invalid-argument", "Invalid withdrawal target status");
     }
@@ -522,6 +523,7 @@ function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntF
       const prevStatus = String(wData.status || "Pending");
       const targetUid = String(wData.userId || "").trim();
       const amount = Number(wData.amount || 0);
+      const deductedAtRequest = wData.deductedAtRequest !== false;
 
       if (prevStatus === newStatus) {
         outcome = { success: true, deduplicated: true, withdrawalId, status: newStatus };
@@ -531,7 +533,7 @@ function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntF
         throw makeHttpsError("failed-precondition", `Withdrawal already finalized (${prevStatus})`);
       }
 
-      if (newStatus === "Rejected" && amount > 0 && targetUid) {
+      if (newStatus === "Rejected" && refundToWallet && deductedAtRequest && amount > 0 && targetUid) {
         await executeAtomicWalletMutation({
           db,
           txn,
@@ -544,12 +546,26 @@ function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntF
           deltaInr: amount,
           nowMs: now,
         });
+      } else if ((newStatus === "Completed" || newStatus === "Paid") && !deductedAtRequest && amount > 0 && targetUid) {
+        await executeAtomicWalletMutation({
+          db,
+          txn,
+          uid: targetUid,
+          transactionId: `WDR_SETTLE_${withdrawalId}`,
+          type: "WITHDRAWAL_PAYOUT",
+          direction: "DEBIT",
+          description: `Withdrawal approved & paid (UTR: ${utrReference || withdrawalId})`,
+          actorUid: adminUid,
+          deltaInr: -amount,
+          nowMs: now,
+        });
       }
 
       txn.update(wRef, {
         status: newStatus,
         adminRemarks: remarks,
         utrReference,
+        refundedToWallet: newStatus === "Rejected" && refundToWallet && deductedAtRequest,
         reviewedBy: adminUid,
         updatedAt: now,
       });

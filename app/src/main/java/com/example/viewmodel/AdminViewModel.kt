@@ -735,6 +735,7 @@ class AdminViewModel : ViewModel() {
         coinsDelta: Long,
         isCredit: Boolean,
         reason: String,
+        clampFloorZero: Boolean = false,
         onComplete: (Boolean, String) -> Unit = { _, _ -> }
     ) {
         if (userId.isBlank() || amountInr < 0.0 || coinsDelta < 0L || (amountInr <= 0.0 && coinsDelta <= 0L)) {
@@ -747,7 +748,8 @@ class AdminViewModel : ViewModel() {
                 isCredit = isCredit,
                 amountInr = amountInr,
                 coinsDelta = coinsDelta,
-                reason = reason.trim().ifBlank { if (isCredit) "Admin Wallet Credit" else "Admin Wallet Debit" }
+                reason = reason.trim().ifBlank { if (isCredit) "Admin Wallet Credit" else "Admin Wallet Debit" },
+                clampFloorZero = clampFloorZero
             )
             if (res.isSuccess) {
                 val json = res.getOrNull()

@@ -39,9 +39,15 @@ data class SpinWheelServerResult(
     val transactionId: String
 )
 
+class CloudFunctionNotDeployedException(
+    val functionName: String,
+    message: String
+) : IllegalStateException(message)
+
 /**
  * Authoritative Server Client for all Wallet, Payment, Spin, Gift, Referral, and Admin mutations.
- * The Android app reads balances via Firestore listeners and NEVER writes balances directly.
+ * Normal clients NEVER write balances; when Cloud Functions return HTTP 404 (undeployed / Spark plan),
+ * verified Admin actions fall back to atomic, idempotent Firestore transactions via AdminFirestoreBridge.
  */
 object ServerWalletClient {
 
@@ -86,7 +92,12 @@ object ServerWalletClient {
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
                     val serverMsg = parseFirebaseErrorMessage(resp.code, raw)
-                    return@withContext Result.failure(IllegalStateException(serverMsg))
+                    val err = if (resp.code == 404) {
+                        CloudFunctionNotDeployedException(functionName, serverMsg)
+                    } else {
+                        IllegalStateException(serverMsg)
+                    }
+                    return@withContext Result.failure(err)
                 }
                 val parsed = try {
                     val root = JSONObject(raw)
@@ -161,22 +172,47 @@ object ServerWalletClient {
             put("accountHolderName", accountHolderName)
             put("transactionId", transactionId)
         }
-        return callFunction("requestWithdrawal", payload)
+        val cloudRes = callFunction("requestWithdrawal", payload)
+        if (cloudRes.exceptionOrNull() is CloudFunctionNotDeployedException) {
+            return AdminFirestoreBridge.submitPendingWithdrawalFallback(
+                amount = amount,
+                payoutMethod = payoutMethod,
+                upiId = upiId,
+                bankName = bankName,
+                accountNumber = accountNumber,
+                ifscCode = ifscCode,
+                accountHolderName = accountHolderName,
+                transactionId = transactionId
+            )
+        }
+        return cloudRes
     }
 
     suspend fun adminProcessWithdrawal(
         withdrawalId: String,
         status: String,
         remarks: String = "",
-        utrReference: String = ""
+        utrReference: String = "",
+        refundToWallet: Boolean = true
     ): Result<JSONObject> {
         val payload = JSONObject().apply {
             put("withdrawalId", withdrawalId)
             put("status", status)
             put("remarks", remarks)
             put("utrReference", utrReference)
+            put("refundToWallet", refundToWallet)
         }
-        return callFunction("adminProcessWithdrawal", payload)
+        val cloudRes = callFunction("adminProcessWithdrawal", payload)
+        if (cloudRes.exceptionOrNull() is CloudFunctionNotDeployedException) {
+            return AdminFirestoreBridge.adminProcessWithdrawal(
+                withdrawalId = withdrawalId,
+                status = status,
+                remarks = remarks,
+                utrReference = utrReference,
+                refundToWallet = refundToWallet
+            )
+        }
+        return cloudRes
     }
 
     suspend fun spinWheel(): Result<SpinWheelServerResult> {
@@ -191,8 +227,12 @@ object ServerWalletClient {
     }
 
     suspend fun adminSetSpinEnabled(enabled: Boolean): Result<Boolean> {
-        return callFunction("adminSetSpinEnabled", JSONObject().put("enabled", enabled))
+        val cloudRes = callFunction("adminSetSpinEnabled", JSONObject().put("enabled", enabled))
             .map { it.optBoolean("enabled", enabled) }
+        if (cloudRes.exceptionOrNull() is CloudFunctionNotDeployedException) {
+            return AdminFirestoreBridge.adminSetSpinEnabled(enabled)
+        }
+        return cloudRes
     }
 
     suspend fun claimDailyCheckIn(): Result<Pair<Int, Int>> {
@@ -282,7 +322,8 @@ object ServerWalletClient {
         amountInr: Double,
         coinsDelta: Long,
         reason: String,
-        transactionId: String = newTransactionId("ADM_ADJ")
+        transactionId: String = newTransactionId("ADM_ADJ"),
+        clampFloorZero: Boolean = false
     ): Result<JSONObject> {
         if (amountInr < 0.0 || !amountInr.isFinite() || coinsDelta < 0L || (amountInr <= 0.0 && coinsDelta <= 0L)) {
             return Result.failure(IllegalArgumentException("Enter a valid positive amount or coins > 0"))
@@ -295,7 +336,19 @@ object ServerWalletClient {
             put("reason", reason)
             put("transactionId", transactionId)
         }
-        return callFunction("adminAdjustWallet", payload)
+        val cloudRes = callFunction("adminAdjustWallet", payload)
+        if (cloudRes.exceptionOrNull() is CloudFunctionNotDeployedException) {
+            return AdminFirestoreBridge.adminAdjustWallet(
+                userId = userId,
+                isCredit = isCredit,
+                amountInr = amountInr,
+                coinsDelta = coinsDelta,
+                reason = reason,
+                transactionId = transactionId,
+                clampFloorZero = clampFloorZero
+            )
+        }
+        return cloudRes
     }
 
     suspend fun adminToggleWalletLock(
@@ -308,7 +361,11 @@ object ServerWalletClient {
             put("lock", lock)
             put("reason", reason)
         }
-        return callFunction("adminToggleWalletLock", payload)
+        val cloudRes = callFunction("adminToggleWalletLock", payload)
+        if (cloudRes.exceptionOrNull() is CloudFunctionNotDeployedException) {
+            return AdminFirestoreBridge.adminToggleWalletLock(userId, lock, reason)
+        }
+        return cloudRes
     }
 
     suspend fun adminApproveDepositOrder(
@@ -334,7 +391,20 @@ object ServerWalletClient {
             put("creatorId", creatorId)
             put("contentId", contentId)
         }
-        return callFunction("adminApproveDepositOrder", payload)
+        val cloudRes = callFunction("adminApproveDepositOrder", payload)
+        if (cloudRes.exceptionOrNull() is CloudFunctionNotDeployedException) {
+            return AdminFirestoreBridge.adminApproveDepositOrder(
+                orderId = orderId,
+                depositId = depositId,
+                userId = userId,
+                amountRupees = amountRupees,
+                productType = productType,
+                utrNumber = utrNumber,
+                creatorId = creatorId,
+                contentId = contentId
+            )
+        }
+        return cloudRes
     }
 
     suspend fun adminRejectDepositOrder(
@@ -349,7 +419,30 @@ object ServerWalletClient {
             put("utrNumber", utrNumber)
             put("reason", reason)
         }
-        return callFunction("adminRejectDepositOrder", payload)
+        val cloudRes = callFunction("adminRejectDepositOrder", payload)
+        if (cloudRes.exceptionOrNull() is CloudFunctionNotDeployedException) {
+            return AdminFirestoreBridge.adminRejectDepositOrder(orderId, depositId, utrNumber, reason)
+        }
+        return cloudRes
+    }
+
+    suspend fun adminApproveExclusivePayment(purchaseId: String): Result<JSONObject> {
+        val cloudRes = callFunction("adminApproveExclusivePayment", JSONObject().put("purchaseId", purchaseId))
+        if (cloudRes.exceptionOrNull() is CloudFunctionNotDeployedException) {
+            return AdminFirestoreBridge.adminApproveExclusivePayment(purchaseId)
+        }
+        return cloudRes
+    }
+
+    suspend fun adminRejectExclusivePayment(purchaseId: String, reason: String): Result<JSONObject> {
+        val cloudRes = callFunction(
+            "adminRejectExclusivePayment",
+            JSONObject().put("purchaseId", purchaseId).put("reason", reason)
+        )
+        if (cloudRes.exceptionOrNull() is CloudFunctionNotDeployedException) {
+            return AdminFirestoreBridge.adminRejectExclusivePayment(purchaseId, reason)
+        }
+        return cloudRes
     }
 
     suspend fun adminSetUserRole(userId: String, isAdmin: Boolean): Result<JSONObject> {
@@ -357,11 +450,19 @@ object ServerWalletClient {
             put("userId", userId)
             put("isAdmin", isAdmin)
         }
-        return callFunction("adminSetUserRole", payload)
+        val cloudRes = callFunction("adminSetUserRole", payload)
+        if (cloudRes.exceptionOrNull() is CloudFunctionNotDeployedException) {
+            return AdminFirestoreBridge.adminSetUserRole(userId, isAdmin)
+        }
+        return cloudRes
     }
 
     suspend fun adminScanWrongBalances(): Result<BalanceAnomalyScanResult> {
-        return callFunction("adminScanWrongBalances", JSONObject()).map { json ->
+        val cloudRes = callFunction("adminScanWrongBalances", JSONObject())
+        if (cloudRes.exceptionOrNull() is CloudFunctionNotDeployedException) {
+            return AdminFirestoreBridge.adminScanWrongBalances()
+        }
+        return cloudRes.map { json ->
             val arr = json.optJSONArray("anomalies") ?: JSONArray()
             val list = mutableListOf<BalanceAnomalyRecord>()
             for (i in 0 until arr.length()) {

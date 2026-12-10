@@ -1494,20 +1494,17 @@ object ExclusiveContentRepository {
         if (purchaseId.isBlank() || adminUid.isBlank()) {
             return ExclusiveActionResult.Failure("Invalid payment ID.")
         }
-        val cloudRes = ServerWalletClient.callFunction(
-            "adminApproveExclusivePayment",
-            JSONObject().put("purchaseId", purchaseId)
-        )
+        val cloudRes = ServerWalletClient.adminApproveExclusivePayment(purchaseId)
         return if (cloudRes.isSuccess) {
             val json = cloudRes.getOrNull()
             if (json?.optBoolean("alreadyApproved", false) == true) {
                 ExclusiveActionResult.Success("Already approved earlier (no duplicate transaction created).")
             } else {
-                ExclusiveActionResult.Success("Payment approved! Creator wallet credited on server.")
+                ExclusiveActionResult.Success("Payment approved! Creator wallet credited.")
             }
         } else {
             ExclusiveActionResult.Failure(
-                cloudRes.exceptionOrNull()?.message ?: "Server Admin approval failed."
+                cloudRes.exceptionOrNull()?.message ?: "Admin approval failed."
             )
         }
     }
@@ -1523,15 +1520,12 @@ object ExclusiveContentRepository {
         if (purchaseId.isBlank() || adminUid.isBlank()) {
             return ExclusiveActionResult.Failure("Invalid payment ID.")
         }
-        val cloudRes = ServerWalletClient.callFunction(
-            "adminRejectExclusivePayment",
-            JSONObject().put("purchaseId", purchaseId).put("reason", reason)
-        )
+        val cloudRes = ServerWalletClient.adminRejectExclusivePayment(purchaseId, reason)
         return if (cloudRes.isSuccess) {
-            ExclusiveActionResult.Success("Payment rejected & buyer refunded on server.")
+            ExclusiveActionResult.Success("Payment rejected & refunded.")
         } else {
             ExclusiveActionResult.Failure(
-                cloudRes.exceptionOrNull()?.message ?: "Server Admin rejection failed."
+                cloudRes.exceptionOrNull()?.message ?: "Admin rejection failed."
             )
         }
     }

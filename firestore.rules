@@ -349,7 +349,11 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if true;
       allow create: if isOwner(userId) && isValidUserCreate(request.resource.data);
-      allow update: if (isAdmin() && !touchesServerOnlyMonetaryOrRoleFields()) ||
+      allow update: if (isAdmin() &&
+                        (!('walletBalance' in request.resource.data) || (request.resource.data.walletBalance is number && request.resource.data.walletBalance >= 0)) &&
+                        (!('availableBalance' in request.resource.data) || (request.resource.data.availableBalance is number && request.resource.data.availableBalance >= 0)) &&
+                        (!('coins' in request.resource.data) || (request.resource.data.coins is number && request.resource.data.coins >= 0))
+                      ) ||
                     (isOwner(userId) && !touchesPrivilegedUserFields()) ||
                     (
                       isSignedIn() &&
@@ -587,14 +591,14 @@ service cloud.firestore {
     }
 
     // Exclusive Purchases Ledger (Idempotent doc ID: {buyerId}_{contentId})
-    // 100% Server Admin SDK managed — clients cannot fabricate or approve purchases.
+    // Normal clients can NEVER write/approve purchases; only Server Admin SDK or verified Admin.
     match /exclusive_purchases/{purchaseId} {
       allow read: if isSignedIn() && (
                     isAdmin() ||
                     resource.data.buyerId == request.auth.uid ||
                     resource.data.creatorId == request.auth.uid
                   );
-      allow create, update, delete: if false;
+      allow create, update, delete: if isAdmin();
     }
 
     // Exclusive Content Moderation Reports
@@ -625,28 +629,28 @@ service cloud.firestore {
       allow update, delete: if isSignedIn() && (resource.data.mentionedUserId == request.auth.uid || resource.data.actorId == request.auth.uid || isAdmin());
     }
 
-    // Direct UPI Payment Orders (Owner or Admin read; pending create only; Server Admin SDK updates)
+    // Direct UPI Payment Orders (Owner or Admin read; pending create only; Admin/Server updates)
     match /payment_orders/{orderId} {
       allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid || resource.data.buyerId == request.auth.uid);
       allow create: if isSignedIn() &&
                     (request.resource.data.get('userId', '') == request.auth.uid || request.resource.data.get('buyerId', '') == request.auth.uid) &&
                     isValidPendingPaymentSubmission(request.resource.data);
-      allow update, delete: if false;
+      allow update, delete: if isAdmin();
     }
 
-    // Payment Transaction Records (Owner or Admin read; pending create only; Server Admin SDK updates)
+    // Payment Transaction Records (Owner or Admin read; pending create only; Admin/Server updates)
     match /payment_transactions/{txnId} {
       allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid || resource.data.buyerId == request.auth.uid || resource.data.creatorId == request.auth.uid);
       allow create: if isSignedIn() &&
                     (request.resource.data.get('userId', '') == request.auth.uid || request.resource.data.get('buyerId', '') == request.auth.uid) &&
                     isValidPendingPaymentSubmission(request.resource.data);
-      allow update, delete: if false;
+      allow update, delete: if isAdmin();
     }
 
-    // Authoritative Content Entitlements (Unlocked ONLY by Server Admin SDK after verifying payment)
+    // Authoritative Content Entitlements (Unlocked ONLY by Server Admin SDK or verified Admin)
     match /content_entitlements/{entitlementId} {
       allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid || resource.data.creatorId == request.auth.uid);
-      allow create, update, delete: if false;
+      allow create, update, delete: if isAdmin();
     }
 
     // Permanent Content Purchases (100% Server Admin SDK managed after payment verification)
@@ -701,31 +705,45 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Creator Payouts & Withdrawals (100% Server Admin SDK managed)
+    // Creator Payouts & Withdrawals (Non-admin users can ONLY submit validated Pending requests without touching balance)
     match /creator_payouts/{payoutId} {
       allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid || resource.data.creatorId == request.auth.uid);
-      allow create, update, delete: if false;
+      allow create, update, delete: if isAdmin();
     }
 
     match /withdrawals/{withdrawalId} {
       allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
-      allow create, update, delete: if false;
+      allow create: if isAdmin() || (
+                      isSignedIn() &&
+                      request.resource.data.userId == request.auth.uid &&
+                      request.resource.data.status == 'Pending' &&
+                      request.resource.data.get('deductedAtRequest', false) == false &&
+                      request.resource.data.amount is number &&
+                      request.resource.data.amount >= 1 &&
+                      request.resource.data.amount <= 500000 &&
+                      exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                      !get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('walletLocked', false) &&
+                      request.resource.data.amount <= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('walletBalance', 0)
+                    );
+      allow update, delete: if isAdmin();
     }
 
-    // Unified Wallets & Immutable Financial Ledgers (100% Server Admin SDK writes only)
+    // Unified Wallets & Immutable Financial Ledgers (Admin/Server writes only; normal clients read-only)
     match /wallets/{userId} {
       allow read: if isOwner(userId) || isAdmin();
-      allow create, update, delete: if false;
+      allow create, update, delete: if isAdmin();
     }
 
     match /wallet_transactions/{txnId} {
       allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid || resource.data.counterpartyId == request.auth.uid);
-      allow create, update, delete: if false;
+      allow create: if isAdmin();
+      allow update, delete: if false;
     }
 
     match /wallet_audit_logs/{logId} {
       allow read: if isAdmin();
-      allow create, update, delete: if false;
+      allow create: if isAdmin();
+      allow update, delete: if false;
     }
 
     match /wallet_conversions/{convId} {
@@ -735,7 +753,8 @@ service cloud.firestore {
 
     match /idempotency_keys/{key} {
       allow read: if isAdmin();
-      allow create, update, delete: if false;
+      allow create: if isAdmin();
+      allow update, delete: if false;
     }
 
     match /super_tips/{tipId} {
@@ -999,13 +1018,13 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Legacy Deposit & UTR Queue collections (pending create only; Server Admin SDK verifies/rejects)
+    // Legacy Deposit & UTR Queue collections (pending create only; Admin or Server SDK verifies/rejects)
     match /deposit_requests/{reqId} {
       allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
       allow create: if isSignedIn() &&
                     request.resource.data.userId == request.auth.uid &&
                     isValidPendingPaymentSubmission(request.resource.data);
-      allow update, delete: if false;
+      allow update, delete: if isAdmin();
     }
 
     match /pending_utr_verifications/{utr} {
@@ -1014,7 +1033,7 @@ service cloud.firestore {
                     isValidUtrId(utr) &&
                     request.resource.data.userId == request.auth.uid &&
                     isValidPendingPaymentSubmission(request.resource.data);
-      allow update, delete: if false;
+      allow update, delete: if isAdmin();
     }
 
     // Default Deny — block unauthorized access to any unlisted collection

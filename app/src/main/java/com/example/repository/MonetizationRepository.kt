@@ -815,14 +815,33 @@ object MonetizationRepository {
         userId: String,
         newStatus: String, // Processing, Paid, Completed, Rejected
         remarks: String = "",
-        utrReference: String = ""
+        utrReference: String = "",
+        refundToWallet: Boolean = true
     ): Boolean {
         return com.example.repository.ServerWalletClient.adminProcessWithdrawal(
             withdrawalId = withdrawalId,
             status = newStatus,
             remarks = remarks,
-            utrReference = utrReference
+            utrReference = utrReference,
+            refundToWallet = refundToWallet
         ).isSuccess
+    }
+
+    suspend fun updateWithdrawalStatusDetailed(
+        withdrawalId: String,
+        userId: String,
+        newStatus: String,
+        remarks: String = "",
+        utrReference: String = "",
+        refundToWallet: Boolean = true
+    ): Result<Unit> {
+        return com.example.repository.ServerWalletClient.adminProcessWithdrawal(
+            withdrawalId = withdrawalId,
+            status = newStatus,
+            remarks = remarks,
+            utrReference = utrReference,
+            refundToWallet = refundToWallet
+        ).map { }
     }
 
     private suspend fun syncCreatorPayoutDoc(

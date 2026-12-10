@@ -295,3 +295,40 @@ test("double tap on sendGiftOrTip debits sender and credits creator only once pe
   assert.equal(creator.coins, 18); // 90% of 20
   assert.equal(creator.walletBalance, 18);
 });
+
+test("adminProcessWithdrawal supports rejecting illegal withdrawals without refunding wallet", async () => {
+  const db = createMockDb({
+    users: {
+      admin1: { uid: "admin1", isAdmin: true, walletBalance: 0, coins: 0 },
+      abuser1: { uid: "abuser1", walletBalance: 0, coins: 0 },
+    },
+    withdrawals: {
+      WDR_ILLEGAL_1: {
+        id: "WDR_ILLEGAL_1",
+        userId: "abuser1",
+        amount: 500,
+        status: "Pending",
+        deductedAtRequest: true,
+      },
+    },
+  });
+  const h = createWalletSecurityHandlers({ db, nowFn: () => 1700000003000 });
+
+  const rejectRes = await h.adminProcessWithdrawal(
+    {
+      withdrawalId: "WDR_ILLEGAL_1",
+      status: "Rejected",
+      remarks: "Illegal auto-credited balance",
+      refundToWallet: false,
+    },
+    { auth: { uid: "admin1" } }
+  );
+
+  assert.equal(rejectRes.success, true);
+  assert.equal(rejectRes.status, "Rejected");
+  const wDoc = (await db.collection("withdrawals").doc("WDR_ILLEGAL_1").get()).data();
+  const abuser = (await db.collection("users").doc("abuser1").get()).data();
+  assert.equal(wDoc.status, "Rejected");
+  assert.equal(wDoc.refundedToWallet, false);
+  assert.equal(abuser.walletBalance, 0);
+});

@@ -603,7 +603,7 @@ fun AdminCreatorPayoutsTab() {
                                     selectedPostForPayout = null
                                     loadCreators()
                                 } catch (e: Exception) {
-                                    Toast.makeText(context, "Failed to confirm payment", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Payment failed: ${e.localizedMessage ?: "Error"}", Toast.LENGTH_LONG).show()
                                 }
                                 isProcessingPostPayout = false
                             }
@@ -668,7 +668,7 @@ fun AdminCreatorPayoutsTab() {
                                     showManualCreditDialog = null
                                     loadCreators()
                                 } catch (e: Exception) {
-                                    Toast.makeText(context, "Payment failed", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Payment failed: ${e.localizedMessage ?: "Error"}", Toast.LENGTH_LONG).show()
                                 }
                                 isProcessingManualCredit = false
                             }

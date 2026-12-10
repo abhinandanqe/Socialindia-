@@ -246,29 +246,92 @@ fun AdminMonetizationTab() {
                                 .padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            var anomalyResetTarget by remember { mutableStateOf<com.example.repository.BalanceAnomalyRecord?>(null) }
+                            var isResettingAnomaly by remember { mutableStateOf(false) }
+
+                            anomalyResetTarget?.let { rec ->
+                                val resetInr = kotlin.math.max(rec.userWalletBalance, rec.walletAvailableBalance ?: 0.0).coerceAtLeast(0.0)
+                                val resetCoins = kotlin.math.max(rec.userCoins, rec.walletCoins ?: 0L).coerceAtLeast(0L)
+                                AlertDialog(
+                                    onDismissRequest = { if (!isResettingAnomaly) anomalyResetTarget = null },
+                                    containerColor = Color(0xFF1E293B),
+                                    title = { Text("Reset Illegal Balance?", color = Color.White, fontWeight = FontWeight.Bold) },
+                                    text = {
+                                        Text(
+                                            "User: @${rec.username.ifBlank { rec.userId }}\nClear ₹$resetInr & $resetCoins Coins to ₹0 / 0 Coins?\nReasons: ${rec.reasons.joinToString(", ")}",
+                                            color = Color(0xFFFCA5A5),
+                                            fontSize = 12.sp
+                                        )
+                                    },
+                                    confirmButton = {
+                                        Button(
+                                            enabled = !isResettingAnomaly && (resetInr > 0.0 || resetCoins > 0L),
+                                            onClick = {
+                                                isResettingAnomaly = true
+                                                adminViewModel.adjustUserWallet(
+                                                    userId = rec.userId,
+                                                    amountInr = resetInr,
+                                                    coinsDelta = resetCoins,
+                                                    isCredit = false,
+                                                    reason = "Admin manual audit reset of illegal/unbacked balance",
+                                                    clampFloorZero = true
+                                                ) { ok, msg ->
+                                                    isResettingAnomaly = false
+                                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                                    if (ok) {
+                                                        anomalyResetTarget = null
+                                                        adminViewModel.scanWrongBalancesForReview()
+                                                    }
+                                                }
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                                        ) {
+                                            Text(if (isResettingAnomaly) "Resetting..." else "Confirm Reset to 0", color = Color.White)
+                                        }
+                                    },
+                                    dismissButton = {
+                                        TextButton(enabled = !isResettingAnomaly, onClick = { anomalyResetTarget = null }) {
+                                            Text("Cancel", color = Color.LightGray)
+                                        }
+                                    }
+                                )
+                            }
+
                             anomalies.forEach { rec ->
-                                Column(
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .background(Color(0xFF1B1E2B), RoundedCornerShape(8.dp))
-                                        .padding(8.dp)
+                                        .padding(8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        "@${rec.username.ifBlank { rec.userId }} (${rec.userId.take(8)}…)",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp
-                                    )
-                                    Text(
-                                        "User: ₹${rec.userWalletBalance} / ${rec.userCoins}c • WalletDoc: ₹${rec.walletAvailableBalance ?: 0.0} / ${rec.walletCoins ?: 0L}c",
-                                        color = Color(0xFFFACC15),
-                                        fontSize = 10.sp
-                                    )
-                                    Text(
-                                        rec.reasons.joinToString(" | "),
-                                        color = Color(0xFFFCA5A5),
-                                        fontSize = 10.sp
-                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "@${rec.username.ifBlank { rec.userId }} (${rec.userId.take(8)}…)",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp
+                                        )
+                                        Text(
+                                            "User: ₹${rec.userWalletBalance} / ${rec.userCoins}c • WalletDoc: ₹${rec.walletAvailableBalance ?: 0.0} / ${rec.walletCoins ?: 0L}c",
+                                            color = Color(0xFFFACC15),
+                                            fontSize = 10.sp
+                                        )
+                                        Text(
+                                            rec.reasons.joinToString(" | "),
+                                            color = Color(0xFFFCA5A5),
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                    if (rec.userWalletBalance > 0.0 || rec.userCoins > 0L) {
+                                        TextButton(
+                                            onClick = { anomalyResetTarget = rec },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Text("Clear", color = Color(0xFFEF4444), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
                                 }
                             }
                         }
