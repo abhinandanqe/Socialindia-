@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -38,37 +39,28 @@ val LiveSecondaryOrange = Color(0xFFFF8A00)
 val LiveAccentMagenta = Color(0xFFE040FB)
 val LiveCyanAccent = Color(0xFF00F0FF)
 
-/**
- * Animated sweep gradient for the rotating live ring
- */
-@Composable
-fun rememberLiveRingBrush(): Brush {
-    val infiniteTransition = rememberInfiniteTransition(label = "live_ring_rotation")
-    val rotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(3000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "live_ring_angle"
-    )
-
-    return remember(rotation) {
-        Brush.sweepGradient(
-            listOf(
-                LivePrimaryRed,
-                LiveSecondaryOrange,
-                LiveAccentMagenta,
-                LiveCyanAccent,
-                LivePrimaryRed
-            )
+private val StaticLiveRingBrush: Brush by lazy {
+    Brush.sweepGradient(
+        listOf(
+            LivePrimaryRed,
+            LiveSecondaryOrange,
+            LiveAccentMagenta,
+            LiveCyanAccent,
+            LivePrimaryRed
         )
-    }
+    )
 }
 
 /**
- * Animated Live Pill Badge with pulsing white/red dot indicator
+ * Cached sweep gradient for live ring (rotated via GPU graphicsLayer only when live — zero per-frame allocation)
+ */
+@Composable
+fun rememberLiveRingBrush(): Brush {
+    return remember { StaticLiveRingBrush }
+}
+
+/**
+ * Animated Live Pill Badge with GPU-only pulsing white dot indicator
  */
 @Composable
 fun LivePillBadge(
@@ -77,8 +69,8 @@ fun LivePillBadge(
     isLarge: Boolean = false
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "pulse_dot")
-    val dotAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.4f,
+    val dotAlphaState = infiniteTransition.animateFloat(
+        initialValue = 0.45f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(700, easing = FastOutSlowInEasing),
@@ -90,25 +82,29 @@ fun LivePillBadge(
     val fontSize = if (isLarge) 10.sp else 8.5.sp
     val horizontalPadding = if (isLarge) 7.dp else 5.dp
     val verticalPadding = if (isLarge) 2.5.dp else 1.5.dp
+    val badgeBrush = remember {
+        Brush.horizontalGradient(listOf(LivePrimaryRed, Color(0xFFFF1744)))
+    }
 
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(4.dp))
-            .background(
-                brush = Brush.horizontalGradient(
-                    listOf(LivePrimaryRed, Color(0xFFFF1744))
-                )
-            )
+            .background(brush = badgeBrush)
             .border(1.dp, Color.White.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
-        // Pulsing indicator dot
+        // GPU-only pulsing indicator dot (zero Row recomposition)
         Box(
             modifier = Modifier
                 .size(if (isLarge) 6.dp else 4.5.dp)
-                .scale(dotAlpha)
+                .graphicsLayer {
+                    val a = dotAlphaState.value
+                    alpha = a
+                    scaleX = a
+                    scaleY = a
+                }
                 .background(Color.White, CircleShape)
         )
         Spacer(modifier = Modifier.width(3.dp))
@@ -157,9 +153,9 @@ fun LiveAvatar(
     }
     val effectiveViewerCount = viewersCount ?: liveSession?.viewersCount
 
-    // Pulsing breathing scale when user is live
-    val infiniteTransition = rememberInfiniteTransition(label = "avatar_breath")
-    val pulseScale by if (isActuallyLive) {
+    // Only allocate animations when the user is ACTUALLY live (prevents 30+ idle 60fps loops on Feed/Stories)
+    val pulseScaleState = if (isActuallyLive) {
+        val infiniteTransition = rememberInfiniteTransition(label = "avatar_breath")
         infiniteTransition.animateFloat(
             initialValue = 0.98f,
             targetValue = 1.03f,
@@ -169,9 +165,7 @@ fun LiveAvatar(
             ),
             label = "live_avatar_pulse"
         )
-    } else {
-        remember { mutableStateOf(1f) }
-    }
+    } else null
 
     val liveRingBrush = rememberLiveRingBrush()
     val storyRingBrush = remember {
@@ -186,14 +180,19 @@ fun LiveAvatar(
     }
     val ringStroke = if (size >= 72.dp) 3.5.dp else if (size >= 44.dp) 2.5.dp else 2.dp
     val innerPadding = if ((isActuallyLive || hasStory) && showRing) ringStroke + 1.dp else 0.dp
+    val interactionSource = remember { MutableInteractionSource() }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(size)
-            .scale(pulseScale)
+            .graphicsLayer {
+                val s = pulseScaleState?.value ?: 1f
+                scaleX = s
+                scaleY = s
+            }
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = null
             ) {
                 if (isActuallyLive && onLiveClick != null) {

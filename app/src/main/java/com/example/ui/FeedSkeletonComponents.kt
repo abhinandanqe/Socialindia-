@@ -64,7 +64,7 @@ fun InstagramFeedLoadingSpinner(
     strokeWidth: androidx.compose.ui.unit.Dp = 2.5.dp
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "ig_spinner")
-    val rotation by infiniteTransition.animateFloat(
+    val rotationState = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
@@ -73,11 +73,21 @@ fun InstagramFeedLoadingSpinner(
         ),
         label = "ig_spin_rot"
     )
+    val spinnerBrush = remember {
+        Brush.sweepGradient(
+            colors = listOf(
+                Color(0xFFF58529),
+                Color(0xFFDD2A7B),
+                Color(0xFF8134AF),
+                Color(0xFF515BD4)
+            )
+        )
+    }
 
     androidx.compose.foundation.Canvas(
         modifier = modifier
             .size(size)
-            .graphicsLayer { rotationZ = rotation }
+            .graphicsLayer { rotationZ = rotationState.value }
     ) {
         val sweepAngle = 270f
         val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
@@ -91,14 +101,7 @@ fun InstagramFeedLoadingSpinner(
         )
         // Instagram vibrant gradient arc
         drawArc(
-            brush = Brush.sweepGradient(
-                colors = listOf(
-                    Color(0xFFF58529),
-                    Color(0xFFDD2A7B),
-                    Color(0xFF8134AF),
-                    Color(0xFF515BD4)
-                )
-            ),
+            brush = spinnerBrush,
             startAngle = 0f,
             sweepAngle = sweepAngle,
             useCenter = false,

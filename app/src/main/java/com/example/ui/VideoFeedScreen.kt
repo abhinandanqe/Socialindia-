@@ -5559,16 +5559,18 @@ fun InstagramShimmerLoading() {
         label = "instagram_spinner_rotation"
     )
 
-    val instagramGradient = Brush.sweepGradient(
-        listOf(
-            Color(0xFFFEDA75), // Yellow
-            Color(0xFFFA7E1E), // Orange
-            Color(0xFFD62976), // Pink
-            Color(0xFF962FBF), // Purple
-            Color(0xFF4F5BD5), // Blue
-            Color(0xFFFEDA75)  // Cycle back
+    val instagramGradient = remember {
+        Brush.sweepGradient(
+            listOf(
+                Color(0xFFFEDA75), // Yellow
+                Color(0xFFFA7E1E), // Orange
+                Color(0xFFD62976), // Pink
+                Color(0xFF962FBF), // Purple
+                Color(0xFF4F5BD5), // Blue
+                Color(0xFFFEDA75)  // Cycle back
+            )
         )
-    )
+    }
 
     Box(
         modifier = Modifier

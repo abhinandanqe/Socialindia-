@@ -236,14 +236,14 @@ service cloud.firestore {
         // Real-time listeners for Withdrawals and Deposits/UTR Queue
         DisposableEffect(Unit) {
             val db = com.example.model.RepositoryManager.firestore
-            val wSub = db.collection("withdrawals").addSnapshotListener { snap, _ ->
+            val wSub = db.collection("withdrawals").limit(150).addSnapshotListener { snap, _ ->
                 if (snap != null) {
                     withdrawals = snap.documents.mapNotNull { doc ->
                         try { doc.toObject(WithdrawalRequest::class.java)?.copy(id = doc.id) } catch (_: Exception) { null }
                     }.sortedByDescending { it.timestamp }
                 }
             }
-            val dSub = db.collection("deposit_requests").addSnapshotListener { snap, _ ->
+            val dSub = db.collection("deposit_requests").limit(150).addSnapshotListener { snap, _ ->
                 if (snap != null) {
                     deposits = snap.documents.mapNotNull { doc ->
                         try { doc.toObject(DepositRequest::class.java)?.copy(id = doc.id) } catch (_: Exception) { null }

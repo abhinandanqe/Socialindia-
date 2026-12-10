@@ -352,8 +352,10 @@ fun AnimatedBadgePop(
     }
 }
 
+private val revealedFeedItemKeys = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Any, Boolean>())
+
 /**
- * Lightweight GPU-only fade-in for feed list items (zero layout shift).
+ * Lightweight GPU-only fade-in for newly appearing feed items; already-seen items render immediately at 1f on scroll-back.
  */
 @Composable
 fun FeedItemReveal(
@@ -362,12 +364,15 @@ fun FeedItemReveal(
     content: @Composable () -> Unit
 ) {
     val reducedMotion = rememberReducedMotionEnabled()
-    val alphaAnim = remember(key) { Animatable(if (reducedMotion) 1f else 0.01f) }
+    val alreadySeen = remember(key) { revealedFeedItemKeys.contains(key) }
+    val alphaAnim = remember(key) { Animatable(if (reducedMotion || alreadySeen) 1f else 0.01f) }
     LaunchedEffect(key, reducedMotion) {
-        if (reducedMotion) {
+        if (reducedMotion || alreadySeen) {
             alphaAnim.snapTo(1f)
         } else if (alphaAnim.value < 1f) {
             alphaAnim.animateTo(1f, SocialMotion.floatSpec(SocialMotion.DurationFast))
+            if (revealedFeedItemKeys.size > 300) revealedFeedItemKeys.clear()
+            revealedFeedItemKeys.add(key)
         }
     }
     Box(
@@ -429,7 +434,7 @@ fun Modifier.shimmerSweep(
     val reducedMotion = rememberReducedMotionEnabled()
     if (!enabled || reducedMotion) return@composed this
     val transition = rememberInfiniteTransition(label = "shimmer_sweep")
-    val sweep by transition.animateFloat(
+    val sweepState = transition.animateFloat(
         initialValue = -0.6f,
         targetValue = 1.6f,
         animationSpec = infiniteRepeatable(
@@ -443,7 +448,7 @@ fun Modifier.shimmerSweep(
         val w = size.width
         val h = size.height
         if (w > 0f && h > 0f) {
-            val startX = sweep * w
+            val startX = sweepState.value * w
             drawRect(
                 brush = Brush.linearGradient(
                     colors = listOf(

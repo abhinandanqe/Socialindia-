@@ -3176,7 +3176,7 @@ private fun ProfilePostsGrid(
                             colorFilter = tileColorFilter,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .then(if (isLockedTile) Modifier.blur(16.dp) else Modifier),
+                                .then(if (isLockedTile) Modifier.graphicsLayer { alpha = 0.32f } else Modifier),
                             contentScale = ContentScale.Crop,
                             loading = {
                                 Box(
@@ -3532,7 +3532,7 @@ private fun ProfileReelsGrid(
                         colorFilter = reelTileColorFilter,
                         modifier = Modifier
                             .fillMaxSize()
-                            .then(if (isLockedTile) Modifier.blur(16.dp) else Modifier),
+                            .then(if (isLockedTile) Modifier.graphicsLayer { alpha = 0.32f } else Modifier),
                         contentScale = ContentScale.Crop,
                         loading = {
                             Box(

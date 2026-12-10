@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -115,7 +116,7 @@ fun CosmeticAvatarFrameRing(
     }
 
     val infiniteTransition = rememberInfiniteTransition(label = "avatar_frame_$frameId")
-    val angle by infiniteTransition.animateFloat(
+    val angleState = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
@@ -124,27 +125,32 @@ fun CosmeticAvatarFrameRing(
         ),
         label = "ring_angle"
     )
+    val sweepBrush = remember(frameId) {
+        Brush.sweepGradient(
+            colors = listOf(
+                frameItem.primaryColor,
+                frameItem.secondaryColor,
+                frameItem.accentColor,
+                frameItem.primaryColor
+            )
+        )
+    }
 
     Box(
         modifier = clickMod.size(size + 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { rotationZ = angleState.value }
+        ) {
             val strokePx = 3.5.dp.toPx()
-            rotate(degrees = angle) {
-                drawCircle(
-                    brush = Brush.sweepGradient(
-                        colors = listOf(
-                            frameItem.primaryColor,
-                            frameItem.secondaryColor,
-                            frameItem.accentColor,
-                            frameItem.primaryColor
-                        )
-                    ),
-                    radius = (this.size.minDimension - strokePx) / 2f,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
-                )
-            }
+            drawCircle(
+                brush = sweepBrush,
+                radius = (this.size.minDimension - strokePx) / 2f,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+            )
         }
         AsyncImage(
             model = avatarUrl.ifBlank { "https://api.dicebear.com/7.x/avataaars/png?seed=user" },

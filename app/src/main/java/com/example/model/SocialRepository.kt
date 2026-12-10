@@ -30,6 +30,7 @@ class SocialRepository(context: Context) {
     fun observeLiveGifts(liveId: String): kotlinx.coroutines.flow.Flow<List<GiftTransaction>> = kotlinx.coroutines.flow.callbackFlow {
         val listener = firestore.collection("gifts")
             .whereEqualTo("liveId", liveId)
+            .limit(120)
             .addSnapshotListener { snapshot, _ ->
                 if (snapshot != null) {
                     val gifts = snapshot.documents.mapNotNull {
@@ -45,6 +46,7 @@ class SocialRepository(context: Context) {
     fun getWalletTransactions(userId: String): kotlinx.coroutines.flow.Flow<List<GiftTransaction>> = kotlinx.coroutines.flow.callbackFlow {
         val listener = firestore.collection("gifts")
             .whereEqualTo("receiverId", userId)
+            .limit(120)
             .addSnapshotListener { snapshot, _ ->
                 if (snapshot != null) {
                     val gifts = snapshot.documents.mapNotNull {
@@ -777,8 +779,15 @@ class SocialRepository(context: Context) {
     }
 
     fun getChatMessages(u1: String, u2: String): Flow<List<com.example.model.MessageEntity>> = callbackFlow {
-        // We fetch messages and filter/sort in memory to avoid needing complex Firestore composite indexes
+        // Scoped Filter.or query on single-field indexes avoids downloading all chats in the database
         val listener = firestore.collection("chats")
+            .where(
+                com.google.firebase.firestore.Filter.or(
+                    com.google.firebase.firestore.Filter.equalTo("senderId", u1),
+                    com.google.firebase.firestore.Filter.equalTo("receiverId", u1)
+                )
+            )
+            .limit(250)
             .addSnapshotListener { snapshot, error ->
                 if (error == null && snapshot != null) {
                     val list = snapshot.documents.mapNotNull { doc ->
@@ -827,6 +836,13 @@ class SocialRepository(context: Context) {
 
     fun getActiveChatUserIds(userId: String): Flow<Set<String>> = callbackFlow {
         val listener = firestore.collection("chats")
+            .where(
+                com.google.firebase.firestore.Filter.or(
+                    com.google.firebase.firestore.Filter.equalTo("senderId", userId),
+                    com.google.firebase.firestore.Filter.equalTo("receiverId", userId)
+                )
+            )
+            .limit(250)
             .addSnapshotListener { snapshot, error ->
                 if (error == null && snapshot != null) {
                     val ids = mutableSetOf<String>()
@@ -852,6 +868,7 @@ class SocialRepository(context: Context) {
         }
         val listener = firestore.collection("follows")
             .whereEqualTo("followerId", userId)
+            .limit(250)
             .addSnapshotListener { snapshot, error ->
                 if (error == null && snapshot != null) {
                     val ids = snapshot.documents.mapNotNull { it.getString("followingId") }.toSet()
@@ -871,6 +888,7 @@ class SocialRepository(context: Context) {
         }
         val listener = firestore.collection("follows")
             .whereEqualTo("followingId", userId)
+            .limit(250)
             .addSnapshotListener { snapshot, error ->
                 if (error == null && snapshot != null) {
                     val ids = snapshot.documents.mapNotNull { it.getString("followerId") }.toSet()
@@ -885,6 +903,7 @@ class SocialRepository(context: Context) {
     fun getFollowers(userId: String): Flow<List<User>> = callbackFlow {
         val listener = firestore.collection("follows")
             .whereEqualTo("followingId", userId)
+            .limit(250)
             .addSnapshotListener { snapshot, error ->
                 if (error == null && snapshot != null) {
                     val followerIds = snapshot.documents.mapNotNull { it.getString("followerId") }
@@ -921,6 +940,7 @@ class SocialRepository(context: Context) {
     fun getFollowing(userId: String): Flow<List<User>> = callbackFlow {
         val listener = firestore.collection("follows")
             .whereEqualTo("followerId", userId)
+            .limit(250)
             .addSnapshotListener { snapshot, error ->
                 if (error == null && snapshot != null) {
                     val followingIds = snapshot.documents.mapNotNull { it.getString("followingId") }

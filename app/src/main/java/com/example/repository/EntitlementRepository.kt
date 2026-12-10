@@ -132,6 +132,7 @@ object EntitlementRepository {
         activeListenerRegistration = firestore.collection("content_entitlements")
             .whereEqualTo("userId", userId)
             .whereEqualTo("active", true)
+            .limit(120)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     Log.w(TAG, "Error listening to entitlements: ${error.message}")
@@ -175,6 +176,7 @@ object EntitlementRepository {
         // Listen to all exclusive purchases made by this user for instant status badges & live reveal on approval
         purchasesListenerRegistration = firestore.collection("exclusive_purchases")
             .whereEqualTo("buyerId", userId)
+            .limit(120)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     Log.w(TAG, "Error listening to exclusive_purchases: ${error.message}")
@@ -241,6 +243,7 @@ object EntitlementRepository {
         // immediately reflect on locked videos and trigger High-Quality Video Unlock Pop-Ups
         inHousePaymentsListenerRegistration = firestore.collection("payments")
             .whereEqualTo("userId", userId)
+            .limit(120)
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null) return@addSnapshotListener
                 var keysChanged = false
