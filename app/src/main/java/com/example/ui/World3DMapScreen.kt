@@ -16,10 +16,13 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -482,14 +485,49 @@ fun World3DMapScreen(
         color = Color(0xFF040914)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
+            // Always keep native interactive 3D Earth Globe rendered underneath so WebView never shows a black screen while booting
+            CanvasFallbackEarthGlobe(
+                centerLatDeg = centerLatDeg,
+                centerLonDeg = centerLonDeg,
+                globeZoom = globeZoom,
+                users = filteredUsers,
+                posts = filteredPosts,
+                myLocationLat = myLocationLat,
+                myLocationLon = myLocationLon,
+                onPan = { dx, dy, zoomFactor ->
+                    autoRotate = false
+                    if (zoomFactor != 1f) {
+                        globeZoom = (globeZoom * zoomFactor).coerceIn(0.72f, 2.8f)
+                    }
+                    val sens = 0.24f / globeZoom
+                    centerLonDeg = ((centerLonDeg - dx * sens + 180f) % 360f) - 180f
+                    centerLatDeg = (centerLatDeg + dy * sens).coerceIn(-75f, 75f)
+                },
+                onSelectUser = {
+                    selectedPin = null
+                    selectedUser = it
+                },
+                onSelectPin = {
+                    selectedUser = null
+                    selectedPin = it
+                }
+            )
+
             if (!useCanvasFallback) {
+                val webViewAlpha by animateFloatAsState(
+                    targetValue = if (mapReady) 1f else 0f,
+                    animationSpec = tween(durationMillis = 360),
+                    label = "map_webview_alpha"
+                )
                 @SuppressLint("SetJavaScriptEnabled")
                 AndroidView(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = webViewAlpha },
                     factory = { ctx ->
                         WebView(ctx).apply {
                             setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
-                            setBackgroundColor(AndroidColor.parseColor("#040914"))
+                            setBackgroundColor(AndroidColor.TRANSPARENT)
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.databaseEnabled = true
@@ -554,34 +592,6 @@ fun World3DMapScreen(
                     },
                     update = { wv ->
                         webViewRef = wv
-                    }
-                )
-            } else {
-                // Smooth Offline/Fallback 3D Earth Canvas
-                CanvasFallbackEarthGlobe(
-                    centerLatDeg = centerLatDeg,
-                    centerLonDeg = centerLonDeg,
-                    globeZoom = globeZoom,
-                    users = filteredUsers,
-                    posts = filteredPosts,
-                    myLocationLat = myLocationLat,
-                    myLocationLon = myLocationLon,
-                    onPan = { dx, dy, zoomFactor ->
-                        autoRotate = false
-                        if (zoomFactor != 1f) {
-                            globeZoom = (globeZoom * zoomFactor).coerceIn(0.72f, 2.8f)
-                        }
-                        val sens = 0.24f / globeZoom
-                        centerLonDeg = ((centerLonDeg - dx * sens + 180f) % 360f) - 180f
-                        centerLatDeg = (centerLatDeg + dy * sens).coerceIn(-75f, 75f)
-                    },
-                    onSelectUser = {
-                        selectedPin = null
-                        selectedUser = it
-                    },
-                    onSelectPin = {
-                        selectedUser = null
-                        selectedPin = it
                     }
                 )
             }
@@ -1187,12 +1197,24 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
     ], function() {
       try {
         if (typeof L === 'undefined') { AndroidMapBridge.onMapError(); return; }
+        document.getElementById('map').innerHTML = '';
         const lMap = L.map('map', { zoomControl: false, attributionControl: false, worldCopyJump: true }).setView([20.59, 78.96], 3);
-        const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
+        const satLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', { maxZoom: 20 });
+        const esriSatFallback = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
         const refLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
-        const streetLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 });
-        if (isSatState) { satLayer.addTo(lMap); refLayer.addTo(lMap); } else { streetLayer.addTo(lMap); }
-        notifyReadyOnce();
+        const streetLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', { maxZoom: 20 });
+        let tileErrCount = 0;
+        satLayer.on('tileload', notifyReadyOnce);
+        streetLayer.on('tileload', notifyReadyOnce);
+        satLayer.on('tileerror', () => {
+          tileErrCount++;
+          if (tileErrCount > 3 && !lMap.hasLayer(esriSatFallback)) {
+            esriSatFallback.addTo(lMap);
+            refLayer.addTo(lMap);
+          }
+        });
+        esriSatFallback.on('tileload', notifyReadyOnce);
+        if (isSatState) { satLayer.addTo(lMap); } else { streetLayer.addTo(lMap); }
 
         let lMarkers = [];
         window.setMapStyle = function(isSat) {
@@ -1200,15 +1222,15 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
           if (isSatState) {
             if (lMap.hasLayer(streetLayer)) lMap.removeLayer(streetLayer);
             if (!lMap.hasLayer(satLayer)) satLayer.addTo(lMap);
-            if (!lMap.hasLayer(refLayer)) refLayer.addTo(lMap);
           } else {
             if (lMap.hasLayer(satLayer)) lMap.removeLayer(satLayer);
+            if (lMap.hasLayer(esriSatFallback)) lMap.removeLayer(esriSatFallback);
             if (lMap.hasLayer(refLayer)) lMap.removeLayer(refLayer);
             if (!lMap.hasLayer(streetLayer)) streetLayer.addTo(lMap);
           }
         };
         window.set3DTilt = function() {};
-        window.zoomMapBy = function(delta) { lMap.setZoom(Math.min(18, Math.max(2, lMap.getZoom() + delta))); };
+        window.zoomMapBy = function(delta) { lMap.setZoom(Math.min(19, Math.max(2, lMap.getZoom() + delta))); };
         window.flyToLocation = function(lat, lon, z) { lMap.flyTo([lat, lon], z || 13, { duration: 0.9 }); };
         window.updateWorldMarkers = function(users, posts, myLat, myLon) {
           latestMarkersState = { users: users || [], posts: posts || [], myLat, myLon };
@@ -1251,12 +1273,6 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
         version: 8,
         projection: { type: 'globe' },
         sources: {
-          osmBase: {
-            type: 'raster',
-            tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-            tileSize: 256,
-            maxzoom: 19
-          },
           esri: {
             type: 'raster',
             tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
@@ -1271,7 +1287,6 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
           }
         },
         layers: [
-          { id: 'osm-fallback-underlay', type: 'raster', source: 'osmBase' },
           { id: 'esri-sat', type: 'raster', source: 'esri' },
           { id: 'esri-country-boundaries-and-places', type: 'raster', source: 'esriLabels' }
         ]
@@ -1320,15 +1335,26 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
         } catch (e) {}
       }
 
-      map.on('style.load', () => {
-        applyGlobeProjection();
-        notifyReadyOnce();
+      let maplibreTilesPainted = false;
+      map.on('style.load', applyGlobeProjection);
+      map.on('data', (ev) => {
+        if (ev && ev.dataType === 'source' && ev.tile && ev.tile.state === 'loaded') {
+          maplibreTilesPainted = true;
+          notifyReadyOnce();
+        }
       });
       map.on('load', () => {
         applyGlobeProjection();
+        maplibreTilesPainted = true;
         notifyReadyOnce();
       });
-      setTimeout(notifyReadyOnce, 1800);
+      // If WebGL MapLibre fails to paint any tile within 3.8s (common on some mobile WebViews), seamlessly hand off to Leaflet DOM-tile map
+      setTimeout(() => {
+        if (!maplibreTilesPainted) {
+          try { map.remove(); } catch (_) {}
+          startLeafletFallback();
+        }
+      }, 3800);
 
       map.on('error', (ev) => {
         if (ev && ev.error && /webgl|shader|context/i.test(String(ev.error))) {

@@ -274,12 +274,15 @@ fun ReferralRewardsScreen(
                             Button(
                                 onClick = {
                                     SoundManager.playClickSound()
-                                    val shareText = "Join me on Social India! Use my referral code ${stats.referralCode} in Refer & Earn to claim +${config.refereeBonusCoins} instant Social Coins! https://socialindia.app/invite/${stats.referralCode}"
+                                    val shareText = ReferralRepository.buildReferralShareMessage(
+                                        referralCode = stats.referralCode,
+                                        refereeBonusCoins = config.refereeBonusCoins
+                                    )
                                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
                                         putExtra(Intent.EXTRA_TEXT, shareText)
                                     }
-                                    context.startActivity(Intent.createChooser(sendIntent, "Invite Friends to Social India"))
+                                    context.startActivity(Intent.createChooser(sendIntent, "Invite Friends to Social India (GitHub APK)"))
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -290,8 +293,17 @@ fun ReferralRewardsScreen(
                             ) {
                                 Icon(Icons.Default.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Share Invite Link with Friends", fontWeight = FontWeight.Bold, color = Color.White)
+                                Text("Share Official GitHub App Link", fontWeight = FontWeight.Bold, color = Color.White)
                             }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Official APK Link: ${ReferralRepository.OFFICIAL_GITHUB_RELEASE_URL}",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }

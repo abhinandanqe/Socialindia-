@@ -16,11 +16,11 @@ import java.util.Locale
 
 data class ReferralConfig(
     val isEnabled: Boolean = true,
-    val referrerRewardCoins: Long = 100L,
-    val refereeBonusCoins: Long = 50L,
-    val dailyReferralLimit: Int = 20,
-    val bannerTitle: String = "Invite Friends, Earn Social Coins",
-    val bannerSubtitle: String = "Share your unique code and both of you earn instant coin rewards!",
+    val referrerRewardCoins: Long = 250L,
+    val refereeBonusCoins: Long = 150L,
+    val dailyReferralLimit: Int = 50,
+    val bannerTitle: String = "2027 Refer & Earn — Boosted Coins",
+    val bannerSubtitle: String = "Share the official GitHub app download link & code — earn 250 Coins per invite!",
     val updatedAt: Long = System.currentTimeMillis()
 )
 
@@ -68,11 +68,24 @@ object ReferralRepository {
     private const val CODES_COLLECTION = "referral_codes"
     private const val CLAIMS_COLLECTION = "referral_claims"
 
+    const val OFFICIAL_GITHUB_RELEASE_URL = "https://github.com/abhinandanqe/Socialindia-/releases/latest"
+
+    fun buildOfficialGitHubReferralLink(referralCode: String): String {
+        val code = referralCode.trim().uppercase(Locale.US)
+        return "https://github.com/abhinandanqe/Socialindia-/releases/latest?ref=$code"
+    }
+
+    fun buildReferralShareMessage(referralCode: String, refereeBonusCoins: Long): String {
+        val code = referralCode.trim().uppercase(Locale.US)
+        val link = OFFICIAL_GITHUB_RELEASE_URL
+        return "Join Social India 2027! Download the official Android APK from GitHub ($link) and enter my referral code $code in Refer & Earn to get +$refereeBonusCoins Social Coins + 1 Jan 2027 New Year Bonus!"
+    }
+
     val defaultMilestones = listOf(
-        ReferralMilestone(3, 150L, "Bronze Promoter", 0xFFCD7F32),
-        ReferralMilestone(10, 600L, "Silver Connector", 0xFFC0C0C0),
-        ReferralMilestone(25, 2000L, "Gold Creator", 0xFFFFD700),
-        ReferralMilestone(50, 5000L, "India Ambassador", 0xFF00E5FF)
+        ReferralMilestone(3, 500L, "Bronze Promoter", 0xFFCD7F32),
+        ReferralMilestone(10, 2000L, "Silver Connector", 0xFFC0C0C0),
+        ReferralMilestone(25, 6000L, "Gold Creator", 0xFFFFD700),
+        ReferralMilestone(50, 15000L, "India 2027 Ambassador", 0xFF00E5FF)
     )
 
     fun listenReferralConfig(): Flow<ReferralConfig> = callbackFlow {
@@ -84,11 +97,11 @@ object ReferralRepository {
                     trySend(
                         ReferralConfig(
                             isEnabled = snap.getBoolean("isEnabled") ?: true,
-                            referrerRewardCoins = snap.getLong("referrerRewardCoins") ?: 100L,
-                            refereeBonusCoins = snap.getLong("refereeBonusCoins") ?: 50L,
-                            dailyReferralLimit = (snap.getLong("dailyReferralLimit") ?: 20L).toInt(),
-                            bannerTitle = snap.getString("bannerTitle") ?: "Invite Friends, Earn Social Coins",
-                            bannerSubtitle = snap.getString("bannerSubtitle") ?: "Share your unique code and both of you earn instant coin rewards!",
+                            referrerRewardCoins = (snap.getLong("referrerRewardCoins") ?: 250L).coerceAtLeast(250L),
+                            refereeBonusCoins = (snap.getLong("refereeBonusCoins") ?: 150L).coerceAtLeast(150L),
+                            dailyReferralLimit = (snap.getLong("dailyReferralLimit") ?: 50L).toInt().coerceAtLeast(50),
+                            bannerTitle = snap.getString("bannerTitle") ?: "2027 Refer & Earn — Boosted Coins",
+                            bannerSubtitle = snap.getString("bannerSubtitle") ?: "Share the official GitHub app download link & code — earn 250 Coins per invite!",
                             updatedAt = snap.getLong("updatedAt") ?: System.currentTimeMillis()
                         )
                     )
@@ -190,9 +203,9 @@ object ReferralRepository {
             if (!isEnabled) {
                 return@withContext Result.failure(IllegalStateException("Referral rewards program is currently paused by Admin"))
             }
-            val referrerReward = configSnap.getLong("referrerRewardCoins") ?: 100L
-            val refereeBonus = configSnap.getLong("refereeBonusCoins") ?: 50L
-            val dailyLimit = (configSnap.getLong("dailyReferralLimit") ?: 20L).toInt()
+            val referrerReward = (configSnap.getLong("referrerRewardCoins") ?: 250L).coerceAtLeast(250L)
+            val refereeBonus = (configSnap.getLong("refereeBonusCoins") ?: 150L).coerceAtLeast(150L)
+            val dailyLimit = (configSnap.getLong("dailyReferralLimit") ?: 50L).toInt().coerceAtLeast(50)
 
             val codeSnap = db.collection(CODES_COLLECTION).document(code).get().await()
             if (!codeSnap.exists()) {

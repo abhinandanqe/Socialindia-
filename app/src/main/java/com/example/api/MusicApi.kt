@@ -291,6 +291,24 @@ object MusicClient {
         }
     }
 
+    data class DualAudioVolumeMix(
+        val videoVolume: Float,
+        val musicVolume: Float
+    )
+
+    /**
+     * Computes dual-stream volume levels so that when a user attaches a song to a video post,
+     * the original video audio stays clearly audible while the selected song plays high & loud on top.
+     */
+    fun computeDualAudioMix(isMuted: Boolean, hasSelectedMusic: Boolean): DualAudioVolumeMix {
+        if (isMuted) return DualAudioVolumeMix(videoVolume = 0f, musicVolume = 0f)
+        return if (hasSelectedMusic) {
+            DualAudioVolumeMix(videoVolume = 0.45f, musicVolume = 1.0f)
+        } else {
+            DualAudioVolumeMix(videoVolume = 1.0f, musicVolume = 0f)
+        }
+    }
+
     /**
      * Resolves a guaranteed playable audio URL for any post that has either a direct musicTrackUrl
      * or a selected song title in musicTrack (e.g., "Dandiya India", "Kesariya", etc.).

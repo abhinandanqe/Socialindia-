@@ -98,7 +98,7 @@ jobs:
           echo "Resolved v${VNAME} (versionCode=${VCODE})"
 
       - name: Run App Crash Audit & Unit Tests
-        run: gradle :app:testDebugUnitTest --tests "com.example.AppCrashAuditTest" --tests "com.example.SocialIndiaFlowsTest" --tests "com.example.ExampleUnitTest" --tests "com.example.InstagramFilterPipelineTest" --tests "com.example.MediaMultiUploadFixTest" --tests "com.example.payments.PaymentVerificationUnitTest" --tests "com.example.Real3DAIFilterEngineTest" --tests "com.example.V117FeaturesTest" --tests "com.example.V118FeaturesTest" --tests "com.example.V119FeaturesTest" --stacktrace
+        run: gradle :app:testDebugUnitTest --tests "com.example.AppCrashAuditTest" --tests "com.example.SocialIndiaFlowsTest" --tests "com.example.ExampleUnitTest" --tests "com.example.InstagramFilterPipelineTest" --tests "com.example.MediaMultiUploadFixTest" --tests "com.example.payments.PaymentVerificationUnitTest" --tests "com.example.Real3DAIFilterEngineTest" --tests "com.example.V117FeaturesTest" --tests "com.example.V118FeaturesTest" --tests "com.example.V119FeaturesTest" --tests "com.example.V120FeaturesTest" --stacktrace
 
       - name: Build Debug APK
         run: gradle :app:assembleDebug --stacktrace
@@ -135,10 +135,10 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
-              f"• Social India v{vname} (Build {vcode}) official APK update\n"
-              "• Fixed Google Drive API video preview, public cross-account access & black-screen playback\n"
-              "• Real MapLibre v5 3D Earth Globe with live country maps & uncluttered controls\n"
-              "• Real ML Kit Instagram-style Video KYC with Human vs Bot check, Appeal Retry KYC & paid-only Blue Tick"
+              f"• Social India v{vname} (Build {vcode}) official 2027 Edition APK update\n"
+              "• Fixed selected songs playback on video posts & reels with high music volume + original video sound\n"
+              "• Fixed 3D World Map black screen with live canvas underlay & Google/Esri Leaflet fallback\n"
+              "• New 2027 White-Theme Opening Animation + 1 Lakh Users Jan 1 Creator Bonus pop-up + GitHub APK Refer & Earn"
           )
 
           manifest = {
