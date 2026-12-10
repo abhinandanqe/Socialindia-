@@ -1986,6 +1986,8 @@ fun HomeVideoPostItem(
             }
         }
 
+        var isManuallyPaused by remember(video.id) { mutableStateOf(false) }
+
         val toggleSound: () -> Unit = {
             if (isImage && hasMusic && !effectiveIsPlaying) {
                 manualPlayRequested = true
@@ -2033,7 +2035,6 @@ fun HomeVideoPostItem(
         var retryAttempt by remember(video.id) { mutableIntStateOf(0) }
         var autoRetryCount by remember(video.id, video.videoUrl) { mutableIntStateOf(0) }
         var isAutoRetrying by remember(video.id, video.videoUrl) { mutableStateOf(false) }
-        var isManuallyPaused by remember(video.id) { mutableStateOf(false) }
         var detectedVideoRatio by remember(video.id) {
             mutableFloatStateOf(
                 when {
