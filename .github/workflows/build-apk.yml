@@ -135,10 +135,10 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
-              f"• Social India v{vname} (Build {vcode}) official 2027 Edition APK update\n"
-              "• Fixed selected songs playback on video posts & reels with high music volume + original video sound\n"
-              "• Fixed 3D World Map black screen with live canvas underlay & Google/Esri Leaflet fallback\n"
-              "• New 2027 White-Theme Opening Animation + 1 Lakh Users Jan 1 Creator Bonus pop-up + GitHub APK Refer & Earn"
+              f"• Social India v{vname} (Build {vcode}) public update\n"
+              "• Instagram-style Reels screen (#0C1014 status bar & bottom nav, crop-to-fill, no header)\n"
+              "• Centered play/mute controls on tap, 2dp playback progress bar, and bounceClick without ripple\n"
+              "• Bottom-left 44dp gradient avatar, verified badge, Follow button, expandable caption & right action rail"
           )
 
           manifest = {
