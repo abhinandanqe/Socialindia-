@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import coil.compose.AsyncImage
@@ -670,8 +671,18 @@ fun ShortsApp() {
         containerColor = Color.Transparent
     ) { innerPadding ->
         val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
+        val isReelsRoute = currentRoute == "reels"
+        val barView = androidx.compose.ui.platform.LocalView.current
+        val isAppDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+        SideEffect {
+            val window = (barView.context as? android.app.Activity)?.window ?: return@SideEffect
+            val controller = androidx.core.view.WindowCompat.getInsetsController(window, barView)
+            val darkSurface = isReelsRoute || isAppDarkTheme
+            controller.isAppearanceLightStatusBars = !darkSurface
+            controller.isAppearanceLightNavigationBars = !darkSurface
+        }
         Box(modifier = Modifier.fillMaxSize()) {
-            val isSpreadUnderRoute = currentRoute == "home" || currentRoute == "reels" || currentRoute == "discover" || currentRoute == "profile"
+            val isSpreadUnderRoute = currentRoute == "home" || currentRoute == "discover" || currentRoute == "profile"
             val bottomPadding = if (isSpreadUnderRoute) 0.dp else innerPadding.calculateBottomPadding()
             val initialStartDestination = remember(switchKey) {
                 if (com.example.model.RepositoryManager.isLoggedIn()) "home" else "auth"
@@ -686,7 +697,7 @@ fun ShortsApp() {
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(bottom = bottomPadding)
-                        .background(if (currentRoute == "reels") Color.Black else MaterialTheme.colorScheme.background),
+                        .background(if (isReelsRoute) Color(0xFF0C1014) else MaterialTheme.colorScheme.background),
                     enterTransition = {
                         if (reducedMotion) {
                             fadeIn(animationSpec = tween(1))
@@ -2492,6 +2503,185 @@ fun BottomNavigationBar(
                 Color.Black.copy(alpha = 0.03f)
             )
         )
+    }
+
+    if (isReels) {
+        var lastHomeClickTime by remember { mutableStateOf(0L) }
+        var lastReelsClickTime by remember { mutableStateOf(0L) }
+        Surface(
+            color = Color(0xFF0C1014),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .height(56.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // 1. Home
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .bounceClick()
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            com.example.utils.SoundManager.playClickSound()
+                            val now = System.currentTimeMillis()
+                            if (now - lastHomeClickTime < 500L) {
+                                GlobalState.homeFeedRefreshTrigger.value = now
+                                GlobalState.feedRandomShuffleTrigger.value = now
+                            }
+                            lastHomeClickTime = now
+                            onNavigate("home")
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Home,
+                        contentDescription = "Home",
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+
+                // 2. Reels (Selected: filled icon in dark gray pill)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .bounceClick()
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            com.example.utils.SoundManager.playClickSound()
+                            val now = System.currentTimeMillis()
+                            lastReelsClickTime = now
+                            GlobalState.reelsRandomShuffleTrigger.value = now
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Color(0xFF262A30))
+                            .padding(horizontal = 18.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.SmartDisplay,
+                            contentDescription = "Reels",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+
+                // 3. Messages (with red unread dot if unread)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .bounceClick()
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            com.example.utils.SoundManager.playClickSound()
+                            onNavigate("inbox/messages")
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(contentAlignment = Alignment.BottomEnd) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.Send,
+                            contentDescription = "Messages",
+                            tint = Color.White,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .graphicsLayer { rotationZ = -22f }
+                        )
+                        if (hasUnreadMessages) {
+                            Box(
+                                modifier = Modifier
+                                    .offset(x = 3.dp, y = 2.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFF3040))
+                            )
+                        }
+                    }
+                }
+
+                // 4. Search
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .bounceClick()
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            com.example.utils.SoundManager.playClickSound()
+                            onNavigate("discover")
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = "Discover",
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+
+                // 5. Profile photo
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .bounceClick()
+                        .combinedClickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                            onClick = {
+                                com.example.utils.SoundManager.playClickSound()
+                                onNavigate("profile")
+                            },
+                            onLongClick = {
+                                com.example.utils.SoundManager.playClickSound()
+                                onOpenAccountSwitcher()
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (userAvatarUrl.isNotEmpty()) {
+                        AsyncImage(
+                            model = userAvatarUrl,
+                            contentDescription = "Profile Picture",
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.Person,
+                            contentDescription = "Profile Picture",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+            }
+        }
+        return
     }
 
     com.example.ui.components.LiquidGlassDock(

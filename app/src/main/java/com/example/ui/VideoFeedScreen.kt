@@ -58,6 +58,7 @@ import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.draw.alpha
 import androidx.compose.animation.core.tween
@@ -448,7 +449,7 @@ fun VideoFeedScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(androidx.compose.material3.MaterialTheme.colorScheme.background),
+                    .background(Color(0xFF0C1014)),
                 contentAlignment = Alignment.Center
             ) {
                 Column(
@@ -525,10 +526,25 @@ fun VideoFeedScreen(
         return
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val reelNoRippleIndication = remember {
+        object : androidx.compose.foundation.IndicationNodeFactory {
+            override fun create(interactionSource: androidx.compose.foundation.interaction.InteractionSource): androidx.compose.ui.node.DelegatableNode =
+                object : androidx.compose.ui.Modifier.Node() {}
+            override fun hashCode(): Int = -1
+            override fun equals(other: Any?): Boolean = other === this
+        }
+    }
+
+    CompositionLocalProvider(androidx.compose.foundation.LocalIndication provides reelNoRippleIndication) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0C1014))
+            .statusBarsPadding()
+    ) {
         if (globalUploadState is com.example.viewmodel.UploadState.Uploading) {
             LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().statusBarsPadding().height(4.dp),
+                modifier = Modifier.fillMaxWidth().height(4.dp),
                 color = Color(0xFFEE1D52),
                 trackColor = Color.Transparent
             )
@@ -578,7 +594,7 @@ fun VideoFeedScreen(
                 ),
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(androidx.compose.material3.MaterialTheme.colorScheme.background)
+                    .background(Color(0xFF0C1014))
                     .graphicsLayer {
                         val s = pagerScaleState.value
                         scaleX = s
@@ -699,29 +715,6 @@ fun VideoFeedScreen(
                 }
             }
         
-        // 1:1 Instagram Top Navigation Tabs (Visible on initial Reel, auto-hides smoothly on downward swipe/scroll)
-        androidx.compose.animation.AnimatedVisibility(
-            visible = isTopHeaderVisible,
-            enter = androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.slideInVertically(initialOffsetY = { -it }),
-            exit = androidx.compose.animation.fadeOut(tween(180)) + androidx.compose.animation.slideOutVertically(targetOffsetY = { -it })
-        ) {
-            Column(modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(top = 0.dp)
-            ) {
-                TopNavigation(
-                    viewModel = viewModel,
-                    onSearchClick = onNavigateToSearch,
-                    onCameraClick = onCameraClick,
-                    onNavigate = onNavigateToInbox,
-                    onMonetizationClick = onNavigateToMonetization,
-                    onTemplatesClick = onNavigateToTemplates,
-                    isEarnVisible = isEarnVisible
-                )
-            }
-        }
-
         // Floating Exit Full Screen Button
         if (isFullScreen) {
             Box(
@@ -1075,7 +1068,8 @@ fun VideoFeedScreen(
         )
     }
 
-}
+    }
+    }
 
 }
 
@@ -1120,9 +1114,8 @@ fun VideoPlayerItem(
 
     val isSoundEnabled by com.example.utils.GlobalFeedAudioState.isSoundEnabled.collectAsStateWithLifecycle()
     val isMuted = !isSoundEnabled
-    var showMuteIcon by remember { mutableStateOf(false) }
-    var isManuallyPaused by remember { mutableStateOf(false) }
-    var showPlayPauseIcon by remember { mutableStateOf(false) }
+    var isManuallyPaused by remember(video.id) { mutableStateOf(false) }
+    var playbackProgress by remember(video.id) { mutableFloatStateOf(0f) }
     var exoPlayer by remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
     var audioPlayer by remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
     val resolvedReelMusicUrl = remember(video.musicTrackUrl, video.musicTrack) {
@@ -1141,7 +1134,6 @@ fun VideoPlayerItem(
         if (newSoundState && !isManuallyPaused) {
             if (audioPlayer?.isPlaying == false) audioPlayer?.play()
         }
-        showMuteIcon = true
         com.example.utils.SoundManager.playClickSound()
     }
     var showHeart by remember { mutableStateOf(false) }
@@ -1160,9 +1152,7 @@ fun VideoPlayerItem(
         )
     }
     var userFitMode by remember(video.id) {
-        mutableStateOf(
-            if (video.aspectRatio >= 0.70f) "fit" else if (isFullScreen) "zoom" else "fit"
-        )
+        mutableStateOf("zoom")
     }
     
     val reelUnlockedKeys by com.example.repository.EntitlementRepository.unlockedKeysFlow.collectAsStateWithLifecycle()
@@ -1454,6 +1444,22 @@ fun VideoPlayerItem(
         }
     }
 
+    LaunchedEffect(isVisible, isManuallyPaused, isImage, exoPlayer) {
+        if (isVisible && exoPlayer != null && !isImage) {
+            while (true) {
+                val player = exoPlayer
+                if (player != null) {
+                    val dur = player.duration
+                    val pos = player.currentPosition
+                    playbackProgress = if (dur > 0L) (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
+                }
+                kotlinx.coroutines.delay(50L)
+            }
+        } else if (!isVisible) {
+            playbackProgress = 0f
+        }
+    }
+
     LaunchedEffect(isVisible, isManuallyPaused, isMuted, exoPlayer, audioPlayer, hasReelMusic) {
         val syncMix = com.example.api.MusicClient.computeDualAudioMix(
             isMuted = !isVisible || isMuted,
@@ -1679,17 +1685,13 @@ fun VideoPlayerItem(
                 },
                 onSingleTap = {
                     isManuallyPaused = !isManuallyPaused
-                    showPlayPauseIcon = true
                 },
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black)
+                    .background(Color(0xFF0C1014))
             ) {
                 val resolvedImg = remember(effectiveReelMediaUrl) {
                     com.example.utils.MediaResolver.resolveImageUrl(effectiveReelMediaUrl).ifBlank { effectiveReelMediaUrl }
-                }
-                val backdropReq = remember(resolvedImg) {
-                    com.example.utils.ExoPlayerUtils.buildFastPosterRequest(context, resolvedImg, 120, 160)
                 }
                 val foregroundReq = remember(resolvedImg) {
                     com.example.utils.ExoPlayerUtils.buildViewportImageRequest(context, resolvedImg, 1080, 1440)
@@ -1698,18 +1700,10 @@ fun VideoPlayerItem(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Ultra-lightweight downsampled ambient backdrop (zero GPU blur stall)
-                    AsyncImage(
-                        model = backdropReq,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().alpha(0.32f)
-                    )
-                    // Original media with exact proportions without cropping
                     AsyncImage(
                         model = foregroundReq,
                         contentDescription = null,
-                        contentScale = ContentScale.Fit,
+                        contentScale = if (userFitMode == "zoom") ContentScale.Crop else ContentScale.Fit,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -1728,7 +1722,11 @@ fun VideoPlayerItem(
                             onLike()
                         },
                         onSingleTap = {
-                            toggleSound()
+                            if (isLongPress2x) {
+                                isLongPress2x = false
+                            } else {
+                                isManuallyPaused = !isManuallyPaused
+                            }
                         },
                         onLongPress = {
                             isLongPress2x = !isLongPress2x
@@ -1985,71 +1983,60 @@ fun VideoPlayerItem(
             )
         }
         
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Black.copy(alpha = 0.4f),
-                            Color.Transparent,
-                            Color.Black.copy(alpha = 0.6f)
+        if (isManuallyPaused && !isExclusiveReelLocked) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(20f),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.offset(y = (-26).dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.40f))
+                            .bounceClick()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                toggleSound()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = if (isMuted) "Unmute" else "Mute",
+                            tint = Color.White,
+                            modifier = Modifier.size(19.dp)
                         )
-                    )
-                )
-        )
-
-
-
-
-        // Mute / Unmute Overlay
-        if (showMuteIcon) {
-            LaunchedEffect(showMuteIcon) {
-                kotlinx.coroutines.delay(800)
-                showMuteIcon = false
-            }
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(80.dp)
-                        .background(Color.Black.copy(alpha = 0.5f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                        contentDescription = "Mute Toggle",
-                        tint = Color.White,
-                        modifier = Modifier.size(40.dp)
-                    )
-                }
-            }
-        }
-        
-        // Play / Pause Overlay
-        if (showPlayPauseIcon) {
-            LaunchedEffect(showPlayPauseIcon) {
-                kotlinx.coroutines.delay(800)
-                showPlayPauseIcon = false
-            }
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(80.dp)
-                        .background(Color.Black.copy(alpha = 0.5f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (isManuallyPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                        contentDescription = "Play/Pause",
-                        tint = Color.White,
-                        modifier = Modifier.size(48.dp)
-                    )
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(66.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.40f))
+                            .bounceClick()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                isManuallyPaused = false
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
                 }
             }
         }
@@ -2306,7 +2293,7 @@ fun VideoPlayerItem(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(bottom = 190.dp, start = 16.dp, end = 80.dp)
+                    .padding(bottom = 120.dp, start = 16.dp, end = 80.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(Color.Black.copy(alpha = 0.7f))
                     .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -2358,6 +2345,24 @@ fun VideoPlayerItem(
             onRemixClick = onRemixClick,
             onUserMentionClick = onUserMentionClick
         )
+
+        if (!isImage && !isExclusiveReelLocked) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .align(Alignment.BottomCenter)
+                    .zIndex(22f)
+                    .background(Color.White.copy(alpha = 0.25f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(playbackProgress.coerceIn(0f, 1f))
+                        .fillMaxHeight()
+                        .background(Color.White)
+                )
+            }
+        }
     }
 }
 
@@ -3091,548 +3096,348 @@ fun VideoOverlay(
             .fillMaxSize()
     ) {
         if (!isFullScreen) {
-            // Smooth edge-to-edge gradient overlay
+            // Soft dark gradient behind bottom-left caption & rail
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.6f)
+                    .fillMaxHeight(0.42f)
                     .align(Alignment.BottomCenter)
                     .background(
                         androidx.compose.ui.graphics.Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.62f))
                         )
                     )
             )
-        
-        // Bottom Left: User Info
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth(0.78f)
-                .navigationBarsPadding()
-                .padding(start = 16.dp, bottom = if (isFullScreen) 24.dp else 72.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (!video.reposterUsername.isNullOrBlank()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .padding(bottom = 0.dp)
-                        .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Icon(Icons.Default.Repeat, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("${video.reposterUsername ?: "Someone"} reposted", color = androidx.compose.ui.graphics.Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    if (!video.repostThought.isNullOrEmpty()) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(video.repostThought ?: "", fontSize = 12.sp)
-                    }
-                }
-            }
-            if (localCollabInviteStatus == "PENDING" && currentUserId.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color.Black.copy(alpha = 0.85f),
-                    border = BorderStroke(1.dp, Color(0xFF69C9D0).copy(alpha = 0.8f)),
-                    modifier = Modifier
-                        .fillMaxWidth(0.92f)
-                        .padding(bottom = 8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.GroupAdd,
-                            contentDescription = null,
-                            tint = Color(0xFF69C9D0),
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "@${video.user.username} invited you to collaborate",
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                localCollabInviteStatus = "DECLINED"
-                                scope.launch {
-                                    com.example.model.RepositoryManager.postRepository.declineCollaboration(video.id)
-                                }
-                            },
-                            shape = RoundedCornerShape(6.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.height(28.dp)
-                        ) {
-                            Text("Decline", fontSize = 10.sp, color = Color.White)
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Button(
-                            onClick = {
-                                localCollabInviteStatus = "ACCEPTED"
-                                isCollabAcceptedLocally = true
-                                scope.launch {
-                                    com.example.model.RepositoryManager.postRepository.acceptCollaboration(video.id)
-                                }
-                            },
-                            shape = RoundedCornerShape(6.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEE1D52)),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            modifier = Modifier.height(28.dp)
-                        ) {
-                            Text("Accept", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        }
-                    }
-                }
-            }
 
-            // User Row (Avatar, Name, Follow)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.bounceClick().clickable { 
-                    if (video.collaborators.isNotEmpty() || isCollabAcceptedLocally) {
-                        showCollaboratorsDialog = true
-                    } else {
-                        onAvatarClick() 
-                    }
-                }
+            // Bottom Left: 44dp gradient-ring avatar, bold 15sp username, verified badge (verified users only), FollowButton, 14sp caption
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 72.dp, bottom = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                AsyncImage(
-                    model = video.user.avatarUrl,
-                    contentDescription = "Profile Picture",
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape),
-                    contentScale = ContentScale.Crop
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                
-                val displayUsername = remember(video.collaborators, isCollabAcceptedLocally) {
-                    val names = video.collaborators.map { it.username }.toMutableList()
-                    if (isCollabAcceptedLocally && video.collaborators.none { it.id == currentUserId }) {
-                        names.add(0, "You")
-                    }
-                    if (names.isNotEmpty()) {
-                        "${video.user.username} × ${names.joinToString(" × ")}"
-                    } else {
-                        video.user.username
-                    }
-                }
-                
-                Text(
-                    text = displayUsername,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = androidx.compose.ui.graphics.Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(color = Color.Black.copy(alpha = 0.5f), offset = androidx.compose.ui.geometry.Offset(1f, 1f), blurRadius = 4f))
-                )
-                
-                if (video.user.isVerified) {
-                    Spacer(modifier = Modifier.width(4.dp))
-                    VerificationBadge(user = video.user, modifier = Modifier.size(14.dp))
-                }
-                
-                if (currentUserId.isNotEmpty() && video.userId.isNotEmpty() && currentUserId != video.userId) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    if (!isFollowing) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color.Black.copy(alpha = 0.35f))
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                                .bounceClick()
-                                .clickable {
-                                    if (!isRealUser) {
-                                        Toast.makeText(context, "Please login first to follow users!", Toast.LENGTH_SHORT).show()
-                                        return@clickable
-                                    }
-                                    scope.launch {
-                                        isFollowing = true
-                                        try {
-                                            RepositoryManager.socialRepository.followUser(currentUserId, video.userId)
-                                        } catch (e: Exception) {
-                                            isFollowing = false
-                                        }
-                                    }
-                                }
-                        ) {
-                            Text("Follow", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, style = shadowStyle)
-                        }
-                    } else {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color.Black.copy(alpha = 0.35f))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Icon(Icons.Default.People, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(12.dp))
+                if (!video.reposterUsername.isNullOrBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Default.Repeat, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("${video.reposterUsername ?: "Someone"} reposted", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        if (!video.repostThought.isNullOrEmpty()) {
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Friend", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, style = shadowStyle)
+                            Text(video.repostThought ?: "", color = Color.White, fontSize = 12.sp)
                         }
                     }
                 }
-            }
-            
-            // Description with Interactive Mentions, Hashtags & 1-Tap Regional Translation
-            var isTranslatingReelCaption by remember(video.id) { mutableStateOf(false) }
-            var translatedReelCaption by remember(video.id) { mutableStateOf<String?>(null) }
-            var showTranslatedReelCaption by remember(video.id) { mutableStateOf(false) }
-
-            val cachedTranslation = translatedReelCaption
-            val activeReelDescription = if (showTranslatedReelCaption && !cachedTranslation.isNullOrBlank()) {
-                cachedTranslation
-            } else {
-                video.description
-            }
-
-            val words = activeReelDescription.split(" ")
-            val annotatedString = androidx.compose.ui.text.buildAnnotatedString {
-                words.forEach { word ->
-                    if (word.startsWith("@") && word.length > 1) {
-                        pushStringAnnotation(tag = "MENTION", annotation = word)
-                        withStyle(style = androidx.compose.ui.text.SpanStyle(color = Color(0xFF69C9D0), fontWeight = FontWeight.Bold)) {
-                            append(word)
-                        }
-                        pop()
-                    } else if (word.startsWith("#") && word.length > 1) {
-                        pushStringAnnotation(tag = "HASHTAG", annotation = word)
-                        withStyle(style = androidx.compose.ui.text.SpanStyle(color = Color(0xFF1DA1F2), fontWeight = FontWeight.Bold)) {
-                            append(word)
-                        }
-                        pop()
-                    } else if (word.startsWith("http://") || word.startsWith("https://")) {
-                        pushStringAnnotation(tag = "URL", annotation = word)
-                        withStyle(style = androidx.compose.ui.text.SpanStyle(color = Color(0xFF1DA1F2), fontWeight = FontWeight.Bold)) {
-                            append(word)
-                        }
-                        pop()
-                    } else {
-                        append(word)
-                    }
-                    append(" ")
-                }
-            }
-            androidx.compose.foundation.text.ClickableText(
-                text = annotatedString,
-                style = shadowStyle.merge(androidx.compose.ui.text.TextStyle(color = contentColor, fontSize = 14.sp)),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                onClick = { offset ->
-                    annotatedString.getStringAnnotations("MENTION", start = offset, end = offset).firstOrNull()?.let { annotation ->
-                        val username = annotation.item.removePrefix("@").trim().lowercase()
-                        com.example.utils.SoundManager.playClickSound()
-                        scope.launch {
-                            try {
-                                val userDoc = com.example.model.RepositoryManager.firestore.collection("users")
-                                    .whereEqualTo("username", username)
-                                    .limit(1).get().await().documents.firstOrNull()
-                                if (userDoc != null) {
-                                    val user = userDoc.toObject(com.example.model.User::class.java)
-                                    if (user != null) {
-                                        onUserMentionClick(user.copy(id = userDoc.id))
-                                        return@launch
-                                    }
-                                }
-                                onAvatarClick()
-                            } catch (_: Exception) {
-                                onAvatarClick()
-                            }
-                        }
-                        return@ClickableText
-                    }
-                    annotatedString.getStringAnnotations("HASHTAG", start = offset, end = offset).firstOrNull()?.let { annotation ->
-                        onNavigateToWebView("https://socialindia.app/tag/${annotation.item.removePrefix("#")}")
-                        return@ClickableText
-                    }
-                    annotatedString.getStringAnnotations("URL", start = offset, end = offset).firstOrNull()?.let { annotation ->
-                        onNavigateToWebView(annotation.item)
-                    }
-                }
-            )
-
-            // 1-Tap Regional Translate + 1-Tap Join Challenge + Super Tip Pills (hidden while locked)
-            if (!isExclusiveLocked) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 2.dp)
-                ) {
-                    if (video.description.isNotBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color.Black.copy(alpha = 0.42f),
-                            modifier = Modifier.clickable {
-                                if (showTranslatedReelCaption) {
-                                    showTranslatedReelCaption = false
-                                } else if (translatedReelCaption != null) {
-                                    showTranslatedReelCaption = true
-                                } else if (!isTranslatingReelCaption) {
-                                    isTranslatingReelCaption = true
-                                    scope.launch {
-                                        translatedReelCaption = com.example.model.GeminiService.translateText(video.description, "Hindi")
-                                        isTranslatingReelCaption = false
-                                        showTranslatedReelCaption = true
-                                    }
-                                }
-                            }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.Translate, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(12.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = when {
-                                        isTranslatingReelCaption -> "Translating..."
-                                        showTranslatedReelCaption -> "Original"
-                                        else -> "अ/A Hindi"
-                                    },
-                                    color = Color(0xFF38BDF8),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-
-                    // 1-Tap "Join Challenge" Badge
+                if (localCollabInviteStatus == "PENDING" && currentUserId.isNotEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFFE1306C).copy(alpha = 0.78f),
-                        modifier = Modifier.clickable {
-                            triggerCrispMicroHaptic(context)
-                            showChallengeSheet = true
-                        }
+                        color = Color.Black.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, Color(0xFF69C9D0).copy(alpha = 0.8f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 4.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Bolt, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
-                            Spacer(modifier = Modifier.width(3.dp))
+                            Icon(
+                                Icons.Default.GroupAdd,
+                                contentDescription = null,
+                                tint = Color(0xFF69C9D0),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Join Challenge",
+                                text = "@${video.user.username} invited you to collaborate",
                                 color = Color.White,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    localCollabInviteStatus = "DECLINED"
+                                    scope.launch {
+                                        com.example.model.RepositoryManager.postRepository.declineCollaboration(video.id)
+                                    }
+                                },
+                                shape = RoundedCornerShape(6.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.height(28.dp)
+                            ) {
+                                Text("Decline", fontSize = 10.sp, color = Color.White)
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Button(
+                                onClick = {
+                                    localCollabInviteStatus = "ACCEPTED"
+                                    isCollabAcceptedLocally = true
+                                    scope.launch {
+                                        com.example.model.RepositoryManager.postRepository.acceptCollaboration(video.id)
+                                    }
+                                },
+                                shape = RoundedCornerShape(6.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEE1D52)),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                modifier = Modifier.height(28.dp)
+                            ) {
+                                Text("Accept", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            }
+                        }
+                    }
+                }
+
+                val avatarRingBrush = remember {
+                    Brush.sweepGradient(
+                        colors = listOf(
+                            Color(0xFFFEDA75),
+                            Color(0xFFFA7E1E),
+                            Color(0xFFD62976),
+                            Color(0xFF962FBF),
+                            Color(0xFFFEDA75)
+                        )
+                    )
+                }
+
+                // User Row (44dp Avatar + gradient ring, bold 15sp username, verified badge, FollowButton)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .bounceClick()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                if (video.collaborators.isNotEmpty() || isCollabAcceptedLocally) {
+                                    showCollaboratorsDialog = true
+                                } else {
+                                    onAvatarClick()
+                                }
+                            }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .border(2.dp, avatarRingBrush, CircleShape)
+                                .padding(3.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF1A1E24)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AsyncImage(
+                                model = video.user.avatarUrl,
+                                contentDescription = "Profile Picture",
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        val displayUsername = remember(video.collaborators, isCollabAcceptedLocally) {
+                            val names = video.collaborators.map { it.username }.toMutableList()
+                            if (isCollabAcceptedLocally && video.collaborators.none { it.id == currentUserId }) {
+                                names.add(0, "You")
+                            }
+                            if (names.isNotEmpty()) {
+                                "${video.user.username} × ${names.joinToString(" × ")}"
+                            } else {
+                                video.user.username
+                            }
+                        }
+
+                        Text(
+                            text = displayUsername,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            style = shadowStyle,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+
+                        if (resolveActiveVerifiedState(video.user)) {
+                            Spacer(modifier = Modifier.width(5.dp))
+                            VerificationBadge(
+                                user = video.user,
+                                modifier = Modifier.size(16.dp),
+                                showDialogOnClick = false
                             )
                         }
                     }
 
-                    // Instant Creator Super-Tip Pill
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color.Black.copy(alpha = 0.42f),
-                        modifier = Modifier.clickable {
-                            triggerCrispMicroHaptic(context, strong = true)
-                            showSuperTipSheet = true
-                        }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("💎 Super Tip", color = Color(0xFFFFD700), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                        }
-                    }
-                }
-
-                if (video.isTrialReel && (video.userId == currentUserId || video.user.id == currentUserId)) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    TrialReelBadge(
-                        onClick = { showTrialReelSheet = true }
-                    )
-                }
-
-                if (!video.addYoursPromptTitle.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    AddYoursStickerView(
-                        promptText = video.addYoursPromptTitle ?: "",
-                        participantsCount = 0,
-                        onClick = { showAddYoursSheet = true }
-                    )
-                }
-
-                // Music / Audio row (Instagram music note + animated equalizer + seamless looping marquee)
-                com.example.ui.motion.InstagramAudioRow(
-                    audioTitle = video.musicTrack?.takeIf { it.isNotBlank() } ?: "Original Audio",
-                    isPlaying = isAudioPlaying,
-                    iconTint = iconTintColor,
-                    textColor = contentColor,
-                    iconSize = 14.dp,
-                    textStyle = shadowStyle.copy(color = contentColor, fontSize = 13.sp, fontWeight = FontWeight.Medium),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 2.dp),
-                    onClick = {
-                        onNavigateToMusic(
-                            video.musicTrackId ?: video.id,
-                            video.musicTrack ?: "Original Audio",
-                            video.musicTrackArtist ?: video.user.username,
-                            video.musicTrackImageUrl ?: video.user.avatarUrl
+                    if (video.userId.isNotEmpty() && currentUserId != video.userId) {
+                        Spacer(modifier = Modifier.width(10.dp))
+                        FollowButton(
+                            isFollowing = isFollowing,
+                            onClick = {
+                                if (!isRealUser) {
+                                    Toast.makeText(context, "Please login first to follow users!", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    scope.launch {
+                                        val prev = isFollowing
+                                        isFollowing = !prev
+                                        try {
+                                            if (!prev) {
+                                                RepositoryManager.socialRepository.followUser(currentUserId, video.userId)
+                                            } else {
+                                                RepositoryManager.socialRepository.unfollowUser(currentUserId, video.userId)
+                                            }
+                                        } catch (_: Exception) {
+                                            isFollowing = prev
+                                        }
+                                    }
+                                }
+                            }
                         )
                     }
-                )
-            }
-
-            if (showChallengeSheet) {
-                val extractedTag = remember(video.description) {
-                    Regex("#\\w+").findAll(video.description).map { it.value }.firstOrNull() ?: "#DesiSwagChallenge"
                 }
-                ChallengeHubBottomSheet(
-                    challengeTag = extractedTag,
-                    soundName = video.musicTrack ?: "Original Audio",
-                    post = com.example.model.VideoPost(
-                        id = video.id,
-                        userId = video.userId,
-                        username = video.user.username,
-                        userAvatar = video.user.avatarUrl,
-                        videoUrl = video.videoUrl,
-                        thumbnailUrl = video.thumbnailUrl,
-                        caption = video.description,
-                        musicTrack = video.musicTrack ?: "Original Audio",
-                        likes = realTimeLikesCount,
-                        views = video.viewsCount
-                    ),
-                    allPosts = com.example.model.RepositoryManager.postRepository.cachedPosts,
-                    onDismiss = { showChallengeSheet = false },
-                    onJoinChallengeNow = { tag, audioName ->
-                        showChallengeSheet = false
-                        Toast.makeText(context, "🎬 Camera loaded with $tag & $audioName (15s Timer)", Toast.LENGTH_SHORT).show()
-                        onRemixClick()
-                    }
-                )
-            }
 
-            if (showSuperTipSheet) {
-                CreatorSuperTipSheet(
-                    creatorId = video.userId.ifBlank { video.user.id },
-                    creatorName = video.user.username.ifBlank { "Creator" },
-                    creatorAvatar = video.user.avatarUrl,
-                    postId = video.id,
-                    onDismiss = { showSuperTipSheet = false },
-                    onTipSuccess = { amt ->
-                        showSuperTipSheet = false
-                        tipSuccessAmount = amt
-                    }
-                )
-            }
-        }
-
-        // Golden Confetti Celebration Overlay when Super-Tip succeeds
-        tipSuccessAmount?.let { amt ->
-            SuperTipConfettiOverlay(
-                visible = true,
-                amountInr = amt,
-                creatorName = video.user.username.ifBlank { "Creator" },
-                onFinished = { tipSuccessAmount = null }
-            )
-        }
-        
-        // Right Floating Action Column: Heart, Comment, Repost, Share, Save, Gift, Remix, More
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(bottom = if (isFullScreen) 18.dp else 66.dp, end = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // 1. Heart (with animated rolling count below)
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                AnimatedLikeButton(
-                    isLiked = isRealTimeLiked,
-                    animationTrigger = doubleTapTrigger,
-                    iconSize = 32.dp,
-                    unlikedColor = Color.White,
-                    onClick = {
-                        com.example.utils.SoundManager.playClickSound()
-                        if (!isRealUser) {
-                            Toast.makeText(context, "Please login first to like videos!", Toast.LENGTH_SHORT).show()
-                        } else {
-                            if (!isRealTimeLiked) {
-                                onShowHeart()
-                            }
-                            isRealTimeLiked = !isRealTimeLiked
-                            if (isRealTimeLiked) {
-                                realTimeLikesCount++
+                // Caption (14sp white, max 2 lines with "…", tap to expand)
+                var isCaptionExpanded by remember(video.id) { mutableStateOf(false) }
+                val activeReelDescription = video.description
+                if (activeReelDescription.isNotBlank()) {
+                    val words = remember(activeReelDescription) { activeReelDescription.split(" ") }
+                    val annotatedString = androidx.compose.ui.text.buildAnnotatedString {
+                        words.forEachIndexed { index, word ->
+                            if (word.startsWith("@") && word.length > 1) {
+                                pushStringAnnotation(tag = "MENTION", annotation = word)
+                                withStyle(style = androidx.compose.ui.text.SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) {
+                                    append(word)
+                                }
+                                pop()
+                            } else if (word.startsWith("#") && word.length > 1) {
+                                pushStringAnnotation(tag = "HASHTAG", annotation = word)
+                                withStyle(style = androidx.compose.ui.text.SpanStyle(color = Color.White.copy(alpha = 0.92f), fontWeight = FontWeight.SemiBold)) {
+                                    append(word)
+                                }
+                                pop()
+                            } else if (word.startsWith("http://") || word.startsWith("https://")) {
+                                pushStringAnnotation(tag = "URL", annotation = word)
+                                withStyle(style = androidx.compose.ui.text.SpanStyle(color = Color(0xFF93C5FD), fontWeight = FontWeight.Medium)) {
+                                    append(word)
+                                }
+                                pop()
                             } else {
-                                realTimeLikesCount--
+                                append(word)
                             }
-                            onLike()
+                            if (index < words.lastIndex) append(" ")
                         }
                     }
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Box(
-                    modifier = Modifier
-                        .bounceClick()
-                        .clickable { onShowLikesList() }
-                        .padding(2.dp)
-                ) {
-                    AnimatedCounterText(
-                        count = realTimeLikesCount,
-                        formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        style = shadowStyle
-                    )
+                    Box(modifier = Modifier.animateContentSize()) {
+                        androidx.compose.foundation.text.ClickableText(
+                            text = annotatedString,
+                            style = shadowStyle.merge(androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 14.sp, lineHeight = 19.sp)),
+                            maxLines = if (isCaptionExpanded) Int.MAX_VALUE else 2,
+                            overflow = TextOverflow.Ellipsis,
+                            onClick = { offset ->
+                                val mention = annotatedString.getStringAnnotations("MENTION", start = offset, end = offset).firstOrNull()
+                                if (mention != null) {
+                                    val username = mention.item.removePrefix("@").trim().lowercase()
+                                    com.example.utils.SoundManager.playClickSound()
+                                    scope.launch {
+                                        try {
+                                            val userDoc = com.example.model.RepositoryManager.firestore.collection("users")
+                                                .whereEqualTo("username", username)
+                                                .limit(1).get().await().documents.firstOrNull()
+                                            if (userDoc != null) {
+                                                val user = userDoc.toObject(com.example.model.User::class.java)
+                                                if (user != null) {
+                                                    onUserMentionClick(user.copy(id = userDoc.id))
+                                                    return@launch
+                                                }
+                                            }
+                                            onAvatarClick()
+                                        } catch (_: Exception) {
+                                            onAvatarClick()
+                                        }
+                                    }
+                                    return@ClickableText
+                                }
+                                val hashtag = annotatedString.getStringAnnotations("HASHTAG", start = offset, end = offset).firstOrNull()
+                                if (hashtag != null) {
+                                    onNavigateToWebView("https://socialindia.app/tag/${hashtag.item.removePrefix("#")}")
+                                    return@ClickableText
+                                }
+                                val urlAnn = annotatedString.getStringAnnotations("URL", start = offset, end = offset).firstOrNull()
+                                if (urlAnn != null) {
+                                    onNavigateToWebView(urlAnn.item)
+                                    return@ClickableText
+                                }
+                                isCaptionExpanded = !isCaptionExpanded
+                            }
+                        )
+                    }
                 }
             }
 
-            // 2. Comment bubble (with count)
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally, 
-                modifier = Modifier.bounceClick().clickable {
+            // Load bookmark state once per user/video
+            LaunchedEffect(currentUserId, video.id) {
+                if (currentUserId.isNotEmpty()) {
+                    try {
+                        val doc = com.example.model.RepositoryManager.firestore.collection("users")
+                            .document(currentUserId)
+                            .collection("savedPosts")
+                            .document(video.id)
+                            .get()
+                            .await()
+                        isSaved = doc.exists()
+                    } catch (_: Exception) {}
+                }
+            }
+
+            // Right Side: ReelActionRail at bottom-end, end 8dp, bottom 26dp
+            ReelActionRail(
+                isLiked = isRealTimeLiked,
+                likesCount = realTimeLikesCount,
+                doubleTapTrigger = doubleTapTrigger,
+                commentsCount = realTimeCommentsCount,
+                isReposted = isReelRepostedLocal,
+                repostsCount = realTimeRepostsCount.coerceAtLeast(video.repostsCount),
+                sharesCount = realTimeSharesCount.coerceAtLeast(video.sharesCount),
+                isSaved = isSaved,
+                savesCount = realTimeSavesCount,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 8.dp, bottom = 26.dp),
+                onLikeClick = {
+                    com.example.utils.SoundManager.playClickSound()
+                    if (!isRealUser) {
+                        Toast.makeText(context, "Please login first to like videos!", Toast.LENGTH_SHORT).show()
+                    } else {
+                        if (!isRealTimeLiked) {
+                            onShowHeart()
+                        }
+                        isRealTimeLiked = !isRealTimeLiked
+                        if (isRealTimeLiked) realTimeLikesCount++ else realTimeLikesCount--
+                        onLike()
+                    }
+                },
+                onLikesCountClick = { onShowLikesList() },
+                onCommentClick = {
                     triggerCrispMicroHaptic(context)
                     onCommentClick()
-                }
-            ) {
-                Icon(
-                    imageVector = Icons.Default.ChatBubbleOutline,
-                    contentDescription = "Comment",
-                    tint = Color.White,
-                    modifier = Modifier.size(29.dp)
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                AnimatedCounterText(
-                    count = realTimeCommentsCount,
-                    formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            // 3. 1:1 Instagram Repost loop (180-deg spring rotation + scale bounce + vibrant green #00E676)
-            InstagramRepostButton(
-                isReposted = isReelRepostedLocal,
-                repostCount = realTimeRepostsCount.coerceAtLeast(video.repostsCount),
-                iconSize = 29.dp,
-                inactiveTint = Color.White,
-                activeTint = Color(0xFF00E676),
-                isVerticalLayout = true,
-                formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
-                onClick = {
+                },
+                onRepostClick = {
                     com.example.utils.SoundManager.playClickSound()
                     if (isExclusiveLocked) {
                         Toast.makeText(context, "Unlock this exclusive reel first to repost", Toast.LENGTH_SHORT).show()
                         onUnlockExclusiveClick()
-                        return@InstagramRepostButton
-                    }
-                    if (!isReelRepostedLocal) {
+                    } else if (!isReelRepostedLocal) {
                         isReelRepostedLocal = true
                         realTimeRepostsCount += 1
                         video.isReposted = true
@@ -3651,43 +3456,17 @@ fun VideoOverlay(
                     } else {
                         onRepostClick()
                     }
-                }
-            )
-
-            // 4. 1:1 Instagram Paper-Plane Share (upward-right glide impulse + spring bounce)
-            InstagramShareButton(
-                shareCount = realTimeSharesCount.coerceAtLeast(video.sharesCount),
-                iconSize = 27.dp,
-                tint = Color.White,
-                isVerticalLayout = true,
-                formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
-                onClick = {
+                },
+                onShareClick = {
                     scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                         try {
-                            com.example.model.RepositoryManager.firestore.collection("posts").document(video.id).update("sharesCount", com.google.firebase.firestore.FieldValue.increment(1))
-                        } catch(e: Exception) {}
+                            com.example.model.RepositoryManager.firestore.collection("posts").document(video.id)
+                                .update("sharesCount", com.google.firebase.firestore.FieldValue.increment(1))
+                        } catch (_: Exception) {}
                     }
                     onShareClick()
-                }
-            )
-
-            // 5. Bookmark (with count)
-            LaunchedEffect(currentUserId, video.id) {
-                if (currentUserId.isNotEmpty()) {
-                    try {
-                        val doc = com.example.model.RepositoryManager.firestore.collection("users")
-                            .document(currentUserId)
-                            .collection("savedPosts")
-                            .document(video.id)
-                            .get()
-                            .await()
-                        isSaved = doc.exists()
-                    } catch(e: Exception) {}
-                }
-            }
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally, 
-                modifier = Modifier.bounceClick().clickable { 
+                },
+                onSaveClick = {
                     triggerCrispMicroHaptic(context)
                     if (!isRealUser) {
                         Toast.makeText(context, "Please login first to save videos!", Toast.LENGTH_SHORT).show()
@@ -3705,37 +3484,9 @@ fun VideoOverlay(
                             isSaved = result
                         }
                     }
-                }
-            ) {
-                Icon(
-                    imageVector = if (isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                    contentDescription = "Save",
-                    tint = if (isSaved) Color(0xFFFFD700) else Color.White,
-                    modifier = Modifier.size(29.dp)
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                AnimatedCounterText(
-                    count = realTimeSavesCount,
-                    formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            
-            // 6. Minimal 2-line Instagram Options menu (= DragHandle) — Image 2
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.bounceClick().clickable { showMoreOptionsDialog = true }
-            ) {
-                Icon(
-                    imageVector = Icons.Default.DragHandle,
-                    contentDescription = "More options",
-                    tint = Color.White,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-        }
+                },
+                onMoreClick = { showMoreOptionsDialog = true }
+            )
         }
 
         // Fixed overlay Repost Toast positioned above the bottom nav (never affects layout flow)
@@ -3774,8 +3525,7 @@ fun VideoOverlay(
             },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = if (isFullScreen) 18.dp else 72.dp)
+                .padding(bottom = 18.dp)
         )
 
         // Full-Screen Animated Super-Gift Burst Overlay on Reel
@@ -6043,6 +5793,182 @@ private fun SpinningReelAudioArt(
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop
         )
+    }
+}
+
+@Composable
+fun FollowButton(
+    isFollowing: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color.Black.copy(alpha = 0.22f))
+            .border(1.dp, Color.White.copy(alpha = 0.72f), RoundedCornerShape(8.dp))
+            .bounceClick()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 13.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = if (isFollowing) "Following" else "Follow",
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun ReelActionRail(
+    isLiked: Boolean,
+    likesCount: Int,
+    doubleTapTrigger: Int,
+    commentsCount: Int,
+    isReposted: Boolean,
+    repostsCount: Int,
+    sharesCount: Int,
+    isSaved: Boolean,
+    savesCount: Int,
+    onLikeClick: () -> Unit,
+    onLikesCountClick: () -> Unit,
+    onCommentClick: () -> Unit,
+    onRepostClick: () -> Unit,
+    onShareClick: () -> Unit,
+    onSaveClick: () -> Unit,
+    onMoreClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            AnimatedLikeButton(
+                isLiked = isLiked,
+                animationTrigger = doubleTapTrigger,
+                iconSize = 29.dp,
+                unlikedColor = Color.White,
+                onClick = onLikeClick
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Box(
+                modifier = Modifier
+                    .bounceClick()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onLikesCountClick
+                    )
+                    .padding(2.dp)
+            ) {
+                AnimatedCounterText(
+                    count = likesCount,
+                    formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .bounceClick()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onCommentClick
+                )
+        ) {
+            Icon(
+                imageVector = Icons.Default.ChatBubbleOutline,
+                contentDescription = "Comment",
+                tint = Color.White,
+                modifier = Modifier.size(28.dp)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            AnimatedCounterText(
+                count = commentsCount,
+                formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        InstagramRepostButton(
+            isReposted = isReposted,
+            repostCount = repostsCount,
+            iconSize = 28.dp,
+            inactiveTint = Color.White,
+            activeTint = Color(0xFF00E676),
+            isVerticalLayout = true,
+            formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
+            onClick = onRepostClick
+        )
+
+        InstagramShareButton(
+            shareCount = sharesCount,
+            iconSize = 26.dp,
+            tint = Color.White,
+            isVerticalLayout = true,
+            formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
+            onClick = onShareClick
+        )
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .bounceClick()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onSaveClick
+                )
+        ) {
+            Icon(
+                imageVector = if (isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                contentDescription = "Save",
+                tint = if (isSaved) Color(0xFFFFD700) else Color.White,
+                modifier = Modifier.size(28.dp)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            AnimatedCounterText(
+                count = savesCount,
+                formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .bounceClick()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onMoreClick
+                )
+        ) {
+            Icon(
+                imageVector = Icons.Default.DragHandle,
+                contentDescription = "More options",
+                tint = Color.White,
+                modifier = Modifier.size(28.dp)
+            )
+        }
     }
 }
 
