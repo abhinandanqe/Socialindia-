@@ -141,20 +141,23 @@ object SocialMotion {
     )
 }
 
+private var cachedReducedMotionSetting: Boolean? = null
+
 /**
- * Respects Android's system-wide reduced motion preference (Animator duration scale == 0).
+ * Respects Android's system-wide reduced motion preference (Animator duration scale == 0),
+ * cached in-process so scroll items never perform per-item Settings Binder IPC on the main thread.
  */
 @Composable
 fun rememberReducedMotionEnabled(): Boolean {
     val context = LocalContext.current
     return remember(context) {
-        try {
+        cachedReducedMotionSetting ?: try {
             val scale = Settings.Global.getFloat(
                 context.contentResolver,
                 Settings.Global.ANIMATOR_DURATION_SCALE,
                 1f
             )
-            scale == 0f
+            (scale == 0f).also { cachedReducedMotionSetting = it }
         } catch (_: Throwable) {
             false
         }
@@ -363,23 +366,8 @@ fun FeedItemReveal(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val reducedMotion = rememberReducedMotionEnabled()
-    val alreadySeen = remember(key) { revealedFeedItemKeys.contains(key) }
-    val alphaAnim = remember(key) { Animatable(if (reducedMotion || alreadySeen) 1f else 0.01f) }
-    LaunchedEffect(key, reducedMotion) {
-        if (reducedMotion || alreadySeen) {
-            alphaAnim.snapTo(1f)
-        } else if (alphaAnim.value < 1f) {
-            alphaAnim.animateTo(1f, SocialMotion.floatSpec(SocialMotion.DurationFast))
-            if (revealedFeedItemKeys.size > 300) revealedFeedItemKeys.clear()
-            revealedFeedItemKeys.add(key)
-        }
-    }
-    Box(
-        modifier = modifier.graphicsLayer {
-            alpha = alphaAnim.value
-        }
-    ) {
+    // Render feed cards immediately without per-card offscreen alpha buffers for 60/120fps scrolling
+    Box(modifier = modifier) {
         content()
     }
 }

@@ -1115,7 +1115,6 @@ fun VideoPlayerItem(
     val isSoundEnabled by com.example.utils.GlobalFeedAudioState.isSoundEnabled.collectAsStateWithLifecycle()
     val isMuted = !isSoundEnabled
     var isManuallyPaused by remember(video.id) { mutableStateOf(false) }
-    var playbackProgress by remember(video.id) { mutableFloatStateOf(0f) }
     var exoPlayer by remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
     var audioPlayer by remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
     val resolvedReelMusicUrl = remember(video.musicTrackUrl, video.musicTrack) {
@@ -1269,7 +1268,7 @@ fun VideoPlayerItem(
     LaunchedEffect(effectiveReelMediaUrl, video.musicTrackUrl, isVisible, isPrewarm, reelRetryAttempt, isExclusiveReelUnlocked) {
         if (isVisible && !isExclusiveReelLocked) {
             if (reelRetryAttempt == 0) {
-                kotlinx.coroutines.delay(45)
+                kotlinx.coroutines.delay(110)
             }
             if (!isImage && exoPlayer == null && effectiveReelMediaUrl.isNotBlank()) {
                 try {
@@ -1441,22 +1440,6 @@ fun VideoPlayerItem(
             if (isPrewarm && !isImage && effectiveReelMediaUrl.isNotBlank()) {
                 com.example.utils.VideoCacheManager.prefetchVideo(context, effectiveReelMediaUrl)
             }
-        }
-    }
-
-    LaunchedEffect(isVisible, isManuallyPaused, isImage, exoPlayer) {
-        if (isVisible && exoPlayer != null && !isImage) {
-            while (true) {
-                val player = exoPlayer
-                if (player != null) {
-                    val dur = player.duration
-                    val pos = player.currentPosition
-                    playbackProgress = if (dur > 0L) (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
-                }
-                kotlinx.coroutines.delay(50L)
-            }
-        } else if (!isVisible) {
-            playbackProgress = 0f
         }
     }
 
@@ -2321,6 +2304,7 @@ fun VideoPlayerItem(
         // Overlay UI with clicks
         VideoOverlay(
             video = video,
+            isVisible = isVisible,
             doubleTapTrigger = doubleTapTrigger,
             isAudioPlaying = isVisible && !isManuallyPaused,
             isExclusiveLocked = isExclusivePaidReel && !isExclusiveReelUnlocked,
@@ -2345,23 +2329,15 @@ fun VideoPlayerItem(
             onUserMentionClick = onUserMentionClick
         )
 
-        if (!isImage && !isExclusiveReelLocked) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .align(Alignment.BottomCenter)
-                    .zIndex(22f)
-                    .background(Color.White.copy(alpha = 0.25f))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(playbackProgress.coerceIn(0f, 1f))
-                        .fillMaxHeight()
-                        .background(Color.White)
-                )
-            }
-        }
+        ReelPlaybackProgressBar(
+            exoPlayer = exoPlayer,
+            isVisible = isVisible,
+            isImage = isImage,
+            isExclusiveLocked = isExclusiveReelLocked,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .zIndex(22f)
+        )
     }
 }
 
@@ -2951,6 +2927,7 @@ fun FriendsFeedEmptyState(
 @Composable
 fun VideoOverlay(
     video: Video,
+    isVisible: Boolean = true,
     doubleTapTrigger: Int = 0,
     isAudioPlaying: Boolean = true,
     isExclusiveLocked: Boolean = false,
@@ -3038,7 +3015,8 @@ fun VideoOverlay(
         }
     }
     
-    LaunchedEffect(video.id) {
+    LaunchedEffect(video.id, isVisible) {
+        if (!isVisible) return@LaunchedEffect
         kotlinx.coroutines.delay(350)
         try {
             val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
@@ -3056,30 +3034,16 @@ fun VideoOverlay(
         } catch (_: Exception) {}
     }
 
-    // Vinyl rotation isolated inside SpinningReelAudioArt so VideoOverlay stays recompose-free
-
-
-
-    val isDarkTheme by com.example.utils.ThemePreference.isDarkTheme.collectAsStateWithLifecycle()
-    val contentColor = Color.White
-    val subTextColor = Color.White.copy(alpha = 0.85f)
-    val iconTintColor = Color.White
-    val overlayBg = Color.Transparent
-    val overlayBorder = Color.Transparent
-
     val shadowStyle = androidx.compose.ui.text.TextStyle(
         shadow = androidx.compose.ui.graphics.Shadow(
-            color = Color.Black.copy(alpha = 0.6f),
-            offset = androidx.compose.ui.geometry.Offset(1f, 1f),
-            blurRadius = 8f
+            color = Color.Black.copy(alpha = 0.5f),
+            offset = androidx.compose.ui.geometry.Offset(0.5f, 1f),
+            blurRadius = 6f
         )
     )
 
-    var showChallengeSheet by remember(video.id) { mutableStateOf(false) }
-    var showSuperTipSheet by remember(video.id) { mutableStateOf(false) }
     var showReelGiftSheet by remember(video.id) { mutableStateOf(false) }
     var reelGiftBurst by remember(video.id) { mutableStateOf<ContentGiftBurstEvent?>(null) }
-    var tipSuccessAmount by remember(video.id) { mutableStateOf<Int?>(null) }
     var isReelRepostedLocal by remember(video.id, video.isReposted) { mutableStateOf(video.isReposted) }
     var showReelRepostPill by remember(video.id) { mutableStateOf(false) }
 
@@ -3384,9 +3348,9 @@ fun VideoOverlay(
                 }
             }
 
-            // Load bookmark state once per user/video
-            LaunchedEffect(currentUserId, video.id) {
-                if (currentUserId.isNotEmpty()) {
+            // Load bookmark state once visible
+            LaunchedEffect(currentUserId, video.id, isVisible) {
+                if (isVisible && currentUserId.isNotEmpty()) {
                     try {
                         val doc = com.example.model.RepositoryManager.firestore.collection("users")
                             .document(currentUserId)
@@ -3489,43 +3453,45 @@ fun VideoOverlay(
         }
 
         // Fixed overlay Repost Toast positioned above the bottom nav (never affects layout flow)
-        val currentUserRealtime by com.example.model.RepositoryManager.currentUserState.collectAsStateWithLifecycle()
-        RepostFloatingPill(
-            visible = showReelRepostPill,
-            userAvatarUrl = currentUserRealtime?.avatarUrl ?: com.example.model.RepositoryManager.currentUserAvatar,
-            onAddThoughtClick = {
-                showReelRepostPill = false
-                onRepostClick()
-            },
-            onUndoClick = {
-                showReelRepostPill = false
-                isReelRepostedLocal = false
-                realTimeRepostsCount = (realTimeRepostsCount - 1).coerceAtLeast(0)
-                video.isReposted = false
-                video.repostsCount = realTimeRepostsCount
-                if (currentUserId.isNotEmpty()) {
-                    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                        try {
-                            val postRef = RepositoryManager.firestore.collection("posts").document(video.id)
-                            RepositoryManager.firestore.runTransaction { transaction ->
-                                val snap = transaction.get(postRef)
-                                if (snap.exists()) {
-                                    val users = (snap.get("repostedByUserIds") as? List<*>)
-                                        ?.filterIsInstance<String>()
-                                        ?.toMutableList() ?: mutableListOf()
-                                    users.remove(currentUserId)
-                                    transaction.update(postRef, "repostedByUserIds", users)
-                                    transaction.update(postRef, "repostsCount", users.size)
-                                }
-                            }.await()
-                        } catch (_: Exception) {}
+        if (showReelRepostPill) {
+            val currentUserRealtime by com.example.model.RepositoryManager.currentUserState.collectAsStateWithLifecycle()
+            RepostFloatingPill(
+                visible = true,
+                userAvatarUrl = currentUserRealtime?.avatarUrl ?: com.example.model.RepositoryManager.currentUserAvatar,
+                onAddThoughtClick = {
+                    showReelRepostPill = false
+                    onRepostClick()
+                },
+                onUndoClick = {
+                    showReelRepostPill = false
+                    isReelRepostedLocal = false
+                    realTimeRepostsCount = (realTimeRepostsCount - 1).coerceAtLeast(0)
+                    video.isReposted = false
+                    video.repostsCount = realTimeRepostsCount
+                    if (currentUserId.isNotEmpty()) {
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            try {
+                                val postRef = RepositoryManager.firestore.collection("posts").document(video.id)
+                                RepositoryManager.firestore.runTransaction { transaction ->
+                                    val snap = transaction.get(postRef)
+                                    if (snap.exists()) {
+                                        val users = (snap.get("repostedByUserIds") as? List<*>)
+                                            ?.filterIsInstance<String>()
+                                            ?.toMutableList() ?: mutableListOf()
+                                        users.remove(currentUserId)
+                                        transaction.update(postRef, "repostedByUserIds", users)
+                                        transaction.update(postRef, "repostsCount", users.size)
+                                    }
+                                }.await()
+                            } catch (_: Exception) {}
+                        }
                     }
-                }
-            },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 18.dp)
-        )
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 18.dp)
+            )
+        }
 
         // Full-Screen Animated Super-Gift Burst Overlay on Reel
         AnimatedGiftBurstOverlay(
@@ -5826,6 +5792,46 @@ fun FollowButton(
 }
 
 @Composable
+fun ReelPlaybackProgressBar(
+    exoPlayer: androidx.media3.exoplayer.ExoPlayer?,
+    isVisible: Boolean,
+    isImage: Boolean,
+    isExclusiveLocked: Boolean,
+    modifier: Modifier = Modifier
+) {
+    if (isImage || isExclusiveLocked) return
+    val progressState = remember(exoPlayer, isVisible) { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(exoPlayer, isVisible) {
+        if (isVisible && exoPlayer != null) {
+            while (true) {
+                val dur = exoPlayer.duration
+                val pos = exoPlayer.currentPosition
+                progressState.floatValue = if (dur > 0L) (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
+                kotlinx.coroutines.delay(90L)
+            }
+        } else {
+            progressState.floatValue = 0f
+        }
+    }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(2.dp)
+    ) {
+        drawRect(color = Color.White.copy(alpha = 0.25f))
+        val fillW = size.width * progressState.floatValue.coerceIn(0f, 1f)
+        if (fillW > 0f) {
+            drawRect(
+                color = Color.White,
+                size = androidx.compose.ui.geometry.Size(fillW, size.height)
+            )
+        }
+    }
+}
+
+@Composable
 fun ReelActionRail(
     isLiked: Boolean,
     likesCount: Int,
@@ -5854,14 +5860,13 @@ fun ReelActionRail(
             AnimatedLikeButton(
                 isLiked = isLiked,
                 animationTrigger = doubleTapTrigger,
-                iconSize = 29.dp,
+                iconSize = 28.dp,
                 unlikedColor = Color.White,
                 onClick = onLikeClick
             )
             Spacer(modifier = Modifier.height(2.dp))
             Box(
                 modifier = Modifier
-                    .bounceClick()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -5869,12 +5874,12 @@ fun ReelActionRail(
                     )
                     .padding(2.dp)
             ) {
-                AnimatedCounterText(
-                    count = likesCount,
-                    formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
+                Text(
+                    text = com.example.utils.NumberFormatUtils.formatCount(likesCount),
                     color = Color.White,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
                 )
             }
         }
@@ -5882,7 +5887,7 @@ fun ReelActionRail(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
-                .bounceClick()
+                .bounceClick(enableHaptics = false)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -5890,25 +5895,25 @@ fun ReelActionRail(
                 )
         ) {
             Icon(
-                imageVector = Icons.Default.ChatBubbleOutline,
+                imageVector = InstagramIcons.CommentOutline,
                 contentDescription = "Comment",
                 tint = Color.White,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(27.dp)
             )
             Spacer(modifier = Modifier.height(2.dp))
-            AnimatedCounterText(
-                count = commentsCount,
-                formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
+            Text(
+                text = com.example.utils.NumberFormatUtils.formatCount(commentsCount),
                 color = Color.White,
                 fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
             )
         }
 
         InstagramRepostButton(
             isReposted = isReposted,
             repostCount = repostsCount,
-            iconSize = 28.dp,
+            iconSize = 27.dp,
             inactiveTint = Color.White,
             activeTint = Color(0xFF00E676),
             isVerticalLayout = true,
@@ -5928,7 +5933,7 @@ fun ReelActionRail(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
-                .bounceClick()
+                .bounceClick(enableHaptics = false)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -5936,36 +5941,37 @@ fun ReelActionRail(
                 )
         ) {
             Icon(
-                imageVector = if (isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                imageVector = if (isSaved) InstagramIcons.BookmarkFilled else InstagramIcons.BookmarkOutline,
                 contentDescription = "Save",
-                tint = if (isSaved) Color(0xFFFFD700) else Color.White,
-                modifier = Modifier.size(28.dp)
+                tint = Color.White,
+                modifier = Modifier.size(26.dp)
             )
             Spacer(modifier = Modifier.height(2.dp))
-            AnimatedCounterText(
-                count = savesCount,
-                formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
+            Text(
+                text = com.example.utils.NumberFormatUtils.formatCount(savesCount),
                 color = Color.White,
                 fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
             )
         }
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
-                .bounceClick()
+                .bounceClick(enableHaptics = false)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onMoreClick
                 )
+                .padding(top = 2.dp)
         ) {
             Icon(
-                imageVector = Icons.Default.DragHandle,
+                imageVector = InstagramIcons.MoreLines,
                 contentDescription = "More options",
                 tint = Color.White,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(26.dp)
             )
         }
     }

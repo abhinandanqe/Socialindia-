@@ -1089,8 +1089,10 @@ fun HomeFeedScreen(
                 var lastPrefetchedIdx = -1
                 val imageLoader = coil.Coil.imageLoader(context)
                 androidx.compose.runtime.snapshotFlow {
-                    listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
-                }.collect { (currentIndex, currentOffset) ->
+                    (listState.firstVisibleItemIndex.toLong() shl 32) or (listState.firstVisibleItemScrollOffset.toLong() and 0xFFFFFFFFL)
+                }.collect { packed ->
+                    val currentIndex = (packed ushr 32).toInt()
+                    val currentOffset = packed.toInt()
                     if (currentIndex == 0 && currentOffset < 80) {
                         if (!isTopBarVisible) isTopBarVisible = true
                     } else if (currentIndex > prevIndex || (currentIndex == prevIndex && currentOffset > prevOffset + 22)) {
@@ -1895,7 +1897,7 @@ fun HomeVideoPostItem(
                 modifier = androidx.compose.ui.Modifier.size(32.dp).bounceClick()
             ) {
                 androidx.compose.material3.Icon(
-                    androidx.compose.material.icons.Icons.Default.DragHandle,
+                    InstagramIcons.MoreLines,
                     contentDescription = "More Options",
                     tint = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
                     modifier = androidx.compose.ui.Modifier.size(20.dp)
@@ -3533,7 +3535,7 @@ fun HomeVideoPostItem(
                         )
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.ModeComment,
+                        imageVector = InstagramIcons.CommentOutline,
                         contentDescription = "Comment",
                         tint = actionIconColor,
                         modifier = Modifier
@@ -3861,7 +3863,7 @@ fun HomeMoreOptionsBottomSheet(
                         contentAlignment = androidx.compose.ui.Alignment.Center
                     ) {
                         androidx.compose.material3.Icon(
-                            imageVector = if (isSaved) androidx.compose.material.icons.Icons.Filled.Bookmark else androidx.compose.material.icons.Icons.Outlined.BookmarkBorder,
+                            imageVector = if (isSaved) InstagramIcons.BookmarkFilled else InstagramIcons.BookmarkOutline,
                             contentDescription = "Save",
                             tint = if (isSaved) androidx.compose.material3.MaterialTheme.colorScheme.primary else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -3889,7 +3891,7 @@ fun HomeMoreOptionsBottomSheet(
                         contentAlignment = androidx.compose.ui.Alignment.Center
                     ) {
                         androidx.compose.material3.Icon(
-                            androidx.compose.material.icons.Icons.Default.Send,
+                            InstagramIcons.ShareOutline,
                             contentDescription = "Share",
                             tint = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -3913,9 +3915,9 @@ fun HomeMoreOptionsBottomSheet(
                         contentAlignment = androidx.compose.ui.Alignment.Center
                     ) {
                         androidx.compose.material3.Icon(
-                            androidx.compose.material.icons.Icons.Default.Repeat,
+                            InstagramIcons.RepostOutline,
                             contentDescription = "Repost",
-                            tint = if (video.isReposted) androidx.compose.ui.graphics.Color(0xFFFFB300) else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = if (video.isReposted) androidx.compose.ui.graphics.Color(0xFF00E676) else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(6.dp))
@@ -4314,15 +4316,11 @@ private fun InstagramFeedLikeButton(
         }
     }
 
-    val heartTint by androidx.compose.animation.animateColorAsState(
-        targetValue = if (isLiked) Color(0xFFFF3040) else unlikedTint,
-        animationSpec = tween(durationMillis = if (reducedMotion) 1 else 160),
-        label = "feed_heart_tint"
-    )
+    val heartTint = if (isLiked) Color(0xFFFF3040) else unlikedTint
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
-            imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            imageVector = if (isLiked) InstagramIcons.HeartFilled else InstagramIcons.HeartOutline,
             contentDescription = if (isLiked) "Unlike" else "Like",
             tint = heartTint,
             modifier = Modifier
@@ -4335,13 +4333,12 @@ private fun InstagramFeedLikeButton(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null
                 ) {
-                    triggerCrispMicroHaptic(context)
                     com.example.utils.SoundManager.playClickSound()
                     if (!reducedMotion && !isLiked) {
                         scope.launch {
-                            scaleAnim.snapTo(0.78f)
-                            scaleAnim.animateTo(1.26f, tween(100))
-                            scaleAnim.animateTo(1f, spring(dampingRatio = 0.48f, stiffness = Spring.StiffnessMedium))
+                            scaleAnim.snapTo(0.82f)
+                            scaleAnim.animateTo(1.20f, tween(90))
+                            scaleAnim.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium))
                         }
                     }
                     onClick()

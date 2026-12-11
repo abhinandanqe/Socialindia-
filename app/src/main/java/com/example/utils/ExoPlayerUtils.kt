@@ -529,7 +529,10 @@ object ExoPlayerUtils {
         val key = normalizeMediaKey(rawVideoUrl)
         extractedPosterMap[key]?.let { existing ->
             val path = existing.removePrefix("file://")
-            if (java.io.File(path).exists()) return existing
+            val existsOnDisk = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                java.io.File(path).exists()
+            }
+            if (existsOnDisk) return existing
         }
         if (failedPosterUrls.contains(key)) return null
 
@@ -538,13 +541,20 @@ object ExoPlayerUtils {
         if (resolvedUrl.isBlank() || MediaResolver.isImage(resolvedUrl)) return null
 
         val appCtx = context.applicationContext
-        val posterDir = java.io.File(appCtx.cacheDir, "fast_video_posters").apply { mkdirs() }
-        val cachedFile = java.io.File(posterDir, "poster_${key.hashCode()}.jpg")
-        if (cachedFile.exists() && cachedFile.length() > 0L) {
-            val uriStr = android.net.Uri.fromFile(cachedFile).toString()
-            extractedPosterMap[key] = uriStr
-            return uriStr
+        val cachedHit = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val posterDir = java.io.File(appCtx.cacheDir, "fast_video_posters").apply { mkdirs() }
+            val cachedFile = java.io.File(posterDir, "poster_${key.hashCode()}.jpg")
+            if (cachedFile.exists() && cachedFile.length() > 0L) {
+                android.net.Uri.fromFile(cachedFile).toString() to cachedFile
+            } else {
+                null to cachedFile
+            }
         }
+        if (cachedHit.first != null) {
+            extractedPosterMap[key] = cachedHit.first!!
+            return cachedHit.first
+        }
+        val cachedFile = cachedHit.second
 
         if (!posterExtractSemaphore.tryAcquire()) return null
         return try {

@@ -2598,12 +2598,10 @@ fun BottomNavigationBar(
                 ) {
                     Box(contentAlignment = Alignment.BottomEnd) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.Send,
+                            imageVector = InstagramIcons.ShareOutline,
                             contentDescription = "Messages",
                             tint = Color.White,
-                            modifier = Modifier
-                                .size(24.dp)
-                                .graphicsLayer { rotationZ = -22f }
+                            modifier = Modifier.size(24.dp)
                         )
                         if (hasUnreadMessages) {
                             Box(

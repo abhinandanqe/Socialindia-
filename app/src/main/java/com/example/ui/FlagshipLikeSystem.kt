@@ -622,254 +622,61 @@ fun FlagshipLikeButton(
     onCountClick: (() -> Unit)? = null
 ) {
     val haptic = LocalHapticFeedback.current
-    val view = LocalView.current
-    val scope = rememberCoroutineScope()
-
-    // Incremented on each tap for dynamic color rotation and physics variations
-    var tapCounter by remember { mutableIntStateOf(if (isLiked) 1 else 0) }
-    var superHypeActive by remember { mutableStateOf(false) }
-
-    // Spring scale animatable for heart bounce
-    val heartScale = remember { Animatable(if (isLiked) 1f else 1f) }
-    // Particle burst animatables for sparkles and mini hearts
-    val burstProgress = remember { Animatable(0f) }
-    val burstAlpha = remember { Animatable(0f) }
-    // Gradient fill opacity for smooth unlike transition
-    val likedFillAlpha = remember { Animatable(if (isLiked) 1f else 0f) }
-
-    // Keep heart gradient crisp and static when idle so feed/reels lists never recompose at 60fps while scrolling
-    val gradientShift = 0.5f
-
+    val heartScale = remember { Animatable(1f) }
     var lastLikedState by remember { mutableStateOf(isLiked) }
 
-    // Determine current color palette for this interaction
-    val currentPalette = remember(tapCounter, likedColor) {
-        if (tapCounter > 0) {
-            LikeColors.getPalette(tapCounter)
-        } else {
-            listOf(likedColor, Color(0xFFFF4081))
-        }
-    }
-
-    // Dynamic per-tap variations (overshoot, particle count, angle)
-    val currentOvershoot = remember(tapCounter) {
-        1.32f + (Math.floorMod(tapCounter * 7, 16) / 100f)
-    }
-
-    // Trigger spring physics and multi-color burst on state toggle
     LaunchedEffect(isLiked) {
         if (isLiked != lastLikedState) {
             lastLikedState = isLiked
             if (isLiked) {
-                tapCounter++
-                // Like: Quick anticipation squash -> Bouncy Overshoot -> Natural Settle
-                launch {
-                    likedFillAlpha.snapTo(1f)
-                    heartScale.animateTo(0.70f, animationSpec = tween(65, easing = FastOutSlowInEasing))
-                    heartScale.animateTo(
-                        targetValue = currentOvershoot,
-                        animationSpec = spring(
-                            dampingRatio = 0.40f,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
+                heartScale.snapTo(0.82f)
+                heartScale.animateTo(1.20f, animationSpec = tween(90, easing = FastOutSlowInEasing))
+                heartScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
                     )
-                    heartScale.animateTo(
-                        targetValue = 1f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        )
-                    )
-                }
-
-                // Micro particles & glow shockwave
-                launch {
-                    burstProgress.snapTo(0f)
-                    burstAlpha.snapTo(1f)
-                    launch {
-                        burstProgress.animateTo(
-                            targetValue = 1f,
-                            animationSpec = tween(420, easing = FastOutSlowInEasing)
-                        )
-                    }
-                    launch {
-                        delay(140)
-                        burstAlpha.animateTo(
-                            targetValue = 0f,
-                            animationSpec = tween(280, easing = FastOutLinearInEasing)
-                        )
-                    }
-                }
+                )
             } else {
-                // Unlike: Smooth contraction -> Fade gradient out -> Settle
-                launch {
-                    likedFillAlpha.animateTo(0f, animationSpec = tween(160, easing = FastOutSlowInEasing))
-                }
-                launch {
-                    heartScale.animateTo(0.80f, animationSpec = tween(80, easing = FastOutSlowInEasing))
-                    heartScale.animateTo(
-                        targetValue = 1f,
-                        animationSpec = spring(
-                            dampingRatio = 0.65f,
-                            stiffness = Spring.StiffnessMedium
-                        )
-                    )
-                }
+                heartScale.snapTo(0.88f)
+                heartScale.animateTo(1f, animationSpec = tween(110, easing = FastOutSlowInEasing))
             }
         }
     }
 
     val outlineColor = if (isOverlayMode) Color.White else unlikedColor
-
     val finalCountStyle = countStyle ?: TextStyle(
         fontSize = if (isVertical) 12.sp else 13.sp,
         fontWeight = FontWeight.SemiBold,
-        color = if (isOverlayMode) Color.White else MaterialTheme.colorScheme.onBackground,
-        shadow = if (isOverlayMode) Shadow(
-            color = Color.Black.copy(alpha = 0.6f),
-            offset = Offset(1f, 1f),
-            blurRadius = 3f
-        ) else null
+        color = if (isOverlayMode) Color.White else MaterialTheme.colorScheme.onBackground
     )
 
     val content = @Composable {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(iconSize + 18.dp)
+            modifier = Modifier.size(iconSize + 8.dp)
         ) {
-            // Radiant Glow & Confetti Burst Layer behind heart
-            if (burstAlpha.value > 0f) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    val p = burstProgress.value
-                    val alpha = burstAlpha.value
-
-                    // Ambient soft glow aura
-                    val maxRadius = size.width / 2f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                currentPalette.first().copy(alpha = alpha * 0.6f),
-                                currentPalette.last().copy(alpha = alpha * 0.2f),
-                                Color.Transparent
-                            ),
-                            center = center,
-                            radius = maxRadius * (if (superHypeActive) 1.7f else 1.2f)
-                        ),
-                        radius = maxRadius * (if (superHypeActive) 1.6f else 1.1f),
-                        center = center
-                    )
-
-                    // Expanding shockwave ring
-                    val ringRadius = maxRadius * (if (superHypeActive) 1.45f else 0.95f) * p
-                    val strokeWidth = (2.6.dp.toPx() * (1f - p)).coerceAtLeast(0.5f)
-                    drawCircle(
-                        color = currentPalette.first().copy(alpha = alpha * 0.75f),
-                        radius = ringRadius,
-                        center = center,
-                        style = Stroke(width = strokeWidth)
-                    )
-
-                    // 10 or 18 micro particles (alternating sparkles and mini hearts)
-                    val numDots = if (superHypeActive) 18 else 10
-                    for (i in 0 until numDots) {
-                        val angle = (i * (360f / numDots) + (tapCounter * 18f)) * (PI / 180f)
-                        val dotDist = (maxRadius * 0.35f) + (maxRadius * (if (superHypeActive) 1.35f else 0.85f) * p)
-                        val dx = center.x + dotDist * cos(angle).toFloat()
-                        val dy = center.y + dotDist * sin(angle).toFloat()
-                        val dotColor = LikeColors.SparkleColors[(i + tapCounter) % LikeColors.SparkleColors.size]
-
-                        if (i % 2 == 0) {
-                            // Mini particle heart
-                            drawMiniHeart(
-                                center = Offset(dx, dy),
-                                sizePx = ((if (superHypeActive) 10.dp else 7.dp).toPx() * (1f - p * 0.5f)).coerceAtLeast(1.5f),
-                                color = dotColor.copy(alpha = alpha)
-                            )
-                        } else {
-                            // Twinkling dot
-                            val dotRadius = (2.4.dp.toPx() * (1f - p * 0.6f)).coerceAtLeast(0.8f)
-                            drawCircle(
-                                color = dotColor.copy(alpha = alpha),
-                                radius = dotRadius,
-                                center = Offset(dx, dy)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Precision Vector Multi-Color Heart
-            Canvas(
+            androidx.compose.material3.Icon(
+                imageVector = if (isLiked) InstagramIcons.HeartFilled else InstagramIcons.HeartOutline,
+                contentDescription = if (isLiked) "Unlike" else "Like",
+                tint = if (isLiked) likedColor else outlineColor,
                 modifier = Modifier
                     .size(iconSize)
                     .graphicsLayer {
                         scaleX = heartScale.value
                         scaleY = heartScale.value
-                        if (isOverlayMode) {
-                            shadowElevation = 4f
-                        }
                     }
-            ) {
-                val heartPath = createHeartPath(size.width, size.height)
-
-                // 1. Unliked Outline Base (fades smoothly when liked)
-                val unlikedAlphaVal = (1f - likedFillAlpha.value).coerceIn(0f, 1f)
-                if (unlikedAlphaVal > 0f) {
-                    drawPath(
-                        path = heartPath,
-                        color = outlineColor.copy(alpha = unlikedAlphaVal),
-                        style = Stroke(width = 2.0.dp.toPx())
-                    )
-                }
-
-                // 2. Multi-Color Gradient Filled Heart (fades in smoothly when liked)
-                val likedAlphaVal = likedFillAlpha.value
-                if (likedAlphaVal > 0f) {
-                    // Soft aura behind active heart
-                    drawPath(
-                        path = heartPath,
-                        color = currentPalette.first().copy(alpha = likedAlphaVal * 0.35f),
-                        style = Stroke(width = 4.dp.toPx())
-                    )
-
-                    // Dynamic gradient with half-half blending and moving shift
-                    val startOffset = Offset(0f, size.height * gradientShift)
-                    val endOffset = Offset(size.width, size.height * (1f + gradientShift))
-
-                    val gradientBrush = Brush.linearGradient(
-                        colors = currentPalette.map { it.copy(alpha = likedAlphaVal) },
-                        start = startOffset,
-                        end = endOffset
-                    )
-
-                    drawPath(
-                        path = heartPath,
-                        brush = gradientBrush,
-                        style = Fill
-                    )
-
-                    // Specular light sheen across the heart lobe
-                    clipPath(heartPath) {
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(Color.White.copy(alpha = 0.30f * likedAlphaVal), Color.Transparent),
-                                center = Offset(size.width * 0.32f, size.height * 0.28f),
-                                radius = size.width * 0.40f
-                            ),
-                            radius = size.width * 0.40f,
-                            center = Offset(size.width * 0.32f, size.height * 0.28f)
-                        )
-                    }
-                }
-            }
+            )
         }
 
-        // Animated Likes Count
         if (showCount && likesCount != null) {
             val countModifier = if (onCountClick != null) {
                 (if (isVertical) Modifier.padding(top = 2.dp) else Modifier.padding(start = 6.dp))
-                    .clickable { onCountClick() }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onCountClick() }
             } else {
                 if (isVertical) Modifier.padding(top = 2.dp) else Modifier.padding(start = 6.dp)
             }
@@ -885,54 +692,17 @@ fun FlagshipLikeButton(
         .semantics {
             contentDescription = if (isLiked) "Unlike" else "Like"
         }
-        .combinedClickable(
+        .clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
             onClick = {
-                superHypeActive = false
                 if (hapticFeedbackEnabled) {
                     try {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     } catch (_: Exception) {}
                 }
                 com.example.utils.SoundManager.playClickSound()
                 onClick()
-            },
-            onLongClick = {
-                // Holding the Like button triggers "Super Hype" particle burst & multi-pulse tactile haptics!
-                superHypeActive = true
-                tapCounter += 2
-                SuperHypeRainController.triggerSuperHype()
-                if (!isLiked) {
-                    onClick()
-                }
-                com.example.utils.SoundManager.playClickSound()
-                scope.launch {
-                    repeat(4) {
-                        try {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        } catch (_: Exception) {}
-                        delay(70)
-                    }
-                }
-                scope.launch {
-                    likedFillAlpha.snapTo(1f)
-                    burstProgress.snapTo(0f)
-                    burstAlpha.snapTo(1f)
-                    launch {
-                        heartScale.animateTo(1.65f, animationSpec = spring(dampingRatio = 0.35f, stiffness = Spring.StiffnessMediumLow))
-                        heartScale.animateTo(1.0f, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
-                    }
-                    launch {
-                        burstProgress.animateTo(1f, animationSpec = tween(680, easing = FastOutSlowInEasing))
-                    }
-                    launch {
-                        delay(280)
-                        burstAlpha.animateTo(0f, animationSpec = tween(400, easing = FastOutLinearInEasing))
-                    }
-                }
             }
         )
 
@@ -955,8 +725,7 @@ fun FlagshipLikeButton(
 }
 
 /**
- * Animated sliding number ticker for likes count.
- * Slides in from bottom when incrementing, from top when decrementing.
+ * Lightweight formatted likes count ticker without per-item AnimatedContent subcomposition overhead.
  */
 @Composable
 fun AnimatedLikesCounter(
@@ -970,26 +739,10 @@ fun AnimatedLikesCounter(
             else -> com.example.utils.NumberFormatUtils.formatCount(count.toInt())
         }
     }
-
-    AnimatedContent(
-        targetState = formattedCount,
-        transitionSpec = {
-            if (targetState.length >= initialState.length) {
-                // Slide up on increment
-                (slideInVertically(animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy)) { height -> height / 2 } + fadeIn())
-                    .togetherWith(slideOutVertically { height -> -height / 2 } + fadeOut())
-            } else {
-                // Slide down on decrement
-                (slideInVertically(animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy)) { height -> -height / 2 } + fadeIn())
-                    .togetherWith(slideOutVertically { height -> height / 2 } + fadeOut())
-            }
-        },
-        label = "LikesCountAnimation",
+    Text(
+        text = formattedCount,
+        style = textStyle,
+        maxLines = 1,
         modifier = modifier
-    ) { targetText ->
-        Text(
-            text = targetText,
-            style = textStyle
-        )
-    }
+    )
 }

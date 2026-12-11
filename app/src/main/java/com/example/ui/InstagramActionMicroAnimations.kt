@@ -122,48 +122,24 @@ fun InstagramRepostButton(
     val scope = rememberCoroutineScope()
     val reducedMotion = rememberReducedMotionEnabled()
 
-    val rotationAnim = remember { Animatable(0f) }
     val scaleAnim = remember { Animatable(1f) }
-    var burstActive by remember { mutableStateOf(false) }
-    val burstProgress = remember { Animatable(0f) }
-
-    val tintColor by animateColorAsState(
-        targetValue = if (isReposted) activeTint else inactiveTint,
-        animationSpec = SocialMotion.colorSpec(SocialMotion.DurationFast, reducedMotion),
-        label = "repost_tint"
-    )
+    val tintColor = if (isReposted) activeTint else inactiveTint
 
     val triggerBounceAndRotate = {
-        triggerCrispMicroHaptic(context, strong = false)
         try {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         } catch (_: Throwable) {}
         if (!reducedMotion) {
             scope.launch {
-                launch {
-                    val targetRot = rotationAnim.value + 360f
-                    rotationAnim.animateTo(
-                        targetValue = targetRot,
-                        animationSpec = SocialMotion.floatSpec(SocialMotion.DurationMedium)
-                    )
-                }
-                launch {
-                    scaleAnim.snapTo(1f)
-                    scaleAnim.animateTo(
-                        targetValue = SocialMotion.RepostBouncePeak,
-                        animationSpec = SocialMotion.floatSpec(SocialMotion.DurationQuick)
-                    )
-                    scaleAnim.animateTo(
-                        targetValue = 1.0f,
-                        animationSpec = SocialMotion.springPop()
-                    )
-                }
-                if (!isReposted) {
-                    burstActive = true
-                    burstProgress.snapTo(0f)
-                    burstProgress.animateTo(1f, SocialMotion.floatSpec(SocialMotion.DurationMedium))
-                    burstActive = false
-                }
+                scaleAnim.snapTo(SocialMotion.PressScale)
+                scaleAnim.animateTo(
+                    targetValue = 1.18f,
+                    animationSpec = SocialMotion.floatSpec(SocialMotion.DurationQuick)
+                )
+                scaleAnim.animateTo(
+                    targetValue = 1.0f,
+                    animationSpec = SocialMotion.springPop()
+                )
             }
         }
         onClick()
@@ -180,49 +156,25 @@ fun InstagramRepostButton(
                 ) { triggerBounceAndRotate() }
                 .testTag("instagram_repost_button")
         ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(iconSize + 12.dp)) {
-                if (burstActive) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val radius = (size.minDimension / 2f) * (0.6f + burstProgress.value * 0.7f)
-                        for (i in 0 until 8) {
-                            val angle = (i * 45.0) * (Math.PI / 180.0)
-                            val px = center.x + (cos(angle) * radius).toFloat()
-                            val py = center.y + (sin(angle) * radius).toFloat()
-                            drawCircle(
-                                color = activeTint.copy(alpha = (1f - burstProgress.value).coerceIn(0f, 1f)),
-                                radius = 3.dp.toPx() * (1f - burstProgress.value * 0.5f),
-                                center = Offset(px, py)
-                            )
-                        }
+            Icon(
+                imageVector = InstagramIcons.RepostOutline,
+                contentDescription = "Repost",
+                tint = tintColor,
+                modifier = Modifier
+                    .size(iconSize)
+                    .graphicsLayer {
+                        scaleX = scaleAnim.value
+                        scaleY = scaleAnim.value
                     }
-                }
-                Icon(
-                    imageVector = Icons.Default.Repeat,
-                    contentDescription = "Repost",
-                    tint = tintColor,
-                    modifier = Modifier
-                        .size(iconSize)
-                        .graphicsLayer {
-                            rotationZ = rotationAnim.value
-                            scaleX = scaleAnim.value
-                            scaleY = scaleAnim.value
-                        }
-                )
-            }
-            if (repostCount > 0) {
-                AnimatedCounterText(
-                    count = repostCount,
-                    formatCount = formatCount,
-                    color = if (isReposted) activeTint else inactiveTint
-                )
-            } else {
-                Text(
-                    text = if (isReposted) "Reposted" else "Repost",
-                    color = tintColor,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = if (repostCount > 0) formatCount(repostCount) else if (isReposted) "Reposted" else "Repost",
+                color = if (isReposted) activeTint else inactiveTint,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
         }
     } else {
         Row(
@@ -235,41 +187,25 @@ fun InstagramRepostButton(
                 ) { triggerBounceAndRotate() }
                 .testTag("instagram_repost_button")
         ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(iconSize + 6.dp)) {
-                if (burstActive) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val radius = (size.minDimension / 2f) * (0.6f + burstProgress.value * 0.7f)
-                        for (i in 0 until 8) {
-                            val angle = (i * 45.0) * (Math.PI / 180.0)
-                            val px = center.x + (cos(angle) * radius).toFloat()
-                            val py = center.y + (sin(angle) * radius).toFloat()
-                            drawCircle(
-                                color = activeTint.copy(alpha = (1f - burstProgress.value).coerceIn(0f, 1f)),
-                                radius = 2.5.dp.toPx() * (1f - burstProgress.value * 0.5f),
-                                center = Offset(px, py)
-                            )
-                        }
+            Icon(
+                imageVector = InstagramIcons.RepostOutline,
+                contentDescription = "Repost",
+                tint = tintColor,
+                modifier = Modifier
+                    .size(iconSize)
+                    .graphicsLayer {
+                        scaleX = scaleAnim.value
+                        scaleY = scaleAnim.value
                     }
-                }
-                Icon(
-                    imageVector = Icons.Default.Repeat,
-                    contentDescription = "Repost",
-                    tint = tintColor,
-                    modifier = Modifier
-                        .size(iconSize)
-                        .graphicsLayer {
-                            rotationZ = rotationAnim.value
-                            scaleX = scaleAnim.value
-                            scaleY = scaleAnim.value
-                        }
-                )
-            }
+            )
             if (repostCount > 0) {
                 Spacer(modifier = Modifier.width(4.dp))
-                AnimatedCounterText(
-                    count = repostCount,
-                    formatCount = formatCount,
-                    color = if (isReposted) activeTint else inactiveTint
+                Text(
+                    text = formatCount(repostCount),
+                    color = if (isReposted) activeTint else inactiveTint,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
                 )
             }
         }
@@ -277,10 +213,8 @@ fun InstagramRepostButton(
 }
 
 /**
- * Vertical Slide-Fade Counter Animation for Like / Comment / Repost / Share counts.
- * Uses SocialMotion presets and respects reduced motion.
+ * Lightweight counter text for Like / Comment / Repost / Share counts (zero subcomposition overhead during scroll).
  */
-@OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun AnimatedCounterText(
     count: Int,
@@ -290,45 +224,24 @@ fun AnimatedCounterText(
     fontWeight: FontWeight = FontWeight.SemiBold,
     style: androidx.compose.ui.text.TextStyle? = null
 ) {
-    val reducedMotion = rememberReducedMotionEnabled()
-    val duration = if (reducedMotion) 1 else SocialMotion.DurationFast
-    AnimatedContent(
-        targetState = count,
-        transitionSpec = {
-            if (reducedMotion) {
-                fadeIn(tween(1)).togetherWith(fadeOut(tween(1)))
-            } else if (targetState > initialState) {
-                (slideInVertically(tween(duration, easing = SocialMotion.EasingStandard)) { height -> height / 2 } +
-                    fadeIn(tween(duration, easing = SocialMotion.EasingStandard))).togetherWith(
-                    slideOutVertically(tween(duration, easing = SocialMotion.EasingStandard)) { height -> -height / 2 } +
-                        fadeOut(tween(duration, easing = SocialMotion.EasingStandard))
-                )
-            } else {
-                (slideInVertically(tween(duration, easing = SocialMotion.EasingStandard)) { height -> -height / 2 } +
-                    fadeIn(tween(duration, easing = SocialMotion.EasingStandard))).togetherWith(
-                    slideOutVertically(tween(duration, easing = SocialMotion.EasingStandard)) { height -> height / 2 } +
-                        fadeOut(tween(duration, easing = SocialMotion.EasingStandard))
-                )
-            }.using(SizeTransform(clip = false))
-        },
-        label = "counter_slide"
-    ) { targetCount ->
-        if (style != null) {
-            Text(
-                text = formatCount(targetCount),
-                color = color,
-                fontSize = fontSize,
-                fontWeight = fontWeight,
-                style = style
-            )
-        } else {
-            Text(
-                text = formatCount(targetCount),
-                color = color,
-                fontSize = fontSize,
-                fontWeight = fontWeight
-            )
-        }
+    val label = formatCount(count)
+    if (style != null) {
+        Text(
+            text = label,
+            color = color,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            style = style,
+            maxLines = 1
+        )
+    } else {
+        Text(
+            text = label,
+            color = color,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            maxLines = 1
+        )
     }
 }
 
@@ -385,7 +298,7 @@ fun InstagramShareButton(
                 ) { handleTap() }
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.Send,
+                imageVector = InstagramIcons.ShareOutline,
                 contentDescription = "Share",
                 tint = tint,
                 modifier = Modifier
@@ -393,26 +306,33 @@ fun InstagramShareButton(
                     .graphicsLayer {
                         translationX = offsetX.value
                         translationY = offsetY.value
-                        rotationZ = -22f
                         scaleX = scale.value
                         scaleY = scale.value
                     }
             )
             if (shareCount > 0) {
                 Spacer(modifier = Modifier.height(2.dp))
-                AnimatedCounterText(count = shareCount, formatCount = formatCount, color = tint, fontSize = 12.sp)
+                Text(
+                    text = formatCount(shareCount),
+                    color = tint,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
             }
         }
     } else {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = modifier.clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { handleTap() }
+            modifier = modifier
+                .bounceClick(enableHaptics = false)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { handleTap() }
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.Send,
+                imageVector = InstagramIcons.ShareOutline,
                 contentDescription = "Share",
                 tint = tint,
                 modifier = Modifier
@@ -420,21 +340,26 @@ fun InstagramShareButton(
                     .graphicsLayer {
                         translationX = offsetX.value
                         translationY = offsetY.value
-                        rotationZ = -22f
                         scaleX = scale.value
                         scaleY = scale.value
                     }
             )
             if (shareCount > 0) {
                 Spacer(modifier = Modifier.width(5.dp))
-                AnimatedCounterText(count = shareCount, formatCount = formatCount, color = tint)
+                Text(
+                    text = formatCount(shareCount),
+                    color = tint,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
             }
         }
     }
 }
 
 /**
- * 1:1 Instagram Bookmark Button with press-scale (0.92 -> 1.0), smooth color morph, and GPU transform.
+ * 1:1 Instagram Bookmark Button with zero-ripple bounceClick and screenshot-exact ribbon vector.
  */
 @Composable
 fun InstagramBookmarkButton(
@@ -445,34 +370,34 @@ fun InstagramBookmarkButton(
     activeTint: Color = Color(0xFFFFD54F),
     inactiveTint: Color = Color.White
 ) {
-    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val reducedMotion = rememberReducedMotionEnabled()
     val scale = remember { Animatable(1f) }
-    val iconTint by animateColorAsState(
-        targetValue = if (isBookmarked) activeTint else inactiveTint,
-        animationSpec = SocialMotion.colorSpec(SocialMotion.DurationFast, reducedMotion),
-        label = "bookmark_tint"
-    )
+    val iconTint = if (isBookmarked) activeTint else inactiveTint
 
-    IconButton(
-        onClick = {
-            triggerCrispMicroHaptic(context, strong = false)
-            if (!reducedMotion) {
-                scope.launch {
-                    scale.snapTo(SocialMotion.PressScale)
-                    scale.animateTo(1.2f, SocialMotion.floatSpec(SocialMotion.DurationQuick))
-                    scale.animateTo(1f, SocialMotion.springPop())
-                }
-            }
-            onClick()
-        },
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .size(36.dp)
             .bounceClick(enableHaptics = false)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {
+                try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Throwable) {}
+                if (!reducedMotion) {
+                    scope.launch {
+                        scale.snapTo(SocialMotion.PressScale)
+                        scale.animateTo(1.18f, SocialMotion.floatSpec(SocialMotion.DurationQuick))
+                        scale.animateTo(1f, SocialMotion.springPop())
+                    }
+                }
+                onClick()
+            }
     ) {
         Icon(
-            imageVector = if (isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+            imageVector = if (isBookmarked) InstagramIcons.BookmarkFilled else InstagramIcons.BookmarkOutline,
             contentDescription = "Bookmark",
             tint = iconTint,
             modifier = Modifier

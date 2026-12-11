@@ -189,7 +189,7 @@ fun ReelsOptionsBottomSheet(
 
                         // Save / Collection
                         ReelQuickActionButton(
-                            icon = if (video.isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                            icon = if (video.isSaved) InstagramIcons.BookmarkFilled else InstagramIcons.BookmarkOutline,
                             label = if (video.isSaved) "Saved" else "Save",
                             iconTint = if (video.isSaved) Color(0xFFFE2C55) else Color.White,
                             onClick = {
@@ -207,7 +207,7 @@ fun ReelsOptionsBottomSheet(
 
                         // Remix
                         ReelQuickActionButton(
-                            icon = Icons.Default.Repeat,
+                            icon = InstagramIcons.RepostOutline,
                             label = "Remix",
                             onClick = {
                                 showRemixSheet = true
@@ -425,7 +425,7 @@ fun ReelsOptionsBottomSheet(
 
                     // Turn off Comments
                     ReelActionListItem(
-                        icon = Icons.Default.ChatBubbleOutline,
+                        icon = InstagramIcons.CommentOutline,
                         title = if (allowComments) "Turn Off Comments" else "Turn On Comments",
                         subtitle = if (allowComments) "Disable comments on this reel" else "Allow viewers to comment",
                         onClick = {
@@ -440,7 +440,7 @@ fun ReelsOptionsBottomSheet(
 
                     // Turn off Remix
                     ReelActionListItem(
-                        icon = Icons.Default.Repeat,
+                        icon = InstagramIcons.RepostOutline,
                         title = if (allowRemix) "Turn Off Remixing" else "Turn On Remixing",
                         subtitle = if (allowRemix) "Prevent others from remixing this reel" else "Allow viewers to remix",
                         onClick = {
@@ -1390,17 +1390,17 @@ fun ReelInsightsBottomSheet(
             Spacer(modifier = Modifier.height(8.dp))
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                InsightGridItem(Icons.Default.Favorite, NumberFormatUtils.formatCount(video.likesCount), "Likes", Modifier.weight(1f))
+                InsightGridItem(InstagramIcons.HeartFilled, NumberFormatUtils.formatCount(video.likesCount), "Likes", Modifier.weight(1f))
                 Spacer(modifier = Modifier.width(10.dp))
-                InsightGridItem(Icons.Default.ChatBubbleOutline, NumberFormatUtils.formatCount(video.commentsCount), "Comments", Modifier.weight(1f))
+                InsightGridItem(InstagramIcons.CommentOutline, NumberFormatUtils.formatCount(video.commentsCount), "Comments", Modifier.weight(1f))
             }
 
             Spacer(modifier = Modifier.height(10.dp))
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                InsightGridItem(Icons.Default.BookmarkBorder, NumberFormatUtils.formatCount(video.savesCount), "Saves", Modifier.weight(1f))
+                InsightGridItem(InstagramIcons.BookmarkOutline, NumberFormatUtils.formatCount(video.savesCount), "Saves", Modifier.weight(1f))
                 Spacer(modifier = Modifier.width(10.dp))
-                InsightGridItem(Icons.Default.Share, NumberFormatUtils.formatCount(video.sharesCount), "Shares", Modifier.weight(1f))
+                InsightGridItem(InstagramIcons.ShareOutline, NumberFormatUtils.formatCount(video.sharesCount), "Shares", Modifier.weight(1f))
             }
 
             Spacer(modifier = Modifier.height(24.dp))
