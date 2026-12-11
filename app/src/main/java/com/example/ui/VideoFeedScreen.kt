@@ -1601,7 +1601,6 @@ fun VideoPlayerItem(
                             },
                             onTap = {
                                 isManuallyPaused = !isManuallyPaused
-                                showPlayPauseIcon = true
                             }
                         )
                     },
