@@ -204,7 +204,6 @@ fun InboxScreen(
                                     ).firstOrNull { it.isNotBlank() }?.let {
                                         com.example.utils.MediaResolver.resolveImageUrl(it).ifBlank { it }
                                     } ?: "",
-                                        ?: "",
                                     isVerified = doc.getBoolean("isVerified") ?: false,
                                     status = doc.getString("status") ?: "offline",
                                     lastSeen = doc.getLong("lastSeen") ?: 0L,
