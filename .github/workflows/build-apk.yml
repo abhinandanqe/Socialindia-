@@ -135,10 +135,11 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
-              f"• Social India v{vname} (Build {vcode}) smooth performance & UI update\n"
-              "• Zero-lag Reels & Home feed scrolling (isolated progress bar, zero Binder IPC in scroll, fast GPU buttons)\n"
-              "• New crisp Instagram-exact Like, Comment, Repost, Share, Save & More vector buttons across Home & Reels\n"
-              "• Redesigned #0C1014 Reels UI with centered play/mute controls, crop-to-fill, and 5-item bottom nav"
+              f"• Social India v{vname} (Build {vcode}) Instagram-style UI, scroll & motion update\n"
+              "• Direct Chat: clean 36dp profile header, live Active status, grouped 28dp avatars, instant initials placeholder, and shared reel preview cards\n"
+              "• Single continuous vertical scroll with sticky tabs on Profile & pull-to-refresh on Feed, Inbox & Profile\n"
+              "• Transparent edge-to-edge frosted glass floating nav + 24dp fade + dark glass Reels UI\n"
+              "• Zero tap ripple/flash, 0.92 spring press bounce, 300ms slide+fade transitions & 200ms image fade-in"
           )
 
           manifest = {
