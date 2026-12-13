@@ -682,8 +682,7 @@ fun ShortsApp() {
             controller.isAppearanceLightNavigationBars = !darkSurface
         }
         Box(modifier = Modifier.fillMaxSize()) {
-            val isSpreadUnderRoute = currentRoute == "home" || currentRoute == "discover" || currentRoute == "profile"
-            val bottomPadding = if (isSpreadUnderRoute) 0.dp else innerPadding.calculateBottomPadding()
+            val bottomPadding = 0.dp
             val initialStartDestination = remember(switchKey) {
                 if (com.example.model.RepositoryManager.isLoggedIn()) "home" else "auth"
             }
@@ -2505,185 +2504,11 @@ fun BottomNavigationBar(
         )
     }
 
-    if (isReels) {
-        var lastHomeClickTime by remember { mutableStateOf(0L) }
-        var lastReelsClickTime by remember { mutableStateOf(0L) }
-        Surface(
-            color = Color(0xFF0C1014),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .height(56.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // 1. Home
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .bounceClick()
-                        .clickable(
-                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            com.example.utils.SoundManager.playClickSound()
-                            val now = System.currentTimeMillis()
-                            if (now - lastHomeClickTime < 500L) {
-                                GlobalState.homeFeedRefreshTrigger.value = now
-                                GlobalState.feedRandomShuffleTrigger.value = now
-                            }
-                            lastHomeClickTime = now
-                            onNavigate("home")
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Home,
-                        contentDescription = "Home",
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-
-                // 2. Reels (Selected: filled icon in dark gray pill)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .bounceClick()
-                        .clickable(
-                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            com.example.utils.SoundManager.playClickSound()
-                            val now = System.currentTimeMillis()
-                            lastReelsClickTime = now
-                            GlobalState.reelsRandomShuffleTrigger.value = now
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(Color(0xFF262A30))
-                            .padding(horizontal = 18.dp, vertical = 7.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.SmartDisplay,
-                            contentDescription = "Reels",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
-
-                // 3. Messages (with red unread dot if unread)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .bounceClick()
-                        .clickable(
-                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            com.example.utils.SoundManager.playClickSound()
-                            onNavigate("inbox/messages")
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(contentAlignment = Alignment.BottomEnd) {
-                        Icon(
-                            imageVector = InstagramIcons.ShareOutline,
-                            contentDescription = "Messages",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        if (hasUnreadMessages) {
-                            Box(
-                                modifier = Modifier
-                                    .offset(x = 3.dp, y = 2.dp)
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFFFF3040))
-                            )
-                        }
-                    }
-                }
-
-                // 4. Search
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .bounceClick()
-                        .clickable(
-                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            com.example.utils.SoundManager.playClickSound()
-                            onNavigate("discover")
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = "Discover",
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-
-                // 5. Profile photo
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .bounceClick()
-                        .combinedClickable(
-                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                            indication = null,
-                            onClick = {
-                                com.example.utils.SoundManager.playClickSound()
-                                onNavigate("profile")
-                            },
-                            onLongClick = {
-                                com.example.utils.SoundManager.playClickSound()
-                                onOpenAccountSwitcher()
-                            }
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (userAvatarUrl.isNotEmpty()) {
-                        AsyncImage(
-                            model = userAvatarUrl,
-                            contentDescription = "Profile Picture",
-                            modifier = Modifier
-                                .size(26.dp)
-                                .clip(CircleShape)
-                                .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape),
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Outlined.Person,
-                            contentDescription = "Profile Picture",
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                }
-            }
-        }
-        return
-    }
+    val fadeColor = if (isReels) Color(0xFF0C1014) else MaterialTheme.colorScheme.background
 
     com.example.ui.components.LiquidGlassDock(
-        isDark = isDark
+        isDark = isDark,
+        fadeColor = fadeColor
     ) {
         Row(
             modifier = Modifier
@@ -2762,15 +2587,16 @@ fun BottomNavigationBar(
                 // 5. Profile with Instagram Selection Pop Bounce & Gradient Ring
                 val isProfileSelected = currentRoute == "profile"
                 val reducedMotion = com.example.ui.motion.rememberReducedMotionEnabled()
+                var profileTapTick by remember { mutableIntStateOf(0) }
                 val profileBounce = remember { androidx.compose.animation.core.Animatable(1f) }
-                LaunchedEffect(isProfileSelected, reducedMotion) {
-                    if (isProfileSelected && !reducedMotion) {
-                        profileBounce.snapTo(0.92f)
+                LaunchedEffect(isProfileSelected, profileTapTick, reducedMotion) {
+                    if ((isProfileSelected || profileTapTick > 0) && !reducedMotion) {
+                        profileBounce.snapTo(0.88f)
                         profileBounce.animateTo(1.18f, com.example.ui.motion.SocialMotion.floatSpec(com.example.ui.motion.SocialMotion.DurationQuick))
-                        profileBounce.animateTo(1.08f, com.example.ui.motion.SocialMotion.springPop())
+                        profileBounce.animateTo(1.06f, com.example.ui.motion.SocialMotion.springPop())
                     } else {
                         profileBounce.animateTo(
-                            if (isProfileSelected) 1.08f else 1.0f,
+                            if (isProfileSelected) 1.06f else 1.0f,
                             com.example.ui.motion.SocialMotion.springSnappy(reducedMotion)
                         )
                     }
@@ -2800,6 +2626,7 @@ fun BottomNavigationBar(
                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                             indication = null,
                             onClick = {
+                                profileTapTick++
                                 com.example.utils.SoundManager.playClickSound()
                                 onNavigate("profile")
                             },
@@ -2870,10 +2697,11 @@ fun RowScope.IosCreateNavButton(
     onClick: () -> Unit
 ) {
     val reducedMotion = com.example.ui.motion.rememberReducedMotionEnabled()
+    var tapTick by remember { mutableIntStateOf(0) }
     val bounceScale = remember { androidx.compose.animation.core.Animatable(1f) }
-    LaunchedEffect(isSelected, reducedMotion) {
-        if (isSelected && !reducedMotion) {
-            bounceScale.snapTo(0.92f)
+    LaunchedEffect(isSelected, tapTick, reducedMotion) {
+        if ((isSelected || tapTick > 0) && !reducedMotion) {
+            bounceScale.snapTo(0.88f)
             bounceScale.animateTo(1.18f, com.example.ui.motion.SocialMotion.floatSpec(com.example.ui.motion.SocialMotion.DurationQuick))
             bounceScale.animateTo(1.06f, com.example.ui.motion.SocialMotion.springPop())
         } else {
@@ -2893,6 +2721,7 @@ fun RowScope.IosCreateNavButton(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null
             ) {
+                tapTick++
                 com.example.utils.SoundManager.playClickSound()
                 onClick()
             },
@@ -2934,10 +2763,11 @@ fun RowScope.IosNavIcon(
     onClick: () -> Unit
 ) {
     val reducedMotion = com.example.ui.motion.rememberReducedMotionEnabled()
+    var tapTick by remember { mutableIntStateOf(0) }
     val bounceScale = remember { androidx.compose.animation.core.Animatable(1f) }
-    LaunchedEffect(isSelected, reducedMotion) {
-        if (isSelected && !reducedMotion) {
-            bounceScale.snapTo(0.92f)
+    LaunchedEffect(isSelected, tapTick, reducedMotion) {
+        if ((isSelected || tapTick > 0) && !reducedMotion) {
+            bounceScale.snapTo(0.88f)
             bounceScale.animateTo(1.18f, com.example.ui.motion.SocialMotion.floatSpec(com.example.ui.motion.SocialMotion.DurationQuick))
             bounceScale.animateTo(1.06f, com.example.ui.motion.SocialMotion.springPop())
         } else {
@@ -2957,6 +2787,7 @@ fun RowScope.IosNavIcon(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null
             ) {
+                tapTick++
                 com.example.utils.SoundManager.playClickSound()
                 onClick()
             },

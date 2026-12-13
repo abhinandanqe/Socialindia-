@@ -99,6 +99,10 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                   androidx.core.view.WindowCompat.setDecorFitsSystemWindows(win, false)
                   win.statusBarColor = android.graphics.Color.TRANSPARENT
                   win.navigationBarColor = android.graphics.Color.TRANSPARENT
+                  if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                      win.isStatusBarContrastEnforced = false
+                      win.isNavigationBarContrastEnforced = false
+                  }
                   val insetsController = androidx.core.view.WindowCompat.getInsetsController(win, view)
                   insetsController.isAppearanceLightStatusBars = !isDarkTheme
                   insetsController.isAppearanceLightNavigationBars = !isDarkTheme

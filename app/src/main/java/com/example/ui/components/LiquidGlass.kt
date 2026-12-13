@@ -285,22 +285,35 @@ fun LiquidGlassTopHeader(
 fun LiquidGlassDock(
     modifier: Modifier = Modifier,
     isDark: Boolean = isSystemInDarkTheme(),
+    fadeColor: Color = MaterialTheme.colorScheme.background,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val pillShape = RoundedCornerShape(34.dp)
-    val baseGlass = if (isDark) Color(0xB814161F) else Color(0xC8F8FAFF)
+    // 85% opaque frosted surface fill + prismatic gradient border + 24dp soft fade behind the dock
+    val baseGlass = if (isDark) Color(0xD914161F) else Color(0xD9FFFFFF)
     val watercolorRim = Brush.horizontalGradient(
         listOf(
-            Color(0xFF38BDF8).copy(alpha = if (isDark) 0.42f else 0.34f),
-            Color(0xFFA855F7).copy(alpha = if (isDark) 0.40f else 0.30f),
-            Color(0xFFEC4899).copy(alpha = if (isDark) 0.40f else 0.30f),
-            Color(0xFFF59E0B).copy(alpha = if (isDark) 0.36f else 0.28f)
+            Color(0xFF38BDF8).copy(alpha = if (isDark) 0.48f else 0.36f),
+            Color(0xFFA855F7).copy(alpha = if (isDark) 0.44f else 0.32f),
+            Color(0xFFEC4899).copy(alpha = if (isDark) 0.44f else 0.32f),
+            Color(0xFFF59E0B).copy(alpha = if (isDark) 0.40f else 0.30f)
         )
     )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .drawBehind {
+                val fadeHeightPx = 24.dp.toPx().coerceAtMost(size.height * 0.42f)
+                val fadeStop = (fadeHeightPx / size.height.coerceAtLeast(1f)).coerceIn(0.05f, 0.45f)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        fadeStop to fadeColor.copy(alpha = 0.78f),
+                        1.0f to fadeColor.copy(alpha = 0.94f)
+                    )
+                )
+            }
             .navigationBarsPadding()
             .padding(horizontal = 24.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
