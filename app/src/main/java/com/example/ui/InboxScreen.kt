@@ -19,6 +19,8 @@ import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
@@ -559,12 +561,187 @@ fun InboxScreen(
                 }
             )
         } else if (activeTab == 0) {
-            // --- DIRECT MESSAGES TAB ---
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(vertical = 4.dp)
+            // --- DIRECT MESSAGES TAB (Single Continuous Scroll + Pull-to-Refresh + Nav Clearance) ---
+            val isPlaceholderAccount: (com.example.model.User) -> Boolean = { u ->
+                val name = u.username.trim().lowercase()
+                val bioLower = u.bio.trim().lowercase()
+                name.startsWith("guest_") ||
+                    name == "adds" ||
+                    name.startsWith("demo") ||
+                    bioLower == "exploring the app as a guest."
+            }
+            val chatUsers = remember(allUsers, activeChatUserIds, currentUserId, inputUserIdChat) {
+                val q = inputUserIdChat.trim()
+                val base = allUsers.filter {
+                    activeChatUserIds.contains(it.id) &&
+                        it.id != currentUserId &&
+                        (q.isNotBlank() || !isPlaceholderAccount(it))
+                }
+                if (q.isBlank()) base else base.filter {
+                    it.username.contains(q, ignoreCase = true) || it.displayName.contains(q, ignoreCase = true)
+                }
+            }
+            val suggestedUsers = remember(allUsers, activeChatUserIds, currentUserId, inputUserIdChat) {
+                val q = inputUserIdChat.trim()
+                val base = allUsers.filter {
+                    !activeChatUserIds.contains(it.id) &&
+                        it.id != currentUserId &&
+                        (q.isNotBlank() || !isPlaceholderAccount(it))
+                }
+                if (q.isBlank()) base else base.filter {
+                    it.username.contains(q, ignoreCase = true) || it.displayName.contains(q, ignoreCase = true)
+                }
+            }
+            val filteredChatUsers = remember(selectedFilterPill, chatUsers, suggestedUsers) {
+                when (selectedFilterPill) {
+                    "Primary" -> chatUsers
+                    "General" -> suggestedUsers.take(8)
+                    "Requests" -> suggestedUsers.drop(8)
+                    else -> chatUsers
+                }
+            }
+
+            var isInitialInboxLoading by remember { mutableStateOf(allUsers.isEmpty()) }
+            var isInboxRefreshing by remember { mutableStateOf(false) }
+            val inboxPullState = rememberPullToRefreshState()
+
+            LaunchedEffect(allUsers) {
+                if (allUsers.isNotEmpty()) {
+                    isInitialInboxLoading = false
+                } else {
+                    kotlinx.coroutines.delay(400)
+                    isInitialInboxLoading = false
+                }
+            }
+
+            val savedInboxScroll = remember(selectedFilterPill) { GlobalState.getScroll("inbox_$selectedFilterPill") }
+            val inboxListState = androidx.compose.foundation.lazy.rememberLazyListState(
+                initialFirstVisibleItemIndex = savedInboxScroll.first,
+                initialFirstVisibleItemScrollOffset = savedInboxScroll.second
+            )
+            DisposableEffect(inboxListState, selectedFilterPill) {
+                onDispose {
+                    GlobalState.saveScroll(
+                        "inbox_$selectedFilterPill",
+                        inboxListState.firstVisibleItemIndex,
+                        inboxListState.firstVisibleItemScrollOffset
+                    )
+                }
+            }
+
+            var visibleChatCount by remember(selectedFilterPill) { mutableIntStateOf(10) }
+            var visibleSuggestedCount by remember(selectedFilterPill) { mutableIntStateOf(10) }
+            val pagedChatUsers = remember(filteredChatUsers, visibleChatCount) {
+                filteredChatUsers.take(visibleChatCount)
+            }
+            val pagedSuggestedUsers = remember(suggestedUsers, visibleSuggestedCount) {
+                suggestedUsers.take(visibleSuggestedCount)
+            }
+            val shouldLoadMoreInbox by remember {
+                derivedStateOf {
+                    val total = inboxListState.layoutInfo.totalItemsCount
+                    val lastVisible = inboxListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                    total > 0 && lastVisible >= total - 3
+                }
+            }
+            LaunchedEffect(shouldLoadMoreInbox, filteredChatUsers.size, suggestedUsers.size) {
+                if (shouldLoadMoreInbox) {
+                    if (visibleChatCount < filteredChatUsers.size) {
+                        visibleChatCount = (visibleChatCount + 10).coerceAtMost(filteredChatUsers.size)
+                    } else if (visibleSuggestedCount < suggestedUsers.size) {
+                        visibleSuggestedCount = (visibleSuggestedCount + 10).coerceAtMost(suggestedUsers.size)
+                    }
+                }
+            }
+
+            val showInboxSkeleton = isInitialInboxLoading && filteredChatUsers.isEmpty() && suggestedUsers.isEmpty()
+            val inboxShimmerBrush = if (showInboxSkeleton) {
+                val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "inboxShimmer")
+                val shimmerX by infiniteTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1000f,
+                    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                        animation = androidx.compose.animation.core.tween(1000, easing = androidx.compose.animation.core.LinearEasing),
+                        repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+                    ),
+                    label = "inboxShimmerX"
+                )
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    colors = listOf(
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                    ),
+                    start = androidx.compose.ui.geometry.Offset(shimmerX - 300f, 0f),
+                    end = androidx.compose.ui.geometry.Offset(shimmerX, 300f)
+                )
+            } else null
+
+            val inboxNavBottomClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp
+
+            PullToRefreshBox(
+                isRefreshing = isInboxRefreshing,
+                state = inboxPullState,
+                indicator = {
+                    com.example.ui.components.SocialIndiaBrandPullToRefreshIndicator(
+                        state = inboxPullState,
+                        isRefreshing = isInboxRefreshing,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                },
+                onRefresh = {
+                    if (!isInboxRefreshing) {
+                        isInboxRefreshing = true
+                        viewModel.retry()
+                        RepositoryManager.firestore.collection("users")
+                            .limit(100)
+                            .get()
+                            .addOnSuccessListener { snap ->
+                                val refreshed = snap.documents.mapNotNull { doc ->
+                                    com.example.model.User(
+                                        id = doc.id,
+                                        username = doc.getString("username")?.ifBlank { null }
+                                            ?: doc.getString("displayName")?.ifBlank { null }
+                                            ?: "User_${doc.id.take(5)}",
+                                        displayName = doc.getString("displayName") ?: "",
+                                        bio = doc.getString("bio") ?: "",
+                                        avatarUrl = listOfNotNull(
+                                            doc.getString("avatarUrl"),
+                                            doc.getString("profilePicUrl"),
+                                            doc.getString("avatar_url"),
+                                            doc.getString("photoUrl"),
+                                            doc.getString("profileImageUrl")
+                                        ).firstOrNull { it.isNotBlank() }?.let {
+                                            com.example.utils.MediaResolver.resolveImageUrl(it).ifBlank { it }
+                                        } ?: "",
+                                        isAdmin = doc.getBoolean("isAdmin") ?: false,
+                                        isVerified = doc.getBoolean("isVerified") ?: false,
+                                        status = doc.getString("status") ?: "offline",
+                                        lastSeen = doc.getLong("lastSeen") ?: 0L,
+                                        dmStreakCount = doc.getLong("dmStreakCount")?.toInt() ?: 0,
+                                        liveActivityStatus = doc.getString("liveActivityStatus") ?: "",
+                                        verificationBadgeUrl = doc.getString("verificationBadgeUrl") ?: ""
+                                    )
+                                }
+                                if (refreshed.isNotEmpty()) {
+                                    allUsers.clear()
+                                    allUsers.addAll(refreshed)
+                                }
+                                isInboxRefreshing = false
+                            }
+                            .addOnFailureListener {
+                                isInboxRefreshing = false
+                            }
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
             ) {
+                LazyColumn(
+                    state = inboxListState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = inboxNavBottomClearance)
+                ) {
+                    item(key = "inbox_search_row", contentType = "inbox_search") {
                 // Rounded Pill Search Bar ("Search") + "Filter" button
                 Row(
                     modifier = Modifier
@@ -647,7 +824,9 @@ fun InboxScreen(
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
+                    }
 
+                    item(key = "inbox_notes_row", contentType = "inbox_notes") {
                 // Notes Tray
                 NotesTrayRow(
                     currentUserId = currentUserId,
@@ -680,38 +859,9 @@ fun InboxScreen(
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
+                    }
 
-                // Category Filter Pills ("All", "Primary" with blue dot & real live count, "General", "Requests", plus "Channels", "Groups", "Alerts", "Public")
-                val isPlaceholderAccount: (com.example.model.User) -> Boolean = { u ->
-                    val name = u.username.trim().lowercase()
-                    val bioLower = u.bio.trim().lowercase()
-                    name.startsWith("guest_") ||
-                        name == "adds" ||
-                        name.startsWith("demo") ||
-                        bioLower == "exploring the app as a guest."
-                }
-                val chatUsers = remember(allUsers, activeChatUserIds, currentUserId, inputUserIdChat) {
-                    val q = inputUserIdChat.trim()
-                    val base = allUsers.filter {
-                        activeChatUserIds.contains(it.id) &&
-                            it.id != currentUserId &&
-                            (q.isNotBlank() || !isPlaceholderAccount(it))
-                    }
-                    if (q.isBlank()) base else base.filter {
-                        it.username.contains(q, ignoreCase = true) || it.displayName.contains(q, ignoreCase = true)
-                    }
-                }
-                val suggestedUsers = remember(allUsers, activeChatUserIds, currentUserId, inputUserIdChat) {
-                    val q = inputUserIdChat.trim()
-                    val base = allUsers.filter {
-                        !activeChatUserIds.contains(it.id) &&
-                            it.id != currentUserId &&
-                            (q.isNotBlank() || !isPlaceholderAccount(it))
-                    }
-                    if (q.isBlank()) base else base.filter {
-                        it.username.contains(q, ignoreCase = true) || it.displayName.contains(q, ignoreCase = true)
-                    }
-                }
+                    item(key = "inbox_filter_pills", contentType = "inbox_filters") {
                 val filterPills = listOf("All", "Primary", "General", "Requests", "Channels", "Groups", "Alerts", "Public")
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -783,101 +933,15 @@ fun InboxScreen(
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
-
-                val filteredChatUsers = remember(selectedFilterPill, chatUsers, suggestedUsers) {
-                    when (selectedFilterPill) {
-                        "Primary" -> chatUsers
-                        "General" -> suggestedUsers.take(8)
-                        "Requests" -> suggestedUsers.drop(8)
-                        else -> chatUsers
                     }
-                }
 
-                var isInitialInboxLoading by remember { mutableStateOf(allUsers.isEmpty()) }
-                LaunchedEffect(allUsers) {
-                    if (allUsers.isNotEmpty()) {
-                        isInitialInboxLoading = false
-                    } else {
-                        kotlinx.coroutines.delay(400)
-                        isInitialInboxLoading = false
-                    }
-                }
-
-                val savedInboxScroll = remember(selectedFilterPill) { GlobalState.getScroll("inbox_$selectedFilterPill") }
-                val inboxListState = androidx.compose.foundation.lazy.rememberLazyListState(
-                    initialFirstVisibleItemIndex = savedInboxScroll.first,
-                    initialFirstVisibleItemScrollOffset = savedInboxScroll.second
-                )
-                DisposableEffect(inboxListState, selectedFilterPill) {
-                    onDispose {
-                        GlobalState.saveScroll(
-                            "inbox_$selectedFilterPill",
-                            inboxListState.firstVisibleItemIndex,
-                            inboxListState.firstVisibleItemScrollOffset
-                        )
-                    }
-                }
-
-                var visibleChatCount by remember(selectedFilterPill) { mutableIntStateOf(10) }
-                var visibleSuggestedCount by remember(selectedFilterPill) { mutableIntStateOf(10) }
-                val pagedChatUsers = remember(filteredChatUsers, visibleChatCount) {
-                    filteredChatUsers.take(visibleChatCount)
-                }
-                val pagedSuggestedUsers = remember(suggestedUsers, visibleSuggestedCount) {
-                    suggestedUsers.take(visibleSuggestedCount)
-                }
-                val shouldLoadMoreInbox by remember {
-                    derivedStateOf {
-                        val total = inboxListState.layoutInfo.totalItemsCount
-                        val lastVisible = inboxListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                        total > 0 && lastVisible >= total - 3
-                    }
-                }
-                LaunchedEffect(shouldLoadMoreInbox, filteredChatUsers.size, suggestedUsers.size) {
-                    if (shouldLoadMoreInbox) {
-                        if (visibleChatCount < filteredChatUsers.size) {
-                            visibleChatCount = (visibleChatCount + 10).coerceAtMost(filteredChatUsers.size)
-                        } else if (visibleSuggestedCount < suggestedUsers.size) {
-                            visibleSuggestedCount = (visibleSuggestedCount + 10).coerceAtMost(suggestedUsers.size)
-                        }
-                    }
-                }
-
-                val showInboxSkeleton = isInitialInboxLoading && filteredChatUsers.isEmpty() && suggestedUsers.isEmpty()
-                val inboxShimmerBrush = if (showInboxSkeleton) {
-                    val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "inboxShimmer")
-                    val shimmerX by infiniteTransition.animateFloat(
-                        initialValue = 0f,
-                        targetValue = 1000f,
-                        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                            animation = androidx.compose.animation.core.tween(1000, easing = androidx.compose.animation.core.LinearEasing),
-                            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-                        ),
-                        label = "inboxShimmerX"
-                    )
-                    androidx.compose.ui.graphics.Brush.linearGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        ),
-                        start = androidx.compose.ui.geometry.Offset(shimmerX - 300f, 0f),
-                        end = androidx.compose.ui.geometry.Offset(shimmerX, 300f)
-                    )
-                } else null
-
-                LazyColumn(
-                    state = inboxListState,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)
-                ) {
                     if (showInboxSkeleton && inboxShimmerBrush != null) {
                         items(7, key = { "inbox_skel_$it" }, contentType = { "inbox_skeleton" }) {
                             val shimmerBrush = inboxShimmerBrush
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 8.dp),
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(
@@ -915,7 +979,7 @@ fun InboxScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { openChatSafely(u) }
-                                    .padding(vertical = 8.dp),
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box {
@@ -1035,7 +1099,7 @@ fun InboxScreen(
                                 color = MaterialTheme.colorScheme.onBackground,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
-                                modifier = Modifier.padding(bottom = 6.dp)
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp)
                             )
                         }
                         items(pagedSuggestedUsers, key = { "sug_${it.id}" }, contentType = { "suggested_user_row" }) { u ->
@@ -1043,7 +1107,7 @@ fun InboxScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { openChatSafely(u) }
-                                    .padding(vertical = 8.dp),
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box {
@@ -1249,8 +1313,10 @@ fun InboxScreen(
                         }
                     }
                 } else {
+                    val groupsNavBottomClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp
                     LazyColumn(
                         modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(bottom = groupsNavBottomClearance),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         itemsIndexed(userGroups, key = { index, grp -> "${grp.id}_$index" }) { _, grp ->
@@ -1275,13 +1341,11 @@ fun InboxScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Box {
-                                        AsyncImage(
-                                            model = grp.avatarUrl.ifEmpty { "https://api.dicebear.com/7.x/identicon/png?seed=${grp.name}" },
-                                            contentDescription = "Group Icon",
-                                            modifier = Modifier
-                                                .size(52.dp)
-                                                .clip(CircleShape),
-                                            contentScale = ContentScale.Crop
+                                        ChatUserAvatar(
+                                            userId = grp.id,
+                                            avatarUrl = grp.avatarUrl,
+                                            username = grp.name,
+                                            size = 52.dp
                                         )
                                         if (isUserAdmin) {
                                             Box(

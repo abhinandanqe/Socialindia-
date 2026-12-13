@@ -131,9 +131,10 @@ fun FlagshipNotificationCenter(
                 start = androidx.compose.ui.geometry.Offset(shimmerOffset - 300f, 0f),
                 end = androidx.compose.ui.geometry.Offset(shimmerOffset, 300f)
             )
+            val notifNavBottomClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(vertical = 8.dp)
+                contentPadding = PaddingValues(top = 8.dp, bottom = notifNavBottomClearance)
             ) {
                 items(8, key = { "notif_skel_$it" }, contentType = { "notif_skeleton" }) {
                     Row(
@@ -249,10 +250,11 @@ fun FlagshipNotificationCenter(
                 pagedNotifications.filter { it.timestampMillis < weekMillis }
             }
 
+            val notifNavBottomClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp
             LazyColumn(
                 state = notifListState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(vertical = 4.dp)
+                contentPadding = PaddingValues(top = 4.dp, bottom = notifNavBottomClearance)
             ) {
                 if (todayItems.isNotEmpty()) {
                     item(key = "section_today", contentType = "notif_header") {

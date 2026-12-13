@@ -369,9 +369,10 @@ fun DiscoverScreen(
                 explorePosts.filter { it.caption.contains(searchQuery, ignoreCase = true) }
             }
 
+            val searchNavBottomClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp
             androidx.compose.foundation.lazy.LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = searchNavBottomClearance),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Recent Searches & Save to Recent
@@ -637,10 +638,11 @@ fun DiscoverScreen(
                 start = androidx.compose.ui.geometry.Offset(shimmerTranslate - 300f, 0f),
                 end = androidx.compose.ui.geometry.Offset(shimmerTranslate, 300f)
             )
+            val exploreSkelBottomClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp
             LazyVerticalStaggeredGrid(
                 columns = StaggeredGridCells.Fixed(3),
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 80.dp),
+                contentPadding = PaddingValues(bottom = exploreSkelBottomClearance),
                 horizontalArrangement = Arrangement.spacedBy(1.5.dp),
                 verticalItemSpacing = 1.5.dp
             ) {
@@ -714,11 +716,12 @@ fun DiscoverScreen(
                 }
 
                 // Edge-to-Edge 3-Column Instagram Masonry/Grid mixing 1:1 square posts and vertical 2x2-height Reel tiles
+                val exploreNavBottomClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp
                 LazyVerticalStaggeredGrid(
                     columns = StaggeredGridCells.Fixed(3),
                     state = staggeredState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 80.dp),
+                    contentPadding = PaddingValues(bottom = exploreNavBottomClearance),
                     horizontalArrangement = Arrangement.spacedBy(1.5.dp),
                     verticalItemSpacing = 1.5.dp
                 ) {

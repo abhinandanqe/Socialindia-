@@ -496,7 +496,7 @@ SettingsActionRow(icon = Icons.Outlined.Category, title = "Creator Category", su
             ) {
                 Text("Log Out", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.navigationBarsPadding().height(104.dp))
         }
 
 

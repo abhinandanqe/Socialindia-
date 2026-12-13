@@ -24,12 +24,11 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -322,79 +321,27 @@ fun ProfileScreen(
         }
     }
 
-    // Independent Scroll Positions per Tab (Posts, Reels, Mentions, Collabs, Liked, Reposts, Reported, Trials)
-    val postsGridState = remember(activeAccountUid, targetProfileUid) {
+    // Single continuous vertical scroll state per profile
+    val profileListState = remember(activeAccountUid, targetProfileUid) {
         val pos = ProfileScrollStateStore.getPosition(activeAccountUid, targetProfileUid, 0)
-        LazyGridState(pos.first, pos.second)
-    }
-    val reelsGridState = remember(activeAccountUid, targetProfileUid) {
-        val pos = ProfileScrollStateStore.getPosition(activeAccountUid, targetProfileUid, 1)
-        LazyGridState(pos.first, pos.second)
-    }
-    val taggedGridState = remember(activeAccountUid, targetProfileUid) {
-        val pos = ProfileScrollStateStore.getPosition(activeAccountUid, targetProfileUid, 2)
-        LazyGridState(pos.first, pos.second)
-    }
-    val collabsGridState = remember(activeAccountUid, targetProfileUid) {
-        val pos = ProfileScrollStateStore.getPosition(activeAccountUid, targetProfileUid, 3)
-        LazyGridState(pos.first, pos.second)
-    }
-    val likedGridState = remember(activeAccountUid, targetProfileUid) {
-        val pos = ProfileScrollStateStore.getPosition(activeAccountUid, targetProfileUid, 4)
-        LazyGridState(pos.first, pos.second)
-    }
-    val repostsGridState = remember(activeAccountUid, targetProfileUid) {
-        val pos = ProfileScrollStateStore.getPosition(activeAccountUid, targetProfileUid, 5)
-        LazyGridState(pos.first, pos.second)
-    }
-    val reportedGridState = remember(activeAccountUid, targetProfileUid) {
-        val pos = ProfileScrollStateStore.getPosition(activeAccountUid, targetProfileUid, 6)
-        LazyGridState(pos.first, pos.second)
-    }
-    val trialsGridState = remember(activeAccountUid, targetProfileUid) {
-        val pos = ProfileScrollStateStore.getPosition(activeAccountUid, targetProfileUid, 7)
-        LazyGridState(pos.first, pos.second)
-    }
-    val unlockedGridState = remember(activeAccountUid, targetProfileUid) {
-        val pos = ProfileScrollStateStore.getPosition(activeAccountUid, targetProfileUid, 8)
-        LazyGridState(pos.first, pos.second)
+        LazyListState(pos.first, pos.second)
     }
 
     // Exclusive content unlock modal & unlocked story quick viewer
     var selectedExclusivePostToUnlock by remember { mutableStateOf<FirebasePost?>(null) }
     var unlockedStoryToView by remember { mutableStateOf<com.example.model.StoryUiModel?>(null) }
 
-    // Coordinated Collapsible Header state (never start clipped mid-header when grid is at index 0)
-    var headerHeightPx by remember { mutableFloatStateOf(0f) }
-    var headerOffset by remember(activeAccountUid, targetProfileUid) {
-        val isAtTop = postsGridState.firstVisibleItemIndex == 0 && postsGridState.firstVisibleItemScrollOffset == 0
-        mutableFloatStateOf(if (isAtTop) 0f else ProfileScrollStateStore.getHeaderOffset(activeAccountUid, targetProfileUid))
-    }
-
-    // Determine current active grid state
-    val activeGridState = when (selectedTabIndex) {
-        0 -> postsGridState
-        1 -> reelsGridState
-        2 -> if (isCurrentUser) unlockedGridState else taggedGridState
-        3 -> if (isCurrentUser) taggedGridState else collabsGridState
-        4 -> if (isCurrentUser) collabsGridState else repostsGridState
-        5 -> likedGridState
-        6 -> repostsGridState
-        7 -> reportedGridState
-        else -> trialsGridState
-    }
-
-    // Auto-save active grid position via snapshotFlow (zero per-pixel recomposition of ProfileScreen)
-    LaunchedEffect(activeGridState, selectedTabIndex, activeAccountUid, targetProfileUid) {
+    // Auto-save scroll position via snapshotFlow (zero per-pixel recomposition)
+    LaunchedEffect(profileListState, activeAccountUid, targetProfileUid) {
         var lastSavedIdx = -1
-        snapshotFlow { activeGridState.firstVisibleItemIndex to activeGridState.firstVisibleItemScrollOffset }
+        snapshotFlow { profileListState.firstVisibleItemIndex to profileListState.firstVisibleItemScrollOffset }
             .collect { (idx, offset) ->
                 if (idx != lastSavedIdx) {
                     lastSavedIdx = idx
                     ProfileScrollStateStore.savePosition(
                         activeAccountUid,
                         targetProfileUid,
-                        selectedTabIndex,
+                        0,
                         idx,
                         offset
                     )
@@ -402,84 +349,36 @@ fun ProfileScreen(
             }
     }
 
-    // Save header offset and all scroll states on exit / dispose
     DisposableEffect(activeAccountUid, targetProfileUid) {
         onDispose {
-            ProfileScrollStateStore.savePosition(activeAccountUid, targetProfileUid, 0, postsGridState.firstVisibleItemIndex, postsGridState.firstVisibleItemScrollOffset)
-            ProfileScrollStateStore.savePosition(activeAccountUid, targetProfileUid, 1, reelsGridState.firstVisibleItemIndex, reelsGridState.firstVisibleItemScrollOffset)
-            ProfileScrollStateStore.savePosition(activeAccountUid, targetProfileUid, 2, collabsGridState.firstVisibleItemIndex, collabsGridState.firstVisibleItemScrollOffset)
-            ProfileScrollStateStore.savePosition(activeAccountUid, targetProfileUid, 3, likedGridState.firstVisibleItemIndex, likedGridState.firstVisibleItemScrollOffset)
-            ProfileScrollStateStore.savePosition(activeAccountUid, targetProfileUid, 4, repostsGridState.firstVisibleItemIndex, repostsGridState.firstVisibleItemScrollOffset)
-            ProfileScrollStateStore.savePosition(activeAccountUid, targetProfileUid, 5, reportedGridState.firstVisibleItemIndex, reportedGridState.firstVisibleItemScrollOffset)
-            ProfileScrollStateStore.savePosition(activeAccountUid, targetProfileUid, 6, trialsGridState.firstVisibleItemIndex, trialsGridState.firstVisibleItemScrollOffset)
-            ProfileScrollStateStore.saveHeaderOffset(activeAccountUid, targetProfileUid, headerOffset)
-        }
-    }
-
-    // Instagram-style NestedScrollConnection for coordinated header collapsing & sticky tabs
-    val nestedScrollConnection = remember(headerHeightPx) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                val delta = available.y
-                // Up-swipe (delta < 0): collapse header first until fully collapsed (-headerHeightPx)
-                if (delta < 0f && headerHeightPx > 0f && headerOffset > -headerHeightPx) {
-                    val oldOffset = headerOffset
-                    val newOffset = (oldOffset + delta).coerceIn(-headerHeightPx, 0f)
-                    headerOffset = newOffset
-                    val consumedY = newOffset - oldOffset
-                    return Offset(0f, consumedY)
-                }
-                return Offset.Zero
-            }
-
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                val delta = available.y
-                // Down-swipe (delta > 0): after child grid reaches top, expand header back to 0f
-                if (delta > 0f && headerHeightPx > 0f && headerOffset < 0f) {
-                    val oldOffset = headerOffset
-                    val newOffset = (oldOffset + delta).coerceIn(-headerHeightPx, 0f)
-                    headerOffset = newOffset
-                    val consumedY = newOffset - oldOffset
-                    return Offset(0f, consumedY)
-                }
-                return Offset.Zero
-            }
+            ProfileScrollStateStore.savePosition(
+                activeAccountUid,
+                targetProfileUid,
+                0,
+                profileListState.firstVisibleItemIndex,
+                profileListState.firstVisibleItemScrollOffset
+            )
+            ProfileScrollStateStore.saveHeaderOffset(activeAccountUid, targetProfileUid, 0f)
         }
     }
 
     // Smooth scroll to top function (tapped TopAppBar or active tab)
     val onScrollToTop: () -> Unit = {
         scope.launch {
-            launch {
-                try {
-                    activeGridState.animateScrollToItem(0)
-                } catch (_: Exception) {}
-            }
-            launch {
-                if (headerOffset < 0f) {
-                    animate(
-                        initialValue = headerOffset,
-                        targetValue = 0f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioLowBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    ) { value, _ ->
-                        headerOffset = value
-                    }
-                }
-            }
+            try {
+                profileListState.animateScrollToItem(0)
+            } catch (_: Exception) {}
         }
     }
 
     // Infinite scroll trigger for posts pagination
-    val shouldLoadMore by remember(activeGridState, selectedTabIndex) {
+    val shouldLoadMore by remember(profileListState, selectedTabIndex) {
         derivedStateOf {
             if (selectedTabIndex != 0) false
             else {
-                val lastVisible = activeGridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                val total = activeGridState.layoutInfo.totalItemsCount
-                total > 0 && lastVisible >= total - 6
+                val lastVisible = profileListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                val total = profileListState.layoutInfo.totalItemsCount
+                total > 0 && lastVisible >= total - 4
             }
         }
     }
@@ -682,18 +581,24 @@ fun ProfileScreen(
                         .background(shimmerBrush)
                 )
                 Spacer(modifier = Modifier.height(16.dp))
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
+                Column(
                     modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(1.5.dp),
                     verticalArrangement = Arrangement.spacedBy(1.5.dp)
                 ) {
-                    items(9, key = { "profile_skel_$it" }, contentType = { "profile_skel" }) {
-                        Box(
-                            modifier = Modifier
-                                .aspectRatio(1f)
-                                .background(shimmerBrush)
-                        )
+                    repeat(3) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+                        ) {
+                            repeat(3) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(1f)
+                                        .background(shimmerBrush)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -827,8 +732,45 @@ fun ProfileScreen(
                 }
             }
         } else {
-            // Instagram-style coordinated container with Social India Pull-to-refresh
+            // Instagram-style single continuous vertical scroll + sticky tabs + pull-to-refresh
             val profilePullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+            val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val profileContentBottomPadding = navBarBottomPadding + 104.dp
+
+            val allDisplayPosts = remember(userPosts, collabPosts) {
+                (userPosts + collabPosts)
+                    .distinctBy { it.id }
+                    .filter { !it.isArchived && !it.isDeleted && !it.isRemovedByAdmin && !it.isTrialReel }
+                    .sortedByDescending { it.isPinned }
+            }
+
+            val reelsPosts = remember(allDisplayPosts) {
+                allDisplayPosts.filter { post ->
+                    val isVideoType = post.mediaType.equals("video", ignoreCase = true) ||
+                        post.mediaType.equals("reel", ignoreCase = true)
+                    val mUrl = post.postUrl.ifEmpty { post.postUrls.firstOrNull() ?: "" }
+                    isVideoType || (mUrl.isNotEmpty() && !com.example.utils.MediaResolver.isImage(mUrl))
+                }
+            }
+
+            val tabs = remember(isCurrentUser) {
+                listOf(
+                    ProfileTabItem(0, Icons.Default.GridOn, "Posts"),
+                    ProfileTabItem(1, Icons.Default.Movie, "Reels"),
+                    ProfileTabItem(5, Icons.Default.Repeat, "Reposts"),
+                    ProfileTabItem(2, Icons.Default.AccountBox, "Mentions")
+                )
+            }
+
+            val activeTabId = tabs.getOrNull(selectedTabIndex.coerceIn(0, tabs.lastIndex))?.id ?: 0
+            val unlockedItems by remember(isCurrentUser, currentUserId, activeTabId) {
+                if (isCurrentUser && currentUserId.isNotBlank() && activeTabId == 8) {
+                    ExclusiveContentRepository.observeBuyerUnlockedItems(currentUserId)
+                } else {
+                    kotlinx.coroutines.flow.flowOf(emptyList())
+                }
+            }.collectAsStateWithLifecycle(initialValue = emptyList())
+
             PullToRefreshBox(
                 isRefreshing = isRefreshing,
                 state = profilePullState,
@@ -844,245 +786,24 @@ fun ProfileScreen(
                 },
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding)
+                    .padding(top = padding.calculateTopPadding())
             ) {
-                Box(
+                LazyColumn(
+                    state = profileListState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .clipToBounds()
-                        .nestedScroll(nestedScrollConnection)
-                ) {
-                    // Profile content categories (memoized so header/tab changes don't re-sort)
-                    val allDisplayPosts = remember(userPosts, collabPosts) {
-                        (userPosts + collabPosts)
-                            .distinctBy { it.id }
-                            .filter { !it.isArchived && !it.isDeleted && !it.isRemovedByAdmin && !it.isTrialReel }
-                            .sortedByDescending { it.isPinned }
-                    }
-
-                    val reelsPosts = remember(allDisplayPosts) {
-                        allDisplayPosts.filter { post ->
-                            val isVideoType = post.mediaType.equals("video", ignoreCase = true) ||
-                                post.mediaType.equals("reel", ignoreCase = true)
-                            val mUrl = post.postUrl.ifEmpty { post.postUrls.firstOrNull() ?: "" }
-                            isVideoType || (mUrl.isNotEmpty() && !com.example.utils.MediaResolver.isImage(mUrl))
-                        }
-                    }
-
-                    val tabs = remember(isCurrentUser) {
-                        listOf(
-                            ProfileTabItem(0, Icons.Default.GridOn, "Posts"),
-                            ProfileTabItem(1, Icons.Default.Movie, "Reels"),
-                            ProfileTabItem(5, Icons.Default.Repeat, "Reposts"),
-                            ProfileTabItem(2, Icons.Default.AccountBox, "Mentions")
-                        )
-                    }
-
-                    val activeTabId = tabs.getOrNull(selectedTabIndex.coerceIn(0, tabs.lastIndex))?.id ?: 0
-
-                    // 1. Grid Container (Translates smoothly in lockstep with collapsing header)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(top = 48.dp) // Room for sticky TabRow (48dp)
-                            .offset {
-                                IntOffset(0, (headerHeightPx + headerOffset).roundToInt())
+                        .then(
+                            if (equippedProfileThemeBrush != null) {
+                                Modifier.background(equippedProfileThemeBrush)
+                            } else {
+                                Modifier.background(MaterialTheme.colorScheme.background)
                             }
-                    ) {
-                        when (activeTabId) {
-                            0 -> ProfilePostsGrid(
-                                posts = allDisplayPosts,
-                                gridState = postsGridState,
-                                isCurrentUser = isCurrentUser,
-                                viewerId = currentUserId,
-                                onNavigateToPost = { postId, authorId ->
-                                    onNavigateToPostDetail(postId, authorId ?: targetProfileUid.ifEmpty { currentUserId })
-                                },
-                                onLockedExclusiveClick = { lockedPost ->
-                                    selectedExclusivePostToUnlock = lockedPost
-                                },
-                                onLongClickPost = { selectedPostForOptions = it },
-                                isLoadingMore = isLoadingMore,
-                                emptyIcon = Icons.Default.CameraAlt,
-                                emptyTitle = "No Posts Yet",
-                                emptySubtitle = if (isCurrentUser) "Share your first photo or reel to get started" else "This creator hasn't posted yet"
-                            )
-                            1 -> ProfileReelsGrid(
-                                reels = reelsPosts,
-                                gridState = reelsGridState,
-                                isCurrentUser = isCurrentUser,
-                                viewerId = currentUserId,
-                                onNavigateToReel = onNavigateToReel,
-                                onLockedExclusiveClick = { lockedReel ->
-                                    selectedExclusivePostToUnlock = lockedReel
-                                },
-                                onLongClickPost = { selectedPostForOptions = it }
-                            )
-                            8 -> ProfileUnlockedExclusiveTab(
-                                buyerId = currentUserId,
-                                gridState = unlockedGridState,
-                                onOpenUnlockedPost = { postId, creatorId ->
-                                    onNavigateToPostDetail(postId, creatorId)
-                                },
-                                onOpenUnlockedReel = { reelId ->
-                                    onNavigateToReel(reelId)
-                                },
-                                onOpenUnlockedStory = { purchase, resolvedMediaUrl ->
-                                    unlockedStoryToView = com.example.model.StoryUiModel(
-                                        id = purchase.contentId,
-                                        username = purchase.creatorUsername.ifBlank { "Creator" },
-                                        avatarUrl = purchase.creatorAvatar,
-                                        imageUrl = resolvedMediaUrl.ifBlank { purchase.blurredThumbnailUrl },
-                                        textOverlay = purchase.teaserCaption,
-                                        timeAgo = "Unlocked",
-                                        userId = purchase.creatorId,
-                                        timestamp = purchase.timestamp,
-                                        isExclusiveContent = true,
-                                        exclusivePrice = purchase.amount,
-                                        teaserCaption = purchase.teaserCaption,
-                                        blurredThumbnailUrl = purchase.blurredThumbnailUrl,
-                                        hasVaultMedia = true
-                                    )
-                                }
-                            )
-                            2 -> ProfilePostsGrid(
-                                posts = taggedPosts,
-                                gridState = taggedGridState,
-                                isCurrentUser = isCurrentUser,
-                                viewerId = currentUserId,
-                                onNavigateToPost = { postId, authorId ->
-                                    onNavigateToPostDetail(postId, authorId ?: targetProfileUid.ifEmpty { currentUserId })
-                                },
-                                onLockedExclusiveClick = { lockedPost ->
-                                    selectedExclusivePostToUnlock = lockedPost
-                                },
-                                onLongClickPost = {
-                                    selectedTaggedPostForOptions = it
-                                },
-                                isLoadingMore = false,
-                                emptyIcon = Icons.Default.AlternateEmail,
-                                emptyTitle = "No Mentions Yet",
-                                emptySubtitle = if (isCurrentUser) "Photos and reels where you are mentioned will appear here" else "Photos and reels where this creator is mentioned appear here"
-                            )
-                            3 -> ProfilePostsGrid(
-                                posts = collabPosts,
-                                gridState = collabsGridState,
-                                isCurrentUser = isCurrentUser,
-                                viewerId = currentUserId,
-                                onNavigateToPost = { postId, authorId ->
-                                    onNavigateToPostDetail(postId, authorId ?: targetProfileUid.ifEmpty { currentUserId })
-                                },
-                                onLockedExclusiveClick = { lockedPost ->
-                                    selectedExclusivePostToUnlock = lockedPost
-                                },
-                                onLongClickPost = { selectedPostForOptions = it },
-                                isLoadingMore = false,
-                                emptyIcon = Icons.Default.Group,
-                                emptyTitle = "No Collaborations",
-                                emptySubtitle = "Posts shared with collaborators appear here"
-                            )
-                            4 -> ProfilePostsGrid(
-                                posts = likedPosts,
-                                gridState = likedGridState,
-                                isCurrentUser = isCurrentUser,
-                                viewerId = currentUserId,
-                                onNavigateToPost = { postId, authorId ->
-                                    onNavigateToPostDetail(postId, authorId ?: targetProfileUid.ifEmpty { currentUserId })
-                                },
-                                onLockedExclusiveClick = { lockedPost ->
-                                    selectedExclusivePostToUnlock = lockedPost
-                                },
-                                onLongClickPost = { selectedPostForOptions = it },
-                                isLoadingMore = false,
-                                emptyIcon = Icons.Default.FavoriteBorder,
-                                emptyTitle = "No Liked Posts",
-                                emptySubtitle = "Posts you like will show up here"
-                            )
-                            5 -> ProfilePostsGrid(
-                                posts = repostedPosts,
-                                gridState = repostsGridState,
-                                isCurrentUser = isCurrentUser,
-                                viewerId = currentUserId,
-                                onNavigateToPost = { postId, authorId ->
-                                    onNavigateToPostDetail(postId, authorId ?: targetProfileUid.ifEmpty { currentUserId })
-                                },
-                                onLockedExclusiveClick = { lockedPost ->
-                                    selectedExclusivePostToUnlock = lockedPost
-                                },
-                                onLongClickPost = { selectedPostForOptions = it },
-                                isLoadingMore = false,
-                                emptyIcon = Icons.Default.Repeat,
-                                emptyTitle = "No Reposts",
-                                emptySubtitle = "Reposted content will appear here"
-                            )
-                            6 -> ProfilePostsGrid(
-                                posts = reportedPosts,
-                                gridState = reportedGridState,
-                                isCurrentUser = isCurrentUser,
-                                viewerId = currentUserId,
-                                onNavigateToPost = { postId, authorId ->
-                                    onNavigateToPostDetail(postId, authorId ?: targetProfileUid.ifEmpty { currentUserId })
-                                },
-                                onLockedExclusiveClick = { lockedPost ->
-                                    selectedExclusivePostToUnlock = lockedPost
-                                },
-                                onLongClickPost = { selectedPostForOptions = it },
-                                isLoadingMore = false,
-                                emptyIcon = Icons.Default.ReportProblem,
-                                emptyTitle = "No Reported Posts",
-                                emptySubtitle = "Posts reported by community appear here"
-                            )
-                            else -> ProfilePostsGrid(
-                                posts = userPosts.filter { it.isTrialReel },
-                                gridState = trialsGridState,
-                                isCurrentUser = isCurrentUser,
-                                viewerId = currentUserId,
-                                onNavigateToPost = { postId, authorId ->
-                                    onNavigateToPostDetail(postId, authorId ?: targetProfileUid.ifEmpty { currentUserId })
-                                },
-                                onLockedExclusiveClick = { lockedPost ->
-                                    selectedExclusivePostToUnlock = lockedPost
-                                },
-                                onLongClickPost = { selectedPostForOptions = it },
-                                isLoadingMore = false,
-                                emptyIcon = Icons.Default.Science,
-                                emptyTitle = "No Trial Reels",
-                                emptySubtitle = "Trial reels in testing appear here"
-                            )
-                        }
-                    }
-
-                    // 2. Collapsible Header + Sticky TabRow (zIndex 10 to stay strictly above grid items)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .offset { IntOffset(0, headerOffset.roundToInt()) }
-                            .zIndex(10f)
-                            .draggable(
-                                orientation = Orientation.Vertical,
-                                state = rememberDraggableState { delta ->
-                                    if (headerHeightPx > 0f) {
-                                        val oldOffset = headerOffset
-                                        val newOffset = (oldOffset + delta).coerceIn(-headerHeightPx, 0f)
-                                        headerOffset = newOffset
-                                    }
-                                }
-                            )
-                    ) {
-                        // Profile Header Content Area (Measured dynamically for smooth collapse)
+                        ),
+                    contentPadding = PaddingValues(bottom = profileContentBottomPadding)
+                ) {
+                    item(key = "profile_header", contentType = "profile_header") {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(
-                                    if (equippedProfileThemeBrush != null) {
-                                        Modifier.background(equippedProfileThemeBrush)
-                                    } else {
-                                        Modifier.background(MaterialTheme.colorScheme.background)
-                                    }
-                                )
-                                .onGloballyPositioned { coordinates ->
-                                    headerHeightPx = coordinates.size.height.toFloat()
-                                }
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             // Avatar + Stats
                             Row(
@@ -2485,112 +2206,282 @@ fun ProfileScreen(
 
                             Spacer(modifier = Modifier.height(10.dp))
                         }
+                    }
 
-                        // Sticky TabRow (Always sticks right beneath TopAppBar when header is collapsed)
-                        if (tabs.size > 6) {
-                            ScrollableTabRow(
-                                selectedTabIndex = selectedTabIndex.coerceIn(0, (tabs.size - 1).coerceAtLeast(0)),
-                                edgePadding = 4.dp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp),
-                                containerColor = profileBgColor,
-                                contentColor = profilePrimaryText,
-                                indicator = { tabPositions ->
-                                    if (tabPositions.isNotEmpty()) {
-                                        val safeIndex = selectedTabIndex.coerceIn(0, tabPositions.lastIndex)
-                                        val selTabId = tabs.getOrNull(safeIndex)?.id
-                                        TabRowDefaults.SecondaryIndicator(
-                                            Modifier.tabIndicatorOffset(tabPositions[safeIndex]),
-                                            color = if (selTabId == 8) ExclusiveGoldMid else if (hasDarkProfileTheme) Color.White else MaterialTheme.colorScheme.primary,
-                                            height = 2.dp
+                    // Sticky TabRow (sticks beneath TopAppBar when header scrolls away)
+                    stickyHeader(key = "profile_tabs", contentType = "profile_tabs") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(profileBgColor)
+                        ) {
+                            if (tabs.size > 6) {
+                                ScrollableTabRow(
+                                    selectedTabIndex = selectedTabIndex.coerceIn(0, (tabs.size - 1).coerceAtLeast(0)),
+                                    edgePadding = 4.dp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp),
+                                    containerColor = profileBgColor,
+                                    contentColor = profilePrimaryText,
+                                    indicator = { tabPositions ->
+                                        if (tabPositions.isNotEmpty()) {
+                                            val safeIndex = selectedTabIndex.coerceIn(0, tabPositions.lastIndex)
+                                            val selTabId = tabs.getOrNull(safeIndex)?.id
+                                            TabRowDefaults.SecondaryIndicator(
+                                                Modifier.tabIndicatorOffset(tabPositions[safeIndex]),
+                                                color = if (selTabId == 8) ExclusiveGoldMid else if (hasDarkProfileTheme) Color.White else MaterialTheme.colorScheme.primary,
+                                                height = 2.dp
+                                            )
+                                        }
+                                    },
+                                    divider = {
+                                        HorizontalDivider(
+                                            color = profilePrimaryText.copy(alpha = 0.12f),
+                                            thickness = 0.5.dp
                                         )
                                     }
-                                },
-                                divider = {
-                                    HorizontalDivider(
-                                        color = profilePrimaryText.copy(alpha = 0.12f),
-                                        thickness = 0.5.dp
-                                    )
-                                }
-                            ) {
-                                tabs.forEachIndexed { index, tab ->
-                                    val isSelected = selectedTabIndex == index
-                                    Tab(
-                                        selected = isSelected,
-                                        onClick = {
-                                            if (isSelected) {
-                                                onScrollToTop()
-                                            } else {
-                                                selectedTabIndex = index
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("profile_tab_${tab.label.lowercase()}"),
-                                        icon = {
-                                            Icon(
-                                                tab.icon,
-                                                contentDescription = tab.label,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        },
-                                        selectedContentColor = when (tab.id) {
-                                            8 -> ExclusiveGoldMid
-                                            6 -> Color(0xFFFF9800)
-                                            else -> if (hasDarkProfileTheme) Color.White else MaterialTheme.colorScheme.primary
-                                        },
-                                        unselectedContentColor = if (tab.id == 8) ExclusiveGoldMid.copy(alpha = 0.55f) else profilePrimaryText.copy(alpha = 0.45f)
-                                    )
-                                }
-                            }
-                        } else if (tabs.isNotEmpty()) {
-                            TabRow(
-                                selectedTabIndex = selectedTabIndex.coerceIn(0, tabs.lastIndex),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp),
-                                containerColor = profileBgColor,
-                                contentColor = profilePrimaryText,
-                                indicator = { tabPositions ->
-                                    if (tabPositions.isNotEmpty()) {
-                                        val safeIndex = selectedTabIndex.coerceIn(0, tabPositions.lastIndex)
-                                        TabRowDefaults.SecondaryIndicator(
-                                            Modifier.tabIndicatorOffset(tabPositions[safeIndex]),
-                                            color = if (hasDarkProfileTheme) Color.White else MaterialTheme.colorScheme.primary,
-                                            height = 2.dp
+                                ) {
+                                    tabs.forEachIndexed { index, tab ->
+                                        val isSelected = selectedTabIndex == index
+                                        Tab(
+                                            selected = isSelected,
+                                            onClick = {
+                                                if (isSelected) {
+                                                    onScrollToTop()
+                                                } else {
+                                                    selectedTabIndex = index
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("profile_tab_${tab.label.lowercase()}"),
+                                            icon = {
+                                                Icon(
+                                                    tab.icon,
+                                                    contentDescription = tab.label,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            },
+                                            selectedContentColor = when (tab.id) {
+                                                8 -> ExclusiveGoldMid
+                                                6 -> Color(0xFFFF9800)
+                                                else -> if (hasDarkProfileTheme) Color.White else MaterialTheme.colorScheme.primary
+                                            },
+                                            unselectedContentColor = if (tab.id == 8) ExclusiveGoldMid.copy(alpha = 0.55f) else profilePrimaryText.copy(alpha = 0.45f)
                                         )
                                     }
-                                },
-                                divider = {
-                                    HorizontalDivider(
-                                        color = profilePrimaryText.copy(alpha = 0.12f),
-                                        thickness = 0.5.dp
-                                    )
                                 }
-                            ) {
-                                tabs.forEachIndexed { index, tab ->
-                                    val isSelected = selectedTabIndex == index
-                                    Tab(
-                                        selected = isSelected,
-                                        onClick = {
-                                            if (isSelected) {
-                                                onScrollToTop()
-                                            } else {
-                                                selectedTabIndex = index
-                                            }
-                                        },
-                                        icon = {
-                                            Icon(
-                                                tab.icon,
-                                                contentDescription = tab.label,
-                                                modifier = Modifier.size(22.dp)
+                            } else if (tabs.isNotEmpty()) {
+                                TabRow(
+                                    selectedTabIndex = selectedTabIndex.coerceIn(0, tabs.lastIndex),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp),
+                                    containerColor = profileBgColor,
+                                    contentColor = profilePrimaryText,
+                                    indicator = { tabPositions ->
+                                        if (tabPositions.isNotEmpty()) {
+                                            val safeIndex = selectedTabIndex.coerceIn(0, tabPositions.lastIndex)
+                                            TabRowDefaults.SecondaryIndicator(
+                                                Modifier.tabIndicatorOffset(tabPositions[safeIndex]),
+                                                color = if (hasDarkProfileTheme) Color.White else MaterialTheme.colorScheme.primary,
+                                                height = 2.dp
                                             )
-                                        },
-                                        selectedContentColor = if (tab.id == 6) Color(0xFFFF9800) else if (hasDarkProfileTheme) Color.White else MaterialTheme.colorScheme.primary,
-                                        unselectedContentColor = profilePrimaryText.copy(alpha = 0.45f)
-                                    )
+                                        }
+                                    },
+                                    divider = {
+                                        HorizontalDivider(
+                                            color = profilePrimaryText.copy(alpha = 0.12f),
+                                            thickness = 0.5.dp
+                                        )
+                                    }
+                                ) {
+                                    tabs.forEachIndexed { index, tab ->
+                                        val isSelected = selectedTabIndex == index
+                                        Tab(
+                                            selected = isSelected,
+                                            onClick = {
+                                                if (isSelected) {
+                                                    onScrollToTop()
+                                                } else {
+                                                    selectedTabIndex = index
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("profile_tab_${tab.label.lowercase()}"),
+                                            icon = {
+                                                Icon(
+                                                    tab.icon,
+                                                    contentDescription = tab.label,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            },
+                                            selectedContentColor = if (tab.id == 6) Color(0xFFFF9800) else if (hasDarkProfileTheme) Color.White else MaterialTheme.colorScheme.primary,
+                                            unselectedContentColor = profilePrimaryText.copy(alpha = 0.45f)
+                                        )
+                                    }
                                 }
                             }
                         }
+                    }
+
+                    // Active Tab Grid Rows (inside the SAME continuous LazyColumn)
+                    when (activeTabId) {
+                        0 -> profilePostsGridItems(
+                            posts = allDisplayPosts,
+                            isCurrentUser = isCurrentUser,
+                            viewerId = currentUserId,
+                            onNavigateToPost = { postId, authorId ->
+                                onNavigateToPostDetail(postId, authorId ?: targetProfileUid.ifEmpty { currentUserId })
+                            },
+                            onLockedExclusiveClick = { lockedPost ->
+                                selectedExclusivePostToUnlock = lockedPost
+                            },
+                            onLongClickPost = { selectedPostForOptions = it },
+                            isLoadingMore = isLoadingMore,
+                            emptyIcon = Icons.Default.CameraAlt,
+                            emptyTitle = "No Posts Yet",
+                            emptySubtitle = if (isCurrentUser) "Share your first photo or reel to get started" else "This creator hasn't posted yet",
+                            tabKeyPrefix = "posts"
+                        )
+                        1 -> profileReelsGridItems(
+                            reels = reelsPosts,
+                            isCurrentUser = isCurrentUser,
+                            viewerId = currentUserId,
+                            onNavigateToReel = onNavigateToReel,
+                            onLockedExclusiveClick = { lockedReel ->
+                                selectedExclusivePostToUnlock = lockedReel
+                            },
+                            onLongClickPost = { selectedPostForOptions = it }
+                        )
+                        8 -> profileUnlockedExclusiveItems(
+                            unlockedItems = unlockedItems,
+                            onOpenUnlockedPost = { postId, creatorId ->
+                                onNavigateToPostDetail(postId, creatorId)
+                            },
+                            onOpenUnlockedReel = { reelId ->
+                                onNavigateToReel(reelId)
+                            },
+                            onOpenUnlockedStory = { purchase, resolvedMediaUrl ->
+                                unlockedStoryToView = com.example.model.StoryUiModel(
+                                    id = purchase.contentId,
+                                    username = purchase.creatorUsername.ifBlank { "Creator" },
+                                    avatarUrl = purchase.creatorAvatar,
+                                    imageUrl = resolvedMediaUrl.ifBlank { purchase.blurredThumbnailUrl },
+                                    textOverlay = purchase.teaserCaption,
+                                    timeAgo = "Unlocked",
+                                    userId = purchase.creatorId,
+                                    timestamp = purchase.timestamp,
+                                    isExclusiveContent = true,
+                                    exclusivePrice = purchase.amount,
+                                    teaserCaption = purchase.teaserCaption,
+                                    blurredThumbnailUrl = purchase.blurredThumbnailUrl,
+                                    hasVaultMedia = true
+                                )
+                            }
+                        )
+                        2 -> profilePostsGridItems(
+                            posts = taggedPosts,
+                            isCurrentUser = isCurrentUser,
+                            viewerId = currentUserId,
+                            onNavigateToPost = { postId, authorId ->
+                                onNavigateToPostDetail(postId, authorId ?: targetProfileUid.ifEmpty { currentUserId })
+                            },
+                            onLockedExclusiveClick = { lockedPost ->
+                                selectedExclusivePostToUnlock = lockedPost
+                            },
+                            onLongClickPost = {
+                                selectedTaggedPostForOptions = it
+                            },
+                            isLoadingMore = false,
+                            emptyIcon = Icons.Default.AlternateEmail,
+                            emptyTitle = "No Mentions Yet",
+                            emptySubtitle = if (isCurrentUser) "Photos and reels where you are mentioned will appear here" else "Photos and reels where this creator is mentioned appear here",
+                            tabKeyPrefix = "mentions"
+                        )
+                        3 -> profilePostsGridItems(
+                            posts = collabPosts,
+                            isCurrentUser = isCurrentUser,
+                            viewerId = currentUserId,
+                            onNavigateToPost = { postId, authorId ->
+                                onNavigateToPostDetail(postId, authorId ?: targetProfileUid.ifEmpty { currentUserId })
+                            },
+                            onLockedExclusiveClick = { lockedPost ->
+                                selectedExclusivePostToUnlock = lockedPost
+                            },
+                            onLongClickPost = { selectedPostForOptions = it },
+                            isLoadingMore = false,
+                            emptyIcon = Icons.Default.Group,
+                            emptyTitle = "No Collaborations",
+                            emptySubtitle = "Posts shared with collaborators appear here",
+                            tabKeyPrefix = "collabs"
+                        )
+                        4 -> profilePostsGridItems(
+                            posts = likedPosts,
+                            isCurrentUser = isCurrentUser,
+                            viewerId = currentUserId,
+                            onNavigateToPost = { postId, authorId ->
+                                onNavigateToPostDetail(postId, authorId ?: targetProfileUid.ifEmpty { currentUserId })
+                            },
+                            onLockedExclusiveClick = { lockedPost ->
+                                selectedExclusivePostToUnlock = lockedPost
+                            },
+                            onLongClickPost = { selectedPostForOptions = it },
+                            isLoadingMore = false,
+                            emptyIcon = Icons.Default.FavoriteBorder,
+                            emptyTitle = "No Liked Posts",
+                            emptySubtitle = "Posts you like will show up here",
+                            tabKeyPrefix = "liked"
+                        )
+                        5 -> profilePostsGridItems(
+                            posts = repostedPosts,
+                            isCurrentUser = isCurrentUser,
+                            viewerId = currentUserId,
+                            onNavigateToPost = { postId, authorId ->
+                                onNavigateToPostDetail(postId, authorId ?: targetProfileUid.ifEmpty { currentUserId })
+                            },
+                            onLockedExclusiveClick = { lockedPost ->
+                                selectedExclusivePostToUnlock = lockedPost
+                            },
+                            onLongClickPost = { selectedPostForOptions = it },
+                            isLoadingMore = false,
+                            emptyIcon = Icons.Default.Repeat,
+                            emptyTitle = "No Reposts",
+                            emptySubtitle = "Reposted content will appear here",
+                            tabKeyPrefix = "reposts"
+                        )
+                        6 -> profilePostsGridItems(
+                            posts = reportedPosts,
+                            isCurrentUser = isCurrentUser,
+                            viewerId = currentUserId,
+                            onNavigateToPost = { postId, authorId ->
+                                onNavigateToPostDetail(postId, authorId ?: targetProfileUid.ifEmpty { currentUserId })
+                            },
+                            onLockedExclusiveClick = { lockedPost ->
+                                selectedExclusivePostToUnlock = lockedPost
+                            },
+                            onLongClickPost = { selectedPostForOptions = it },
+                            isLoadingMore = false,
+                            emptyIcon = Icons.Default.ReportProblem,
+                            emptyTitle = "No Reported Posts",
+                            emptySubtitle = "Posts reported by community appear here",
+                            tabKeyPrefix = "reported"
+                        )
+                        else -> profilePostsGridItems(
+                            posts = userPosts.filter { it.isTrialReel },
+                            isCurrentUser = isCurrentUser,
+                            viewerId = currentUserId,
+                            onNavigateToPost = { postId, authorId ->
+                                onNavigateToPostDetail(postId, authorId ?: targetProfileUid.ifEmpty { currentUserId })
+                            },
+                            onLockedExclusiveClick = { lockedPost ->
+                                selectedExclusivePostToUnlock = lockedPost
+                            },
+                            onLongClickPost = { selectedPostForOptions = it },
+                            isLoadingMore = false,
+                            emptyIcon = Icons.Default.Science,
+                            emptyTitle = "No Trial Reels",
+                            emptySubtitle = "Trial reels in testing appear here",
+                            tabKeyPrefix = "trials"
+                        )
                     }
                 }
             }
@@ -2948,27 +2839,16 @@ fun ProfileScreen(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ProfilePostsGrid(
-    posts: List<FirebasePost>,
-    gridState: LazyGridState,
-    isCurrentUser: Boolean,
-    viewerId: String = RepositoryManager.getCurrentUserId(),
-    onNavigateToPost: (postId: String, userId: String?) -> Unit,
-    onLockedExclusiveClick: (FirebasePost) -> Unit = { post -> onNavigateToPost(post.id, post.userId) },
-    onLongClickPost: (FirebasePost) -> Unit,
-    isLoadingMore: Boolean = false,
-    emptyIcon: ImageVector,
-    emptyTitle: String,
-    emptySubtitle: String
+private fun LazyListScope.profileEmptyTabState(
+    key: String,
+    icon: ImageVector,
+    title: String,
+    subtitle: String
 ) {
-    val unlockedKeys by EntitlementRepository.unlockedKeysFlow.collectAsStateWithLifecycle()
-
-    if (posts.isEmpty()) {
+    item(key = key, contentType = "profile_empty_state") {
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
                 .padding(vertical = 48.dp, horizontal = 24.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -2981,7 +2861,7 @@ private fun ProfilePostsGrid(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = emptyIcon,
+                        imageVector = icon,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(28.dp)
@@ -2989,51 +2869,107 @@ private fun ProfilePostsGrid(
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = emptyTitle,
+                    text = title,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = emptySubtitle,
+                    text = subtitle,
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
                     textAlign = TextAlign.Center
                 )
             }
         }
-    } else {
-        val distinctPosts = remember(posts) { posts.distinctBy { it.id } }
-        var visibleCount by remember(distinctPosts.firstOrNull()?.id) { mutableIntStateOf(18) }
-        val paginatedPosts = remember(distinctPosts, visibleCount) {
-            distinctPosts.take(visibleCount)
-        }
-        val shouldLoadMoreGrid by remember {
-            derivedStateOf {
-                val total = gridState.layoutInfo.totalItemsCount
-                val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                total > 0 && lastVisible >= total - 6
-            }
-        }
-        LaunchedEffect(shouldLoadMoreGrid, distinctPosts.size) {
-            if (shouldLoadMoreGrid && visibleCount < distinctPosts.size) {
-                visibleCount = (visibleCount + 15).coerceAtMost(distinctPosts.size)
-            }
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            state = gridState,
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(1.5.dp),
-            verticalArrangement = Arrangement.spacedBy(1.5.dp),
-            contentPadding = PaddingValues(bottom = 64.dp)
+    }
+}
+
+private fun LazyListScope.profilePostsGridItems(
+    posts: List<FirebasePost>,
+    isCurrentUser: Boolean,
+    viewerId: String,
+    onNavigateToPost: (postId: String, userId: String?) -> Unit,
+    onLockedExclusiveClick: (FirebasePost) -> Unit,
+    onLongClickPost: (FirebasePost) -> Unit,
+    isLoadingMore: Boolean = false,
+    emptyIcon: ImageVector,
+    emptyTitle: String,
+    emptySubtitle: String,
+    tabKeyPrefix: String = "posts"
+) {
+    val distinctPosts = posts.distinctBy { it.id }
+    if (distinctPosts.isEmpty()) {
+        profileEmptyTabState(
+            key = "${tabKeyPrefix}_empty",
+            icon = emptyIcon,
+            title = emptyTitle,
+            subtitle = emptySubtitle
+        )
+        return
+    }
+    val rows = distinctPosts.chunked(3)
+    itemsIndexed(
+        items = rows,
+        key = { rowIdx, rowPosts -> "${tabKeyPrefix}_row_${rowIdx}_${rowPosts.firstOrNull()?.id ?: ""}" },
+        contentType = { _, _ -> "profile_post_row" }
+    ) { _, rowPosts ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 1.5.dp),
+            horizontalArrangement = Arrangement.spacedBy(1.5.dp)
         ) {
-            itemsIndexed(
-                items = paginatedPosts,
-                key = { index, post -> "${post.id}_$index" },
-                contentType = { _, post -> if (post.mediaType.equals("video", ignoreCase = true)) "profile_video_tile" else "profile_image_tile" }
-            ) { _, post ->
+            rowPosts.forEach { post ->
+                Box(modifier = Modifier.weight(1f)) {
+                    ProfilePostTileCard(
+                        post = post,
+                        isCurrentUser = isCurrentUser,
+                        viewerId = viewerId,
+                        onNavigateToPost = onNavigateToPost,
+                        onLockedExclusiveClick = onLockedExclusiveClick,
+                        onLongClickPost = onLongClickPost
+                    )
+                }
+            }
+            repeat(3 - rowPosts.size) {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+    if (isLoadingMore) {
+        item(key = "${tabKeyPrefix}_more_skel", contentType = "profile_skel_row") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 1.5.dp),
+                horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+            ) {
+                repeat(3) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(1f)
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ProfilePostTileCard(
+    post: FirebasePost,
+    isCurrentUser: Boolean,
+    viewerId: String = RepositoryManager.getCurrentUserId(),
+    onNavigateToPost: (postId: String, userId: String?) -> Unit,
+    onLockedExclusiveClick: (FirebasePost) -> Unit = { onNavigateToPost(it.id, it.userId) },
+    onLongClickPost: (FirebasePost) -> Unit
+) {
+    val unlockedKeys by EntitlementRepository.unlockedKeysFlow.collectAsStateWithLifecycle()
                 val effectivePostUnlockPrice = if (post.postUnlockPrice > 0.0) post.postUnlockPrice else if (post.isPaidPost || post.isExclusive) post.premiumPrice else 0.0
                 val isExclusiveItem = (post.isExclusive || post.isPaidPost || post.hasVaultMedia) && (effectivePostUnlockPrice > 0.0 || post.hasVaultMedia)
                 val isOwner = isCurrentUser || (viewerId.isNotBlank() && post.userId == viewerId)
@@ -3337,16 +3273,52 @@ private fun ProfilePostsGrid(
                         )
                     }
                 }
-            }
+}
 
-            if (isLoadingMore) {
-                items(3, key = { "profile_more_skel_$it" }, contentType = { "profile_skel" }) {
-                    Box(
-                        modifier = Modifier
-                            .aspectRatio(1f)
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+private fun LazyListScope.profileReelsGridItems(
+    reels: List<FirebasePost>,
+    isCurrentUser: Boolean,
+    viewerId: String,
+    onNavigateToReel: (String) -> Unit,
+    onLockedExclusiveClick: (FirebasePost) -> Unit,
+    onLongClickPost: (FirebasePost) -> Unit
+) {
+    val distinctReels = reels.distinctBy { it.id }
+    if (distinctReels.isEmpty()) {
+        profileEmptyTabState(
+            key = "reels_empty",
+            icon = Icons.Default.Movie,
+            title = "No Reels Yet",
+            subtitle = if (isCurrentUser) "Create and share your first reel with the community" else "This creator hasn't posted any reels yet"
+        )
+        return
+    }
+    val rows = distinctReels.chunked(3)
+    itemsIndexed(
+        items = rows,
+        key = { rowIdx, rowReels -> "reels_row_${rowIdx}_${rowReels.firstOrNull()?.id ?: ""}" },
+        contentType = { _, _ -> "profile_reel_row" }
+    ) { _, rowReels ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 1.5.dp),
+            horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+        ) {
+            rowReels.forEach { reel ->
+                Box(modifier = Modifier.weight(1f)) {
+                    ProfileReelTileCard(
+                        reel = reel,
+                        isCurrentUser = isCurrentUser,
+                        viewerId = viewerId,
+                        onNavigateToReel = onNavigateToReel,
+                        onLockedExclusiveClick = onLockedExclusiveClick,
+                        onLongClickPost = onLongClickPost
                     )
                 }
+            }
+            repeat(3 - rowReels.size) {
+                Spacer(modifier = Modifier.weight(1f))
             }
         }
     }
@@ -3354,9 +3326,8 @@ private fun ProfilePostsGrid(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ProfileReelsGrid(
-    reels: List<FirebasePost>,
-    gridState: LazyGridState,
+private fun ProfileReelTileCard(
+    reel: FirebasePost,
     isCurrentUser: Boolean,
     viewerId: String = RepositoryManager.getCurrentUserId(),
     onNavigateToReel: (String) -> Unit,
@@ -3364,76 +3335,6 @@ private fun ProfileReelsGrid(
     onLongClickPost: (FirebasePost) -> Unit
 ) {
     val unlockedKeys by EntitlementRepository.unlockedKeysFlow.collectAsStateWithLifecycle()
-
-    if (reels.isEmpty()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(vertical = 48.dp, horizontal = 24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Movie,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "No Reels Yet",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = if (isCurrentUser) "Create and share your first reel with the community" else "This creator hasn't posted any reels yet",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-    } else {
-        val distinctReels = remember(reels) { reels.distinctBy { it.id } }
-        var visibleReelsCount by remember(distinctReels.firstOrNull()?.id) { mutableIntStateOf(18) }
-        val paginatedReels = remember(distinctReels, visibleReelsCount) {
-            distinctReels.take(visibleReelsCount)
-        }
-        val shouldLoadMoreReels by remember {
-            derivedStateOf {
-                val total = gridState.layoutInfo.totalItemsCount
-                val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                total > 0 && lastVisible >= total - 6
-            }
-        }
-        LaunchedEffect(shouldLoadMoreReels, distinctReels.size) {
-            if (shouldLoadMoreReels && visibleReelsCount < distinctReels.size) {
-                visibleReelsCount = (visibleReelsCount + 15).coerceAtMost(distinctReels.size)
-            }
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            state = gridState,
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(1.5.dp),
-            verticalArrangement = Arrangement.spacedBy(1.5.dp),
-            contentPadding = PaddingValues(bottom = 64.dp)
-        ) {
-            itemsIndexed(
-                items = paginatedReels,
-                key = { index, reel -> "${reel.id}_$index" },
-                contentType = { _, _ -> "profile_reel_tile" }
-            ) { _, reel ->
                 val effectiveReelUnlockPrice = if (reel.postUnlockPrice > 0.0) reel.postUnlockPrice else if (reel.isPaidPost || reel.isExclusive) reel.premiumPrice else 0.0
                 val isExclusiveReel = (reel.isExclusive || reel.isPaidPost || reel.hasVaultMedia) && (effectiveReelUnlockPrice > 0.0 || reel.hasVaultMedia)
                 val isOwner = isCurrentUser || (viewerId.isNotBlank() && reel.userId == viewerId)
@@ -3702,106 +3603,62 @@ private fun ProfileReelsGrid(
                         }
                     }
                 }
+}
+
+/**
+ * Viewer's personal "Unlocked" tab rows embedded directly inside the profile LazyColumn.
+ */
+private fun LazyListScope.profileUnlockedExclusiveItems(
+    unlockedItems: List<ExclusivePurchaseRecord>,
+    onOpenUnlockedPost: (postId: String, creatorId: String) -> Unit,
+    onOpenUnlockedReel: (reelId: String) -> Unit,
+    onOpenUnlockedStory: (ExclusivePurchaseRecord, String) -> Unit
+) {
+    if (unlockedItems.isEmpty()) {
+        profileEmptyTabState(
+            key = "unlocked_empty",
+            icon = Icons.Default.LockOpen,
+            title = "No Unlocked Content Yet",
+            subtitle = "Exclusive Posts, Reels, and Stories you unlock are saved here permanently."
+        )
+        return
+    }
+    val rows = unlockedItems.chunked(2)
+    itemsIndexed(
+        items = rows,
+        key = { rowIdx, row -> "unlocked_row_${rowIdx}_${row.firstOrNull()?.id ?: ""}" },
+        contentType = { _, _ -> "profile_unlocked_row" }
+    ) { _, row ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            row.forEach { purchase ->
+                Box(modifier = Modifier.weight(1f)) {
+                    ProfileUnlockedTileCard(
+                        purchase = purchase,
+                        onOpenUnlockedPost = onOpenUnlockedPost,
+                        onOpenUnlockedReel = onOpenUnlockedReel,
+                        onOpenUnlockedStory = onOpenUnlockedStory
+                    )
+                }
+            }
+            if (row.size == 1) {
+                Spacer(modifier = Modifier.weight(1f))
             }
         }
     }
 }
 
-/**
- * Viewer's personal "Unlocked" tab listing all exclusive Posts, Reels, and Stories they have purchased.
- */
 @Composable
-private fun ProfileUnlockedExclusiveTab(
-    buyerId: String,
-    gridState: LazyGridState,
+private fun ProfileUnlockedTileCard(
+    purchase: ExclusivePurchaseRecord,
     onOpenUnlockedPost: (postId: String, creatorId: String) -> Unit,
     onOpenUnlockedReel: (reelId: String) -> Unit,
     onOpenUnlockedStory: (ExclusivePurchaseRecord, String) -> Unit
 ) {
-    var isLoading by remember(buyerId) { mutableStateOf(true) }
-    var unlockedItems by remember(buyerId) { mutableStateOf<List<ExclusivePurchaseRecord>>(emptyList()) }
-
-    LaunchedEffect(buyerId) {
-        isLoading = true
-        try {
-            ExclusiveContentRepository.observeBuyerUnlockedItems(buyerId).collect { records ->
-                unlockedItems = records
-                isLoading = false
-            }
-        } catch (_: Exception) {
-            isLoading = false
-        }
-    }
-
-    if (isLoading) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            state = gridState,
-            modifier = Modifier.fillMaxSize().padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(4) {
-                ExclusiveSkeletonBox(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(0.85f),
-                    cornerRadius = 16
-                )
-            }
-        }
-    } else if (unlockedItems.isEmpty()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(vertical = 48.dp, horizontal = 24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    modifier = Modifier
-                        .size(60.dp)
-                        .clip(CircleShape)
-                        .background(ExclusiveGoldMid.copy(alpha = 0.14f))
-                        .border(1.dp, ExclusiveGoldStart.copy(alpha = 0.5f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.LockOpen,
-                        contentDescription = null,
-                        tint = ExclusiveGoldMid,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "No Unlocked Content Yet",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Exclusive Posts, Reels, and Stories you unlock are saved here permanently.",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-    } else {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            state = gridState,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 10.dp, vertical = 10.dp)
-                .testTag("profile_unlocked_grid"),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = 72.dp)
-        ) {
-            items(unlockedItems, key = { it.id }) { purchase ->
                 var resolvedMediaUrl by remember(purchase.contentId) {
                     mutableStateOf(
                         ExclusiveContentRepository.getCachedVaultMedia(purchase.contentId)?.mediaUrl ?: ""
@@ -3913,14 +3770,12 @@ private fun ProfileUnlockedExclusiveTab(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                AsyncImage(
-                                    model = purchase.creatorAvatar.ifBlank { "https://api.dicebear.com/7.x/avataaars/png?seed=${purchase.creatorUsername}" },
-                                    contentDescription = purchase.creatorUsername,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .border(1.dp, ExclusiveGoldStart, CircleShape)
+                                ChatUserAvatar(
+                                    userId = purchase.creatorId.ifBlank { purchase.creatorUsername },
+                                    avatarUrl = purchase.creatorAvatar,
+                                    username = purchase.creatorUsername.ifBlank { "creator" },
+                                    size = 20.dp,
+                                    modifier = Modifier.border(1.dp, ExclusiveGoldStart, CircleShape)
                                 )
                                 Text(
                                     text = "@${purchase.creatorUsername.ifBlank { "creator" }}",
@@ -3943,9 +3798,6 @@ private fun ProfileUnlockedExclusiveTab(
                         }
                     }
                 }
-            }
-        }
-    }
 }
 
 private fun formatCount(count: Int): String {
