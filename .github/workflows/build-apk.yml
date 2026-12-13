@@ -165,15 +165,6 @@ jobs:
           file "release-output/${APK_NAME}"
           ls -lh release-output/
 
-      - name: Upload Downloadable APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: SocialIndia-APK
-          path: |
-            release-output/${{ steps.app_meta.outputs.apk_name }}
-            release-output/update-manifest.json
-          retention-days: 30
-
       - name: Publish APK Directly to GitHub Release
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         uses: softprops/action-gh-release@v2
@@ -196,3 +187,14 @@ jobs:
             release-output/update-manifest.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload Downloadable APK Artifact
+        uses: actions/upload-artifact@v4
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          name: SocialIndia-APK
+          path: |
+            release-output/${{ steps.app_meta.outputs.apk_name }}
+            release-output/update-manifest.json
+          retention-days: 30
