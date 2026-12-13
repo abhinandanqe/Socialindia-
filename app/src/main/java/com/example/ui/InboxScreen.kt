@@ -106,10 +106,15 @@ fun InboxScreen(
                                 ?: "User_${doc.id.take(5)}",
                             displayName = doc.getString("displayName") ?: "",
                             bio = doc.getString("bio") ?: "",
-                            avatarUrl = doc.getString("avatarUrl")?.ifBlank { null }
-                                ?: doc.getString("profilePicUrl")?.ifBlank { null }
-                                ?: doc.getString("avatar_url")?.ifBlank { null }
-                                ?: "",
+                            avatarUrl = listOfNotNull(
+                                doc.getString("avatarUrl"),
+                                doc.getString("profilePicUrl"),
+                                doc.getString("avatar_url"),
+                                doc.getString("photoUrl"),
+                                doc.getString("profileImageUrl")
+                            ).firstOrNull { it.isNotBlank() }?.let {
+                                com.example.utils.MediaResolver.resolveImageUrl(it).ifBlank { it }
+                            } ?: "",
                             isAdmin = doc.getBoolean("isAdmin") ?: false,
                             isVerified = doc.getBoolean("isVerified") ?: false,
                             status = doc.getString("status") ?: "offline",
@@ -190,9 +195,15 @@ fun InboxScreen(
                                         ?: "User_${doc.id.take(5)}",
                                     displayName = doc.getString("displayName") ?: "",
                                     bio = doc.getString("bio") ?: "",
-                                    avatarUrl = doc.getString("avatarUrl")?.ifBlank { null }
-                                        ?: doc.getString("profilePicUrl")?.ifBlank { null }
-                                        ?: doc.getString("avatar_url")?.ifBlank { null }
+                                    avatarUrl = listOfNotNull(
+                                        doc.getString("avatarUrl"),
+                                        doc.getString("profilePicUrl"),
+                                        doc.getString("avatar_url"),
+                                        doc.getString("photoUrl"),
+                                        doc.getString("profileImageUrl")
+                                    ).firstOrNull { it.isNotBlank() }?.let {
+                                        com.example.utils.MediaResolver.resolveImageUrl(it).ifBlank { it }
+                                    } ?: "",
                                         ?: "",
                                     isVerified = doc.getBoolean("isVerified") ?: false,
                                     status = doc.getString("status") ?: "offline",
@@ -555,7 +566,7 @@ fun InboxScreen(
                     .fillMaxSize()
                     .padding(vertical = 4.dp)
             ) {
-                // Rounded Pill Search Bar ("Search or ask Meta AI") + "Filter" button
+                // Rounded Pill Search Bar ("Search") + "Filter" button
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -573,7 +584,7 @@ fun InboxScreen(
                         shape = RoundedCornerShape(24.dp),
                         placeholder = {
                             Text(
-                                "Search or ask Meta AI",
+                                "Search",
                                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
                                 fontSize = 14.sp
                             )
@@ -601,7 +612,7 @@ fun InboxScreen(
                                         selectedChatUser = com.example.model.User(
                                             id = inputUserIdChat,
                                             username = inputUserIdChat,
-                                            avatarUrl = "https://ui-avatars.com/api/?name=${android.net.Uri.encode(inputUserIdChat)}&background=673AB7&color=fff&bold=true"
+                                            avatarUrl = ""
                                         )
                                         inputUserIdChat = ""
                                     }
@@ -647,7 +658,7 @@ fun InboxScreen(
                         val match = allUsers.find { it.id == recipientId } ?: com.example.model.User(
                             id = recipientId,
                             username = recipientUsername,
-                            avatarUrl = "https://ui-avatars.com/api/?name=${android.net.Uri.encode(recipientUsername.ifBlank { "User" })}&background=673AB7&color=fff&bold=true"
+                            avatarUrl = ""
                         )
                         scope.launch {
                             try {

@@ -90,17 +90,43 @@ fun InstagramSharedMediaBubble(
                         if (fetchedAuthorId.isEmpty() && uId.isNotEmpty()) fetchedAuthorId = uId
                         isVideoType = isVid
 
-                        // Fetch creator details
-                        if (uId.isNotEmpty() && (fetchedAuthorName.isEmpty() || fetchedAuthorName == "User" || fetchedAuthorName == "creator")) {
+                        // Fetch creator details (with post-doc fallback & full avatar field scan)
+                        val fallbackPostAuthor = postDoc.getString("username")?.ifBlank { null }
+                            ?: postDoc.getString("authorName")?.ifBlank { null }
+                        val fallbackPostAvatar = listOfNotNull(
+                            postDoc.getString("avatarUrl"),
+                            postDoc.getString("profilePicUrl"),
+                            postDoc.getString("avatar_url"),
+                            postDoc.getString("authorAvatar")
+                        ).firstOrNull { it.isNotBlank() && !it.contains("ui-avatars.com", ignoreCase = true) }
+
+                        if (uId.isNotEmpty() && (fetchedAuthorName.isEmpty() || fetchedAuthorName == "User" || fetchedAuthorName == "creator" || fetchedAuthorAvatar.isEmpty())) {
                             val userDoc = RepositoryManager.firestore.collection("users").document(uId).get().await()
                             if (userDoc.exists()) {
-                                fetchedAuthorName = userDoc.getString("username") ?: "creator"
-                                fetchedAuthorAvatar = userDoc.getString("avatar_url")
-                                    ?: userDoc.getString("avatarUrl")
-                                    ?: userDoc.getString("profilePicUrl")
-                                    ?: ""
-                                fetchedIsVerified = userDoc.getBoolean("isVerified") ?: false
+                                val resolvedName = userDoc.getString("username")?.ifBlank { null }
+                                    ?: userDoc.getString("displayName")?.ifBlank { null }
+                                    ?: fallbackPostAuthor
+                                    ?: "creator"
+                                val rawAv = listOfNotNull(
+                                    userDoc.getString("avatarUrl"),
+                                    userDoc.getString("profilePicUrl"),
+                                    userDoc.getString("avatar_url"),
+                                    userDoc.getString("photoUrl"),
+                                    userDoc.getString("profileImageUrl"),
+                                    fallbackPostAvatar
+                                ).firstOrNull { it.isNotBlank() && !it.contains("ui-avatars.com", ignoreCase = true) }.orEmpty()
+                                val vStatus = userDoc.getString("verificationStatus")
+                                fetchedAuthorName = resolvedName
+                                fetchedAuthorAvatar = rawAv
+                                fetchedIsVerified = (userDoc.getBoolean("isVerified") == true) ||
+                                    vStatus == "approved" ||
+                                    vStatus == com.example.model.VerificationStatus.VERIFIED_ACTIVE
                             }
+                        } else if (fetchedAuthorName.isEmpty() && !fallbackPostAuthor.isNullOrBlank()) {
+                            fetchedAuthorName = fallbackPostAuthor
+                        }
+                        if (fetchedAuthorAvatar.isEmpty() && !fallbackPostAvatar.isNullOrBlank()) {
+                            fetchedAuthorAvatar = fallbackPostAvatar
                         }
                     }
                 } catch (e: Exception) {
@@ -122,21 +148,23 @@ fun InstagramSharedMediaBubble(
             fetchedThumbnail.ifEmpty { com.example.utils.MediaResolver.resolveImageUrl(fetchedMediaUrl) }.ifEmpty { fetchedMediaUrl }
         }
     }
-    val displayThumbnail = resolvedPoster.ifEmpty {
-        "https://picsum.photos/seed/${postId ?: "reel"}/600/900"
-    }
+    val displayThumbnail = resolvedPoster
     val thumbRequest = remember(displayThumbnail) {
-        com.example.utils.ExoPlayerUtils.buildFastPosterRequest(
-            context = context,
-            url = displayThumbnail,
-            widthPx = 420,
-            heightPx = 580
-        )
+        if (displayThumbnail.isNotBlank()) {
+            com.example.utils.ExoPlayerUtils.buildFastPosterRequest(
+                context = context,
+                url = displayThumbnail,
+                widthPx = 420,
+                heightPx = 580
+            )
+        } else null
     }
 
     val displayAuthor = fetchedAuthorName.ifEmpty { "creator" }
-    val displayAvatar = fetchedAuthorAvatar.ifEmpty {
-        "https://ui-avatars.com/api/?name=${android.net.Uri.encode(displayAuthor)}&background=673AB7&color=fff&bold=true"
+    val displayAvatar = remember(fetchedAuthorAvatar) {
+        val raw = fetchedAuthorAvatar.trim()
+        if (raw.isEmpty() || raw.contains("ui-avatars.com", ignoreCase = true)) ""
+        else com.example.utils.MediaResolver.resolveImageUrl(raw).ifBlank { raw }
     }
 
     val cleanId = (postId ?: "").replace("reels://", "").replace("story://", "").replace("post://", "").trim()
@@ -160,65 +188,50 @@ fun InstagramSharedMediaBubble(
                 }
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                // Media Thumbnail Background
-                SubcomposeAsyncImage(
-                    model = thumbRequest,
-                    contentDescription = "Shared Content",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    loading = {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color(0xFF1B1B22)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(
-                                color = Color.White.copy(alpha = 0.7f),
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    },
-                    error = {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(Color(0xFF1E1E2C), Color(0xFF12121A))
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                // Media Thumbnail Background (never plays inline video in chat)
+                if (thumbRequest != null) {
+                    SubcomposeAsyncImage(
+                        model = thumbRequest,
+                        contentDescription = "Shared Content",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                        loading = {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color(0xFF1B1B22)),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(52.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.14f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (isVideoType) Icons.Default.PlayArrow else Icons.Default.Image,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(30.dp)
-                                    )
-                                }
-                                Text(
-                                    text = if (isVideoType) "Tap to Watch Reel" else "Tap to View Post",
-                                    color = Color.White.copy(alpha = 0.8f),
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                CircularProgressIndicator(
+                                    color = Color.White.copy(alpha = 0.7f),
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(24.dp)
                                 )
                             }
+                        },
+                        error = {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color(0xFF1E1E2C), Color(0xFF12121A))
+                                        )
+                                    )
+                            )
                         }
-                    }
-                )
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0xFF1E1E2C), Color(0xFF12121A))
+                                )
+                            )
+                    )
+                }
 
                 // Top Gradient & Reel Badge (Exact Instagram Style)
                 Box(
@@ -232,21 +245,21 @@ fun InstagramSharedMediaBubble(
                         )
                 )
 
-                // Top-Left Badge (Reel / Video Play glyph)
+                // Top-Left Badge (Small Reel / Media Glyph)
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(start = 12.dp, top = 12.dp)
-                        .size(28.dp)
+                        .padding(start = 10.dp, top = 10.dp)
+                        .size(26.dp)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.5f)),
+                        .background(Color.Black.copy(alpha = 0.45f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (isVideoType) Icons.Default.PlayArrow else Icons.Default.PhotoLibrary,
+                        imageVector = if (isVideoType) Icons.Default.Movie else Icons.Default.PhotoLibrary,
                         contentDescription = "Reel",
                         tint = Color.White,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
 
@@ -289,20 +302,19 @@ fun InstagramSharedMediaBubble(
                         .padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Creator Avatar
-                    AsyncImage(
-                        model = displayAvatar,
-                        contentDescription = displayAuthor,
+                    // Creator Avatar (cached + initials fallback so never blank)
+                    ChatUserAvatar(
+                        userId = fetchedAuthorId.ifBlank { displayAuthor },
+                        avatarUrl = displayAvatar,
+                        username = displayAuthor,
+                        size = 24.dp,
                         modifier = Modifier
-                            .size(26.dp)
-                            .clip(CircleShape)
                             .border(1.dp, Color.White.copy(alpha = 0.8f), CircleShape)
                             .clickable {
                                 if (fetchedAuthorId.isNotEmpty()) {
                                     onAuthorClick?.invoke(fetchedAuthorId)
                                 }
-                            },
-                        contentScale = ContentScale.Crop
+                            }
                     )
 
                     Spacer(modifier = Modifier.width(8.dp))
@@ -338,28 +350,24 @@ fun InstagramSharedMediaBubble(
             }
         }
 
-        // Custom caption/message if sent with the share (e.g., "Check this out!")
-        val cleanMsg = messageCaption.trim()
-        val isDefaultMsg = cleanMsg.isEmpty() || 
-            cleanMsg.startsWith("Shared a reel", ignoreCase = true) || 
-            cleanMsg.startsWith("Shared a post", ignoreCase = true) ||
-            cleanMsg.startsWith("Shared a story", ignoreCase = true) ||
-            cleanMsg.startsWith("reels://", ignoreCase = true) ||
-            cleanMsg.startsWith("story://", ignoreCase = true) ||
-            cleanMsg.startsWith("post://", ignoreCase = true) ||
-            cleanMsg.contains("reels://", ignoreCase = true) ||
-            cleanMsg.contains("post://", ignoreCase = true) ||
-            cleanMsg.contains("story://", ignoreCase = true) ||
-            cleanMsg.contains("Shared a ", ignoreCase = true)
-
-        if (!isDefaultMsg) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = cleanMsg,
-                color = if (isMine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                fontSize = 14.sp,
-                modifier = Modifier.padding(horizontal = 6.dp)
-            )
+        // Never show "Shared a reel" label or reel/post URL text beneath shared reel preview card
+        if (!isVideoType) {
+            val customMsg = remember(messageCaption) {
+                ChatUpgradeCatalog.stripSystemTags(messageCaption)
+                    .replace(Regex("""https?://\S+""", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("""(?:reels|post|story|socialindia)://\S+""", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("""^shared\s+a?\s*(?:reel|post|story|photo|video)\s*:?\s*""", RegexOption.IGNORE_CASE), "")
+                    .trim()
+            }
+            if (customMsg.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = customMsg,
+                    color = if (isMine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(horizontal = 6.dp)
+                )
+            }
         }
     }
 }

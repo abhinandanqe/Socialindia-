@@ -1119,12 +1119,19 @@ fun GroupMessageBubble(
                 }
             }
 
+            val lowerMsg = message.message.lowercase()
             val isSharedMedia = message.type == "shared_reel" ||
                     message.type == "shared_post" ||
-                    message.message.startsWith("Shared a reel", ignoreCase = true) ||
-                    message.message.startsWith("Shared a post", ignoreCase = true) ||
-                    message.message.contains("reels://") ||
-                    message.message.contains("post://")
+                    lowerMsg.startsWith("shared a reel") ||
+                    lowerMsg.startsWith("shared reel") ||
+                    lowerMsg.startsWith("shared a post") ||
+                    lowerMsg.startsWith("shared post") ||
+                    lowerMsg.contains("reels://") ||
+                    lowerMsg.contains("post://") ||
+                    lowerMsg.contains("socialindia://reel/") ||
+                    lowerMsg.contains("socialindia://post/") ||
+                    Regex("""https?://[^\s]*[?&](?:video|reel|post)=[A-Za-z0-9_-]+""", RegexOption.IGNORE_CASE).containsMatchIn(message.message) ||
+                    Regex("""https?://(?:socialindia[^\s/]*|upload\.app/socialindia)/(?:reel|reels|video|post|p)/[A-Za-z0-9_-]+""", RegexOption.IGNORE_CASE).containsMatchIn(message.message)
 
             if (filteredReason != null && !revealFilteredMessage) {
                 FilteredChatMessagePlaceholder(
@@ -1132,15 +1139,7 @@ fun GroupMessageBubble(
                     onRevealClick = { revealFilteredMessage = true }
                 )
             } else if (isSharedMedia) {
-                val extractedPostId = run {
-                    val msg = message.message
-                    when {
-                        msg.contains("reels://") -> msg.substringAfter("reels://").substringBefore(" ").trim()
-                        msg.contains("post://") -> msg.substringAfter("post://").substringBefore(" ").trim()
-                        msg.contains("story://") -> msg.substringAfter("story://").substringBefore(" ").trim()
-                        else -> null
-                    }
-                }
+                val extractedPostId = extractSharedMediaIdFromText(message.message)
 
                 Box(
                     modifier = Modifier

@@ -211,18 +211,13 @@ fun LiveAvatar(
             )
         }
 
-        // Circular Avatar Content
-        AsyncImage(
-            model = avatarUrl.ifEmpty {
-                "https://api.dicebear.com/7.x/avataaars/png?seed=${userId ?: "user"}"
-            },
-            contentDescription = "User Avatar",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .clip(CircleShape)
-                .background(Color.DarkGray)
+        // Circular Avatar Content (cached + initials fallback so never blank)
+        val innerAvatarSize = (size - innerPadding * 2).coerceAtLeast(16.dp)
+        ChatUserAvatar(
+            userId = userId ?: liveSession?.storyId ?: "user",
+            avatarUrl = avatarUrl,
+            username = liveSession?.username ?: (userId ?: "User"),
+            size = innerAvatarSize
         )
 
         // Live Badge Pill (Overlapping avatar bottom)

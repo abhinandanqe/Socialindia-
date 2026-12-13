@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.example.model.MessageEntity
 import com.example.model.RepositoryManager
 import com.example.model.User
@@ -61,6 +63,180 @@ data class PendingUpload(
     val replyToText: String?
 )
 
+@Composable
+fun ChatUserAvatar(
+    userId: String,
+    avatarUrl: String?,
+    username: String,
+    displayName: String = "",
+    size: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val resolvedUrl = remember(avatarUrl) {
+        val raw = avatarUrl?.trim().orEmpty()
+        if (raw.isEmpty() || raw.contains("ui-avatars.com", ignoreCase = true) || raw.contains("api.dicebear.com", ignoreCase = true)) {
+            ""
+        } else {
+            com.example.utils.MediaResolver.resolveImageUrl(raw).ifBlank { raw }
+        }
+    }
+    val initials = remember(displayName, username) {
+        val label = displayName.trim().ifBlank { username.trim() }.removePrefix("@")
+        val parts = label.split(Regex("\\s+")).filter { it.isNotBlank() }
+        when {
+            parts.size >= 2 -> "${parts[0].first().uppercaseChar()}${parts[1].first().uppercaseChar()}"
+            label.isNotEmpty() -> label.take(2).uppercase()
+            else -> "U"
+        }
+    }
+    val avatarColors = remember(userId, username) {
+        val palettes = listOf(
+            listOf(Color(0xFF833AB4), Color(0xFFE1306C)),
+            listOf(Color(0xFF0095F6), Color(0xFF00C6FF)),
+            listOf(Color(0xFFF56040), Color(0xFFFCAF45)),
+            listOf(Color(0xFF11998E), Color(0xFF38EF7D)),
+            listOf(Color(0xFF6A11CB), Color(0xFF2575FC)),
+            listOf(Color(0xFFFF416C), Color(0xFFFF4B2B))
+        )
+        val idx = kotlin.math.abs((userId.ifBlank { username }).hashCode()) % palettes.size
+        palettes[idx]
+    }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val sizePx = remember(size, density) {
+        with(density) { size.roundToPx().coerceAtLeast(48) }
+    }
+
+    @Composable
+    fun InitialsFallback() {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(androidx.compose.ui.graphics.Brush.linearGradient(avatarColors)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = initials,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = (size.value * 0.38f).sp,
+                maxLines = 1
+            )
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Color(0xFF26262C)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (resolvedUrl.isBlank()) {
+            InitialsFallback()
+        } else {
+            val imageRequest = remember(resolvedUrl, sizePx) {
+                ImageRequest.Builder(context)
+                    .data(resolvedUrl)
+                    .size(sizePx, sizePx)
+                    .crossfade(200)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .build()
+            }
+            SubcomposeAsyncImage(
+                model = imageRequest,
+                contentDescription = "Avatar",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                loading = { InitialsFallback() },
+                error = { InitialsFallback() }
+            )
+        }
+    }
+}
+
+private fun formatChatActiveSubtitle(status: String, lastSeenMs: Long): String {
+    if (status.equals("online", ignoreCase = true)) return "Active now"
+    if (lastSeenMs <= 0L) return "Offline"
+    val diffMin = ((System.currentTimeMillis() - lastSeenMs).coerceAtLeast(0L) / 60_000L)
+    return when {
+        diffMin < 1L -> "Active just now"
+        diffMin < 60L -> "Active ${diffMin}m ago"
+        diffMin < 1440L -> "Active ${diffMin / 60L}h ago"
+        diffMin < 2880L -> "Active yesterday"
+        else -> "Active ${diffMin / 1440L}d ago"
+    }
+}
+
+internal data class SharedChatMediaMatch(
+    val postId: String?,
+    val mediaType: String
+)
+
+internal fun extractSharedChatMedia(message: MessageEntity): SharedChatMediaMatch? {
+    val rawText = ChatUpgradeCatalog.stripSystemTags(message.message).trim()
+    val explicitId = message.sharedVideoId?.trim()?.ifEmpty { null }
+    val explicitType = message.mediaType?.trim()?.lowercase().orEmpty()
+
+    if (explicitId != null || explicitType == "shared_reel" || explicitType == "shared_post" || explicitType == "shared_photo") {
+        val inferredType = if (explicitType == "shared_post" || explicitType == "shared_photo") "image" else "video"
+        return SharedChatMediaMatch(
+            postId = explicitId ?: extractSharedMediaIdFromText(rawText),
+            mediaType = inferredType
+        )
+    }
+
+    val lower = rawText.lowercase()
+    val hasSchemeToken = lower.contains("reels://") ||
+        lower.contains("post://") ||
+        lower.contains("socialindia://reel/") ||
+        lower.contains("socialindia://post/")
+    val hasSharedLabel = lower.startsWith("shared a reel") ||
+        lower.startsWith("shared reel") ||
+        lower.startsWith("shared a post") ||
+        lower.startsWith("shared post")
+    val hasUrlPattern = Regex("""https?://[^\s]*[?&](?:video|reel|post)=[A-Za-z0-9_-]+""", RegexOption.IGNORE_CASE).containsMatchIn(rawText) ||
+        Regex("""https?://(?:socialindia[^\s/]*|upload\.app/socialindia)/(?:reel|reels|video|post|p)/[A-Za-z0-9_-]+""", RegexOption.IGNORE_CASE).containsMatchIn(rawText)
+
+    if (!hasSchemeToken && !hasSharedLabel && !hasUrlPattern) return null
+
+    val extractedId = extractSharedMediaIdFromText(rawText)
+    val isPost = explicitType == "shared_post" ||
+        lower.contains("post://") ||
+        lower.contains("socialindia://post/") ||
+        lower.contains("?post=") ||
+        lower.contains("&post=") ||
+        lower.contains("/post/") ||
+        lower.contains("/p/") ||
+        lower.contains("shared a post") ||
+        lower.contains("shared post")
+    return SharedChatMediaMatch(
+        postId = extractedId,
+        mediaType = if (isPost) "image" else "video"
+    )
+}
+
+internal fun extractSharedMediaIdFromText(text: String): String? {
+    val cleanToken: (String) -> String? = { raw ->
+        raw.substringBefore("&")
+            .substringBefore("#")
+            .substringBefore("?")
+            .trimEnd('/', '.', ',', ')', ']')
+            .trim()
+            .ifBlank { null }
+    }
+    Regex("""(?:reels|post|story)://([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
+        .find(text)?.groupValues?.getOrNull(1)?.let { return cleanToken(it) }
+    Regex("""socialindia://(?:reel|post)/([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
+        .find(text)?.groupValues?.getOrNull(1)?.let { return cleanToken(it) }
+    Regex("""[?&](?:video|reel|post)=([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
+        .find(text)?.groupValues?.getOrNull(1)?.let { return cleanToken(it) }
+    Regex("""https?://(?:socialindia[^\s/]*|upload\.app/socialindia)/(?:reel|reels|video|post|p)/([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
+        .find(text)?.groupValues?.getOrNull(1)?.let { return cleanToken(it) }
+    return null
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FlagshipChatWindow(
@@ -76,27 +252,57 @@ fun FlagshipChatWindow(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val mediaRepo = remember { MediaRepository(context) }
-    var resolvedOtherUser by remember(otherUser) { mutableStateOf(otherUser) }
-    LaunchedEffect(otherUser.id) {
-        if (otherUser.id.isNotBlank() && (otherUser.bio.isBlank() || otherUser.avatarUrl.isBlank() || otherUser.username == "User")) {
-            RepositoryManager.firestore.collection("users").document(otherUser.id).get()
-                .addOnSuccessListener { doc ->
-                    if (doc.exists()) {
-                        resolvedOtherUser = otherUser.copy(
-                            username = doc.getString("username")?.ifBlank { null } ?: otherUser.username,
-                            displayName = doc.getString("displayName")?.ifBlank { null } ?: otherUser.displayName,
-                            bio = doc.getString("bio")?.ifBlank { null } ?: otherUser.bio,
-                            avatarUrl = doc.getString("avatarUrl")?.ifBlank { null }
-                                ?: doc.getString("profilePicUrl")?.ifBlank { null }
-                                ?: doc.getString("avatar_url")?.ifBlank { null }
-                                ?: otherUser.avatarUrl,
-                            isVerified = doc.getBoolean("isVerified") ?: otherUser.isVerified,
-                            verificationBadgeUrl = doc.getString("verificationBadgeUrl") ?: otherUser.verificationBadgeUrl,
-                            status = doc.getString("status") ?: otherUser.status,
-                            lastSeen = doc.getLong("lastSeen") ?: otherUser.lastSeen
+    var resolvedOtherUser by remember(otherUser.id) { mutableStateOf(otherUser) }
+    LaunchedEffect(otherUser) {
+        if (resolvedOtherUser.id != otherUser.id) {
+            resolvedOtherUser = otherUser
+        } else {
+            val bestAvatar = otherUser.avatarUrl.takeIf {
+                it.isNotBlank() && !it.contains("ui-avatars.com", ignoreCase = true)
+            }
+            if (resolvedOtherUser.avatarUrl.isBlank() && !bestAvatar.isNullOrBlank()) {
+                resolvedOtherUser = resolvedOtherUser.copy(avatarUrl = bestAvatar)
+            }
+        }
+    }
+    DisposableEffect(otherUser.id) {
+        val uid = otherUser.id.trim()
+        if (uid.isBlank()) {
+            onDispose { }
+        } else {
+            val registration = RepositoryManager.firestore.collection("users").document(uid)
+                .addSnapshotListener { doc, _ ->
+                    if (doc != null && doc.exists()) {
+                        val rawAvatar = listOfNotNull(
+                            doc.getString("avatarUrl"),
+                            doc.getString("profilePicUrl"),
+                            doc.getString("avatar_url"),
+                            doc.getString("photoUrl"),
+                            doc.getString("profileImageUrl")
+                        ).firstOrNull {
+                            it.isNotBlank() && !it.contains("ui-avatars.com", ignoreCase = true)
+                        } ?: resolvedOtherUser.avatarUrl.takeIf {
+                            it.isNotBlank() && !it.contains("ui-avatars.com", ignoreCase = true)
+                        }.orEmpty()
+                        val resolvedAvatar = if (rawAvatar.isNotBlank()) {
+                            com.example.utils.MediaResolver.resolveImageUrl(rawAvatar).ifBlank { rawAvatar }
+                        } else ""
+                        resolvedOtherUser = resolvedOtherUser.copy(
+                            username = doc.getString("username")?.ifBlank { null } ?: resolvedOtherUser.username,
+                            displayName = doc.getString("displayName")?.ifBlank { null } ?: resolvedOtherUser.displayName,
+                            bio = doc.getString("bio")?.ifBlank { null } ?: resolvedOtherUser.bio,
+                            avatarUrl = resolvedAvatar,
+                            isVerified = doc.getBoolean("isVerified") ?: resolvedOtherUser.isVerified,
+                            verificationStatus = doc.getString("verificationStatus") ?: resolvedOtherUser.verificationStatus,
+                            verificationBadgeUrl = doc.getString("verificationBadgeUrl") ?: resolvedOtherUser.verificationBadgeUrl,
+                            status = doc.getString("status") ?: resolvedOtherUser.status,
+                            lastSeen = doc.getLong("lastSeen") ?: resolvedOtherUser.lastSeen
                         )
                     }
                 }
+            onDispose {
+                registration.remove()
+            }
         }
     }
 
@@ -368,11 +574,12 @@ fun FlagshipChatWindow(
                 onDismissRequest = { showChatUserInfoDialog = false },
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        AsyncImage(
-                            model = resolvedOtherUser.avatarUrl.ifEmpty { "https://ui-avatars.com/api/?name=${android.net.Uri.encode(resolvedOtherUser.username.ifBlank { "U" })}&background=673AB7&color=fff&bold=true" },
-                            contentDescription = "Avatar",
-                            modifier = Modifier.size(46.dp).clip(CircleShape),
-                            contentScale = ContentScale.Crop
+                        ChatUserAvatar(
+                            userId = resolvedOtherUser.id,
+                            avatarUrl = resolvedOtherUser.avatarUrl,
+                            username = resolvedOtherUser.username,
+                            displayName = resolvedOtherUser.displayName,
+                            size = 46.dp
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
@@ -384,7 +591,7 @@ fun FlagshipChatWindow(
                                 }
                             }
                             Text(
-                                text = if (resolvedOtherUser.status == "online") "Active now" else "Offline",
+                                text = formatChatActiveSubtitle(resolvedOtherUser.status, resolvedOtherUser.lastSeen),
                                 fontSize = 12.sp,
                                 color = if (resolvedOtherUser.status == "online") Color(0xFF4CAF50) else Color.Gray
                             )
@@ -438,25 +645,40 @@ fun FlagshipChatWindow(
                 }
             )
         }
+        var showHeaderOverflowMenu by remember { mutableStateOf(false) }
+        val activeStatusText = remember(isVanishModeActive, isOtherUserTyping, resolvedOtherUser.status, resolvedOtherUser.lastSeen) {
+            when {
+                isVanishModeActive -> "Vanish Mode • Disappearing messages"
+                isOtherUserTyping -> "typing..."
+                else -> formatChatActiveSubtitle(resolvedOtherUser.status, resolvedOtherUser.lastSeen)
+            }
+        }
         TopAppBar(
             title = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable { showChatUserInfoDialog = true }
+                    modifier = Modifier
+                        .bounceClick()
+                        .clickable {
+                            if (resolvedOtherUser.id.isNotBlank()) {
+                                onViewProfile(resolvedOtherUser.id)
+                            } else {
+                                showChatUserInfoDialog = true
+                            }
+                        }
                 ) {
                     Box {
-                        AsyncImage(
-                            model = resolvedOtherUser.avatarUrl.ifEmpty { "https://ui-avatars.com/api/?name=${android.net.Uri.encode(resolvedOtherUser.username.ifBlank { "U" })}&background=673AB7&color=fff&bold=true" },
-                            contentDescription = "Avatar",
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape),
-                            contentScale = ContentScale.Crop
+                        ChatUserAvatar(
+                            userId = resolvedOtherUser.id,
+                            avatarUrl = resolvedOtherUser.avatarUrl,
+                            username = resolvedOtherUser.username,
+                            displayName = resolvedOtherUser.displayName,
+                            size = 36.dp
                         )
                         if (resolvedOtherUser.status == "online") {
                             Box(
                                 modifier = Modifier
-                                    .size(12.dp)
+                                    .size(11.dp)
                                     .align(Alignment.BottomEnd)
                                     .clip(CircleShape)
                                     .background(Color(0xFF4CAF50))
@@ -464,13 +686,13 @@ fun FlagshipChatWindow(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = resolvedOtherUser.username,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
+                                fontSize = 15.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 color = if (isVanishModeActive) Color.White else MaterialTheme.colorScheme.onSurface
@@ -479,18 +701,20 @@ fun FlagshipChatWindow(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 VerificationBadge(
                                     user = resolvedOtherUser,
-                                    modifier = Modifier.size(15.dp),
+                                    modifier = Modifier.size(14.dp),
                                     showDialogOnClick = true
                                 )
                             }
                         }
                         Text(
-                            text = if (isVanishModeActive) "Vanish Mode • Disappearing messages"
-                            else if (isOtherUserTyping) "typing..."
-                            else if (resolvedOtherUser.status == "online") "Active now"
-                            else "Tap for profile",
-                            color = if (isVanishModeActive) Color(0xFFB388FF) else if (isOtherUserTyping) MaterialTheme.colorScheme.primary else if (resolvedOtherUser.status == "online") Color(0xFF4CAF50) else Color.Gray,
+                            text = activeStatusText,
+                            color = if (isVanishModeActive) Color(0xFFB388FF)
+                            else if (isOtherUserTyping) MaterialTheme.colorScheme.primary
+                            else if (resolvedOtherUser.status == "online") Color(0xFF4CAF50)
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                             fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             fontWeight = if (isOtherUserTyping || isVanishModeActive) FontWeight.Bold else FontWeight.Normal
                         )
                     }
@@ -502,58 +726,82 @@ fun FlagshipChatWindow(
                 }
             },
             actions = {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF00E676).copy(alpha = 0.16f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF00E676)),
-                    modifier = Modifier
-                        .padding(end = 4.dp)
-                        .clickable {
-                            triggerCrispMicroHaptic(context, strong = true)
-                            showFullWatchPartyDialog = true
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.LiveTv,
-                            contentDescription = "Watch Party",
-                            tint = Color(0xFF00E676),
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Watch Party",
-                            color = Color(0xFF00E676),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                }
-                IconButton(onClick = {
-                    showInChatSearch = !showInChatSearch
-                    if (!showInChatSearch) inChatSearchQuery = ""
-                }) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Search in Chat",
-                        tint = if (showInChatSearch) activeChatTheme.accent else if (isVanishModeActive || activeChatTheme.id != "default") Color.White else MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                IconButton(onClick = { showChatStudioSheet = true }) {
-                    Icon(
-                        imageVector = if (isVanishModeActive) Icons.Default.VisibilityOff else Icons.Default.AutoFixHigh,
-                        contentDescription = "Chat Themes, Vanish Mode & Voice Filters",
-                        tint = if (isVanishModeActive) Color(0xFFB388FF) else activeChatTheme.accent
-                    )
-                }
+                val iconTint = if (isVanishModeActive || activeChatTheme.id != "default") Color.White else MaterialTheme.colorScheme.onSurface
                 IconButton(onClick = { onCallClick(false) }) {
-                    Icon(Icons.Default.Call, contentDescription = "Voice Call", tint = if (isVanishModeActive || activeChatTheme.id != "default") Color.White else MaterialTheme.colorScheme.onSurface)
+                    Icon(Icons.Default.Call, contentDescription = "Voice Call", tint = iconTint)
                 }
                 IconButton(onClick = { onCallClick(true) }) {
-                    Icon(Icons.Default.Videocam, contentDescription = "Video Call", tint = if (isVanishModeActive || activeChatTheme.id != "default") Color.White else MaterialTheme.colorScheme.onSurface)
+                    Icon(Icons.Default.Videocam, contentDescription = "Video Call", tint = iconTint)
+                }
+                Box {
+                    IconButton(onClick = { showHeaderOverflowMenu = true }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "Chat Options", tint = iconTint)
+                    }
+                    DropdownMenu(
+                        expanded = showHeaderOverflowMenu,
+                        onDismissRequest = { showHeaderOverflowMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Watch Party", fontWeight = FontWeight.Medium) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.LiveTv,
+                                    contentDescription = null,
+                                    tint = Color(0xFF00C853)
+                                )
+                            },
+                            onClick = {
+                                showHeaderOverflowMenu = false
+                                triggerCrispMicroHaptic(context, strong = true)
+                                showFullWatchPartyDialog = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (showInChatSearch) "Close Search" else "Search in Chat") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = null
+                                )
+                            },
+                            onClick = {
+                                showHeaderOverflowMenu = false
+                                showInChatSearch = !showInChatSearch
+                                if (!showInChatSearch) inChatSearchQuery = ""
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Chat Themes & Vanish") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (isVanishModeActive) Icons.Default.VisibilityOff else Icons.Default.AutoFixHigh,
+                                    contentDescription = null,
+                                    tint = if (isVanishModeActive) Color(0xFFB388FF) else activeChatTheme.accent
+                                )
+                            },
+                            onClick = {
+                                showHeaderOverflowMenu = false
+                                showChatStudioSheet = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("View Profile Details") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.PersonOutline,
+                                    contentDescription = null
+                                )
+                            },
+                            onClick = {
+                                showHeaderOverflowMenu = false
+                                if (resolvedOtherUser.id.isNotBlank()) {
+                                    onViewProfile(resolvedOtherUser.id)
+                                } else {
+                                    showChatUserInfoDialog = true
+                                }
+                            }
+                        )
+                    }
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(
@@ -840,8 +1088,14 @@ fun FlagshipChatWindow(
             contentPadding = PaddingValues(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            itemsIndexed(displayedMessages, key = { index, m -> "msg_${m.id}_$index" }) { _, message ->
+            itemsIndexed(displayedMessages, key = { index, m -> "msg_${m.id}_$index" }) { index, message ->
                 val isMine = message.senderId == currentUserId
+                val nextMessage = displayedMessages.getOrNull(index + 1)
+                val showPeerAvatar = !isMine && (
+                    nextMessage == null ||
+                        nextMessage.isDeleted ||
+                        nextMessage.senderId != message.senderId
+                    )
                 val filteredReason = remember(message.id, message.message, isMine, effectiveWordFilterActive, privacyControls.customBlockedWords) {
                     if (isMine || message.isDeleted || !effectiveWordFilterActive) null
                     else com.example.utils.InstagramFeaturesManager.matchFilteredChatMessage(
@@ -853,6 +1107,7 @@ fun FlagshipChatWindow(
                 FlagshipMessageBubble(
                     message = message,
                     isMine = isMine,
+                    showPeerAvatar = showPeerAvatar,
                     currentUserId = currentUserId,
                     otherUser = resolvedOtherUser,
                     filteredReason = filteredReason,
@@ -1564,6 +1819,7 @@ fun FlagshipChatWindow(
 fun FlagshipMessageBubble(
     message: MessageEntity,
     isMine: Boolean,
+    showPeerAvatar: Boolean = true,
     otherUser: User,
     onPhotoClick: (String) -> Unit,
     onVideoClick: (String) -> Unit,
@@ -1610,17 +1866,21 @@ fun FlagshipMessageBubble(
         verticalAlignment = Alignment.Bottom
     ) {
         if (!isMine) {
-            AsyncImage(
-                model = otherUser.avatarUrl.ifEmpty { "https://ui-avatars.com/api/?name=${android.net.Uri.encode(otherUser.username.ifBlank { "U" })}&background=673AB7&color=fff&bold=true" },
-                contentDescription = "Avatar",
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .bounceClick()
-                    .clickable { onPeerAvatarClick() },
-                contentScale = ContentScale.Crop
-            )
-            Spacer(modifier = Modifier.width(8.dp))
+            if (showPeerAvatar) {
+                ChatUserAvatar(
+                    userId = otherUser.id,
+                    avatarUrl = otherUser.avatarUrl,
+                    username = otherUser.username,
+                    displayName = otherUser.displayName,
+                    size = 28.dp,
+                    modifier = Modifier
+                        .bounceClick()
+                        .clickable { onPeerAvatarClick() }
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            } else {
+                Spacer(modifier = Modifier.width(36.dp))
+            }
         }
 
         Column(
@@ -1816,24 +2076,12 @@ fun FlagshipMessageBubble(
                 }
             } else {
                 // Check if this is a shared post/reel (Instagram style)
-                val isSharedMedia = !message.sharedVideoId.isNullOrEmpty() ||
-                        message.mediaType == "shared_reel" ||
-                        message.mediaType == "shared_post" ||
-                        message.message.startsWith("Shared a reel", ignoreCase = true) ||
-                        message.message.startsWith("Shared a post", ignoreCase = true) ||
-                        message.message.contains("reels://") ||
-                        message.message.contains("post://")
+                val sharedMediaMatch = remember(message.id, message.sharedVideoId, message.mediaType, message.message) {
+                    extractSharedChatMedia(message)
+                }
 
-                if (isSharedMedia) {
-                    val extractedPostId = message.sharedVideoId?.ifEmpty { null } ?: run {
-                        val msg = message.message
-                        when {
-                            msg.contains("reels://") -> msg.substringAfter("reels://").substringBefore(" ").trim()
-                            msg.contains("post://") -> msg.substringAfter("post://").substringBefore(" ").trim()
-                            msg.contains("story://") -> msg.substringAfter("story://").substringBefore(" ").trim()
-                            else -> null
-                        }
-                    }
+                if (sharedMediaMatch != null) {
+                    val extractedPostId = sharedMediaMatch.postId
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1851,7 +2099,7 @@ fun FlagshipMessageBubble(
                                 postId = extractedPostId,
                                 mediaUrl = message.mediaUrl,
                                 thumbnailUrl = message.thumbnailUrl,
-                                mediaType = message.mediaType ?: "video",
+                                mediaType = sharedMediaMatch.mediaType,
                                 messageCaption = message.message,
                                 isMine = isMine,
                                 onMediaClick = { pId, mUrl, isVid ->
@@ -1860,6 +2108,9 @@ fun FlagshipMessageBubble(
                                     } else if (mUrl.isNotEmpty()) {
                                         if (isVid) onVideoClick(mUrl) else onPhotoClick(mUrl)
                                     }
+                                },
+                                onAuthorClick = { uid ->
+                                    if (uid.isNotBlank()) onViewProfile(uid)
                                 }
                             )
                         }
