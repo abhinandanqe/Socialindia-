@@ -768,7 +768,10 @@ fun VideoFeedScreen(
         // Undo Not Interested Snackbar
         androidx.compose.animation.AnimatedVisibility(
             visible = showUndoNotInterestedBar,
-            enter = androidx.compose.animation.slideInVertically(initialOffsetY = { it }) + androidx.compose.animation.fadeIn(),
+            enter = androidx.compose.animation.slideInVertically(
+                animationSpec = com.example.ui.motion.SocialMotion.springSheet(),
+                initialOffsetY = { it }
+            ) + androidx.compose.animation.fadeIn(),
             exit = androidx.compose.animation.slideOutVertically(targetOffsetY = { it }) + androidx.compose.animation.fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -802,7 +805,10 @@ fun VideoFeedScreen(
         // Undo Hide Creator Snackbar
         androidx.compose.animation.AnimatedVisibility(
             visible = showUndoHideCreatorBar,
-            enter = androidx.compose.animation.slideInVertically(initialOffsetY = { it }) + androidx.compose.animation.fadeIn(),
+            enter = androidx.compose.animation.slideInVertically(
+                animationSpec = com.example.ui.motion.SocialMotion.springSheet(),
+                initialOffsetY = { it }
+            ) + androidx.compose.animation.fadeIn(),
             exit = androidx.compose.animation.slideOutVertically(targetOffsetY = { it }) + androidx.compose.animation.fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)

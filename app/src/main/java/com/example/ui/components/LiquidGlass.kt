@@ -13,8 +13,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.*
+import com.example.utils.bounceClick
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -196,11 +196,13 @@ fun LiquidGlassCard(
             )
             .then(
                 if (onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = ripple(color = Color.White.copy(alpha = 0.25f)),
-                        onClick = onClick
-                    )
+                    Modifier
+                        .bounceClick()
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = onClick
+                        )
                 } else Modifier
             ),
         content = content
@@ -238,9 +240,10 @@ fun LiquidGlassPillButton(
                 isDark = isDark,
                 sheenAlpha = if (isPressed) 0.40f else 0.25f
             )
+            .bounceClick()
             .clickable(
                 interactionSource = interactionSource,
-                indication = ripple(bounded = true, color = Color.White.copy(alpha = 0.35f)),
+                indication = null,
                 onClick = onClick
             )
             .padding(horizontal = 12.dp, vertical = 7.dp),

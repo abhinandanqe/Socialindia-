@@ -827,7 +827,10 @@ fun ModernShareBottomSheet(
             // 8. Bottom Action Area (When Users or Groups are selected)
             AnimatedVisibility(
                 visible = totalSelectedCount > 0,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                enter = slideInVertically(
+                    animationSpec = com.example.ui.motion.SocialMotion.springSheet(),
+                    initialOffsetY = { it }
+                ) + fadeIn(),
                 exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
             ) {
                 Surface(

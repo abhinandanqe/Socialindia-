@@ -448,7 +448,10 @@ fun MusicPickerSheet(
             // Mini Player Bar (Instagram Style)
             AnimatedVisibility(
                 visible = activePlayingTrack != null,
-                enter = androidx.compose.animation.slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                enter = androidx.compose.animation.slideInVertically(
+                    animationSpec = com.example.ui.motion.SocialMotion.springSheet(),
+                    initialOffsetY = { it }
+                ) + fadeIn(),
                 exit = androidx.compose.animation.slideOutVertically(targetOffsetY = { it }) + fadeOut()
             ) {
                 activePlayingTrack?.let { currentTrack ->

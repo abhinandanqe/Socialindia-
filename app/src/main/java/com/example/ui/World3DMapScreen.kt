@@ -835,7 +835,7 @@ fun World3DMapScreen(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(bottom = 12.dp),
+                    .padding(bottom = 92.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (isLoadingPins) {
@@ -847,7 +847,7 @@ fun World3DMapScreen(
                 // Tapped User Preview Sheet Card
                 AnimatedVisibility(
                     visible = selectedUser != null,
-                    enter = fadeIn() + slideInVertically { it / 2 },
+                    enter = fadeIn() + slideInVertically(animationSpec = com.example.ui.motion.SocialMotion.springSheet()) { it / 2 },
                     exit = fadeOut() + slideOutVertically { it / 2 }
                 ) {
                     selectedUser?.let { user ->
@@ -990,7 +990,7 @@ fun World3DMapScreen(
                 // Tapped Post / Video Pin Preview Card
                 AnimatedVisibility(
                     visible = selectedPin != null,
-                    enter = fadeIn() + slideInVertically { it / 2 },
+                    enter = fadeIn() + slideInVertically(animationSpec = com.example.ui.motion.SocialMotion.springSheet()) { it / 2 },
                     exit = fadeOut() + slideOutVertically { it / 2 }
                 ) {
                     selectedPin?.let { pin ->

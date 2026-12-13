@@ -81,6 +81,7 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:hardwareAccelerated="true"
         android:largeHeap="true"
+        android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.MyApplication">
 
         <!-- Enable FCM auto-init so push tokens work reliably in background & after kill -->

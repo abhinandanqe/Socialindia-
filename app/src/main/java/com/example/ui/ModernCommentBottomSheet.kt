@@ -734,7 +734,7 @@ fun ModernCommentBottomSheet(
             // --- LIVE @MENTION SUGGESTIONS OVERLAY ---
             AnimatedVisibility(
                 visible = mentionSuggestions.isNotEmpty(),
-                enter = slideInVertically { it } + fadeIn(),
+                enter = slideInVertically(animationSpec = com.example.ui.motion.SocialMotion.springSheet()) { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut()
             ) {
                 Surface(

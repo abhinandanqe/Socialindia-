@@ -1753,7 +1753,7 @@ fun HomeVideoPostItem(
         androidx.compose.foundation.layout.Row(
             modifier = androidx.compose.ui.Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
         ) {
             val isOwnPost = video.userId == currentUid && currentUid.isNotEmpty()
@@ -2810,9 +2810,7 @@ fun HomeVideoPostItem(
                         val effectivePrimary = if (primaryPosterFailed) "" else primaryPoster
                         effectivePrimary.ifBlank { extractedLegacyPoster.orEmpty() }.ifBlank {
                             video.musicTrackImageUrl?.takeIf { it.isNotBlank() }
-                                ?: video.user.avatarUrl.ifBlank {
-                                    "https://ui-avatars.com/api/?name=${android.net.Uri.encode(video.user.username.ifBlank { "S" })}&background=1E2235&color=fff&bold=true"
-                                }
+                                ?: video.user.avatarUrl
                         }
                     }
                     val posterReq = remember(posterUrl) {
@@ -3119,7 +3117,10 @@ fun HomeVideoPostItem(
             // Save to Collection Floating Action Strip at Bottom of Media
             androidx.compose.animation.AnimatedVisibility(
                 visible = showSaveCollectionBanner,
-                enter = androidx.compose.animation.slideInVertically(initialOffsetY = { it }) + androidx.compose.animation.fadeIn(),
+                enter = androidx.compose.animation.slideInVertically(
+                    animationSpec = com.example.ui.motion.SocialMotion.springSheet(),
+                    initialOffsetY = { it }
+                ) + androidx.compose.animation.fadeIn(),
                 exit = androidx.compose.animation.slideOutVertically(targetOffsetY = { it }) + androidx.compose.animation.fadeOut(),
                 modifier = Modifier.align(Alignment.BottomCenter)
             ) {

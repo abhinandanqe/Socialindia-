@@ -405,7 +405,7 @@ object ExoPlayerUtils {
             .precision(coil.size.Precision.INEXACT)
             .allowRgb565(true)
             .allowHardware(true)
-            .crossfade(false)
+            .crossfade(200)
             .diskCachePolicy(coil.request.CachePolicy.ENABLED)
             .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
         if (isLocalUri) {
@@ -441,7 +441,7 @@ object ExoPlayerUtils {
             .precision(coil.size.Precision.INEXACT)
             .allowRgb565(true)
             .allowHardware(true)
-            .crossfade(if (lowRam) 50 else 80)
+            .crossfade(200)
             .diskCachePolicy(coil.request.CachePolicy.ENABLED)
             .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
             .build()

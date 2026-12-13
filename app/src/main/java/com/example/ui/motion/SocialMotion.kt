@@ -76,7 +76,7 @@ object SocialMotion {
     const val DurationTabFade = 110
     const val DurationQuick = 120
     const val DurationFast = 180
-    const val DurationScreen = 240
+    const val DurationScreen = 300
     const val DurationToast = 250
     const val DurationMedium = 280
     const val DurationRepostToastHoldMs = 3000L

@@ -420,9 +420,10 @@ fun TemplateBrowserScreen(
                 }
             }
             else -> {
+                val templatesNavClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(2),
-                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 24.dp, top = 4.dp),
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = templatesNavClearance, top = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.weight(1f)
@@ -1153,9 +1154,10 @@ private fun TemplateBrowserSkeletonGrid(modifier: Modifier = Modifier) {
         animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
         label = "skeleton_alpha"
     )
+    val skelNavClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
-        contentPadding = PaddingValues(14.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = skelNavClearance),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier

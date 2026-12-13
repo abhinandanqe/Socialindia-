@@ -307,8 +307,10 @@ fun PostDetailScreen(
                 val currentVisibleItem = remember { derivedStateOf { listState.firstVisibleItemIndex } }
                 val activePlayingId = posts.getOrNull(currentVisibleItem.value)?.id ?: ""
 
+                val postDetailNavClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp
                 LazyColumn(
                     state = listState,
+                    contentPadding = PaddingValues(bottom = postDetailNavClearance),
                     modifier = Modifier
                         .fillMaxSize()
                         .wrapContentWidth(Alignment.CenterHorizontally)

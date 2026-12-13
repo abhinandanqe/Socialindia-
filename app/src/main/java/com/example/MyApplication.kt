@@ -179,7 +179,7 @@ class MyApplication : Application(), ImageLoaderFactory {
                     .build()
             }
             .bitmapFactoryMaxParallelism(if (isLowRam) 2 else 4)
-            .crossfade(if (isLowRam) 0 else 80)
+            .crossfade(200)
             .allowRgb565(true) // Safely uses RGB_565 only for opaque images (halves RAM & speeds GPU upload)
             .allowHardware(true) // Full GPU hardware acceleration for bitmaps
             .respectCacheHeaders(false) // Aggressively cache social media avatars & post media

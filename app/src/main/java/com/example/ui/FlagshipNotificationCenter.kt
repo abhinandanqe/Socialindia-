@@ -421,9 +421,6 @@ fun FlagshipNotificationItem(
                 val safeDisplayUsername = remember(notification.username) {
                     notification.username.trim().takeIf { it.isNotBlank() && !it.equals("User", ignoreCase = true) } ?: "Someone"
                 }
-                val fallbackAvatar = remember(safeDisplayUsername) {
-                    "https://ui-avatars.com/api/?name=${android.net.Uri.encode(safeDisplayUsername)}&background=673AB7&color=fff&bold=true"
-                }
                 // Instagram-style Profile Avatar (tapping opens Profile directly) with Type Badge
                 Box(
                     modifier = Modifier
@@ -433,9 +430,7 @@ fun FlagshipNotificationItem(
                             onProfileClick?.invoke(notification.userId)
                         }
                 ) {
-                    AsyncImage(
-                        model = notification.avatarUrl.ifEmpty { fallbackAvatar },
-                        contentDescription = "Avatar",
+                    Box(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(CircleShape)
@@ -445,10 +440,16 @@ fun FlagshipNotificationItem(
                                 shape = CircleShape
                             )
                             .padding(2.dp)
-                            .clip(CircleShape)
                             .align(Alignment.TopStart),
-                        contentScale = ContentScale.Crop
-                    )
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ChatUserAvatar(
+                            userId = notification.userId.ifBlank { safeDisplayUsername },
+                            avatarUrl = notification.avatarUrl,
+                            username = safeDisplayUsername,
+                            size = 40.dp
+                        )
+                    }
                     val iconData = getNotificationIcon(notification.type)
                     Box(
                         modifier = Modifier
