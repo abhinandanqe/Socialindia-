@@ -1316,7 +1316,7 @@ fun VideoPlayerItem(
                                     if (videoSize.width > 0 && videoSize.height > 0) {
                                         val ratio = videoSize.width.toFloat() / videoSize.height.toFloat()
                                         detectedAspectRatio = ratio
-                                        if (ratio >= 0.70f) {
+                                        if (ratio >= 1.15f) {
                                             userFitMode = "fit"
                                         }
                                     }
@@ -1631,10 +1631,11 @@ fun VideoPlayerItem(
                 }
                 
                 // Animated Carousel Pill Dots
+                val carouselNavInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 140.dp)
+                        .padding(bottom = carouselNavInset + 184.dp)
                         .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -1974,7 +1975,7 @@ fun VideoPlayerItem(
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.offset(y = (-26).dp)
+                    modifier = Modifier.offset(y = (-34).dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -2329,6 +2330,7 @@ fun VideoPlayerItem(
             onUserMentionClick = onUserMentionClick
         )
 
+        val reelProgressBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 74.dp
         ReelPlaybackProgressBar(
             exoPlayer = exoPlayer,
             isVisible = isVisible,
@@ -2336,6 +2338,7 @@ fun VideoPlayerItem(
             isExclusiveLocked = isExclusiveReelLocked,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .padding(bottom = reelProgressBottom)
                 .zIndex(22f)
         )
     }
@@ -3054,6 +3057,9 @@ fun VideoOverlay(
         }
     }
 
+    val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val aboveFloatingNavBottom = navBarInset + 74.dp
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -3077,7 +3083,7 @@ fun VideoOverlay(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 72.dp, bottom = 18.dp),
+                    .padding(start = 16.dp, end = 72.dp, bottom = aboveFloatingNavBottom + 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (!video.reposterUsername.isNullOrBlank()) {
@@ -3199,13 +3205,12 @@ fun VideoOverlay(
                                 .background(Color(0xFF1A1E24)),
                             contentAlignment = Alignment.Center
                         ) {
-                            AsyncImage(
-                                model = video.user.avatarUrl,
-                                contentDescription = "Profile Picture",
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape),
-                                contentScale = ContentScale.Crop
+                            ChatUserAvatar(
+                                userId = video.userId,
+                                avatarUrl = video.user.avatarUrl,
+                                username = video.user.username,
+                                displayName = video.user.displayName,
+                                size = 34.dp
                             )
                         }
                         Spacer(modifier = Modifier.width(10.dp))
@@ -3363,7 +3368,7 @@ fun VideoOverlay(
                 }
             }
 
-            // Right Side: ReelActionRail at bottom-end, end 8dp, bottom 26dp
+            // Right Side: ReelActionRail at bottom-end, end 8dp, just above the floating dark glass nav
             ReelActionRail(
                 isLiked = isRealTimeLiked,
                 likesCount = realTimeLikesCount,
@@ -3376,7 +3381,7 @@ fun VideoOverlay(
                 savesCount = realTimeSavesCount,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 8.dp, bottom = 26.dp),
+                    .padding(end = 8.dp, bottom = aboveFloatingNavBottom + 20.dp),
                 onLikeClick = {
                     com.example.utils.SoundManager.playClickSound()
                     if (!isRealUser) {
