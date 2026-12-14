@@ -730,6 +730,7 @@ fun ShortsApp() {
     }
     
     var showSuspensionKyc by remember { mutableStateOf(false) }
+    var isCallMinimizedToPip by remember { mutableStateOf(false) }
 
     val activeViewerIdForStories = RepositoryManager.getCurrentUserId()
     LaunchedEffect(activeViewerIdForStories) {
@@ -2103,7 +2104,6 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
         }
     }
 
-    var isCallMinimizedToPip by remember { mutableStateOf(false) }
     LaunchedEffect(activeCallState?.peerId, activeCallState?.status) {
         if (activeCallState == null) {
             isCallMinimizedToPip = false

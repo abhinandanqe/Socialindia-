@@ -168,7 +168,7 @@ fun InstagramUploadBanner(
                             .background(Color(0xFF232830)),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (!displayThumbnail.isNullOrBlank()) {
+                        if (displayThumbnail != null && displayThumbnail.toString().isNotBlank()) {
                             AsyncImage(
                                 model = displayThumbnail,
                                 contentDescription = "Upload Thumbnail",

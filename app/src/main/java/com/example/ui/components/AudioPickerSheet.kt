@@ -41,10 +41,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -444,7 +447,7 @@ fun AudioPickerSheet(
                 },
             contentAlignment = Alignment.BottomCenter
         ) {
-            val rawNavInsetBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars
+            val rawNavInsetBottom = WindowInsets.navigationBars
                 .asPaddingValues().calculateBottomPadding()
             val safeBottomInset = if (rawNavInsetBottom > 0.dp) rawNavInsetBottom else 24.dp
 

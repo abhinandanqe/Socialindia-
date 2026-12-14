@@ -3105,6 +3105,14 @@ fun VideoOverlay(
         }
     }
     
+    var showReelGiftSheet by remember(video.id) { mutableStateOf(false) }
+    var reelGiftBurst by remember(video.id) { mutableStateOf<ContentGiftBurstEvent?>(null) }
+    var isReelRepostedLocal by remember(video.id, video.isReposted) { mutableStateOf(video.isReposted) }
+    var localRepostNote by remember(video.id) { mutableStateOf(video.repostThought.orEmpty()) }
+    var showReelRepostPill by remember(video.id) { mutableStateOf(false) }
+    var showRepostThoughtOverlay by remember(video.id) { mutableStateOf(false) }
+    val currentUserRealtime by com.example.model.RepositoryManager.currentUserState.collectAsStateWithLifecycle()
+
     LaunchedEffect(video.id, isVisible) {
         if (!isVisible) return@LaunchedEffect
         kotlinx.coroutines.delay(350)
@@ -3137,14 +3145,6 @@ fun VideoOverlay(
             blurRadius = 6f
         )
     )
-
-    var showReelGiftSheet by remember(video.id) { mutableStateOf(false) }
-    var reelGiftBurst by remember(video.id) { mutableStateOf<ContentGiftBurstEvent?>(null) }
-    var isReelRepostedLocal by remember(video.id, video.isReposted) { mutableStateOf(video.isReposted) }
-    var localRepostNote by remember(video.id) { mutableStateOf(video.repostThought.orEmpty()) }
-    var showReelRepostPill by remember(video.id) { mutableStateOf(false) }
-    var showRepostThoughtOverlay by remember(video.id) { mutableStateOf(false) }
-    val currentUserRealtime by com.example.model.RepositoryManager.currentUserState.collectAsStateWithLifecycle()
 
     LaunchedEffect(showReelRepostPill) {
         if (showReelRepostPill) {
