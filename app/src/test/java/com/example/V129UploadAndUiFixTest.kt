@@ -9,7 +9,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class V129UploadAndUiFixTest {
 
     @Test
@@ -38,28 +43,28 @@ class V129UploadAndUiFixTest {
             Video(
                 id = "dead_tmp",
                 videoUrl = "https://tmpfiles.org/dl/1797225936/upload.mp4",
-                isMediaAnImage = false
+                mediaType = "video"
             ),
             Video(
                 id = "dead_uguu",
                 videoUrl = "https://d.uguu.se/abc123.mp4",
-                isMediaAnImage = false
+                mediaType = "video"
             ),
             Video(
                 id = "paid_reel",
                 videoUrl = "https://files.catbox.moe/paid.mp4",
                 isPaidPost = true,
-                isMediaAnImage = false
+                mediaType = "video"
             ),
             Video(
                 id = "valid_quax",
                 videoUrl = "https://qu.ax/x/cGKZC.mp4",
-                isMediaAnImage = false
+                mediaType = "video"
             ),
             Video(
                 id = "valid_drive",
                 videoUrl = MediaResolver.buildDriveVideoUrl("1B7HsRfRsKPnNNkUObBETmVNJJACmAIrg"),
-                isMediaAnImage = false
+                mediaType = "video"
             )
         )
 
