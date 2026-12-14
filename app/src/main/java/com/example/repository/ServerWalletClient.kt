@@ -1,17 +1,16 @@
 package com.example.repository
 
-import com.example.BuildConfig
+import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -46,85 +45,80 @@ class CloudFunctionNotDeployedException(
 
 /**
  * Authoritative Server Client for all Wallet, Payment, Spin, Gift, Referral, and Admin mutations.
- * Normal clients NEVER write balances; when Cloud Functions return HTTP 404 (undeployed / Spark plan),
- * verified Admin actions fall back to atomic, idempotent Firestore transactions via AdminFirestoreBridge.
+ * Calls Firebase Cloud Functions directly via the Firebase Functions SDK (region: us-central1)
+ * with zero hardcoded relative URLs and maps technical failures to friendly user messages.
  */
 object ServerWalletClient {
 
-    private val httpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
-            .build()
-    }
+    private const val TAG = "ServerWalletClient"
+    private const val DEFAULT_REGION = "us-central1"
 
     fun newTransactionId(prefix: String): String =
         "${prefix}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().replace("-", "").take(10).uppercase()}"
 
-    private fun resolveBaseUrl(): String {
-        val configured = try {
-            BuildConfig.CLOUD_FUNCTIONS_BASE_URL.trim().trimEnd('/')
-        } catch (_: Throwable) {
-            ""
-        }
-        return configured.ifBlank { "https://us-central1-socialindia-2cdf0.cloudfunctions.net" }
-    }
-
     suspend fun callFunction(
         functionName: String,
-        payload: JSONObject = JSONObject()
+        payload: JSONObject = JSONObject(),
+        region: String = DEFAULT_REGION
     ): Result<JSONObject> = withContext(Dispatchers.IO) {
         try {
-            val token = FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
-                ?: return@withContext Result.failure(IllegalStateException("Authentication required. Please sign in."))
-            val body = JSONObject().apply { put("data", payload) }
-                .toString()
-                .toRequestBody("application/json; charset=utf-8".toMediaType())
-            val req = Request.Builder()
-                .url("${resolveBaseUrl()}/$functionName")
-                .addHeader("Authorization", "Bearer $token")
-                .addHeader("Content-Type", "application/json")
-                .post(body)
-                .build()
+            val currentUser = FirebaseAuth.getInstance().currentUser
+                ?: return@withContext Result.failure(IllegalStateException("Please log in again"))
+            currentUser.getIdToken(false).await()
 
-            httpClient.newCall(req).execute().use { resp ->
-                val raw = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    val serverMsg = parseFirebaseErrorMessage(resp.code, raw)
-                    val err = if (resp.code == 404) {
-                        CloudFunctionNotDeployedException(functionName, serverMsg)
-                    } else {
-                        IllegalStateException(serverMsg)
-                    }
-                    return@withContext Result.failure(err)
-                }
-                val parsed = try {
-                    val root = JSONObject(raw)
-                    root.optJSONObject("result") ?: root.optJSONObject("data") ?: root
-                } catch (_: Exception) {
-                    JSONObject()
-                }
-                Result.success(parsed)
-            }
+            val callable = FirebaseFunctions.getInstance(region)
+                .getHttpsCallable(functionName)
+                .withTimeout(25L, TimeUnit.SECONDS)
+
+            val dataMap = CoinErrorMapper.jsonObjectToMap(payload)
+            val result = callable.call(dataMap).await()
+            Result.success(CoinErrorMapper.mapToJsonObject(result.data))
         } catch (e: CancellationException) {
             throw e
+        } catch (e: FirebaseFunctionsException) {
+            Log.w(
+                TAG,
+                "Callable '$functionName' ($region) failed [${e.code.name}]: ${e.message} details=${e.details}",
+                e
+            )
+            val friendly = CoinErrorMapper.classify(
+                functionName = functionName,
+                codeName = e.code.name,
+                rawMessage = e.message,
+                isNetworkIssue = e.cause is IOException
+            )
+            val mappedErr = if (e.code == FirebaseFunctionsException.Code.NOT_FOUND) {
+                CloudFunctionNotDeployedException(functionName, friendly)
+            } else {
+                IllegalStateException(friendly, e)
+            }
+            Result.failure(mappedErr)
+        } catch (e: IOException) {
+            Log.w(TAG, "Network error calling '$functionName' ($region): ${e.message}", e)
+            Result.failure(
+                IllegalStateException(
+                    CoinErrorMapper.classify(
+                        functionName = functionName,
+                        codeName = "UNAVAILABLE",
+                        rawMessage = e.message,
+                        isNetworkIssue = true
+                    ),
+                    e
+                )
+            )
         } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
-    private fun parseFirebaseErrorMessage(code: Int, raw: String): String {
-        if (code == 404) {
-            return "Server endpoint unavailable (404). Deploy Firebase Cloud Functions to enable this action."
-        }
-        return try {
-            val json = JSONObject(raw)
-            val errObj = json.optJSONObject("error")
-            val msg = errObj?.optString("message").orEmpty().ifBlank { json.optString("message") }
-            msg.ifBlank { "Server error ($code)" }
-        } catch (_: Exception) {
-            if (raw.isNotBlank()) raw.take(180) else "Server error ($code)"
+            Log.e(TAG, "Unexpected error calling '$functionName' ($region): ${e.message}", e)
+            Result.failure(
+                IllegalStateException(
+                    CoinErrorMapper.classify(
+                        functionName = functionName,
+                        codeName = null,
+                        rawMessage = e.message,
+                        isNetworkIssue = e.cause is IOException
+                    ),
+                    e
+                )
+            )
         }
     }
 

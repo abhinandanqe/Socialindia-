@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Context
 import android.content.Intent
@@ -7,13 +8,29 @@ import android.os.Build
 import android.widget.Toast
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import com.example.ui.components.SocialSheetPalette
+import com.example.ui.components.StoryAvatar
+import com.example.ui.components.rememberSocialSheetPalette
+import com.example.utils.bounceClick
+import java.text.NumberFormat
+import java.util.Locale
+import kotlin.math.roundToInt
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -100,6 +117,191 @@ fun ModernCommentBottomSheet(
     currentUserId: String,
     onProfileClick: (String) -> Unit,
     onHashtagClick: ((String) -> Unit)? = null
+) {
+    val palette = rememberSocialSheetPalette()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = palette.sheetContainer,
+        scrimColor = Color.Black.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        contentWindowInsets = { WindowInsets(0) },
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 8.dp, bottom = 6.dp)
+                    .width(33.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(1.5.dp))
+                    .background(palette.grabber)
+            )
+        }
+    ) {
+        ModernCommentSheetContent(
+            video = video,
+            onDismiss = onDismiss,
+            currentUserId = currentUserId,
+            onProfileClick = onProfileClick,
+            onHashtagClick = onHashtagClick,
+            palette = palette,
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.92f)
+                .navigationBarsPadding()
+                .imePadding()
+        )
+    }
+}
+
+/**
+ * In-screen draggable Reel comments sheet with 3 detents (~62% peek, ~92% expanded, flick down close)
+ * so the shrunk 219x291dp playing Reel preview card & 27dp mute button remain interactive above it.
+ */
+@Composable
+fun InlineReelCommentSheet(
+    video: Video,
+    onDismiss: () -> Unit,
+    currentUserId: String,
+    onProfileClick: (String) -> Unit,
+    onHashtagClick: ((String) -> Unit)? = null,
+    onHeightFractionChange: (Float) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val palette = rememberSocialSheetPalette()
+    val density = LocalDensity.current
+    val screenHeightPx = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.heightPixels.toFloat().coerceAtLeast(1f)
+    val scope = rememberCoroutineScope()
+
+    var targetFraction by remember(video.id) { mutableFloatStateOf(0.62f) }
+    val heightFraction = remember(video.id) { Animatable(0f) }
+
+    LaunchedEffect(video.id) {
+        heightFraction.animateTo(
+            targetValue = 0.62f,
+            animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+        )
+    }
+
+    LaunchedEffect(heightFraction.value) {
+        onHeightFractionChange(heightFraction.value)
+    }
+
+    fun closeWithSpring() {
+        scope.launch {
+            heightFraction.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium)
+            )
+            onDismiss()
+        }
+    }
+
+    BackHandler(enabled = true) {
+        closeWithSpring()
+    }
+
+    val dragState = rememberDraggableState { deltaY ->
+        val deltaFrac = -deltaY / screenHeightPx
+        val next = (heightFraction.value + deltaFrac).coerceIn(0f, 0.94f)
+        scope.launch { heightFraction.snapTo(next) }
+    }
+
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        val currentFrac = heightFraction.value.coerceIn(0f, 0.95f)
+        if (currentFrac > 0.01f) {
+            Surface(
+                color = palette.sheetContainer,
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                shadowElevation = 16.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(currentFrac)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { /* consume sheet background taps */ }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .navigationBarsPadding()
+                        .imePadding()
+                ) {
+                    // Draggable handle zone (33x3dp #8A8B8F grabber, 8dp from top)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .draggable(
+                                state = dragState,
+                                orientation = Orientation.Vertical,
+                                onDragStopped = { velocityPxPerSec ->
+                                    val frac = heightFraction.value
+                                    when {
+                                        velocityPxPerSec > 900f || frac < 0.36f -> closeWithSpring()
+                                        velocityPxPerSec < -700f || frac > 0.76f -> {
+                                            targetFraction = 0.92f
+                                            scope.launch {
+                                                heightFraction.animateTo(
+                                                    0.92f,
+                                                    spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+                                                )
+                                            }
+                                        }
+                                        else -> {
+                                            targetFraction = 0.62f
+                                            scope.launch {
+                                                heightFraction.animateTo(
+                                                    0.62f,
+                                                    spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+                            .padding(top = 8.dp, bottom = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(33.dp)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(1.5.dp))
+                                .background(palette.grabber)
+                        )
+                    }
+
+                    ModernCommentSheetContent(
+                        video = video,
+                        onDismiss = { closeWithSpring() },
+                        currentUserId = currentUserId,
+                        onProfileClick = onProfileClick,
+                        onHashtagClick = onHashtagClick,
+                        palette = palette,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModernCommentSheetContent(
+    video: Video,
+    onDismiss: () -> Unit,
+    currentUserId: String,
+    onProfileClick: (String) -> Unit,
+    onHashtagClick: ((String) -> Unit)?,
+    palette: SocialSheetPalette,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
@@ -277,162 +479,91 @@ fun ModernCommentBottomSheet(
 
     val totalCommentCount = remember(visibleComments) { visibleComments.size }
 
-    // Quick emoji bar list
-    val quickEmojis = listOf("❤️", "🙌", "🔥", "👏", "😢", "😍", "😮", "😂", "💯", "✨")
+    // Quick emoji bar list (exact 8 emojis from Screenshot 4)
+    val quickEmojis = listOf("❤️", "🙌", "🔥", "👏", "😢", "😍", "😮", "😂")
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color(0xFF141416),
-        scrimColor = Color.Black.copy(alpha = 0.55f),
-        contentWindowInsets = { WindowInsets(0) },
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(top = 10.dp, bottom = 6.dp)
-                    .width(40.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Color.White.copy(alpha = 0.25f))
-            )
-        }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(palette.sheetContainer)
     ) {
-        Column(
+        // Subtle compact header row (Sort + Poll + Close) preserving all actions without clutter
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.92f)
-                .navigationBarsPadding()
-                .imePadding()
+                .padding(horizontal = 12.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // Instagram Search Prompt Row above Comments (Image 5)
-            val suggestedTopic = remember(video.description) {
-                video.description.trim()
-                    .split(" ")
-                    .filter { it.length > 2 && !it.startsWith("#") }
-                    .take(3)
-                    .joinToString(" ")
-                    .ifBlank { "trending reels aesthetic" }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = "Search",
-                    tint = Color(0xFF60A5FA),
-                    modifier = Modifier.size(18.dp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Comments",
+                    color = palette.primaryText,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Search · $suggestedTopic",
-                    color = Color(0xFF60A5FA),
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    text = NumberFormat.getNumberInstance(Locale.US).format(totalCommentCount),
+                    color = palette.secondaryText,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
                 )
             }
 
-            // --- HEADER ---
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "Comments",
-                        color = Color.White,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                        color = Color.White.copy(alpha = 0.12f),
-                        shape = RoundedCornerShape(12.dp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(
+                    color = palette.chipUnselected,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .bounceClick(pressedScale = 0.92f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { showCreatePollDialog = true }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                     ) {
-                        Text(
-                            text = "$totalCommentCount",
-                            color = Color.White.copy(alpha = 0.8f),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
+                        Icon(Icons.Default.Poll, contentDescription = "Add Poll", tint = Color(0xFF0095F6), modifier = Modifier.size(13.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Poll", color = palette.primaryText, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // Quick Poll Chip (Instagram Comment Poll)
-                    Surface(
-                        color = Color.White.copy(alpha = 0.08f),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .padding(end = 8.dp)
-                            .clickable { showCreatePollDialog = true }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                Surface(
+                    color = palette.chipUnselected,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .bounceClick(pressedScale = 0.92f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
                         ) {
-                            Icon(Icons.Default.Poll, contentDescription = "Add Poll", tint = Color(0xFF0095F6), modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Poll", color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        }
-                    }
-
-                    // Sort Chip (Top / Newest)
-                    Surface(
-                        color = Color.White.copy(alpha = 0.08f),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.clickable {
                             sortOrder = if (sortOrder == "Top") "Newest" else "Top"
                         }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (sortOrder == "Top") Icons.Default.TrendingUp else Icons.Default.Schedule,
-                                contentDescription = "Sort",
-                                tint = Color.White.copy(alpha = 0.7f),
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = sortOrder,
-                                color = Color.White.copy(alpha = 0.85f),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.size(32.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = Color.White.copy(alpha = 0.7f),
-                            modifier = Modifier.size(20.dp)
+                            imageVector = if (sortOrder == "Top") Icons.Default.TrendingUp else Icons.Default.Schedule,
+                            contentDescription = "Sort",
+                            tint = palette.secondaryText,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = sortOrder,
+                            color = palette.primaryText,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium
                         )
                     }
                 }
             }
-
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 1.dp)
+        }
 
             // --- REAL-TIME TYPING INDICATOR BANNER ---
             AnimatedVisibility(
@@ -467,7 +598,7 @@ fun ModernCommentBottomSheet(
                 if (isLoadingInitialComments && topLevelComments.isEmpty()) {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         items(6, key = { "comment_skel_$it" }, contentType = { "comment_skeleton" }) { idx ->
@@ -476,12 +607,12 @@ fun ModernCommentBottomSheet(
                                 verticalAlignment = Alignment.Top
                             ) {
                                 com.example.ui.effects.RainbowDustPlaceholder(
-                                    modifier = Modifier.size(36.dp),
+                                    modifier = Modifier.size(38.dp),
                                     shape = CircleShape,
                                     speckCount = 52,
                                     seedOffset = idx * 80
                                 )
-                                Spacer(modifier = Modifier.width(12.dp))
+                                Spacer(modifier = Modifier.width(18.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     com.example.ui.effects.RainbowDustPlaceholder(
                                         modifier = Modifier
@@ -505,7 +636,7 @@ fun ModernCommentBottomSheet(
                         }
                     }
                 } else if (topLevelComments.isEmpty() && activePollOpt0.isBlank()) {
-                    // Instagram-style clean empty state
+                    // Clean empty state
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -517,28 +648,28 @@ fun ModernCommentBottomSheet(
                             modifier = Modifier
                                 .size(72.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.06f)),
+                                .background(palette.fieldSurface),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.ChatBubbleOutline,
                                 contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.4f),
-                                modifier = Modifier.size(36.dp)
+                                tint = palette.secondaryText,
+                                modifier = Modifier.size(34.dp)
                             )
                         }
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(
                             text = "No comments yet",
-                            color = Color.White,
+                            color = palette.primaryText,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Start the conversation or tag friends with @",
-                            color = Color.White.copy(alpha = 0.5f),
-                            fontSize = 13.sp,
+                            text = "Start the conversation.",
+                            color = palette.secondaryText,
+                            fontSize = 13.5.sp,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -576,7 +707,7 @@ fun ModernCommentBottomSheet(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         if (activePollOpt0.isNotBlank() && activePollOpt1.isNotBlank()) {
@@ -693,8 +824,11 @@ fun ModernCommentBottomSheet(
                                 comment = comment,
                                 currentUserId = currentUserId,
                                 videoCreatorId = video.userId,
+                                videoCreatorAvatar = video.user.avatarUrl,
                                 videoId = videoId,
                                 replies = repliesMap[comment.id] ?: emptyList(),
+                                palette = palette,
+                                modifier = Modifier.animateItem(),
                                 onReplyClick = { targetComment ->
                                     replyingToComment = targetComment
                                     focusRequester.requestFocus()
@@ -758,14 +892,13 @@ fun ModernCommentBottomSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     ) {
-                                        AsyncImage(
-                                            model = user.avatarUrl.takeIf { it.isNotBlank() },
-                                            contentDescription = null,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.White.copy(alpha = 0.12f))
+                                        StoryAvatar(
+                                            userId = user.id,
+                                            size = 24.dp,
+                                            avatarUrl = user.avatarUrl,
+                                            username = user.username,
+                                            displayName = user.displayName,
+                                            enableStoryTap = false
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
@@ -791,448 +924,293 @@ fun ModernCommentBottomSheet(
                 }
             }
 
-            // --- REPLYING TO BANNER ---
-            AnimatedVisibility(
-                visible = replyingToComment != null,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+            // --- STICKY BOTTOM BAR (1px top hairline + 8 emoji quick row + 38dp avatar + 40dp pill field) ---
+            val hairlinePxDp = with(LocalDensity.current) { (1f / density).dp }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.sheetContainer)
             ) {
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF1E1E22))
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .height(hairlinePxDp)
+                        .background(palette.hairline)
+                )
+
+                // Replying To banner
+                AnimatedVisibility(
+                    visible = replyingToComment != null,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
                 ) {
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(palette.fieldSurface)
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Reply,
-                            contentDescription = null,
-                            tint = Color(0xFF0095F6),
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Replying to @${replyingToComment?.username}",
-                            color = Color.White.copy(alpha = 0.85f),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    IconButton(
-                        onClick = { replyingToComment = null },
-                        modifier = Modifier.size(24.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Cancel reply",
-                            tint = Color.White.copy(alpha = 0.6f),
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Reply,
+                                contentDescription = null,
+                                tint = Color(0xFF0095F6),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Replying to @${replyingToComment?.username}",
+                                color = palette.primaryText,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(
+                            onClick = { replyingToComment = null },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Cancel reply",
+                                tint = palette.secondaryText,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
-            }
 
-            // --- SELECTED GIF PREVIEW BANNER ---
-            AnimatedVisibility(
-                visible = selectedGifUrl != null,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
+                // Selected GIF Preview banner
+                AnimatedVisibility(
+                    visible = selectedGifUrl != null,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(palette.fieldSurface)
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.Black)
+                            ) {
+                                AsyncImage(
+                                    model = selectedGifUrl,
+                                    contentDescription = "Attached GIF",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "GIF Attached",
+                                color = palette.primaryText,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        IconButton(
+                            onClick = { selectedGifUrl = null },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Remove GIF",
+                                tint = palette.secondaryText,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+
+                // 8-Emoji Quick Row (30dp evenly spaced, pops 1 -> 1.3 -> 1 on tap)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF1C1C20))
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    for (emoji in quickEmojis) {
+                        val emoPop = remember(emoji) { Animatable(1f) }
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color.Black)
-                        ) {
-                            AsyncImage(
-                                model = selectedGifUrl,
-                                contentDescription = "Attached GIF",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "GIF Attached",
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                    IconButton(
-                        onClick = { selectedGifUrl = null },
-                        modifier = Modifier.size(24.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Remove GIF",
-                            tint = Color.White.copy(alpha = 0.6f),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
-
-            // --- QUICK EMOJI BAR ---
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF141416))
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                for (emoji in quickEmojis) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.05f))
-                            .clickable {
-                                commentText += emoji
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(text = emoji, fontSize = 18.sp)
-                    }
-                }
-            }
-
-            // --- INPUT BOX ---
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF141416))
-                    .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Current User Avatar
-                AsyncImage(
-                    model = currentUserAvatar.takeIf { it.isNotBlank() },
-                    contentDescription = "Current User Avatar",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.1f))
-                )
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                // Text field with trailing icon buttons (Emoji & GIF)
-                OutlinedTextField(
-                    value = commentText,
-                    onValueChange = { onTextChange(it) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(focusRequester),
-                    placeholder = {
-                        Text(
-                            text = if (replyingToComment != null) "Reply to @${replyingToComment?.username}..." else "Add a comment...",
-                            color = Color.White.copy(alpha = 0.45f),
-                            fontSize = 14.sp
-                        )
-                    },
-                    shape = RoundedCornerShape(24.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color(0xFF3897F0).copy(alpha = 0.5f),
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.12f),
-                        focusedContainerColor = Color(0xFF1E1E24),
-                        unfocusedContainerColor = Color(0xFF1E1E24),
-                        cursorColor = Color(0xFF3897F0),
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
-                    ),
-                    maxLines = 4,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(
-                        onSend = {
-                            if (commentText.isNotBlank() || selectedGifUrl != null) {
-                                val content = commentText.trim()
-                                val gif = selectedGifUrl
-                                val sticker = selectedSticker
-                                val replyParent = replyingToComment
-                                val mentionsToSend = selectedMentions.toList()
-                                commentText = ""
-                                selectedGifUrl = null
-                                selectedSticker = null
-                                replyingToComment = null
-                                showEmojiPicker = false
-                                selectedMentions.clear()
-                                focusManager.clearFocus()
-
-                                scope.launch {
-                                    RepositoryManager.socialRepository.setCommentTypingStatus(videoId, currentUserId, currentUsername, false)
-                                    RepositoryManager.socialRepository.addComment(
-                                        videoId = videoId,
-                                        userId = currentUserId,
-                                        content = content,
-                                        gifUrl = gif,
-                                        parentCommentId = replyParent?.let { if (!it.parentCommentId.isNullOrEmpty()) it.parentCommentId else it.id },
-                                        parentUsername = replyParent?.username,
-                                        mentions = mentionsToSend,
-                                        stickerId = sticker?.stickerId,
-                                        packId = sticker?.packId,
-                                        driveFileId = sticker?.driveFileId,
-                                        thumbnailDriveFileId = sticker?.thumbnailDriveFileId,
-                                        isAnimated = sticker?.isAnimated ?: false
-                                    )
+                                .size(30.dp)
+                                .graphicsLayer {
+                                    scaleX = emoPop.value
+                                    scaleY = emoPop.value
                                 }
-                            }
-                        }
-                    ),
-                    trailingIcon = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(end = 4.dp)
-                        ) {
-                            // Emoji picker toggle
-                            IconButton(
-                                onClick = { showEmojiPicker = !showEmojiPicker },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (showEmojiPicker) Icons.Filled.SentimentSatisfied else Icons.Outlined.SentimentSatisfied,
-                                    contentDescription = "Emoji Picker",
-                                    tint = if (showEmojiPicker) Color(0xFF3897F0) else Color.White.copy(alpha = 0.6f),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-
-                            // GIF picker button
-                            IconButton(
-                                onClick = { showGifPicker = true },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Surface(
-                                    color = if (selectedGifUrl != null) Color(0xFF3897F0) else Color.White.copy(alpha = 0.12f),
-                                    shape = RoundedCornerShape(6.dp)
+                                .bounceClick(pressedScale = 0.92f)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
                                 ) {
-                                    Text(
-                                        text = "GIF",
-                                        color = Color.White,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-
-                            // Voice Note / Audio Comment Mic Button (Cloud Upload + Live Waveform, 30s Max)
-                            IconButton(
-                                enabled = !isUploadingAudioComment,
-                                onClick = {
-                                    if (isRecordingAudioComment) {
-                                        val dur = audioRecSeconds.coerceAtLeast(1)
-                                        val file = commentVoiceRecorder.stopRecording()
-                                        if (file != null) {
-                                            val replyParent = replyingToComment
-                                            val draftText = commentText.trim()
-                                            replyingToComment = null
-                                            isUploadingAudioComment = true
-                                            scope.launch {
-                                                try {
-                                                    val cloudAudioUrl = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                                        com.example.repository.MediaRepository(context)
-                                                            .uploadMedia(android.net.Uri.fromFile(file))
-                                                    }
-                                                    val finalAudioUrl = cloudAudioUrl?.takeIf { it.isNotBlank() } ?: file.absolutePath
-                                                    RepositoryManager.socialRepository.addComment(
-                                                        videoId = videoId,
-                                                        userId = currentUserId,
-                                                        content = draftText.ifBlank { "Voice Note (${dur}s)" },
-                                                        parentCommentId = replyParent?.let { if (!it.parentCommentId.isNullOrEmpty()) it.parentCommentId else it.id },
-                                                        parentUsername = replyParent?.username,
-                                                        audioUrl = finalAudioUrl,
-                                                        audioDurationSec = dur
-                                                    )
-                                                    commentText = ""
-                                                    Toast.makeText(context, "Voice Comment posted!", Toast.LENGTH_SHORT).show()
-                                                } catch (_: Exception) {
-                                                    Toast.makeText(context, "Voice upload failed — try again", Toast.LENGTH_SHORT).show()
-                                                } finally {
-                                                    isUploadingAudioComment = false
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        val hasPerm = androidx.core.content.ContextCompat.checkSelfPermission(
-                                            context,
-                                            android.Manifest.permission.RECORD_AUDIO
-                                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                                        if (hasPerm) {
-                                            commentVoiceRecorder.startRecording()
-                                        } else {
-                                            audioCommentPermLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
-                                        }
+                                    commentText += emoji
+                                    scope.launch {
+                                        emoPop.animateTo(1.3f, tween(90))
+                                        emoPop.animateTo(1.0f, spring(dampingRatio = 0.5f, stiffness = 500f))
                                     }
                                 },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                if (isUploadingAudioComment) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color(0xFF00E5FF), strokeWidth = 2.dp)
-                                } else {
-                                    Icon(
-                                        imageVector = if (isRecordingAudioComment) Icons.Filled.Send else Icons.Outlined.Mic,
-                                        contentDescription = if (isRecordingAudioComment) "Send Voice Comment" else "Record Voice Comment",
-                                        tint = if (isRecordingAudioComment) Color(0xFF00E676) else Color(0xFF00E5FF),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                )
-
-                if (isRecordingAudioComment) {
-                    LaunchedEffect(audioRecSeconds) {
-                        if (audioRecSeconds >= 30) {
-                            val file = commentVoiceRecorder.stopRecording()
-                            if (file != null) {
-                                val replyParent = replyingToComment
-                                val draftText = commentText.trim()
-                                replyingToComment = null
-                                isUploadingAudioComment = true
-                                scope.launch {
-                                    try {
-                                        val cloudAudioUrl = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                            com.example.repository.MediaRepository(context)
-                                                .uploadMedia(android.net.Uri.fromFile(file))
-                                        }
-                                        val finalAudioUrl = cloudAudioUrl?.takeIf { it.isNotBlank() } ?: file.absolutePath
-                                        RepositoryManager.socialRepository.addComment(
-                                            videoId = videoId,
-                                            userId = currentUserId,
-                                            content = draftText.ifBlank { "Voice Note (30s)" },
-                                            parentCommentId = replyParent?.let { if (!it.parentCommentId.isNullOrEmpty()) it.parentCommentId else it.id },
-                                            parentUsername = replyParent?.username,
-                                            audioUrl = finalAudioUrl,
-                                            audioDurationSec = 30
-                                        )
-                                        commentText = ""
-                                        Toast.makeText(context, "30s Voice Comment posted!", Toast.LENGTH_SHORT).show()
-                                    } finally {
-                                        isUploadingAudioComment = false
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Surface(
-                        color = Color(0xFFFF1744).copy(alpha = 0.22f),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            contentAlignment = Alignment.Center
                         ) {
-                            val ampLevel = (audioAmplitude.toFloat() / 16000f).coerceIn(0.25f, 1f)
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.height(14.dp)
-                            ) {
-                                listOf(0.5f, 1.0f, 0.7f, 0.9f, 0.6f).forEach { factor ->
-                                    Box(
-                                        modifier = Modifier
-                                            .width(2.dp)
-                                            .height((14f * ampLevel * factor).coerceIn(3f, 14f).dp)
-                                            .clip(RoundedCornerShape(1.dp))
-                                            .background(Color(0xFFFF5252))
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "0:${String.format("%02d", audioRecSeconds)}/0:30",
-                                color = Color(0xFFFF5252),
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Cancel voice note",
-                                tint = Color.White.copy(alpha = 0.85f),
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .clickable {
-                                        commentVoiceRecorder.cancelRecording()
-                                        Toast.makeText(context, "Voice note cancelled", Toast.LENGTH_SHORT).show()
-                                    }
+                            Text(text = emoji, fontSize = 22.sp)
+                        }
+                    }
+                }
+
+                val canSend = commentText.isNotBlank() || selectedGifUrl != null
+                val submitComment: () -> Unit = {
+                    if (canSend) {
+                        val content = commentText.trim()
+                        val gif = selectedGifUrl
+                        val sticker = selectedSticker
+                        val replyParent = replyingToComment
+                        val mentionsToSend = selectedMentions.toList()
+                        commentText = ""
+                        selectedGifUrl = null
+                        selectedSticker = null
+                        replyingToComment = null
+                        showEmojiPicker = false
+                        selectedMentions.clear()
+                        focusManager.clearFocus()
+
+                        scope.launch {
+                            RepositoryManager.socialRepository.setCommentTypingStatus(videoId, currentUserId, currentUsername, false)
+                            RepositoryManager.socialRepository.addComment(
+                                videoId = videoId,
+                                userId = currentUserId,
+                                content = content,
+                                gifUrl = gif,
+                                parentCommentId = replyParent?.let { if (!it.parentCommentId.isNullOrEmpty()) it.parentCommentId else it.id },
+                                parentUsername = replyParent?.username,
+                                mentions = mentionsToSend,
+                                stickerId = sticker?.stickerId,
+                                packId = sticker?.packId,
+                                driveFileId = sticker?.driveFileId,
+                                thumbnailDriveFileId = sticker?.thumbnailDriveFileId,
+                                isAnimated = sticker?.isAnimated ?: false
                             )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                // Own 38dp StoryAvatar + 40dp Pill Field + GIF / Post button
+                val targetCreatorLabel = video.user.username.ifBlank { "creator" }
+                val placeholderText = if (replyingToComment != null) {
+                    "Reply to @${replyingToComment?.username}…"
+                } else {
+                    "Add a comment for $targetCreatorLabel…"
+                }
+                val borderColor = if (palette.isDark) Color(0xFF4A4B50) else Color(0xFFD0D2D7)
 
-                // Post / Send Button
-                val canSend = commentText.isNotBlank() || selectedGifUrl != null
-                IconButton(
-                    onClick = {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StoryAvatar(
+                        userId = currentUserId,
+                        size = 38.dp,
+                        avatarUrl = currentUserAvatar,
+                        username = currentUsername,
+                        enableStoryTap = false
+                    )
+
+                    Spacer(modifier = Modifier.width(10.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 40.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .border(1.dp, borderColor, RoundedCornerShape(20.dp))
+                            .background(Color.Transparent)
+                            .padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (commentText.isEmpty()) {
+                                Text(
+                                    text = placeholderText,
+                                    color = palette.secondaryText,
+                                    fontSize = 16.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            BasicTextField(
+                                value = commentText,
+                                onValueChange = { onTextChange(it) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(focusRequester),
+                                textStyle = androidx.compose.ui.text.TextStyle(
+                                    color = palette.primaryText,
+                                    fontSize = 16.sp
+                                ),
+                                cursorBrush = SolidColor(Color(0xFF0095F6)),
+                                maxLines = 4,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                keyboardActions = KeyboardActions(onSend = { submitComment() })
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
                         if (canSend) {
-                            val content = commentText.trim()
-                            val gif = selectedGifUrl
-                            val sticker = selectedSticker
-                            val replyParent = replyingToComment
-                            val mentionsToSend = selectedMentions.toList()
-                            commentText = ""
-                            selectedGifUrl = null
-                            selectedSticker = null
-                            replyingToComment = null
-                            showEmojiPicker = false
-                            selectedMentions.clear()
-                            focusManager.clearFocus()
-
-                            scope.launch {
-                                RepositoryManager.socialRepository.setCommentTypingStatus(videoId, currentUserId, currentUsername, false)
-                                RepositoryManager.socialRepository.addComment(
-                                    videoId = videoId,
-                                    userId = currentUserId,
-                                    content = content,
-                                    gifUrl = gif,
-                                    parentCommentId = replyParent?.let { if (!it.parentCommentId.isNullOrEmpty()) it.parentCommentId else it.id },
-                                    parentUsername = replyParent?.username,
-                                    mentions = mentionsToSend,
-                                    stickerId = sticker?.stickerId,
-                                    packId = sticker?.packId,
-                                    driveFileId = sticker?.driveFileId,
-                                    thumbnailDriveFileId = sticker?.thumbnailDriveFileId,
-                                    isAnimated = sticker?.isAnimated ?: false
+                            Text(
+                                text = "Post",
+                                color = Color(0xFF0095F6),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .bounceClick(pressedScale = 0.92f)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) { submitComment() }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .border(1.5.dp, palette.primaryText, RoundedCornerShape(6.dp))
+                                    .bounceClick(pressedScale = 0.92f)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) { showGifPicker = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "GIF",
+                                    color = palette.primaryText,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1
                                 )
                             }
                         }
-                    },
-                    enabled = canSend,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(if (canSend) Color(0xFF0095F6) else Color.White.copy(alpha = 0.08f))
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ArrowUpward,
-                        contentDescription = "Send",
-                        tint = if (canSend) Color.White else Color.White.copy(alpha = 0.3f),
-                        modifier = Modifier.size(20.dp)
-                    )
+                    }
                 }
             }
 
@@ -1541,9 +1519,13 @@ fun ModernCommentBottomSheet(
     }
 }
 
+private val AuthorLabelGradientBrush = Brush.linearGradient(
+    colors = listOf(Color(0xFFFF4D8D), Color(0xFFA855F7))
+)
+
 /**
  * Top-level comment row with support for nested replies, collapse/expand,
- * verified badge, creator badge, @mentions, #hashtags, and like animations.
+ * verified badge, creator Author label, Liked-by-author indicator, @mentions, #hashtags, and like animations.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1551,8 +1533,11 @@ fun ModernCommentItem(
     comment: Comment,
     currentUserId: String,
     videoCreatorId: String,
+    videoCreatorAvatar: String = "",
     videoId: String,
     replies: List<Comment>,
+    palette: SocialSheetPalette = rememberSocialSheetPalette(),
+    modifier: Modifier = Modifier,
     onReplyClick: (Comment) -> Unit,
     onProfileClick: (String) -> Unit,
     onHashtagClick: (String) -> Unit,
@@ -1561,49 +1546,59 @@ fun ModernCommentItem(
     val scope = rememberCoroutineScope()
     val hasLiked = comment.likedBy.contains(currentUserId)
     var isRepliesExpanded by remember { mutableStateOf(false) }
-
-    // Heart scale animation
     val heartScale = remember { Animatable(1f) }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    var optimisticLiked by remember(comment.id, hasLiked) { mutableStateOf(hasLiked) }
+    var optimisticDelta by remember(comment.id, hasLiked, comment.likedBy.size) { mutableIntStateOf(0) }
+    val effectiveLikedCount = (comment.likedBy.size + optimisticDelta).coerceAtLeast(0)
+    val isLikedByCreator = videoCreatorId.isNotBlank() &&
+        comment.userId != videoCreatorId &&
+        comment.likedBy.contains(videoCreatorId)
+
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
                     onClick = {},
                     onLongClick = { onOptionsClick(comment) }
                 ),
             verticalAlignment = Alignment.Top
         ) {
-            // Cached User Avatar with gradient initials fallback (never blank or janky)
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable { onProfileClick(comment.userId) }
-            ) {
-                ChatUserAvatar(
-                    userId = comment.userId,
-                    avatarUrl = comment.avatarUrl,
-                    username = comment.username,
-                    displayName = comment.username,
-                    size = 36.dp
-                )
-            }
+            // 38dp StoryAvatar (12dp side padding + 38dp avatar + 18dp gap = 68dp text start)
+            StoryAvatar(
+                userId = comment.userId,
+                size = 38.dp,
+                avatarUrl = comment.avatarUrl,
+                username = comment.username,
+                displayName = comment.username,
+                onOpenProfile = { onProfileClick(comment.userId) }
+            )
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(18.dp))
 
             Column(modifier = Modifier.weight(1f)) {
-                // Username row + Badges + Timestamp
+                // Line 1: Username 16sp bold, 18dp verified badge, age 14sp grey, optional "Author", optional Liked by author avatar+heart, far-right pin icon
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = comment.username,
-                        color = Color.White,
-                        fontSize = 13.sp,
+                        color = palette.primaryText,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable { onProfileClick(comment.userId) }
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .widthIn(max = 175.dp)
+                            .bounceClick(pressedScale = 0.92f)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { onProfileClick(comment.userId) }
                     )
 
                     if (comment.isVerified) {
@@ -1611,76 +1606,79 @@ fun ModernCommentItem(
                         VerificationBadge(
                             isVerified = true,
                             badgeUrl = comment.verificationBadgeUrl.ifBlank { null },
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(18.dp),
                             showDialogOnClick = true
                         )
-                    }
-
-                    if (comment.userId == videoCreatorId) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Surface(
-                            color = Color(0xFFFE2C55).copy(alpha = 0.18f),
-                            shape = RoundedCornerShape(4.dp)
-                        ) {
-                            Text(
-                                text = "Creator",
-                                color = Color(0xFFFF5252),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                            )
-                        }
-                    }
-
-                    if (comment.isPinned) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Surface(
-                            color = Color(0xFFFFD700).copy(alpha = 0.18f),
-                            shape = RoundedCornerShape(4.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PushPin,
-                                    contentDescription = "Pinned",
-                                    tint = Color(0xFFFFD700),
-                                    modifier = Modifier.size(10.dp)
-                                )
-                                Spacer(modifier = Modifier.width(2.dp))
-                                Text(
-                                    text = "Pinned",
-                                    color = Color(0xFFFFD700),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
                     }
 
                     Spacer(modifier = Modifier.width(6.dp))
 
                     Text(
                         text = formatInstagramTime(comment.timestamp),
-                        color = Color.White.copy(alpha = 0.45f),
-                        fontSize = 12.sp
+                        color = palette.secondaryText,
+                        fontSize = 14.sp
                     )
 
-                    if (comment.isEdited) {
-                        Spacer(modifier = Modifier.width(4.dp))
+                    if (comment.userId == videoCreatorId) {
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "(edited)",
-                            color = Color.White.copy(alpha = 0.35f),
-                            fontSize = 11.sp,
-                            fontStyle = FontStyle.Italic
+                            text = "•",
+                            color = palette.secondaryText,
+                            fontSize = 13.sp
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Author",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            style = androidx.compose.ui.text.TextStyle(brush = AuthorLabelGradientBrush)
+                        )
+                    }
+
+                    if (isLikedByCreator) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(modifier = Modifier.size(28.dp)) {
+                            StoryAvatar(
+                                userId = videoCreatorId,
+                                size = 26.dp,
+                                avatarUrl = videoCreatorAvatar.ifBlank { null },
+                                enableStoryTap = false,
+                                forceNoRing = true,
+                                modifier = Modifier.align(Alignment.CenterStart)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .size(13.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.sheetContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Favorite,
+                                    contentDescription = "Liked by author",
+                                    tint = Color(0xFFFF2D55),
+                                    modifier = Modifier.size(10.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    if (comment.isPinned) {
+                        Icon(
+                            imageVector = Icons.Outlined.PushPin,
+                            contentDescription = "Pinned",
+                            tint = palette.secondaryText,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(3.dp))
 
-                // Comment Content + 1-Tap Regional Translator
+                // Line 2: Comment text 17sp + GIF attachment
                 var translatedCommentText by remember(comment.id) { mutableStateOf<String?>(null) }
                 var showTranslatedComment by remember(comment.id) { mutableStateOf(false) }
                 var isTranslatingComment by remember(comment.id) { mutableStateOf(false) }
@@ -1694,6 +1692,8 @@ fun ModernCommentItem(
                     }
                     FormattedCommentText(
                         text = displayedCommentText,
+                        color = palette.primaryText,
+                        fontSize = 17.sp,
                         onMentionClick = { mentionUsername ->
                             scope.launch {
                                 try {
@@ -1706,20 +1706,23 @@ fun ModernCommentItem(
                                     if (doc != null) {
                                         onProfileClick(doc.id)
                                     }
-                                } catch (e: Exception) {}
+                                } catch (_: Exception) {}
                             }
                         },
                         onHashtagClick = onHashtagClick
                     )
                 }
 
-                // GIF Rendering
                 if (!comment.gifUrl.isNullOrEmpty()) {
                     Spacer(modifier = Modifier.height(6.dp))
-                    CommentGifPlayer(gifUrl = comment.gifUrl)
+                    CommentGifPlayer(
+                        gifUrl = comment.gifUrl,
+                        maxWidth = 170.dp,
+                        maxHeight = 160.dp,
+                        cornerRadius = 8.dp
+                    )
                 }
 
-                // Voice Note / Audio Comment Bubble with Live Progress Waveform & Speed Control
                 if (!comment.audioUrl.isNullOrEmpty()) {
                     val audioPlayerHelper = remember { com.example.utils.VoicePlayerHelper() }
                     val isPlayingAudio by audioPlayerHelper.isPlaying.collectAsStateWithLifecycle()
@@ -1746,14 +1749,17 @@ fun ModernCommentItem(
                     Spacer(modifier = Modifier.height(6.dp))
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = Color(0xFF1D2333),
-                        border = androidx.compose.foundation.BorderStroke(
+                        color = palette.fieldSurface,
+                        border = BorderStroke(
                             1.dp,
-                            if (isPlayingAudio) Color(0xFF00E5FF).copy(alpha = 0.7f) else Color(0xFF0095F6).copy(alpha = 0.35f)
+                            if (isPlayingAudio) Color(0xFF00E5FF).copy(alpha = 0.7f) else palette.hairline
                         ),
-                        modifier = Modifier.clickable {
-                            audioPlayerHelper.playOrPause(comment.audioUrl)
-                        }
+                        modifier = Modifier
+                            .bounceClick(pressedScale = 0.92f)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { audioPlayerHelper.playOrPause(comment.audioUrl) }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1763,7 +1769,7 @@ fun ModernCommentItem(
                             Icon(
                                 imageVector = if (isPlayingAudio) Icons.Default.PauseCircleFilled else Icons.Default.PlayCircleFilled,
                                 contentDescription = "Play Voice Comment",
-                                tint = if (isPlayingAudio) Color(0xFF00E5FF) else Color(0xFF0095F6),
+                                tint = Color(0xFF0095F6),
                                 modifier = Modifier.size(26.dp)
                             )
                             val bars = listOf(6, 12, 16, 9, 15, 18, 10, 14, 17, 8, 13, 16, 11, 15, 9, 14)
@@ -1783,9 +1789,9 @@ fun ModernCommentItem(
                                             .clip(RoundedCornerShape(2.dp))
                                             .background(
                                                 when {
-                                                    isPlayedBar -> Color(0xFF00E5FF)
-                                                    isPlayingAudio -> Color(0xFF0095F6).copy(alpha = 0.75f)
-                                                    else -> Color.White.copy(alpha = 0.55f)
+                                                    isPlayedBar -> Color(0xFF0095F6)
+                                                    isPlayingAudio -> Color(0xFF0095F6).copy(alpha = 0.7f)
+                                                    else -> palette.secondaryText
                                                 }
                                             )
                                     )
@@ -1793,20 +1799,18 @@ fun ModernCommentItem(
                             }
                             Text(
                                 text = if (isPlayingAudio) "0:${String.format("%02d", elapsedSecs)}" else "0:${String.format("%02d", totalSecs)}",
-                                color = Color.White,
+                                color = palette.primaryText,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = Color.White.copy(alpha = 0.14f),
-                                modifier = Modifier.clickable {
-                                    audioPlayerHelper.cyclePlaybackSpeed()
-                                }
+                                color = palette.chipUnselected,
+                                modifier = Modifier.clickable { audioPlayerHelper.cyclePlaybackSpeed() }
                             ) {
                                 Text(
                                     text = if (playSpeed == 1.0f) "1x" else if (playSpeed == 1.5f) "1.5x" else "2x",
-                                    color = Color(0xFF00E5FF),
+                                    color = Color(0xFF0095F6),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -1818,171 +1822,174 @@ fun ModernCommentItem(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Actions row: Reply, Likes count, Translate (अ/A), More options
+                // Line 3: Reply (15sp grey semibold) + See translation (15sp grey) + far-right 28dp heart outline & 17sp animated count
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = "Reply",
-                        color = Color.White.copy(alpha = 0.5f),
-                        fontSize = 12.sp,
+                        color = palette.secondaryText,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { onReplyClick(comment) }
+                        modifier = Modifier
+                            .bounceClick(pressedScale = 0.92f)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { onReplyClick(comment) }
                     )
 
-                    if (comment.likedBy.isNotEmpty()) {
-                        Text(
-                            text = "${comment.likedBy.size} ${if (comment.likedBy.size == 1) "like" else "likes"}",
-                            color = Color.White.copy(alpha = 0.5f),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-
                     if (comment.text.isNotBlank()) {
+                        Spacer(modifier = Modifier.width(16.dp))
                         Text(
                             text = when {
                                 isTranslatingComment -> "Translating..."
                                 showTranslatedComment -> "See original"
-                                else -> "Translate (अ/A)"
+                                else -> "See translation"
                             },
-                            color = Color(0xFF38BDF8),
-                            fontSize = 11.5.sp,
+                            color = palette.secondaryText,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clickable {
-                                if (showTranslatedComment) {
-                                    showTranslatedComment = false
-                                } else if (translatedCommentText != null) {
-                                    showTranslatedComment = true
-                                } else if (!isTranslatingComment) {
-                                    isTranslatingComment = true
-                                    scope.launch {
-                                        translatedCommentText = com.example.model.GeminiService.translateText(comment.text, "Hindi")
-                                        isTranslatingComment = false
+                            modifier = Modifier
+                                .bounceClick(pressedScale = 0.92f)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    if (showTranslatedComment) {
+                                        showTranslatedComment = false
+                                    } else if (translatedCommentText != null) {
                                         showTranslatedComment = true
+                                    } else if (!isTranslatingComment) {
+                                        isTranslatingComment = true
+                                        scope.launch {
+                                            translatedCommentText = com.example.model.GeminiService.translateText(comment.text, "Hindi")
+                                            isTranslatingComment = false
+                                            showTranslatedComment = true
+                                        }
                                     }
                                 }
-                            }
                         )
                     }
 
-                    Icon(
-                        imageVector = Icons.Default.MoreHoriz,
-                        contentDescription = "Options",
-                        tint = Color.White.copy(alpha = 0.4f),
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .size(16.dp)
-                            .clickable { onOptionsClick(comment) }
-                    )
-                }
-            }
-
-            // Optimistic Instant Like Heart Button on the right
-            var optimisticLiked by remember(comment.id, hasLiked) { mutableStateOf(hasLiked) }
-            var optimisticDelta by remember(comment.id, hasLiked, comment.likedBy.size) { mutableIntStateOf(0) }
-            val effectiveLikedCount = (comment.likedBy.size + optimisticDelta).coerceAtLeast(0)
-            val isLikedByCreator = videoCreatorId.isNotBlank() && comment.likedBy.contains(videoCreatorId)
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(start = 8.dp)
-            ) {
-                IconButton(
-                    onClick = {
-                        val nextLiked = !optimisticLiked
-                        optimisticLiked = nextLiked
-                        optimisticDelta += if (nextLiked) 1 else -1
-                        scope.launch {
-                            heartScale.animateTo(1.32f, tween(90))
-                            heartScale.animateTo(1.0f, spring(dampingRatio = 0.5f, stiffness = 500f))
+                            .bounceClick(pressedScale = 0.92f)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                val nextLiked = !optimisticLiked
+                                optimisticLiked = nextLiked
+                                optimisticDelta += if (nextLiked) 1 else -1
+                                scope.launch {
+                                    heartScale.animateTo(1.35f, tween(90))
+                                    heartScale.animateTo(1.0f, spring(dampingRatio = 0.5f, stiffness = 500f))
+                                }
+                                scope.launch {
+                                    try {
+                                        RepositoryManager.socialRepository.toggleCommentLikeFirebase(videoId, comment.id, currentUserId)
+                                    } catch (_: Exception) {
+                                        optimisticLiked = !nextLiked
+                                        optimisticDelta += if (nextLiked) -1 else 1
+                                    }
+                                }
+                            }
+                    ) {
+                        Box(
+                            modifier = Modifier.size(28.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (optimisticLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = "Like comment",
+                                tint = if (optimisticLiked) Color(0xFFFF2D55) else palette.secondaryText,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .graphicsLayer {
+                                        scaleX = heartScale.value
+                                        scaleY = heartScale.value
+                                    }
+                            )
                         }
-                        scope.launch {
-                            try {
-                                RepositoryManager.socialRepository.toggleCommentLikeFirebase(videoId, comment.id, currentUserId)
-                            } catch (_: Exception) {
-                                optimisticLiked = !nextLiked
-                                optimisticDelta += if (nextLiked) -1 else 1
+                        if (effectiveLikedCount > 0) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            AnimatedContent(
+                                targetState = effectiveLikedCount,
+                                transitionSpec = {
+                                    (fadeIn(tween(150)) + slideInVertically { it / 2 })
+                                        .togetherWith(fadeOut(tween(120)) + slideOutVertically { -it / 2 })
+                                },
+                                label = "comment_like_count"
+                            ) { count ->
+                                Text(
+                                    text = NumberFormat.getNumberInstance(Locale.US).format(count),
+                                    color = palette.secondaryText,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Normal
+                                )
                             }
                         }
-                    },
-                    modifier = Modifier.size(30.dp)
-                ) {
-                    Icon(
-                        imageVector = if (optimisticLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = "Like",
-                        tint = if (optimisticLiked) Color(0xFFFF2D55) else Color.White.copy(alpha = 0.45f),
-                        modifier = Modifier
-                            .size(17.dp)
-                            .graphicsLayer {
-                                scaleX = heartScale.value
-                                scaleY = heartScale.value
-                            }
-                    )
-                }
-                if (effectiveLikedCount > 0) {
-                    Text(
-                        text = "$effectiveLikedCount",
-                        color = Color.White.copy(alpha = 0.55f),
-                        fontSize = 11.sp
-                    )
-                }
-                if (isLikedByCreator) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "♥ Author",
-                        color = Color(0xFFFF5252),
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    }
                 }
             }
         }
 
-        // --- NESTED REPLIES (INSTAGRAM COLLAPSE/EXPAND) ---
+        // --- NESTED REPLIES (24dp hairline + "View N more replies" -> 200ms expand -> "Hide replies", 56dp indent, 28dp StoryAvatar) ---
         if (replies.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .padding(start = 48.dp)
-                    .clickable { isRepliesExpanded = !isRepliesExpanded }
+                    .padding(start = 56.dp)
+                    .bounceClick(pressedScale = 0.92f)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { isRepliesExpanded = !isRepliesExpanded }
             ) {
                 Box(
                     modifier = Modifier
-                        .width(28.dp)
+                        .width(24.dp)
                         .height(1.dp)
-                        .background(Color.White.copy(alpha = 0.3f))
+                        .background(palette.secondaryText.copy(alpha = 0.45f))
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (isRepliesExpanded) "Hide replies" else "View ${replies.size} ${if (replies.size == 1) "reply" else "replies"}",
-                    color = Color.White.copy(alpha = 0.55f),
-                    fontSize = 12.sp,
+                    text = if (isRepliesExpanded) {
+                        "Hide replies"
+                    } else {
+                        "View ${replies.size} more ${if (replies.size == 1) "reply" else "replies"}"
+                    },
+                    color = palette.secondaryText,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
 
             AnimatedVisibility(
                 visible = isRepliesExpanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+                enter = expandVertically(animationSpec = tween(200)) + fadeIn(animationSpec = tween(200)),
+                exit = shrinkVertically(animationSpec = tween(200)) + fadeOut(animationSpec = tween(200))
             ) {
                 Column(
-                    modifier = Modifier
-                        .padding(start = 48.dp, top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier.padding(start = 56.dp, top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     for (reply in replies) {
                         ModernReplyItem(
                             reply = reply,
                             currentUserId = currentUserId,
                             videoCreatorId = videoCreatorId,
+                            videoCreatorAvatar = videoCreatorAvatar,
                             videoId = videoId,
-                            onReplyClick = {
-                                onReplyClick(reply)
-                            },
+                            palette = palette,
+                            onReplyClick = { onReplyClick(reply) },
                             onProfileClick = onProfileClick,
                             onHashtagClick = onHashtagClick,
                             onOptionsClick = { onOptionsClick(reply) }
@@ -1995,7 +2002,7 @@ fun ModernCommentItem(
 }
 
 /**
- * Modern Reply Item inside a thread
+ * Modern Reply Item inside a thread (28dp StoryAvatar, 56dp indented parent)
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -2003,7 +2010,9 @@ fun ModernReplyItem(
     reply: Comment,
     currentUserId: String,
     videoCreatorId: String,
+    videoCreatorAvatar: String = "",
     videoId: String,
+    palette: SocialSheetPalette = rememberSocialSheetPalette(),
     onReplyClick: () -> Unit,
     onProfileClick: (String) -> Unit,
     onHashtagClick: (String) -> Unit,
@@ -2012,28 +2021,34 @@ fun ModernReplyItem(
     val scope = rememberCoroutineScope()
     val hasLiked = reply.likedBy.contains(currentUserId)
     val heartScale = remember { Animatable(1f) }
+    var optimisticReplyLiked by remember(reply.id, hasLiked) { mutableStateOf(hasLiked) }
+    var optimisticReplyDelta by remember(reply.id, hasLiked, reply.likedBy.size) { mutableIntStateOf(0) }
+    val effectiveReplyLikes = (reply.likedBy.size + optimisticReplyDelta).coerceAtLeast(0)
+    val isLikedByCreator = videoCreatorId.isNotBlank() &&
+        reply.userId != videoCreatorId &&
+        reply.likedBy.contains(videoCreatorId)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
                 onClick = {},
                 onLongClick = onOptionsClick
             ),
         verticalAlignment = Alignment.Top
     ) {
-        AsyncImage(
-            model = reply.avatarUrl.takeIf { it.isNotBlank() },
-            contentDescription = "Reply Avatar",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(28.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.1f))
-                .clickable { onProfileClick(reply.userId) }
+        StoryAvatar(
+            userId = reply.userId,
+            size = 28.dp,
+            avatarUrl = reply.avatarUrl,
+            username = reply.username,
+            displayName = reply.username,
+            onOpenProfile = { onProfileClick(reply.userId) }
         )
 
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f)) {
             Row(
@@ -2042,53 +2057,58 @@ fun ModernReplyItem(
             ) {
                 Text(
                     text = reply.username,
-                    color = Color.White,
-                    fontSize = 12.sp,
+                    color = palette.primaryText,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { onProfileClick(reply.userId) }
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .widthIn(max = 160.dp)
+                        .bounceClick(pressedScale = 0.92f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onProfileClick(reply.userId) }
                 )
 
                 if (reply.isVerified) {
-                    Spacer(modifier = Modifier.width(3.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     VerificationBadge(
                         isVerified = true,
                         badgeUrl = reply.verificationBadgeUrl.ifBlank { null },
-                        modifier = Modifier.size(12.dp),
+                        modifier = Modifier.size(16.dp),
                         showDialogOnClick = true
                     )
-                }
-
-                if (reply.userId == videoCreatorId) {
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Surface(
-                        color = Color(0xFFFE2C55).copy(alpha = 0.18f),
-                        shape = RoundedCornerShape(4.dp)
-                    ) {
-                        Text(
-                            text = "Creator",
-                            color = Color(0xFFFF5252),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
-                        )
-                    }
                 }
 
                 Spacer(modifier = Modifier.width(6.dp))
 
                 Text(
                     text = formatInstagramTime(reply.timestamp),
-                    color = Color.White.copy(alpha = 0.45f),
-                    fontSize = 11.sp
+                    color = palette.secondaryText,
+                    fontSize = 13.sp
                 )
 
-                if (reply.isEdited) {
-                    Spacer(modifier = Modifier.width(4.dp))
+                if (reply.userId == videoCreatorId) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = "•", color = palette.secondaryText, fontSize = 12.sp)
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "(edited)",
-                        color = Color.White.copy(alpha = 0.35f),
-                        fontSize = 10.sp,
-                        fontStyle = FontStyle.Italic
+                        text = "Author",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        style = androidx.compose.ui.text.TextStyle(brush = AuthorLabelGradientBrush)
+                    )
+                }
+
+                if (isLikedByCreator) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    StoryAvatar(
+                        userId = videoCreatorId,
+                        size = 20.dp,
+                        avatarUrl = videoCreatorAvatar.ifBlank { null },
+                        enableStoryTap = false,
+                        forceNoRing = true
                     )
                 }
             }
@@ -2098,7 +2118,8 @@ fun ModernReplyItem(
             if (reply.text.isNotEmpty()) {
                 FormattedCommentText(
                     text = reply.text,
-                    fontSize = 13.sp,
+                    color = palette.primaryText,
+                    fontSize = 16.sp,
                     onMentionClick = { mentionUsername ->
                         scope.launch {
                             try {
@@ -2111,7 +2132,7 @@ fun ModernReplyItem(
                                 if (doc != null) {
                                     onProfileClick(doc.id)
                                 }
-                            } catch (e: Exception) {}
+                            } catch (_: Exception) {}
                         }
                     },
                     onHashtagClick = onHashtagClick
@@ -2119,91 +2140,86 @@ fun ModernReplyItem(
             }
 
             if (!reply.gifUrl.isNullOrEmpty()) {
-                Spacer(modifier = Modifier.height(4.dp))
-                CommentGifPlayer(gifUrl = reply.gifUrl, maxHeight = 130.dp)
+                Spacer(modifier = Modifier.height(5.dp))
+                CommentGifPlayer(
+                    gifUrl = reply.gifUrl,
+                    maxWidth = 170.dp,
+                    maxHeight = 130.dp,
+                    cornerRadius = 8.dp
+                )
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(5.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = "Reply",
-                    color = Color.White.copy(alpha = 0.5f),
-                    fontSize = 11.sp,
+                    color = palette.secondaryText,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable { onReplyClick() }
+                    modifier = Modifier
+                        .bounceClick(pressedScale = 0.92f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onReplyClick() }
                 )
 
-                if (reply.likedBy.isNotEmpty()) {
-                    Text(
-                        text = "${reply.likedBy.size} ${if (reply.likedBy.size == 1) "like" else "likes"}",
-                        color = Color.White.copy(alpha = 0.5f),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                Spacer(modifier = Modifier.weight(1f))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .bounceClick(pressedScale = 0.92f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            val nextLiked = !optimisticReplyLiked
+                            optimisticReplyLiked = nextLiked
+                            optimisticReplyDelta += if (nextLiked) 1 else -1
+                            scope.launch {
+                                heartScale.animateTo(1.35f, tween(90))
+                                heartScale.animateTo(1.0f, spring(dampingRatio = 0.5f, stiffness = 500f))
+                            }
+                            scope.launch {
+                                try {
+                                    RepositoryManager.socialRepository.toggleCommentLikeFirebase(videoId, reply.id, currentUserId)
+                                } catch (_: Exception) {
+                                    optimisticReplyLiked = !nextLiked
+                                    optimisticReplyDelta += if (nextLiked) -1 else 1
+                                }
+                            }
+                        }
+                ) {
+                    Box(
+                        modifier = Modifier.size(26.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (optimisticReplyLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = "Like reply",
+                            tint = if (optimisticReplyLiked) Color(0xFFFF2D55) else palette.secondaryText,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .graphicsLayer {
+                                    scaleX = heartScale.value
+                                    scaleY = heartScale.value
+                                }
+                        )
+                    }
+                    if (effectiveReplyLikes > 0) {
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = NumberFormat.getNumberInstance(Locale.US).format(effectiveReplyLikes),
+                            color = palette.secondaryText,
+                            fontSize = 15.sp
+                        )
+                    }
                 }
-
-                Icon(
-                    imageVector = Icons.Default.MoreHoriz,
-                    contentDescription = "Options",
-                    tint = Color.White.copy(alpha = 0.4f),
-                    modifier = Modifier
-                        .size(14.dp)
-                        .clickable { onOptionsClick() }
-                )
-            }
-        }
-
-        // Optimistic Reply Like Button
-        var optimisticReplyLiked by remember(reply.id, hasLiked) { mutableStateOf(hasLiked) }
-        var optimisticReplyDelta by remember(reply.id, hasLiked, reply.likedBy.size) { mutableIntStateOf(0) }
-        val effectiveReplyLikes = (reply.likedBy.size + optimisticReplyDelta).coerceAtLeast(0)
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(start = 6.dp)
-        ) {
-            IconButton(
-                onClick = {
-                    val nextLiked = !optimisticReplyLiked
-                    optimisticReplyLiked = nextLiked
-                    optimisticReplyDelta += if (nextLiked) 1 else -1
-                    scope.launch {
-                        heartScale.animateTo(1.32f, tween(90))
-                        heartScale.animateTo(1.0f, spring(dampingRatio = 0.5f, stiffness = 500f))
-                    }
-                    scope.launch {
-                        try {
-                            RepositoryManager.socialRepository.toggleCommentLikeFirebase(videoId, reply.id, currentUserId)
-                        } catch (_: Exception) {
-                            optimisticReplyLiked = !nextLiked
-                            optimisticReplyDelta += if (nextLiked) -1 else 1
-                        }
-                    }
-                },
-                modifier = Modifier.size(26.dp)
-            ) {
-                Icon(
-                    imageVector = if (optimisticReplyLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                    contentDescription = "Like",
-                    tint = if (optimisticReplyLiked) Color(0xFFFF2D55) else Color.White.copy(alpha = 0.45f),
-                    modifier = Modifier
-                        .size(15.dp)
-                        .graphicsLayer {
-                            scaleX = heartScale.value
-                            scaleY = heartScale.value
-                        }
-                )
-            }
-            if (effectiveReplyLikes > 0) {
-                Text(
-                    text = "$effectiveReplyLikes",
-                    color = Color.White.copy(alpha = 0.55f),
-                    fontSize = 10.sp
-                )
             }
         }
     }
@@ -2267,7 +2283,7 @@ fun FormattedCommentText(
         style = androidx.compose.ui.text.TextStyle(
             color = color,
             fontSize = fontSize,
-            lineHeight = 19.sp
+            lineHeight = (fontSize.value * 1.28f).sp
         ),
         modifier = modifier,
         onClick = { offset ->
@@ -2289,7 +2305,9 @@ fun FormattedCommentText(
 @Composable
 fun CommentGifPlayer(
     gifUrl: String,
+    maxWidth: Dp = 170.dp,
     maxHeight: Dp = 180.dp,
+    cornerRadius: Dp = 8.dp,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -2307,9 +2325,9 @@ fun CommentGifPlayer(
 
     Box(
         modifier = modifier
-            .fillMaxWidth()
+            .widthIn(max = maxWidth)
             .heightIn(max = maxHeight)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(cornerRadius))
             .background(Color(0xFF222228))
     ) {
         AsyncImage(
@@ -2321,7 +2339,7 @@ fun CommentGifPlayer(
             contentDescription = "Comment GIF",
             contentScale = ContentScale.Fit,
             modifier = Modifier
-                .fillMaxWidth()
+                .widthIn(max = maxWidth)
                 .heightIn(max = maxHeight)
         )
     }

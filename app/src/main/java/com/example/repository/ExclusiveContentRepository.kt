@@ -705,11 +705,7 @@ object ExclusiveContentRepository {
         }
         val err = res.exceptionOrNull()?.message.orEmpty()
         return RazorpayOrderPayload(
-            errorMessage = if (err.contains("HTTP 404")) {
-                "Razorpay server endpoint not deployed yet."
-            } else {
-                err.ifBlank { "Could not create Razorpay order." }
-            }
+            errorMessage = err.ifBlank { "Could not start payment right now, please try again." }
         )
     }
 

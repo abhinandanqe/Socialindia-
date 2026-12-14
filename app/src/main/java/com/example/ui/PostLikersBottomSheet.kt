@@ -285,15 +285,18 @@ fun PostLikersBottomSheet(
                                 .padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Avatar
-                            AsyncImage(
-                                model = item.user.avatarUrl.ifEmpty { "https://api.dicebear.com/7.x/avataaars/png?seed=${item.user.id}" },
-                                contentDescription = item.user.username,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                            // Avatar with live Story ring
+                            com.example.ui.components.StoryAvatar(
+                                userId = item.user.id,
+                                size = 44.dp,
+                                avatarUrl = item.user.avatarUrl,
+                                username = item.user.username,
+                                displayName = item.user.displayName,
+                                enableStoryTap = true,
+                                onOpenProfile = {
+                                    onDismiss()
+                                    onNavigateToProfile(item.user.id)
+                                }
                             )
 
                             Spacer(modifier = Modifier.width(12.dp))

@@ -40,7 +40,8 @@ object ServerDriveUploadClient {
             val mintRes = ServerWalletClient.callFunction("mintDriveUploadSession", mintPayload)
             val mintJson = mintRes.getOrElse { err ->
                 val msg = err.message.orEmpty()
-                if (msg.contains("404") || msg.contains("Not Found", ignoreCase = true) ||
+                if (err is CloudFunctionNotDeployedException ||
+                    msg.contains("404") || msg.contains("Not Found", ignoreCase = true) ||
                     msg.contains("UNAVAILABLE", ignoreCase = true) ||
                     msg.contains("not configured", ignoreCase = true)
                 ) {

@@ -443,32 +443,20 @@ fun DiscoverScreen(
                                     .padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (avatarReq != null) {
-                                    AsyncImage(
-                                        model = avatarReq,
-                                        contentDescription = null,
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                                        contentScale = ContentScale.Crop
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primaryContainer),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = user.username.firstOrNull()?.uppercase() ?: "U",
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 18.sp
-                                        )
+                                com.example.ui.components.StoryAvatar(
+                                    userId = user.id,
+                                    size = 48.dp,
+                                    avatarUrl = user.avatarUrl,
+                                    username = user.username,
+                                    displayName = user.displayName,
+                                    onOpenProfile = {
+                                        if (!recentSearches.contains(user.username)) {
+                                            recentSearches.add(0, user.username)
+                                            searchPrefs.edit().putString("recent_queries", recentSearches.joinToString("|")).apply()
+                                        }
+                                        onNavigateToProfile(user.id)
                                     }
-                                }
+                                )
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {

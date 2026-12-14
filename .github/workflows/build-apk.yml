@@ -98,7 +98,7 @@ jobs:
           echo "Resolved v${VNAME} (versionCode=${VCODE})"
 
       - name: Run App Crash Audit & Unit Tests
-        run: gradle :app:testDebugUnitTest --tests "com.example.AppCrashAuditTest" --tests "com.example.SocialIndiaFlowsTest" --tests "com.example.ExampleUnitTest" --tests "com.example.InstagramFilterPipelineTest" --tests "com.example.MediaMultiUploadFixTest" --tests "com.example.payments.PaymentVerificationUnitTest" --tests "com.example.Real3DAIFilterEngineTest" --tests "com.example.V117FeaturesTest" --tests "com.example.V118FeaturesTest" --tests "com.example.V119FeaturesTest" --tests "com.example.V120FeaturesTest" --tests "com.example.SecurityAuditV121Test" --tests "com.example.V128DriveEffectsCallsTest" --tests "com.example.V129UploadAndUiFixTest" --tests "com.example.V130PerformanceAndRecoveryTest" --stacktrace
+        run: gradle :app:testDebugUnitTest --tests "com.example.AppCrashAuditTest" --tests "com.example.SocialIndiaFlowsTest" --tests "com.example.ExampleUnitTest" --tests "com.example.InstagramFilterPipelineTest" --tests "com.example.MediaMultiUploadFixTest" --tests "com.example.payments.PaymentVerificationUnitTest" --tests "com.example.Real3DAIFilterEngineTest" --tests "com.example.V117FeaturesTest" --tests "com.example.V118FeaturesTest" --tests "com.example.V119FeaturesTest" --tests "com.example.V120FeaturesTest" --tests "com.example.SecurityAuditV121Test" --tests "com.example.V128DriveEffectsCallsTest" --tests "com.example.V129UploadAndUiFixTest" --tests "com.example.V130PerformanceAndRecoveryTest" --tests "com.example.repository.CoinErrorMapperTest" --tests "com.example.repository.StoryRingStateEvaluatorTest" --tests "com.example.utils.AudioColorUtilsTest" --stacktrace
 
       - name: Build Debug APK
         run: gradle :app:assembleDebug --stacktrace
@@ -135,11 +135,12 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
-              f"• Social India v{vname} (Build {vcode}) Low-RAM, GPU Reduction & Smoothness Update\n"
-              "• Adaptive RAM & Cache Governor: smart 12%–20% Coil heap budget & 150–320 MB ExoPlayer cache based on device RAM so 2GB–4GB phones run lag-free\n"
-              "• Lower GPU Load & Zero-Jank Scroll: replaced per-frame animated blurs & grid 3D infinite loops with lightweight downsampled crossfades and adaptive particle pacing\n"
-              "• Automatic Error Recovery: SafeIO SupervisorJob error isolation, automatic OOM cache trimming, and pooled player recovery to prevent freezes or crashes\n"
-              "• Multi-CDN Reliable Uploads + Quick Reels & EditProfile fixes preserved"
+              f"• Social India v{vname} (Build {vcode}) UI Polish, Story Rings, Notes & Music Upgrade\n"
+              "• Coins & Rewards: Firebase Cloud Functions SDK integration + friendly error states & celebration animations\n"
+              "• Profile & Inbox Notes: dedicated touch targets separating Note composer/replies from Story avatars\n"
+              "• Shared StoryAvatar: single-clock animated rings app-wide (Feed, Reels, Comments, Inbox, Chat, Notifications, Nav)\n"
+              "• Reels Comments Sheet: draggable sheet with shrunken live Reel card, Author tags, replies & sticky emoji bar\n"
+              "• Unified Music UI: AudioPickerSheet, AudioRow equalizer/marquee & dominant-tint AudioMiniPlayer everywhere"
           )
 
           manifest = {

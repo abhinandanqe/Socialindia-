@@ -1908,25 +1908,14 @@ fun HomeVideoPostItem(
                 modifier = androidx.compose.ui.Modifier
                     .weight(1f)
             ) {
-                // 34.dp circular avatar with Instagram gradient story ring
-                Box(
-                    modifier = androidx.compose.ui.Modifier
-                        .size(34.dp)
-                        .bounceClick()
-                        .clip(androidx.compose.foundation.shape.CircleShape)
-                        .clickable { onProfileClick() }
-                        .border(1.8.dp, postRingGradient, androidx.compose.foundation.shape.CircleShape)
-                        .padding(2.8.dp)
-                ) {
-                    coil.compose.AsyncImage(
-                        model = avatarRequest,
-                        contentDescription = "Avatar",
-                        modifier = androidx.compose.ui.Modifier
-                            .fillMaxSize()
-                            .clip(androidx.compose.foundation.shape.CircleShape),
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                    )
-                }
+                com.example.ui.components.StoryAvatar(
+                    userId = video.userId,
+                    size = 34.dp,
+                    avatarUrl = avatarModel,
+                    username = effectiveUsername,
+                    displayName = video.user.displayName,
+                    onOpenProfile = onProfileClick
+                )
                 androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.width(10.dp))
                 androidx.compose.foundation.layout.Column(
                     modifier = androidx.compose.ui.Modifier.weight(1f)

@@ -39,6 +39,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.RepositoryManager
 import com.example.repository.GiftRepository
 import com.example.repository.LiveGiftModel
+import com.example.ui.components.rememberSocialSheetPalette
+import com.example.utils.bounceClick
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -289,7 +291,16 @@ fun CreatorGiftBottomSheet(
         }
     }
 
-    val liveCoinsOnly = directCoins ?: (currentUser?.coins ?: 0L)
+    val palette = rememberSocialSheetPalette()
+    var optimisticCoinDelta by remember(currentUid) { mutableStateOf(0L) }
+    var sentGiftCelebration by remember { mutableStateOf<LiveGiftModel?>(null) }
+
+    val liveCoinsOnly = ((directCoins ?: (currentUser?.coins ?: 0L)) + optimisticCoinDelta).coerceAtLeast(0L)
+    val animatedLiveCoins by animateIntAsState(
+        targetValue = liveCoinsOnly.toInt().coerceAtLeast(0),
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "gift_sheet_coins"
+    )
     val availableCoins = liveCoinsOnly + ((directWalletCash ?: currentUser?.walletBalance ?: 0.0).toLong().coerceAtLeast(0L))
     val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
 
@@ -308,8 +319,8 @@ fun CreatorGiftBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF13131C),
-        contentColor = Color.White,
+        containerColor = palette.sheetContainer,
+        contentColor = palette.primaryText,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
@@ -318,7 +329,7 @@ fun CreatorGiftBottomSheet(
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp)
         ) {
-            // Header with Creator Info + Live Coin Balance (shown ONLY when user actually has coins)
+            // Header with Creator Info + Animated Live Coin Balance
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -329,22 +340,22 @@ fun CreatorGiftBottomSheet(
                         text = "Send Super Gift 🎁",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color.White
+                        color = palette.primaryText
                     )
                     Text(
                         text = "Support @$creatorUsername • Direct Creator Earning",
                         fontSize = 12.sp,
-                        color = Color.White.copy(alpha = 0.65f),
+                        color = palette.secondaryText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                if (liveCoinsOnly > 0L) {
+                if (liveCoinsOnly > 0L || animatedLiveCoins > 0) {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = Color(0xFFFFD700).copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, Color(0xFFFFD700).copy(alpha = 0.55f))
+                        color = if (palette.isDark) Color(0xFFFFD700).copy(alpha = 0.16f) else Color(0xFFFFF4CC),
+                        border = BorderStroke(1.dp, Color(0xFFFFB300).copy(alpha = 0.65f))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -353,13 +364,13 @@ fun CreatorGiftBottomSheet(
                             Icon(
                                 imageVector = Icons.Default.MonetizationOn,
                                 contentDescription = "Coins",
-                                tint = Color(0xFFFFD700),
+                                tint = if (palette.isDark) Color(0xFFFFD700) else Color(0xFFB77900),
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "${com.example.utils.NumberFormatUtils.formatCount(liveCoinsOnly.toInt())} Coins",
-                                color = Color(0xFFFFD700),
+                                text = "${com.example.utils.NumberFormatUtils.formatCount(animatedLiveCoins)} Coins",
+                                color = if (palette.isDark) Color(0xFFFFD700) else Color(0xFF946200),
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
@@ -371,6 +382,52 @@ fun CreatorGiftBottomSheet(
             // Wallet/Coins are never minted client-side; users earn coins only via server-verified rewards or deposits.
             if (false && !claimedDailyToday && currentUid.isNotEmpty() && isClaimingDaily) {
                 isClaimingDaily = false
+            }
+
+            AnimatedVisibility(
+                visible = sentGiftCelebration != null,
+                enter = fadeIn(tween(180)) + scaleIn(
+                    initialScale = 0.85f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
+                ),
+                exit = fadeOut(tween(150))
+            ) {
+                sentGiftCelebration?.let { g ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (palette.isDark) Color(0xFF1A2D23) else Color(0xFFE8FAEF),
+                        border = BorderStroke(1.dp, Color(0xFF10B981)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(text = g.emoji, fontSize = 24.sp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${g.name} Sent to @$creatorUsername!",
+                                    color = if (palette.isDark) Color(0xFF6EE7B7) else Color(0xFF047857),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 13.5.sp
+                                )
+                                Text(
+                                    text = "-${g.coins} Coins • Creator credited",
+                                    color = palette.secondaryText,
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = "Gift sent",
+                                tint = Color(0xFF10B981)
+                            )
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -387,23 +444,27 @@ fun CreatorGiftBottomSheet(
                 items(GiftRepository.DEFAULT_GIFTS.take(8), key = { it.id }) { gift ->
                     val isSelected = selectedGift.id == gift.id
                     val scale by animateFloatAsState(
-                        targetValue = if (isSelected) 1.05f else 1f,
+                        targetValue = if (isSelected) 1.04f else 1f,
                         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
                         label = "gift_scale"
                     )
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = if (isSelected) gift.composeColor.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+                        color = if (isSelected) gift.composeColor.copy(alpha = 0.22f) else palette.fieldSurface,
                         border = BorderStroke(
                             width = if (isSelected) 1.5.dp else 0.8.dp,
-                            color = if (isSelected) gift.composeColor else Color.White.copy(alpha = 0.12f)
+                            color = if (isSelected) gift.composeColor else palette.hairline
                         ),
                         modifier = Modifier
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
                             }
-                            .clickable { selectedGift = gift }
+                            .bounceClick(pressedScale = 0.92f)
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null
+                            ) { selectedGift = gift }
                     ) {
                         Column(
                             modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
@@ -413,7 +474,7 @@ fun CreatorGiftBottomSheet(
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = gift.name,
-                                color = Color.White,
+                                color = palette.primaryText,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -421,7 +482,7 @@ fun CreatorGiftBottomSheet(
                             )
                             Text(
                                 text = "🪙 ${gift.coins}",
-                                color = Color(0xFFFFD700),
+                                color = if (palette.isDark) Color(0xFFFFD700) else Color(0xFFB77900),
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
@@ -435,8 +496,9 @@ fun CreatorGiftBottomSheet(
             // Send Super Gift Button
             Button(
                 onClick = {
+                    if (isSending || sentGiftCelebration != null) return@Button
                     if (currentUid.isEmpty()) {
-                        Toast.makeText(context, "Please sign in to send gifts", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Please log in again", Toast.LENGTH_SHORT).show()
                         return@Button
                     }
                     if (creatorId == currentUid) {
@@ -444,6 +506,7 @@ fun CreatorGiftBottomSheet(
                         return@Button
                     }
                     isSending = true
+                    val giftToSend = selectedGift
                     scope.launch {
                         val senderName = currentUser?.username?.ifBlank { RepositoryManager.currentUsername } ?: "Fan"
                         val senderAvatar = currentUser?.avatarUrl?.ifBlank { RepositoryManager.currentUserAvatar } ?: ""
@@ -454,33 +517,38 @@ fun CreatorGiftBottomSheet(
                             creatorId = creatorId,
                             contentId = contentId,
                             contentType = contentType,
-                            gift = selectedGift
+                            gift = giftToSend
                         )
                         isSending = false
                         res.onSuccess {
+                            optimisticCoinDelta -= giftToSend.coins.toLong()
+                            sentGiftCelebration = giftToSend
                             onGiftSent(
                                 ContentGiftBurstEvent(
-                                    emoji = selectedGift.emoji,
-                                    giftName = selectedGift.name,
-                                    coins = selectedGift.coins,
+                                    emoji = giftToSend.emoji,
+                                    giftName = giftToSend.name,
+                                    coins = giftToSend.coins,
                                     senderName = senderName,
                                     creatorName = creatorUsername
                                 )
                             )
+                            delay(650L)
                             onDismiss()
                         }.onFailure { err ->
                             Toast.makeText(
                                 context,
-                                err.message ?: "Not enough coins! Claim daily bonus or top up wallet.",
+                                err.message?.takeIf { it.isNotBlank() }
+                                    ?: "Could not send the gift, please try again",
                                 Toast.LENGTH_LONG
                             ).show()
                         }
                     }
                 },
-                enabled = !isSending,
+                enabled = !isSending && sentGiftCelebration == null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
+                    .bounceClick(pressedScale = 0.92f)
                     .testTag("send_super_gift_button"),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),

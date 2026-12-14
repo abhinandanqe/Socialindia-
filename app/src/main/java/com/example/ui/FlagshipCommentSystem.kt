@@ -450,7 +450,16 @@ fun PremiumCommentInputBox(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            UserLiveAvatar(userId = "CurrentUser", avatarUrl = "", size = 36.dp)
+            val commentUserId = com.example.model.RepositoryManager.getCurrentUserId()
+            val commentUser by com.example.model.RepositoryManager.currentUserState.collectAsState()
+            com.example.ui.components.StoryAvatar(
+                userId = commentUserId,
+                size = 36.dp,
+                avatarUrl = commentUser?.avatarUrl.orEmpty(),
+                username = commentUser?.username.orEmpty(),
+                displayName = commentUser?.displayName.orEmpty(),
+                enableStoryTap = true
+            )
             Spacer(modifier = Modifier.width(12.dp))
             OutlinedTextField(
                 value = commentText,

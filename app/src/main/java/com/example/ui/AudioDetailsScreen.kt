@@ -41,10 +41,14 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
+import com.example.api.ITunesTrack
 import com.example.model.AudioSound
 import com.example.model.RepositoryManager
 import com.example.model.SoundCategory
 import com.example.model.Video
+import com.example.repository.SavedAudioRepository
+import com.example.ui.components.AudioMiniPlayer
+import com.example.ui.effects.RainbowDustPlaceholder
 import com.example.utils.NumberFormatUtils
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -91,6 +95,7 @@ fun AudioDetailsScreen(
 
     // Load Data
     LaunchedEffect(trackId, trackName, artistName, trackImageUrl) {
+        SavedAudioRepository.ensureLoaded(context)
         isLoading = true
         try {
             val details = RepositoryManager.socialRepository.getSoundDetails(
@@ -216,6 +221,17 @@ fun AudioDetailsScreen(
                             scope.launch {
                                 val newSaved = RepositoryManager.socialRepository.toggleSaveSound(currentUserId, currentSound)
                                 isSaved = newSaved
+                                SavedAudioRepository.toggleSaved(
+                                    context,
+                                    ITunesTrack(
+                                        id = currentSound.id.toLongOrNull() ?: currentSound.id.hashCode().toLong(),
+                                        name = currentSound.title,
+                                        artistName = currentSound.artist,
+                                        previewUrl = currentSound.audioUrl,
+                                        artworkUrl = currentSound.coverImageUrl,
+                                        durationSeconds = ((totalDurationMs.takeIf { it > 0 } ?: 30000L) / 1000L).toInt().coerceAtLeast(1)
+                                    )
+                                )
                                 Toast.makeText(
                                     context,
                                     if (newSaved) "Saved to audio library" else "Removed from saved audio",
@@ -241,10 +257,13 @@ fun AudioDetailsScreen(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+        ) {
+        Column(
+            modifier = Modifier.fillMaxSize()
         ) {
             // Hero Sound Header Section
             Column(
@@ -518,11 +537,21 @@ fun AudioDetailsScreen(
 
             // Grid of Reels using this sound
             if (isLoading) {
-                Box(
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
                     modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
+                    contentPadding = PaddingValues(1.dp),
+                    horizontalArrangement = Arrangement.spacedBy(1.dp),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    items(9) {
+                        RainbowDustPlaceholder(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(9f / 16f),
+                            cornerRadius = 2.dp
+                        )
+                    }
                 }
             } else if (videosUsingAudio.isEmpty()) {
                 Box(
@@ -588,7 +617,12 @@ fun AudioDetailsScreen(
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(1.dp),
+                    contentPadding = PaddingValues(
+                        start = 1.dp,
+                        top = 1.dp,
+                        end = 1.dp,
+                        bottom = if (currentSound.audioUrl.isNotBlank()) 82.dp else 12.dp
+                    ),
                     horizontalArrangement = Arrangement.spacedBy(1.dp),
                     verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
@@ -644,21 +678,54 @@ fun AudioDetailsScreen(
                             }
 
                             // Creator mini avatar
-                            AsyncImage(
-                                model = video.user.avatarUrl.takeIf { it.isNotBlank() },
-                                contentDescription = "Creator Avatar",
+                            com.example.ui.components.StoryAvatar(
+                                userId = video.userId,
+                                size = 20.dp,
+                                avatarUrl = video.user.avatarUrl,
+                                username = video.user.username,
+                                displayName = video.user.displayName,
+                                enableStoryTap = false,
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(6.dp)
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .border(1.dp, Color.White, CircleShape),
-                                contentScale = ContentScale.Crop
                             )
                         }
                     }
                 }
             }
+        }
+
+        if (currentSound.audioUrl.isNotBlank()) {
+            AudioMiniPlayer(
+                track = ITunesTrack(
+                    id = currentSound.id.toLongOrNull() ?: currentSound.id.hashCode().toLong(),
+                    name = currentSound.title,
+                    artistName = currentSound.artist,
+                    previewUrl = currentSound.audioUrl,
+                    artworkUrl = currentSound.coverImageUrl,
+                    durationSeconds = (totalDurationMs / 1000L).toInt().coerceAtLeast(1)
+                ),
+                isPlaying = isPlayingAudio,
+                onTogglePlayPause = {
+                    if (audioPlayer != null) {
+                        if (isPlayingAudio) audioPlayer?.pause() else audioPlayer?.play()
+                    }
+                },
+                onUseAudio = {
+                    audioPlayer?.pause()
+                    onUseAudio(
+                        currentSound.id,
+                        currentSound.title,
+                        currentSound.artist,
+                        currentSound.coverImageUrl,
+                        currentSound.audioUrl
+                    )
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 9.dp, vertical = 9.dp)
+            )
+        }
         }
 
         val activeSound = soundDetails

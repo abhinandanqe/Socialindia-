@@ -3,6 +3,7 @@ package com.example.ui
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -45,6 +46,8 @@ import com.example.model.DailyRewardsState
 import com.example.model.LuckyCoinBox
 import com.example.model.RepositoryManager
 import com.example.repository.ProCreatorSuiteRepository
+import com.example.ui.components.rememberSocialSheetPalette
+import com.example.utils.bounceClick
 import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.sin
@@ -84,25 +87,32 @@ fun DailyRewardsAndLuckyBoxScreen(
     var lastWonBanner by remember { mutableStateOf<String?>(null) }
     var isClaimingStreak by remember { mutableStateOf(false) }
     var showDropBoxDialog by remember { mutableStateOf(false) }
+    var isDroppingBox by remember { mutableStateOf(false) }
     var claimingBoxId by remember { mutableStateOf<String?>(null) }
+    val palette = rememberSocialSheetPalette()
+    val animatedCoins by animateIntAsState(
+        targetValue = rewardsState.coins.toInt().coerceAtLeast(0),
+        animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing),
+        label = "daily_rewards_coin_counter"
+    )
 
     val segments = ProCreatorSuiteRepository.SPIN_WHEEL_SEGMENTS
 
     Scaffold(
-        containerColor = Color(0xFF090910),
+        containerColor = if (palette.isDark) Color(0xFF090910) else MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
                     Column {
                         Text(
                             text = "Daily Rewards & Spin",
-                            color = Color.White,
+                            color = palette.primaryText,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 18.sp
                         )
                         Text(
                             text = "Streak Coins • Lucky Spin • Treasure Drops",
-                            color = Color(0xFFA0A0B8),
+                            color = palette.secondaryText,
                             fontSize = 11.sp
                         )
                     }
@@ -110,18 +120,22 @@ fun DailyRewardsAndLuckyBoxScreen(
                 navigationIcon = {
                     IconButton(
                         onClick = onBack,
-                        modifier = Modifier.testTag("daily_rewards_back_btn")
+                        modifier = Modifier
+                            .bounceClick(pressedScale = 0.92f)
+                            .testTag("daily_rewards_back_btn")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = palette.primaryText)
                     }
                 },
                 actions = {
                     Surface(
                         onClick = onNavigateToCosmetics,
                         shape = RoundedCornerShape(50),
-                        color = Color(0xFF231D0A),
-                        border = BorderStroke(1.dp, Color(0xFFFFD700).copy(alpha = 0.6f)),
-                        modifier = Modifier.padding(end = 12.dp)
+                        color = if (palette.isDark) Color(0xFF231D0A) else Color(0xFFFFF4CC),
+                        border = BorderStroke(1.dp, Color(0xFFFFD700).copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .padding(end = 12.dp)
+                            .bounceClick(pressedScale = 0.92f)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -131,19 +145,21 @@ fun DailyRewardsAndLuckyBoxScreen(
                             Icon(
                                 Icons.Default.MonetizationOn,
                                 contentDescription = "Coins",
-                                tint = Color(0xFFFFD700),
+                                tint = if (palette.isDark) Color(0xFFFFD700) else Color(0xFFB77900),
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "${rewardsState.coins}",
-                                color = Color(0xFFFFD700),
+                                text = "$animatedCoins",
+                                color = if (palette.isDark) Color(0xFFFFD700) else Color(0xFF946200),
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 13.sp
                             )
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF090910))
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = if (palette.isDark) Color(0xFF090910) else MaterialTheme.colorScheme.background
+                )
             )
         }
     ) { padding ->
@@ -304,7 +320,11 @@ fun DailyRewardsAndLuckyBoxScreen(
                                             subtitle = "Day $day Check-In Streak"
                                         )
                                     }.onFailure { err ->
-                                        Toast.makeText(context, err.message ?: "Check-in failed", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(
+                                            context,
+                                            err.message?.takeIf { it.isNotBlank() } ?: "Could not claim daily reward, please try again",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     }
                                 }
                             },
@@ -317,6 +337,7 @@ fun DailyRewardsAndLuckyBoxScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
+                                .bounceClick(pressedScale = 0.92f)
                                 .testTag("claim_daily_streak_btn")
                         ) {
                             Text(
@@ -477,7 +498,11 @@ fun DailyRewardsAndLuckyBoxScreen(
                                         )
                                     }.onFailure { err ->
                                         isSpinning = false
-                                        Toast.makeText(context, err.message ?: "Spin failed", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(
+                                            context,
+                                            err.message?.takeIf { it.isNotBlank() } ?: "Could not spin right now, please try again",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     }
                                 }
                             },
@@ -490,6 +515,7 @@ fun DailyRewardsAndLuckyBoxScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
+                                .bounceClick(pressedScale = 0.92f)
                                 .testTag("spin_wheel_btn")
                         ) {
                             Text(
@@ -607,7 +633,11 @@ fun DailyRewardsAndLuckyBoxScreen(
                                         subtitle = "From @${box.creatorUsername}'s Lucky Box"
                                     )
                                 }.onFailure { err ->
-                                    Toast.makeText(context, err.message ?: "Could not claim", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        err.message?.takeIf { it.isNotBlank() } ?: "Could not open Lucky Box, please try again",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             }
                         }
@@ -620,8 +650,11 @@ fun DailyRewardsAndLuckyBoxScreen(
     if (showDropBoxDialog) {
         DropLuckyCoinBoxDialog(
             availableCoins = rewardsState.coins,
-            onDismiss = { showDropBoxDialog = false },
+            isSubmitting = isDroppingBox,
+            onDismiss = { if (!isDroppingBox) showDropBoxDialog = false },
             onConfirmDrop = { title, coinsPool, maxWinners ->
+                if (isDroppingBox) return@DropLuckyCoinBoxDialog
+                isDroppingBox = true
                 scope.launch {
                     val res = ProCreatorSuiteRepository.dropLuckyCoinBox(
                         creatorId = currentUserId,
@@ -632,11 +665,16 @@ fun DailyRewardsAndLuckyBoxScreen(
                         totalCoins = coinsPool,
                         maxClaimants = maxWinners
                     )
+                    isDroppingBox = false
                     res.onSuccess {
                         showDropBoxDialog = false
                         Toast.makeText(context, "🎁 Lucky Box dropped for $maxWinners fans!", Toast.LENGTH_LONG).show()
                     }.onFailure { err ->
-                        Toast.makeText(context, err.message ?: "Failed to drop box", Toast.LENGTH_LONG).show()
+                        Toast.makeText(
+                            context,
+                            err.message?.takeIf { it.isNotBlank() } ?: "Could not drop Lucky Box, please try again",
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
             }
@@ -728,26 +766,28 @@ private fun LuckyCoinBoxCard(
 @Composable
 fun DropLuckyCoinBoxDialog(
     availableCoins: Long,
+    isSubmitting: Boolean = false,
     onDismiss: () -> Unit,
     onConfirmDrop: (title: String, coinsPool: Int, maxWinners: Int) -> Unit
 ) {
+    val palette = rememberSocialSheetPalette()
     var title by remember { mutableStateOf("Fan Appreciation Drop 🎁") }
     var selectedPool by remember { mutableIntStateOf(50) }
     var selectedWinners by remember { mutableIntStateOf(5) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF151524),
-        titleContentColor = Color.White,
-        textContentColor = Color(0xFFD0D0E0),
+        containerColor = palette.sheetContainer,
+        titleContentColor = palette.primaryText,
+        textContentColor = palette.secondaryText,
         title = {
-            Text("Drop a Lucky Coin Box 🎁", fontWeight = FontWeight.ExtraBold)
+            Text("Drop a Lucky Coin Box 🎁", fontWeight = FontWeight.ExtraBold, color = palette.primaryText)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = "Your balance: 🪙 $availableCoins coins",
-                    color = Color(0xFFFFD700),
+                    color = if (palette.isDark) Color(0xFFFFD700) else Color(0xFF946200),
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp
                 )
@@ -758,7 +798,7 @@ fun DropLuckyCoinBoxDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("Coin Pool:", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
+                Text("Coin Pool:", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = palette.primaryText)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(50, 100, 250, 500).forEach { pool ->
                         FilterChip(
@@ -768,7 +808,7 @@ fun DropLuckyCoinBoxDialog(
                         )
                     }
                 }
-                Text("Max Lucky Claimants:", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
+                Text("Max Lucky Claimants:", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = palette.primaryText)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(5, 10, 20, 30).forEach { w ->
                         FilterChip(
@@ -782,15 +822,21 @@ fun DropLuckyCoinBoxDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirmDrop(title, selectedPool, selectedWinners) },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD700))
+                enabled = !isSubmitting,
+                onClick = { if (!isSubmitting) onConfirmDrop(title, selectedPool, selectedWinners) },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD700)),
+                modifier = Modifier.bounceClick(pressedScale = 0.92f)
             ) {
-                Text("Drop ($selectedPool 🪙)", color = Color.Black, fontWeight = FontWeight.ExtraBold)
+                Text(
+                    text = if (isSubmitting) "Dropping..." else "Drop ($selectedPool 🪙)",
+                    color = Color.Black,
+                    fontWeight = FontWeight.ExtraBold
+                )
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = Color(0xFFB0B0C8))
+            TextButton(enabled = !isSubmitting, onClick = onDismiss) {
+                Text("Cancel", color = palette.secondaryText)
             }
         }
     )

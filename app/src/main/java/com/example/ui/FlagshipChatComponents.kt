@@ -73,90 +73,20 @@ fun ChatUserAvatar(
     username: String,
     displayName: String = "",
     size: androidx.compose.ui.unit.Dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenProfile: (() -> Unit)? = null,
+    enableStoryTap: Boolean = true
 ) {
-    val context = LocalContext.current
-    val resolvedUrl = remember(avatarUrl) {
-        val raw = avatarUrl?.trim().orEmpty()
-        if (raw.isEmpty() || raw.contains("ui-avatars.com", ignoreCase = true) || raw.contains("api.dicebear.com", ignoreCase = true)) {
-            ""
-        } else {
-            com.example.utils.MediaResolver.resolveImageUrl(raw).ifBlank { raw }
-        }
-    }
-    val initials = remember(displayName, username) {
-        val label = displayName.trim().ifBlank { username.trim() }.removePrefix("@")
-        val parts = label.split(Regex("\\s+")).filter { it.isNotBlank() }
-        when {
-            parts.size >= 2 -> "${parts[0].first().uppercaseChar()}${parts[1].first().uppercaseChar()}"
-            label.isNotEmpty() -> label.take(2).uppercase()
-            else -> "U"
-        }
-    }
-    val avatarColors = remember(userId, username) {
-        val palettes = listOf(
-            listOf(Color(0xFF833AB4), Color(0xFFE1306C)),
-            listOf(Color(0xFF0095F6), Color(0xFF00C6FF)),
-            listOf(Color(0xFFF56040), Color(0xFFFCAF45)),
-            listOf(Color(0xFF11998E), Color(0xFF38EF7D)),
-            listOf(Color(0xFF6A11CB), Color(0xFF2575FC)),
-            listOf(Color(0xFFFF416C), Color(0xFFFF4B2B))
-        )
-        val idx = kotlin.math.abs((userId.ifBlank { username }).hashCode()) % palettes.size
-        palettes[idx]
-    }
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val sizePx = remember(size, density) {
-        with(density) { size.roundToPx().coerceAtLeast(48) }
-    }
-
-    @Composable
-    fun InitialsFallback() {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(androidx.compose.ui.graphics.Brush.linearGradient(avatarColors)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = initials,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = (size.value * 0.38f).sp,
-                maxLines = 1
-            )
-        }
-    }
-
-    Box(
+    com.example.ui.components.StoryAvatar(
+        userId = userId,
+        size = size,
+        avatarUrl = avatarUrl,
+        username = username,
+        displayName = displayName,
+        enableStoryTap = enableStoryTap,
+        onOpenProfile = onOpenProfile,
         modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(Color(0xFF26262C)),
-        contentAlignment = Alignment.Center
-    ) {
-        if (resolvedUrl.isBlank()) {
-            InitialsFallback()
-        } else {
-            val imageRequest = remember(resolvedUrl, sizePx) {
-                ImageRequest.Builder(context)
-                    .data(resolvedUrl)
-                    .size(sizePx, sizePx)
-                    .crossfade(200)
-                    .memoryCachePolicy(CachePolicy.ENABLED)
-                    .diskCachePolicy(CachePolicy.ENABLED)
-                    .build()
-            }
-            SubcomposeAsyncImage(
-                model = imageRequest,
-                contentDescription = "Avatar",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                loading = { InitialsFallback() },
-                error = { InitialsFallback() }
-            )
-        }
-    }
+    )
 }
 
 private fun formatChatActiveSubtitle(status: String, lastSeenMs: Long): String {

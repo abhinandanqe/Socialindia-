@@ -218,6 +218,7 @@ fun VideoFeedScreen(
     var activeChatUser by remember { mutableStateOf<com.example.model.User?>(null) }
     var selectedVideoForShare by remember { mutableStateOf<Video?>(null) }
     var selectedVideoForComments by remember { mutableStateOf<Video?>(null) }
+    var commentSheetHeightFrac by remember { mutableFloatStateOf(0.62f) }
     var selectedVideoForLikes by remember { mutableStateOf<Video?>(null) }
     var selectedVideoForRepost by remember { mutableStateOf<Video?>(null) }
     var selectedMusicForVideos by remember { mutableStateOf<Video?>(null) }
@@ -569,11 +570,42 @@ fun VideoFeedScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             val showCommentsForPager = selectedVideoForComments != null
-            val pagerScaleState = androidx.compose.animation.core.animateFloatAsState(targetValue = if (showCommentsForPager) 0.85f else 1f, label = "pagerScale")
-            val pagerCornerState = androidx.compose.animation.core.animateDpAsState(targetValue = if (showCommentsForPager) 24.dp else 0.dp, label = "pagerCorner")
-            val pagerOffsetYState = androidx.compose.animation.core.animateFloatAsState(targetValue = if (showCommentsForPager) -150f else 0f, label = "pagerOffsetY")
+            val config = androidx.compose.ui.platform.LocalConfiguration.current
+            val screenWidthDp = config.screenWidthDp.dp
+            val screenHeightDp = config.screenHeightDp.dp
+            val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val cardSpringSpec = androidx.compose.animation.core.spring<androidx.compose.ui.unit.Dp>(
+                dampingRatio = 0.85f,
+                stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+            )
+            val pagerWidth by androidx.compose.animation.core.animateDpAsState(
+                targetValue = if (showCommentsForPager) 219.dp else screenWidthDp,
+                animationSpec = cardSpringSpec,
+                label = "pagerWidth"
+            )
+            val pagerHeight by androidx.compose.animation.core.animateDpAsState(
+                targetValue = if (showCommentsForPager) 291.dp else screenHeightDp,
+                animationSpec = cardSpringSpec,
+                label = "pagerHeight"
+            )
+            val pagerTopPad by androidx.compose.animation.core.animateDpAsState(
+                targetValue = if (showCommentsForPager) statusBarTopDp + 8.dp else 0.dp,
+                animationSpec = cardSpringSpec,
+                label = "pagerTopPad"
+            )
+            val pagerCornerState = androidx.compose.animation.core.animateDpAsState(
+                targetValue = if (showCommentsForPager) 20.dp else 0.dp,
+                animationSpec = cardSpringSpec,
+                label = "pagerCorner"
+            )
+            val commentsIsSoundEnabled by com.example.utils.GlobalFeedAudioState.isSoundEnabled.collectAsStateWithLifecycle()
 
-            // Vertical Pager
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF0C1014))
+            ) {
+            // Vertical Pager (keeps playing & shrinks into 219x291dp 20dp-rounded card when comments open)
             androidx.compose.foundation.pager.VerticalPager(
                 state = pagerState,
                 key = { pageIndex ->
@@ -584,6 +616,7 @@ fun VideoFeedScreen(
                     }
                 },
                 beyondViewportPageCount = 1,
+                userScrollEnabled = !showCommentsForPager,
                 flingBehavior = androidx.compose.foundation.pager.PagerDefaults.flingBehavior(
                     state = pagerState,
                     pagerSnapDistance = androidx.compose.foundation.pager.PagerSnapDistance.atMost(1),
@@ -593,20 +626,17 @@ fun VideoFeedScreen(
                     )
                 ),
                 modifier = Modifier
-                    .fillMaxSize()
+                    .align(Alignment.TopCenter)
+                    .padding(top = pagerTopPad)
+                    .width(pagerWidth)
+                    .height(pagerHeight)
+                    .clip(RoundedCornerShape(pagerCornerState.value))
                     .background(Color(0xFF0C1014))
-                    .graphicsLayer {
-                        val s = pagerScaleState.value
-                        scaleX = s
-                        scaleY = s
-                        translationY = pagerOffsetYState.value
-                        alpha = 1f
-                        val c = pagerCornerState.value
-                        if (c > 0.dp) {
-                            clip = true
-                            shape = RoundedCornerShape(c)
-                        }
-                    }
+                    .clickable(
+                        enabled = showCommentsForPager,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { selectedVideoForComments = null }
             ) { page ->
                 if (page < videos.size) {
                     val video = videos[page]
@@ -616,7 +646,6 @@ fun VideoFeedScreen(
                         activeChatUser == null &&
                         !showCreateStoryDialog &&
                         selectedVideoForStoryEditor == null &&
-                        selectedVideoForComments == null &&
                         selectedMusicForVideos == null
                     val isPrewarm = kotlin.math.abs(pagerState.currentPage - page) <= 1
 
@@ -627,7 +656,8 @@ fun VideoFeedScreen(
                             video = video,
                             isVisible = isVisible,
                             isPrewarm = isPrewarm,
-                            showTopControls = isTopHeaderVisible,
+                            showTopControls = isTopHeaderVisible && !showCommentsForPager,
+                            hideOverlays = showCommentsForPager,
                             onLike = { 
                                 scope.launch {
                                     com.example.model.RepositoryManager.socialRepository.toggleVideoLike(video.id, currentUserId)
@@ -714,7 +744,37 @@ fun VideoFeedScreen(
                     }
                 }
             }
-        
+            if (showCommentsForPager && commentSheetHeightFrac < 0.78f) {
+                // Round 27dp mute button at the right end of the 219x291dp card's bottom edge
+                val cardEndMuteX = ((pagerWidth / 2) + 22.dp)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = pagerTopPad + pagerHeight - 29.dp)
+                        .offset(x = cardEndMuteX)
+                        .size(27.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .bounceClick(pressedScale = 0.92f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            com.example.utils.GlobalFeedAudioState.toggleSound()
+                            com.example.utils.SoundManager.playClickSound()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (!commentsIsSoundEnabled) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                        contentDescription = if (!commentsIsSoundEnabled) "Unmute" else "Mute",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            }
+
         // Floating Exit Full Screen Button
         if (isFullScreen) {
             Box(
@@ -1021,14 +1081,15 @@ fun VideoFeedScreen(
     }
 
     selectedVideoForComments?.let { video ->
-        ModernCommentBottomSheet(
+        InlineReelCommentSheet(
             video = video,
             onDismiss = { selectedVideoForComments = null },
             currentUserId = currentUserId,
             onProfileClick = { userId ->
                 selectedVideoForComments = null
                 if (userId.isNotBlank()) onNavigateToProfile(android.net.Uri.encode(userId.trim()))
-            }
+            },
+            onHeightFractionChange = { commentSheetHeightFrac = it }
         )
     }
 
@@ -1087,6 +1148,7 @@ fun VideoPlayerItem(
     isVisible: Boolean,
     isPrewarm: Boolean = true,
     showTopControls: Boolean = true,
+    hideOverlays: Boolean = false,
     onLike: () -> Unit,
     onAvatarClick: () -> Unit,
     onShareClick: () -> Unit,
@@ -3070,7 +3132,7 @@ fun VideoOverlay(
         modifier = Modifier
             .fillMaxSize()
     ) {
-        if (!isFullScreen) {
+        if (!isFullScreen && !hideOverlays) {
             // Soft dark gradient behind bottom-left caption & rail
             Box(
                 modifier = Modifier
@@ -3180,11 +3242,27 @@ fun VideoOverlay(
                     )
                 }
 
-                // User Row (44dp Avatar + gradient ring, bold 15sp username, verified badge, FollowButton)
+                // User Row (44dp StoryAvatar — shows ring only if active story exists, bold 15sp username, verified badge, FollowButton)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    com.example.ui.components.StoryAvatar(
+                        userId = video.userId,
+                        size = 44.dp,
+                        avatarUrl = video.user.avatarUrl,
+                        username = video.user.username,
+                        displayName = video.user.displayName,
+                        onOpenProfile = {
+                            if (video.collaborators.isNotEmpty() || isCollabAcceptedLocally) {
+                                showCollaboratorsDialog = true
+                            } else {
+                                onAvatarClick()
+                            }
+                        }
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -3201,25 +3279,6 @@ fun VideoOverlay(
                                 }
                             }
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .border(2.dp, avatarRingBrush, CircleShape)
-                                .padding(3.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF1A1E24)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            ChatUserAvatar(
-                                userId = video.userId,
-                                avatarUrl = video.user.avatarUrl,
-                                username = video.user.username,
-                                displayName = video.user.displayName,
-                                size = 34.dp
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
 
                         val displayUsername = remember(video.collaborators, isCollabAcceptedLocally) {
                             val names = video.collaborators.map { it.username }.toMutableList()

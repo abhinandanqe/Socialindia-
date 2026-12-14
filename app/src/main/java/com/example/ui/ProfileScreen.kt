@@ -234,6 +234,12 @@ fun ProfileScreen(
     var postForInsights by remember { mutableStateOf<FirebasePost?>(null) }
     var selectedHighlight by remember { mutableStateOf<com.example.model.StoryHighlight?>(null) }
     var showHighlightViewer by remember { mutableStateOf(false) }
+    val profileNote by remember(targetProfileUid) {
+        FlagshipFeaturesRepository.listenUserNote(targetProfileUid)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    var showProfileNoteComposer by remember { mutableStateOf(false) }
+    var showProfileMyNoteOptions by remember { mutableStateOf(false) }
+    var showProfileFriendNoteSheet by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     // Real-time listener for this profile's active non-live stories (24h)
@@ -802,169 +808,96 @@ fun ProfileScreen(
                                 // 86.dp Circular Avatar with Live / Story Ring, optional Animated Cosmetics Frame & "+" badge
                                 val hasActiveProfileStories = profileUserStories.isNotEmpty()
                                 val isProfileLiveNow = profileLiveSession != null
+                                val activeNote = profileNote
                                 Box(
                                     modifier = Modifier
                                         .width(96.dp)
-                                        .height(106.dp)
-                                        .clickable {
-                                            when {
-                                                isProfileLiveNow && profileLiveSession != null -> {
-                                                    try {
-                                                        val intent = android.content.Intent(context, com.example.ui.LiveActivity::class.java).apply {
-                                                            putExtra("liveID", profileLiveSession.storyId)
-                                                            putExtra("userID", activeAccountUid)
-                                                            putExtra("userName", RepositoryManager.currentUserState.value?.username?.ifBlank { "Viewer" } ?: "Viewer")
-                                                            putExtra("isHost", targetProfileUid == activeAccountUid)
-                                                            putExtra("hostUid", targetProfileUid)
-                                                            putExtra("hostUsername", profileUser?.username ?: profileLiveSession.username)
-                                                            putExtra("hostAvatar", profileUser?.avatarUrl ?: profileLiveSession.avatarUrl)
-                                                        }
-                                                        context.startActivity(intent)
-                                                    } catch (_: Exception) {
-                                                        Toast.makeText(context, "Unable to open live stream", Toast.LENGTH_SHORT).show()
-                                                    }
-                                                }
-                                                hasActiveProfileStories -> {
-                                                    com.example.utils.GlobalMediaSessionManager.requestFocus(
-                                                        com.example.utils.MediaSource.STORY,
-                                                        context
-                                                    )
-                                                    showProfileStoryViewer = true
-                                                }
-                                                isCurrentUser -> {
-                                                    showStoryCreator = true
-                                                }
-                                            }
-                                        },
+                                        .height(114.dp),
                                     contentAlignment = Alignment.BottomCenter
                                 ) {
                                     Box(
-                                        modifier = Modifier.size(92.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        val ringBrush: androidx.compose.ui.graphics.Brush? = when {
-                                            isProfileLiveNow -> androidx.compose.ui.graphics.Brush.sweepGradient(
-                                                listOf(Color(0xFFFF1744), Color(0xFFFF2A6D), Color(0xFFFF9100), Color(0xFFFF1744))
-                                            )
-                                            hasActiveProfileStories -> androidx.compose.ui.graphics.Brush.linearGradient(
-                                                listOf(Color(0xFFFCAF45), Color(0xFFE1306C), Color(0xFF833AB4))
-                                            )
-                                            else -> null
-                                        }
-
-                                        Box(
-                                            modifier = Modifier
-                                                .size(90.dp)
-                                                .then(
-                                                    if (ringBrush != null) {
-                                                        Modifier
-                                                            .clip(CircleShape)
-                                                            .border(3.dp, ringBrush, CircleShape)
-                                                            .padding(4.dp)
-                                                    } else Modifier
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (profileCosmetics.equippedFrameId != "frame_none" && ringBrush == null) {
-                                                CosmeticAvatarFrameRing(
-                                                    frameId = profileCosmetics.equippedFrameId,
-                                                    avatarUrl = profileUser?.avatarUrl ?: "",
-                                                    size = 78.dp,
-                                                    contentDescription = "Profile Picture"
-                                                )
-                                            } else {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(82.dp)
-                                                        .clip(CircleShape)
-                                                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    val avatarUrlVal = profileUser?.avatarUrl
-                                                    val avatarCandidates = remember(avatarUrlVal) {
-                                                        com.example.utils.MediaResolver.getFallbackImageUrls(avatarUrlVal)
-                                                    }
-                                                    var avatarIdx by remember(avatarUrlVal) { mutableIntStateOf(0) }
-                                                    var avatarRetryNonce by remember(avatarUrlVal) { mutableIntStateOf(0) }
-                                                    val resolvedAvatarCandidate = avatarCandidates.getOrElse(avatarIdx) { avatarUrlVal.orEmpty() }
-                                                    val avatarInitials = remember(profileUser?.username, profileUser?.displayName) {
-                                                        val label = profileUser?.displayName?.ifBlank { profileUser?.username }?.trim().orEmpty()
-                                                        label.split(Regex("\\s+")).filter { it.isNotBlank() }.take(2)
-                                                            .joinToString("") { it.first().uppercaseChar().toString() }
-                                                            .ifBlank { profileUser?.username?.take(2)?.uppercase() ?: "SI" }
-                                                    }
-                                                    if (resolvedAvatarCandidate.isNotBlank()) {
-                                                        SubcomposeAsyncImage(
-                                                            model = ImageRequest.Builder(context)
-                                                                .data(resolvedAvatarCandidate)
-                                                                .setParameter("retry_nonce", avatarRetryNonce, memoryCacheKey = null)
-                                                                .crossfade(200)
-                                                                .diskCachePolicy(CachePolicy.ENABLED)
-                                                                .memoryCachePolicy(CachePolicy.ENABLED)
-                                                                .listener(onError = { _, _ ->
-                                                                    if (avatarIdx + 1 < avatarCandidates.size) {
-                                                                        avatarIdx++
-                                                                    }
-                                                                })
-                                                                .build(),
-                                                            contentDescription = "Profile Picture",
-                                                            modifier = Modifier
-                                                                .fillMaxSize()
-                                                                .clip(CircleShape),
-                                                            contentScale = ContentScale.Crop,
-                                                            loading = {
-                                                                Box(
-                                                                    modifier = Modifier
-                                                                        .fillMaxSize()
-                                                                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                                                                    contentAlignment = Alignment.Center
-                                                                ) {
-                                                                    Text(
-                                                                        text = avatarInitials,
-                                                                        fontSize = 24.sp,
-                                                                        fontWeight = FontWeight.Bold,
-                                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                                    )
-                                                                }
-                                                            },
-                                                            error = {
-                                                                Box(
-                                                                    modifier = Modifier
-                                                                        .fillMaxSize()
-                                                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                                                        .clickable {
-                                                                            avatarIdx = 0
-                                                                            avatarRetryNonce++
-                                                                        },
-                                                                    contentAlignment = Alignment.Center
-                                                                ) {
-                                                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                                        Text(
-                                                                            text = avatarInitials,
-                                                                            fontSize = 22.sp,
-                                                                            fontWeight = FontWeight.Bold,
-                                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                                        )
-                                                                        Icon(
-                                                                            Icons.Default.Refresh,
-                                                                            contentDescription = "Retry avatar",
-                                                                            tint = MaterialTheme.colorScheme.primary,
-                                                                            modifier = Modifier.size(14.dp)
-                                                                        )
-                                                                    }
-                                                                }
+                                        modifier = Modifier
+                                            .size(92.dp)
+                                            .clip(CircleShape)
+                                            .bounceClick(pressedScale = 0.92f)
+                                            .clickable(
+                                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                                indication = null
+                                            ) {
+                                                when {
+                                                    isProfileLiveNow && profileLiveSession != null -> {
+                                                        try {
+                                                            val intent = android.content.Intent(context, com.example.ui.LiveActivity::class.java).apply {
+                                                                putExtra("liveID", profileLiveSession.storyId)
+                                                                putExtra("userID", activeAccountUid)
+                                                                putExtra("userName", RepositoryManager.currentUserState.value?.username?.ifBlank { "Viewer" } ?: "Viewer")
+                                                                putExtra("isHost", targetProfileUid == activeAccountUid)
+                                                                putExtra("hostUid", targetProfileUid)
+                                                                putExtra("hostUsername", profileUser?.username ?: profileLiveSession.username)
+                                                                putExtra("hostAvatar", profileUser?.avatarUrl ?: profileLiveSession.avatarUrl)
                                                             }
+                                                            context.startActivity(intent)
+                                                        } catch (_: Exception) {
+                                                            Toast.makeText(context, "Unable to open live stream", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    }
+                                                    hasActiveProfileStories -> {
+                                                        com.example.repository.StoryRingIndexManager.markStorySeen(
+                                                            currentUserId,
+                                                            targetProfileUid,
+                                                            profileUserStories.maxOfOrNull { it.timestamp } ?: System.currentTimeMillis()
                                                         )
-                                                    } else {
-                                                        Text(
-                                                            text = avatarInitials,
-                                                            fontSize = 24.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        com.example.utils.GlobalMediaSessionManager.requestFocus(
+                                                            com.example.utils.MediaSource.STORY,
+                                                            context
                                                         )
+                                                        showProfileStoryViewer = true
+                                                    }
+                                                    isCurrentUser -> {
+                                                        showStoryCreator = true
                                                     }
                                                 }
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isProfileLiveNow) {
+                                            val liveBrush = androidx.compose.ui.graphics.Brush.sweepGradient(
+                                                listOf(Color(0xFFFF1744), Color(0xFFFF2A6D), Color(0xFFFF9100), Color(0xFFFF1744))
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(90.dp)
+                                                    .clip(CircleShape)
+                                                    .border(3.dp, liveBrush, CircleShape)
+                                                    .padding(4.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                com.example.ui.components.StoryAvatar(
+                                                    userId = targetProfileUid,
+                                                    size = 80.dp,
+                                                    avatarUrl = profileUser?.avatarUrl,
+                                                    username = profileUser?.username.orEmpty(),
+                                                    displayName = profileUser?.displayName.orEmpty(),
+                                                    forceNoRing = true,
+                                                    enableStoryTap = false
+                                                )
                                             }
+                                        } else if (profileCosmetics.equippedFrameId != "frame_none" && !hasActiveProfileStories) {
+                                            CosmeticAvatarFrameRing(
+                                                frameId = profileCosmetics.equippedFrameId,
+                                                avatarUrl = profileUser?.avatarUrl ?: "",
+                                                size = 78.dp,
+                                                contentDescription = "Profile Picture"
+                                            )
+                                        } else {
+                                            com.example.ui.components.StoryAvatar(
+                                                userId = targetProfileUid,
+                                                size = 90.dp,
+                                                avatarUrl = profileUser?.avatarUrl,
+                                                username = profileUser?.username.orEmpty(),
+                                                displayName = profileUser?.displayName.orEmpty(),
+                                                enableStoryTap = false
+                                            )
                                         }
 
                                         if (isProfileLiveNow) {
@@ -1005,22 +938,110 @@ fun ProfileScreen(
                                         }
                                     }
 
-                                    if (isCurrentUser) {
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = MaterialTheme.colorScheme.surfaceVariant,
-                                            shadowElevation = 3.dp,
-                                            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)),
-                                            modifier = Modifier.align(Alignment.TopCenter)
+                                    if (isCurrentUser || activeNote != null) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopCenter)
+                                                .offset(y = (-6).dp)
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .zIndex(5f)
+                                                .bounceClick(pressedScale = 0.92f)
+                                                .clickable(
+                                                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                                    indication = null
+                                                ) {
+                                                    when {
+                                                        isCurrentUser && activeNote != null -> showProfileMyNoteOptions = true
+                                                        isCurrentUser -> showProfileNoteComposer = true
+                                                        activeNote != null -> showProfileFriendNoteSheet = true
+                                                    }
+                                                }
+                                                .testTag("profile_note_bubble"),
+                                            contentAlignment = Alignment.TopCenter
                                         ) {
-                                            Text(
-                                                text = "Note...",
-                                                fontSize = 11.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                fontWeight = FontWeight.Medium,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                                shadowElevation = 3.dp,
+                                                border = BorderStroke(
+                                                    0.8.dp,
+                                                    if (activeNote?.audience == "close_friends") {
+                                                        Color(0xFF10B981).copy(alpha = 0.6f)
+                                                    } else {
+                                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
+                                                    }
+                                                )
+                                            ) {
+                                                Text(
+                                                    text = when {
+                                                        activeNote != null && !activeNote.musicTrackName.isNullOrBlank() ->
+                                                            "${activeNote.text} 🎵"
+                                                        activeNote != null -> activeNote.text
+                                                        else -> "Note..."
+                                                    },
+                                                    fontSize = 11.sp,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    color = if (activeNote != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    fontWeight = FontWeight.Medium,
+                                                    modifier = Modifier
+                                                        .widthIn(max = 96.dp)
+                                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                                )
+                                            }
                                         }
+                                    }
+
+                                    if (showProfileNoteComposer && isCurrentUser) {
+                                        CreateNoteDialog(
+                                            currentUserId = currentUserId,
+                                            currentUsername = profileUser?.username?.ifBlank { RepositoryManager.currentUsername } ?: RepositoryManager.currentUsername,
+                                            currentUserAvatar = profileUser?.avatarUrl?.ifBlank { RepositoryManager.currentUserAvatar } ?: RepositoryManager.currentUserAvatar,
+                                            existingNote = activeNote,
+                                            onDismiss = { showProfileNoteComposer = false },
+                                            onPublished = { showProfileNoteComposer = false }
+                                        )
+                                    }
+
+                                    if (showProfileMyNoteOptions && isCurrentUser && activeNote != null) {
+                                        MyNoteOptionsDialog(
+                                            note = activeNote,
+                                            currentUserId = currentUserId,
+                                            onDismiss = { showProfileMyNoteOptions = false },
+                                            onEdit = {
+                                                showProfileMyNoteOptions = false
+                                                showProfileNoteComposer = true
+                                            },
+                                            onDeleted = { showProfileMyNoteOptions = false },
+                                            onViewProfile = {}
+                                        )
+                                    }
+
+                                    if (showProfileFriendNoteSheet && !isCurrentUser && activeNote != null) {
+                                        FriendNoteViewerSheet(
+                                            note = activeNote,
+                                            currentUserId = currentUserId,
+                                            onDismiss = { showProfileFriendNoteSheet = false },
+                                            onViewProfile = { showProfileFriendNoteSheet = false },
+                                            onSendReply = { replyMsg ->
+                                                showProfileFriendNoteSheet = false
+                                                scope.launch {
+                                                    try {
+                                                        RepositoryManager.socialRepository.sendMessage(
+                                                            senderId = currentUserId,
+                                                            receiverId = activeNote.userId,
+                                                            message = replyMsg,
+                                                            mediaType = "NOTE_REPLY",
+                                                            replyToText = "Replying to note: \"${activeNote.text.take(60)}\""
+                                                        )
+                                                        Toast.makeText(context, "Reply sent to @${activeNote.username}", Toast.LENGTH_SHORT).show()
+                                                        onNavigateToChat(activeNote.userId)
+                                                    } catch (_: Exception) {
+                                                        Toast.makeText(context, "Could not send reply", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
+                                            }
+                                        )
                                     }
                                 }
 

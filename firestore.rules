@@ -607,7 +607,7 @@ service cloud.firestore {
 
     // Stories (Public/Close Friends/Exclusive blurred metadata ONLY; real exclusive media lives in exclusive_media_vault)
     match /stories/{storyId} {
-      allow read: if true;
+      allow read: if isSignedIn();
       allow create: if isSignedIn() &&
                     request.resource.data.userId == request.auth.uid &&
                     request.resource.data.userId != 'anonymous_user' &&
@@ -628,15 +628,34 @@ service cloud.firestore {
       allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
 
       match /likes/{likeUserId} {
-        allow read: if true;
+        allow read: if isSignedIn();
         allow write: if isOwner(likeUserId);
       }
 
       match /comments/{commentId} {
-        allow read: if true;
+        allow read: if isSignedIn();
         allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
         allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
       }
+    }
+
+    // Story Index (Per-owner active story summary for lightweight feed/ring queries)
+    match /storyIndex/{ownerId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() &&
+                            ownerId == request.auth.uid &&
+                            request.resource.data.ownerId == request.auth.uid &&
+                            request.resource.data.latestStoryAt is int &&
+                            request.resource.data.activeCount is int &&
+                            request.resource.data.activeCount >= 0;
+      allow delete: if isOwner(ownerId) || isAdmin();
+    }
+
+    // Story Seen State (Per-viewer seen timestamps map; owner-only access)
+    match /storySeen/{viewerId} {
+      allow read, delete: if isOwner(viewerId);
+      allow create, update: if isOwner(viewerId) &&
+                            (!('seenAt' in request.resource.data) || request.resource.data.seenAt is map);
     }
 
     // Story Highlights

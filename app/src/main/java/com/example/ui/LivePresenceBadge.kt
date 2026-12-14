@@ -211,14 +211,28 @@ fun LiveAvatar(
             )
         }
 
-        // Circular Avatar Content (cached + initials fallback so never blank)
+        // Circular Avatar Content (unified StoryAvatar when not live, plain inside Live ring when live)
         val innerAvatarSize = (size - innerPadding * 2).coerceAtLeast(16.dp)
-        ChatUserAvatar(
-            userId = userId ?: liveSession?.storyId ?: "user",
-            avatarUrl = avatarUrl,
-            username = liveSession?.username ?: (userId ?: "User"),
-            size = innerAvatarSize
-        )
+        if (isActuallyLive) {
+            com.example.ui.components.StoryAvatar(
+                userId = userId ?: liveSession?.storyId ?: "user",
+                size = innerAvatarSize,
+                avatarUrl = avatarUrl,
+                username = liveSession?.username ?: (userId ?: "User"),
+                forceNoRing = true,
+                enableStoryTap = false
+            )
+        } else {
+            com.example.ui.components.StoryAvatar(
+                userId = userId ?: liveSession?.storyId ?: "user",
+                size = size,
+                avatarUrl = avatarUrl,
+                username = liveSession?.username ?: (userId ?: "User"),
+                forceNoRing = !showRing,
+                enableStoryTap = showRing,
+                onOpenProfile = onClick
+            )
+        }
 
         // Live Badge Pill (Overlapping avatar bottom)
         if (isActuallyLive && showLiveBadge) {

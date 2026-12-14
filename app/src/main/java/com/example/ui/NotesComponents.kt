@@ -33,8 +33,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
+import com.example.ui.components.AudioPickerSheet
+import com.example.ui.components.StoryAvatar
 import com.example.utils.GlobalAudioPreviewManager
+import com.example.utils.bounceClick
 import com.example.api.MusicClient
 import com.example.api.ITunesTrack
 import com.example.model.RepositoryManager
@@ -110,107 +114,78 @@ fun NotesTrayRow(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .width(82.dp)
-                    .clickable {
-                        if (myNote != null) {
-                            showMyNoteOptions = true
-                        } else {
-                            showCreateDialog = true
-                        }
-                    }
+                    .width(86.dp)
                     .testTag("my_note_item")
             ) {
                 Box(
-                    modifier = Modifier.height(104.dp),
+                    modifier = Modifier.height(110.dp),
                     contentAlignment = Alignment.BottomCenter
                 ) {
-                    // Avatar with Add Badge
+                    // Avatar strictly circular touch target with StoryAvatar ring
+                    com.example.ui.components.StoryAvatar(
+                        userId = currentUserId,
+                        size = 68.dp,
+                        avatarUrl = currentUserAvatar,
+                        username = currentUsername,
+                        showPlusBadgeIfNoStory = myNote == null,
+                        onOpenProfile = {
+                            if (myNote != null) showMyNoteOptions = true else showCreateDialog = true
+                        },
+                        onAddStory = {
+                            if (myNote != null) showMyNoteOptions = true else showCreateDialog = true
+                        }
+                    )
+
+                    // Thought Bubble overlapping top of avatar — own >=48dp touch target + bounce
                     Box(
-                        modifier = Modifier.size(68.dp),
-                        contentAlignment = Alignment.Center
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .offset(y = (-4).dp)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .zIndex(5f)
+                            .bounceClick(pressedScale = 0.92f)
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                if (myNote != null) showMyNoteOptions = true else showCreateDialog = true
+                            }
+                            .testTag("my_note_bubble"),
+                        contentAlignment = Alignment.TopCenter
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(68.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (currentUserAvatar.isNotEmpty()) {
-                                AsyncImage(
-                                    model = currentUserAvatar,
-                                    contentDescription = "Your Avatar",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Default.Person,
-                                    contentDescription = "Avatar",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        // Plus Icon Badge if no active note
-                        if (myNote == null) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .offset(x = 2.dp, y = 2.dp)
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                                    .border(2.dp, MaterialTheme.colorScheme.background, CircleShape),
-                                contentAlignment = Alignment.Center
+                        if (myNote != null) {
+                            NoteThoughtBubble(
+                                text = myNote.text,
+                                musicTrackName = myNote.musicTrackName,
+                                isCloseFriends = myNote.audience == "close_friends",
+                                modifier = Modifier.widthIn(max = 88.dp)
+                            )
+                        } else {
+                            // Instagram-style floating prompt bubble overlapping top of avatar
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)),
+                                shadowElevation = 3.dp
                             ) {
-                                Icon(
-                                    Icons.Default.Add,
-                                    contentDescription = "Share a note",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // Thought Bubble overlapping top of avatar
-                    if (myNote != null) {
-                        NoteThoughtBubble(
-                            text = myNote.text,
-                            musicTrackName = myNote.musicTrackName,
-                            isCloseFriends = myNote.audience == "close_friends",
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .widthIn(max = 88.dp)
-                        )
-                    } else {
-                        // Instagram-style floating prompt bubble overlapping top of avatar
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)),
-                            shadowElevation = 3.dp,
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = "Note...",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = "Location off",
-                                    fontSize = 8.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                                    maxLines = 1
-                                )
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = "Note...",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = "Share thought",
+                                        fontSize = 8.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
@@ -237,68 +212,54 @@ fun NotesTrayRow(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .width(82.dp)
-                    .clickable { selectedNoteForReply = note }
+                    .width(86.dp)
                     .testTag("friend_note_${note.userId}")
             ) {
                 Box(
-                    modifier = Modifier.height(104.dp),
+                    modifier = Modifier.height(110.dp),
                     contentAlignment = Alignment.BottomCenter
                 ) {
-                    // Avatar with Close Friends indicator if applicable
+                    // Avatar strictly circular touch target -> opens story if active else profile
+                    com.example.ui.components.StoryAvatar(
+                        userId = note.userId,
+                        size = 68.dp,
+                        avatarUrl = note.avatarUrl,
+                        username = note.username,
+                        onOpenProfile = { onViewProfile(note.userId) }
+                    )
+
+                    // Thought Bubble overlapping top of avatar — own >=48dp touch target opening reply sheet
                     Box(
-                        modifier = Modifier.size(68.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val avatarModifier = if (isCloseFriends) {
-                            Modifier
-                                .size(68.dp)
-                                .clip(CircleShape)
-                                .border(2.5.dp, cfGreen, CircleShape)
-                                .padding(2.dp)
-                                .clip(CircleShape)
-                        } else {
-                            Modifier
-                                .size(68.dp)
-                                .clip(CircleShape)
-                        }
-
-                        Box(
-                            modifier = avatarModifier.background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (note.avatarUrl.isNotEmpty()) {
-                                AsyncImage(
-                                    model = note.avatarUrl,
-                                    contentDescription = "${note.username}'s avatar",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Default.Person,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-
-                    // Thought Bubble overlapping top of avatar
-                    NoteThoughtBubble(
-                        text = note.text,
-                        musicTrackName = note.musicTrackName,
-                        isCloseFriends = isCloseFriends,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .widthIn(max = 88.dp)
-                    )
+                            .offset(y = (-4).dp)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .zIndex(5f)
+                            .bounceClick(pressedScale = 0.92f)
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null
+                            ) { selectedNoteForReply = note }
+                            .testTag("friend_note_bubble_${note.userId}"),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        NoteThoughtBubble(
+                            text = note.text,
+                            musicTrackName = note.musicTrackName,
+                            isCloseFriends = isCloseFriends,
+                            modifier = Modifier.widthIn(max = 88.dp)
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) { onViewProfile(note.userId) }
                 ) {
                     if (isCloseFriends) {
                         Icon(
@@ -372,7 +333,7 @@ fun NotesTrayRow(
             },
             onSendReply = { replyMsg ->
                 GlobalAudioPreviewManager.stop()
-                onReplyToNote(note.userId, note.username, replyMsg)
+                onReplyToNote(note.userId, note.username, "Replying to note \"${note.text.take(60)}\": $replyMsg")
                 selectedNoteForReply = null
             }
         )
@@ -979,205 +940,18 @@ fun QuickMusicPickerDialog(
     onDismiss: () -> Unit,
     onSelect: (trackName: String, trackArtist: String, trackUrl: String, trackArtwork: String, trackId: String) -> Unit
 ) {
-    val context = LocalContext.current
-    var search by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf(MusicClient.categories.firstOrNull() ?: "🔥 Trending") }
-    var tracks by remember { mutableStateOf<List<ITunesTrack>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(false) }
-
-    val isPlaying by GlobalAudioPreviewManager.isPlaying.collectAsState()
-    val isBuffering by GlobalAudioPreviewManager.isLoading.collectAsState()
-    val currentUrl by GlobalAudioPreviewManager.currentUrl.collectAsState()
-
-    DisposableEffect(Unit) {
-        onDispose {
-            GlobalAudioPreviewManager.stop()
+    AudioPickerSheet(
+        onDismiss = onDismiss,
+        onTrackSelected = { track ->
+            onSelect(
+                track.name?.takeIf { it.isNotBlank() } ?: "Unknown Track",
+                track.artistName?.takeIf { it.isNotBlank() } ?: "Unknown Artist",
+                track.previewUrl.orEmpty(),
+                track.artworkUrl.orEmpty(),
+                track.id?.toString() ?: "${track.name}_${track.artistName}".hashCode().toString()
+            )
         }
-    }
-
-    LaunchedEffect(search, selectedCategory) {
-        isLoading = true
-        if (search.isNotBlank()) kotlinx.coroutines.delay(250)
-        try {
-            val query = if (search.isNotBlank()) search else selectedCategory
-            val response = MusicClient.searchIndianTracks(query, selectedCategory)
-            tracks = response.results
-        } catch (e: Exception) {
-            tracks = emptyList()
-        } finally {
-            isLoading = false
-        }
-    }
-
-    Dialog(
-        onDismissRequest = {
-            GlobalAudioPreviewManager.stop()
-            onDismiss()
-        },
-        properties = androidx.compose.ui.window.DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
-    ) {
-        BackHandler {
-            GlobalAudioPreviewManager.stop()
-            onDismiss()
-        }
-
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-            ) {
-                // Top App Bar with Back Button
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = {
-                        GlobalAudioPreviewManager.stop()
-                        onDismiss()
-                    }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
-                    Text(
-                        text = "Select Music for Note",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(start = 6.dp)
-                    )
-                }
-
-                // Search Bar
-                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                    OutlinedTextField(
-                        value = search,
-                        onValueChange = { search = it },
-                        placeholder = { Text("Search Bollywood, Punjabi, Lo-Fi...", fontSize = 14.sp) },
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
-                        trailingIcon = {
-                            if (search.isNotEmpty()) {
-                                IconButton(onClick = { search = "" }) {
-                                    Icon(Icons.Default.Clear, contentDescription = "Clear", modifier = Modifier.size(18.dp))
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                }
-
-                // Category Chips
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
-                ) {
-                    items(MusicClient.categories) { cat ->
-                        FilterChip(
-                            selected = selectedCategory == cat && search.isEmpty(),
-                            onClick = {
-                                selectedCategory = cat
-                                search = ""
-                            },
-                            label = { Text(cat, fontSize = 12.sp) }
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                if (isLoading) {
-                    Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(36.dp), strokeWidth = 3.dp)
-                    }
-                } else if (tracks.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                        Text("No songs found. Try a different search query.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(tracks, key = { it.id ?: (it.name?.hashCode()?.toLong() ?: 0L) }) { track ->
-                            val trackTitle = track.name ?: "Unknown Track"
-                            val trackArtist = track.artistName ?: "Unknown Artist"
-                            val previewAudioUrl = track.previewUrl ?: ""
-                            val artwork = track.artworkUrl ?: ""
-                            val isThisTrackPlaying = isPlaying && currentUrl == previewAudioUrl
-                            val isThisTrackBuffering = isBuffering && currentUrl == previewAudioUrl
-                            val durationSec = track.durationSeconds
-                            val durationFormatted = "${durationSec / 60}:${(durationSec % 60).toString().padStart(2, '0')}"
-
-                            Surface(
-                                onClick = {
-                                    GlobalAudioPreviewManager.stop()
-                                    onSelect(trackTitle, trackArtist, previewAudioUrl, artwork, track.id.toString())
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isThisTrackPlaying) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    AsyncImage(
-                                        model = artwork.ifEmpty { "https://picsum.photos/seed/$trackTitle/100/100" },
-                                        contentDescription = null,
-                                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
-                                        contentScale = ContentScale.Crop
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(trackTitle, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("$trackArtist • $durationFormatted", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                    }
-
-                                    if (previewAudioUrl.isNotBlank()) {
-                                        IconButton(
-                                            onClick = {
-                                                GlobalAudioPreviewManager.playOrToggle(context, previewAudioUrl)
-                                            },
-                                            modifier = Modifier.size(36.dp)
-                                        ) {
-                                            if (isThisTrackBuffering) {
-                                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                                            } else {
-                                                Icon(
-                                                    if (isThisTrackPlaying) Icons.Default.PauseCircle else Icons.Default.PlayCircle,
-                                                    contentDescription = "Preview Audio",
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(28.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    )
 }
 
 /**
@@ -1729,11 +1503,13 @@ fun MyNoteOptionsDialog(
                                             }
                                             .padding(vertical = 4.dp, horizontal = 2.dp)
                                     ) {
-                                        AsyncImage(
-                                            model = viewerUser?.avatarUrl?.ifEmpty { null } ?: "https://ui-avatars.com/api/?name=${viewerUser?.username ?: "U"}&background=random",
-                                            contentDescription = null,
-                                            modifier = Modifier.size(30.dp).clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), CircleShape),
-                                            contentScale = ContentScale.Crop
+                                        StoryAvatar(
+                                            userId = viewerId,
+                                            size = 30.dp,
+                                            avatarUrl = viewerUser?.avatarUrl.orEmpty(),
+                                            username = viewerUser?.username.orEmpty(),
+                                            displayName = viewerUser?.displayName.orEmpty(),
+                                            enableStoryTap = true
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Column(modifier = Modifier.weight(1f)) {

@@ -283,22 +283,14 @@ fun QuickFollowCard(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 // Avatar
-                Box(
-                    modifier = Modifier
-                        .size(68.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center
-                ) {
-                    AsyncImage(
-                        model = user.avatarUrl.ifEmpty { "https://api.dicebear.com/7.x/avataaars/png?seed=${user.id}" },
-                        contentDescription = user.username,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape)
-                    )
-                }
+                com.example.ui.components.StoryAvatar(
+                    userId = user.id,
+                    size = 68.dp,
+                    avatarUrl = user.avatarUrl,
+                    username = user.username,
+                    displayName = user.displayName,
+                    onOpenProfile = { onNavigateToProfile(user.id) }
+                )
 
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -440,22 +432,14 @@ fun DiscoverPeopleUserRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Circular profile photo
-        Box(
-            modifier = Modifier
-                .size(52.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center
-        ) {
-            AsyncImage(
-                model = user.avatarUrl.ifEmpty { "https://api.dicebear.com/7.x/avataaars/png?seed=${user.id}" },
-                contentDescription = user.username,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-            )
-        }
+        com.example.ui.components.StoryAvatar(
+            userId = user.id,
+            size = 52.dp,
+            avatarUrl = user.avatarUrl,
+            username = user.username,
+            displayName = user.displayName,
+            onOpenProfile = { onNavigateToProfile(user.id) }
+        )
 
         Spacer(modifier = Modifier.width(12.dp))
 

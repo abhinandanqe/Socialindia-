@@ -21,8 +21,8 @@ android {
     applicationId = "com.socialindia"
     minSdk = 26
     targetSdk = 35
-    versionCode = 134
-    versionName = "12.10.0"
+    versionCode = 135
+    versionName = "12.11.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -121,6 +121,7 @@ dependencies {
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.storage)
   implementation(libs.firebase.database)
+  implementation(libs.firebase.functions)
   implementation(libs.firebase.messaging)
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.6.4")
   

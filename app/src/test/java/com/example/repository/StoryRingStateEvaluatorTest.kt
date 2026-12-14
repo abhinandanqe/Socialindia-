@@ -1,0 +1,64 @@
+package com.example.repository
+
+import com.example.model.StoryUiModel
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StoryRingStateEvaluatorTest {
+
+    private val now = 1_700_000_000_000L
+
+    @Test
+    fun activeStoryOlderThan24hExpiresCleanly() {
+        val fresh = now - 23L * 3600_000L
+        val expired = now - 25L * 3600_000L
+        assertTrue(StoryRingStateEvaluator.isActiveStoryTime(fresh, 1, now))
+        assertFalse(StoryRingStateEvaluator.isActiveStoryTime(expired, 1, now))
+        assertFalse(StoryRingStateEvaluator.isActiveStoryTime(fresh, 0, now))
+    }
+
+    @Test
+    fun unseenAndSeenTransitionsAndRespectsPrivacy() {
+        val entry = StoryIndexEntry(
+            ownerId = "owner1",
+            latestStoryAt = now - 60_000L,
+            activeCount = 2,
+            closeFriendsOnly = true,
+            closeFriends = listOf("friend1"),
+            hiddenFrom = listOf("hiddenUser")
+        )
+        assertEquals(
+            StoryRingKind.CLOSE_FRIENDS_UNSEEN,
+            StoryRingStateEvaluator.resolveRingState("owner1", "friend1", entry, 0L, isUploading = false, nowMs = now)
+        )
+        assertEquals(
+            StoryRingKind.NONE,
+            StoryRingStateEvaluator.resolveRingState("owner1", "stranger", entry, 0L, isUploading = false, nowMs = now)
+        )
+        assertEquals(
+            StoryRingKind.NONE,
+            StoryRingStateEvaluator.resolveRingState("owner1", "hiddenUser", entry, 0L, isUploading = false, nowMs = now)
+        )
+        assertEquals(
+            StoryRingKind.SEEN,
+            StoryRingStateEvaluator.resolveRingState("owner1", "friend1", entry, now, isUploading = false, nowMs = now)
+        )
+        assertEquals(
+            StoryRingKind.NONE,
+            StoryRingStateEvaluator.resolveRingState("owner1", "friend1", entry, 0L, isUploading = false, isBlocked = true, nowMs = now)
+        )
+    }
+
+    @Test
+    fun firstUnseenIndexPicksEarliestAfterLastSeen() {
+        val stories = listOf(
+            StoryUiModel(id = "s1", timestamp = 100L),
+            StoryUiModel(id = "s2", timestamp = 200L),
+            StoryUiModel(id = "s3", timestamp = 300L)
+        )
+        assertEquals(1, StoryRingStateEvaluator.firstUnseenStoryIndex(stories, 150L))
+        assertEquals(0, StoryRingStateEvaluator.firstUnseenStoryIndex(stories, 500L))
+    }
+}

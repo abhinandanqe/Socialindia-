@@ -423,6 +423,8 @@ class MediaUploadWorker(
         onProgress: suspend (Int, String) -> Unit
     ): String {
         val storyId = specJson.optString("postId", "").ifBlank { UUID.randomUUID().toString() }
+        com.example.repository.StoryRingIndexManager.setUploading(currentUserId, true)
+        try {
         val isExclusivePaid = specJson.optBoolean("isPaidPost", false) && specJson.optDouble("postUnlockPrice", 0.0) > 0.0
         val exclusivePrice = specJson.optDouble("postUnlockPrice", 0.0)
         val teaserCaption = specJson.optString("teaserCaption", "")
@@ -533,7 +535,16 @@ class MediaUploadWorker(
             "isFilterBaked" to effectiveBaked
         )
         FirebaseFirestore.getInstance().collection("stories").document(storyId).set(storyMap).await()
+        com.example.repository.StoryRingIndexManager.publishOwnerStoryIndex(
+            ownerId = currentUserId,
+            latestStoryAt = System.currentTimeMillis(),
+            activeCount = 1,
+            closeFriendsOnly = specJson.optBoolean("closeFriendsOnly", false)
+        )
         return storyId
+        } finally {
+            com.example.repository.StoryRingIndexManager.setUploading(currentUserId, false)
+        }
     }
 
     private fun decodeNotificationThumbnail(context: Context, uri: Uri?, isVideo: Boolean): Bitmap? {

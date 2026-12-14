@@ -1245,20 +1245,17 @@ fun SearchVideoCard(
         }
 
         // Creator badge at top right
-        if (video.user.avatarUrl.isNotEmpty()) {
-            val badgeAvatarReq = remember(video.user.avatarUrl) {
-                com.example.utils.ExoPlayerUtils.buildFastPosterRequest(context, video.user.avatarUrl, 120, 120)
-            }
-            AsyncImage(
-                model = badgeAvatarReq,
-                contentDescription = "Creator",
+        if (video.userId.isNotEmpty() || video.user.avatarUrl.isNotEmpty()) {
+            com.example.ui.components.StoryAvatar(
+                userId = video.userId.ifBlank { video.user.id },
+                size = 20.dp,
+                avatarUrl = video.user.avatarUrl,
+                username = video.user.username,
+                displayName = video.user.displayName,
+                enableStoryTap = false,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(6.dp)
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .border(1.dp, Color.White.copy(alpha = 0.8f), CircleShape),
-                contentScale = ContentScale.Crop
             )
         }
     }
@@ -1269,15 +1266,6 @@ fun SearchUserRow(
     user: User,
     onNavigateToProfile: (String) -> Unit
 ) {
-    val context = LocalContext.current
-    val avatarReq = remember(user.id, user.avatarUrl) {
-        com.example.utils.ExoPlayerUtils.buildFastPosterRequest(
-            context,
-            user.avatarUrl.ifEmpty { "https://api.dicebear.com/7.x/avataaars/png?seed=${user.id}" },
-            144,
-            144
-        )
-    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1285,13 +1273,13 @@ fun SearchUserRow(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AsyncImage(
-            model = avatarReq,
-            contentDescription = "Avatar",
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape),
-            contentScale = ContentScale.Crop
+        com.example.ui.components.StoryAvatar(
+            userId = user.id,
+            size = 48.dp,
+            avatarUrl = user.avatarUrl,
+            username = user.username,
+            displayName = user.displayName,
+            onOpenProfile = { onNavigateToProfile(user.id) }
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {

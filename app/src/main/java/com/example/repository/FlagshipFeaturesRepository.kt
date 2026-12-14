@@ -646,6 +646,36 @@ object FlagshipFeaturesRepository {
         }
     }
 
+    fun isNoteActive(
+        expiresAt: Long,
+        status: String?,
+        text: String?,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean = expiresAt > nowMs && status != "deleted" && !text.isNullOrBlank()
+
+    fun listenUserNote(userId: String): Flow<UserNote?> = callbackFlow {
+        if (userId.isBlank()) {
+            trySend(null)
+            awaitClose {}
+            return@callbackFlow
+        }
+        val listener = firestore.collection("user_notes").document(userId)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) return@addSnapshotListener
+                val now = System.currentTimeMillis()
+                val note = snapshot?.takeIf { it.exists() }?.let { doc ->
+                    try {
+                        val n = doc.toObject(UserNote::class.java)
+                        if (n != null && isNoteActive(n.expiresAt, n.status, n.text, now)) n else null
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                trySend(note)
+            }
+        awaitClose { listener.remove() }
+    }
+
     fun listenActiveNotes(currentUserId: String): Flow<List<UserNote>> = callbackFlow {
         val listener = firestore.collection("user_notes")
             .addSnapshotListener { snapshot, error ->

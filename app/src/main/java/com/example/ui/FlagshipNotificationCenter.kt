@@ -404,35 +404,21 @@ fun FlagshipNotificationItem(
                 val safeDisplayUsername = remember(notification.username) {
                     notification.username.trim().takeIf { it.isNotBlank() && !it.equals("User", ignoreCase = true) } ?: "Someone"
                 }
-                // Instagram-style Profile Avatar (tapping opens Profile directly) with Type Badge
+                // Instagram-style Profile Avatar (StoryAvatar if active story, else opens Profile directly) with Type Badge
                 Box(
-                    modifier = Modifier
-                        .size(50.dp)
-                        .bounceClick()
-                        .clickable(enabled = notification.userId.isNotBlank()) {
-                            onProfileClick?.invoke(notification.userId)
-                        }
+                    modifier = Modifier.size(50.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .border(
-                                width = 1.6.dp,
-                                brush = Brush.linearGradient(listOf(Color(0xFFF58529), Color(0xFFDD2A7B), Color(0xFF8134AF))),
-                                shape = CircleShape
-                            )
-                            .padding(2.dp)
-                            .align(Alignment.TopStart),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        ChatUserAvatar(
-                            userId = notification.userId.ifBlank { safeDisplayUsername },
-                            avatarUrl = notification.avatarUrl,
-                            username = safeDisplayUsername,
-                            size = 40.dp
-                        )
-                    }
+                    com.example.ui.components.StoryAvatar(
+                        userId = notification.userId.ifBlank { safeDisplayUsername },
+                        size = 44.dp,
+                        avatarUrl = notification.avatarUrl,
+                        username = safeDisplayUsername,
+                        enableStoryTap = true,
+                        onOpenProfile = if (notification.userId.isNotBlank()) {
+                            { onProfileClick?.invoke(notification.userId) }
+                        } else null,
+                        modifier = Modifier.align(Alignment.TopStart)
+                    )
                     val iconData = getNotificationIcon(notification.type)
                     Box(
                         modifier = Modifier

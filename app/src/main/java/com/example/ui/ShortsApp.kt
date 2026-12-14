@@ -731,6 +731,11 @@ fun ShortsApp() {
     
     var showSuspensionKyc by remember { mutableStateOf(false) }
 
+    val activeViewerIdForStories = RepositoryManager.getCurrentUserId()
+    LaunchedEffect(activeViewerIdForStories) {
+        com.example.repository.StoryRingIndexManager.ensureStarted(activeViewerIdForStories)
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
     if (!isFaceUnlocked) {
         com.example.ui.security.FaceLockScreen(
@@ -2034,6 +2039,69 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
         )
     }
 
+    val storyLaunchReq by com.example.repository.StoryRingIndexManager.launchRequest.collectAsStateWithLifecycle()
+    val storyReducedMotion = com.example.ui.motion.rememberReducedMotionEnabled()
+    val storyScreenWidthPx = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.widthPixels.toFloat().coerceAtLeast(1f)
+    val storyScreenHeightPx = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.heightPixels.toFloat().coerceAtLeast(1f)
+    val lastStoryOrigin = remember(storyLaunchReq) {
+        val req = storyLaunchReq
+        if (req != null && req.boundsSizePx > 0f) {
+            androidx.compose.ui.graphics.TransformOrigin(
+                pivotFractionX = ((req.boundsLeftPx + req.boundsSizePx / 2f) / storyScreenWidthPx).coerceIn(0.05f, 0.95f),
+                pivotFractionY = ((req.boundsTopPx + req.boundsSizePx / 2f) / storyScreenHeightPx).coerceIn(0.05f, 0.95f)
+            )
+        } else {
+            androidx.compose.ui.graphics.TransformOrigin.Center
+        }
+    }
+    androidx.compose.animation.AnimatedVisibility(
+        visible = storyLaunchReq != null && storyLaunchReq?.stories?.isNotEmpty() == true,
+        enter = androidx.compose.animation.fadeIn(
+            androidx.compose.animation.core.tween(if (storyReducedMotion) 0 else 280)
+        ) + androidx.compose.animation.scaleIn(
+            initialScale = if (storyReducedMotion) 1f else 0.25f,
+            transformOrigin = lastStoryOrigin,
+            animationSpec = androidx.compose.animation.core.tween(if (storyReducedMotion) 0 else 280)
+        ),
+        exit = androidx.compose.animation.fadeOut(
+            androidx.compose.animation.core.tween(if (storyReducedMotion) 0 else 240)
+        ) + androidx.compose.animation.scaleOut(
+            targetScale = if (storyReducedMotion) 1f else 0.25f,
+            transformOrigin = lastStoryOrigin,
+            animationSpec = androidx.compose.animation.core.tween(if (storyReducedMotion) 0 else 240)
+        )
+    ) {
+        val req = storyLaunchReq
+        if (req != null && req.stories.isNotEmpty()) {
+            StoryPlayerOverlay(
+                stories = req.stories,
+                initialIndex = req.initialIndex.coerceIn(0, req.stories.lastIndex),
+                onDismiss = {
+                    com.example.repository.StoryRingIndexManager.dismissStoryViewer(context)
+                },
+                onRebackClick = { _, _ ->
+                    com.example.repository.StoryRingIndexManager.dismissStoryViewer(context)
+                },
+                onProfileClick = { uid ->
+                    com.example.repository.StoryRingIndexManager.dismissStoryViewer(context)
+                    if (uid.isNotBlank()) {
+                        navController.safeNavigate("profile/${android.net.Uri.encode(uid)}")
+                    }
+                },
+                onAddStoryClick = {
+                    com.example.repository.StoryRingIndexManager.dismissStoryViewer(context)
+                    navController.safeNavigate("upload")
+                },
+                onNavigateToReel = { postId ->
+                    com.example.repository.StoryRingIndexManager.dismissStoryViewer(context)
+                    if (postId.isNotBlank()) {
+                        navController.safeNavigate("reel/$postId")
+                    }
+                }
+            )
+        }
+    }
+
     var isCallMinimizedToPip by remember { mutableStateOf(false) }
     LaunchedEffect(activeCallState?.peerId, activeCallState?.status) {
         if (activeCallState == null) {
@@ -2425,19 +2493,14 @@ fun BottomNavigationBar(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            if (userAvatarUrl.isNotEmpty()) {
-                                AsyncImage(
-                                    model = userAvatarUrl,
-                                    contentDescription = "Profile Picture",
-                                    modifier = Modifier
-                                        .size(27.dp)
-                                        .clip(CircleShape)
-                                        .border(
-                                            width = if (isProfileSelected) 2.2.dp else 1.dp,
-                                            brush = if (isProfileSelected) instagramRing else Brush.linearGradient(listOf(inactiveColor.copy(alpha = 0.4f), inactiveColor.copy(alpha = 0.4f))),
-                                            shape = CircleShape
-                                        ),
-                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                            val navUid = RepositoryManager.getCurrentUserId()
+                            if (navUid.isNotBlank() || userAvatarUrl.isNotEmpty()) {
+                                com.example.ui.components.StoryAvatar(
+                                    userId = navUid,
+                                    size = 27.dp,
+                                    avatarUrl = userAvatarUrl,
+                                    username = RepositoryManager.currentUsername,
+                                    enableStoryTap = false
                                 )
                             } else {
                                 Icon(

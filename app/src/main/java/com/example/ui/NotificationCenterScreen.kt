@@ -597,38 +597,33 @@ private fun NotificationAvatarComponent(notification: SocialIndiaNotification) {
             val secondActor = notification.groupedActors[1]
 
             // Background actor
-            AsyncImage(
-                model = secondActor.photoUrl.ifEmpty { "https://api.dicebear.com/7.x/avataaars/png?seed=${secondActor.uid}" },
-                contentDescription = null,
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .align(Alignment.TopEnd)
-                    .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape),
-                contentScale = ContentScale.Crop
+            com.example.ui.components.StoryAvatar(
+                userId = secondActor.uid,
+                size = 34.dp,
+                avatarUrl = secondActor.photoUrl,
+                username = secondActor.username,
+                enableStoryTap = true,
+                modifier = Modifier.align(Alignment.TopEnd)
             )
 
             // Foreground actor
-            AsyncImage(
-                model = firstActor.photoUrl.ifEmpty { "https://api.dicebear.com/7.x/avataaars/png?seed=${firstActor.uid}" },
-                contentDescription = null,
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .align(Alignment.BottomStart)
-                    .border(2.dp, MaterialTheme.colorScheme.background, CircleShape),
-                contentScale = ContentScale.Crop
+            com.example.ui.components.StoryAvatar(
+                userId = firstActor.uid,
+                size = 36.dp,
+                avatarUrl = firstActor.photoUrl,
+                username = firstActor.username,
+                enableStoryTap = true,
+                modifier = Modifier.align(Alignment.BottomStart)
             )
         } else {
             // Single Actor Avatar
-            AsyncImage(
-                model = notification.actorPhoto.ifEmpty { "https://api.dicebear.com/7.x/avataaars/png?seed=${notification.actorUid}" },
-                contentDescription = "Avatar",
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .align(Alignment.Center),
-                contentScale = ContentScale.Crop
+            com.example.ui.components.StoryAvatar(
+                userId = notification.actorUid,
+                size = 44.dp,
+                avatarUrl = notification.actorPhoto,
+                username = notification.actorName,
+                enableStoryTap = true,
+                modifier = Modifier.align(Alignment.Center)
             )
 
             // Category badge overlay at bottom end

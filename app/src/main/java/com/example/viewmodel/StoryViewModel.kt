@@ -275,7 +275,9 @@ class StoryViewModel : ViewModel() {
                     }
                     val distinctRemote = list.distinctBy { it.id }
                     distinctRemote.forEach { remote -> pendingOptimisticStories.remove(remote.id) }
-                    _stories.value = mergeStoriesWithOptimistic(distinctRemote, pendingOptimisticStories, currentTime)
+                    val mergedStories = mergeStoriesWithOptimistic(distinctRemote, pendingOptimisticStories, currentTime)
+                    _stories.value = mergedStories
+                    com.example.repository.StoryRingIndexManager.mergeTrayStories(mergedStories, currentUserId)
                 }
             }
         }
@@ -286,6 +288,16 @@ class StoryViewModel : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 FirebaseFirestore.getInstance().collection("stories").document(storyId).delete().await()
+                val uid = RepositoryManager.getCurrentUserId()
+                val remaining = _stories.value.filter { it.id != storyId && it.userId == uid && !it.isLive }
+                if (uid.isNotBlank()) {
+                    com.example.repository.StoryRingIndexManager.publishOwnerStoryIndex(
+                        ownerId = uid,
+                        latestStoryAt = remaining.maxOfOrNull { it.timestamp } ?: 0L,
+                        activeCount = remaining.size,
+                        closeFriendsOnly = remaining.isNotEmpty() && remaining.all { it.isCloseFriendsOnly }
+                    )
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -367,6 +379,7 @@ class StoryViewModel : ViewModel() {
                 if (currentUserId.isEmpty() || currentUserId == "anonymous_user") {
                     throw Exception("Please sign in to share a story")
                 }
+                com.example.repository.StoryRingIndexManager.setUploading(currentUserId, true)
 
                 val isExclusivePaid = isExclusiveContent && exclusivePrice > 0.0
                 val liveUser = RepositoryManager.currentUserState.value
@@ -612,7 +625,16 @@ class StoryViewModel : ViewModel() {
                     blurredThumbnailUrl = if (isExclusivePaid) blurredPreviewUrl else "",
                     isFilterBaked = effectiveBaked
                 )
-                _stories.value = mergeStoriesWithOptimistic(_stories.value, pendingOptimisticStories)
+                val nextStories = mergeStoriesWithOptimistic(_stories.value, pendingOptimisticStories)
+                _stories.value = nextStories
+                val ownerCount = nextStories.count { it.userId == currentUserId && !it.isLive }.coerceAtLeast(1)
+                com.example.repository.StoryRingIndexManager.setUploading(currentUserId, false)
+                com.example.repository.StoryRingIndexManager.publishOwnerStoryIndex(
+                    ownerId = currentUserId,
+                    latestStoryAt = System.currentTimeMillis(),
+                    activeCount = ownerCount,
+                    closeFriendsOnly = isCloseFriendsOnly
+                )
 
                 // Save authoritative Story Mentions and dispatch notifications
                 try {
@@ -710,12 +732,14 @@ class StoryViewModel : ViewModel() {
                     onSuccess()
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
+                com.example.repository.StoryRingIndexManager.setUploading(RepositoryManager.getCurrentUserId(), false)
                 pendingOptimisticStories.remove(storyId)
                 _stories.value = _stories.value.filterNot { it.id == storyId }
                 _isUploading.value = false
                 _uploadProgress.value = 0f
                 throw e
             } catch (e: Exception) {
+                com.example.repository.StoryRingIndexManager.setUploading(RepositoryManager.getCurrentUserId(), false)
                 pendingOptimisticStories.remove(storyId)
                 _stories.value = _stories.value.filterNot { it.id == storyId }
                 kotlinx.coroutines.withContext(Dispatchers.Main) {

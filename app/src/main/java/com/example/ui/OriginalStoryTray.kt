@@ -213,6 +213,7 @@ fun OriginalStoryTray(
                                     myLatestStory?.let { onLiveClick(it) } ?: onLiveClick(StoryUiModel(id="live_$currentUserId", userId=currentUserId, username="Me", avatarUrl=userAvatar, imageUrl="", textOverlay="", timeAgo="Live", isLive=true))
                                 } else if (hasStory) {
                                     if (!seenStoryUserIds.contains(currentUserId)) seenStoryUserIds.add(currentUserId)
+                                    myLatestStory?.let { com.example.repository.StoryRingIndexManager.markStorySeen(currentUserId, currentUserId, it.timestamp) }
                                     onStoryClick(myStories + allOrderedFriendStories, 0)
                                 } else {
                                     onCreateStoryClick()
@@ -390,6 +391,10 @@ fun OriginalStoryTray(
                             } else {
                                 val uid = story.userId ?: ""
                                 if (uid.isNotEmpty() && !seenStoryUserIds.contains(uid)) seenStoryUserIds.add(uid)
+                                if (uid.isNotEmpty()) {
+                                    val latestTs = userStoriesForItem.maxOfOrNull { it.timestamp } ?: story.timestamp
+                                    com.example.repository.StoryRingIndexManager.markStorySeen(currentUserId, uid, latestTs)
+                                }
                                 val combinedList = allOrderedFriendStories.ifEmpty { userStoriesForItem }
                                 val startIdx = combinedList.indexOfFirst { it.userId == story.userId }.coerceAtLeast(0)
                                 onStoryClick(combinedList, startIdx)

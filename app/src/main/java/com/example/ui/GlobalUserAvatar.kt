@@ -4,15 +4,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.StoryAvatar
 
 @Composable
 fun GlobalUserAvatar(
     userId: String,
-    avatarUrl: String,
-    size: Dp = 48.dp,
+    avatarUrl: String?,
+    username: String = "",
+    displayName: String = "",
+    size: Dp = 40.dp,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit = {},
-    onLiveClick: ((liveStoryId: String) -> Unit)? = null
+    onOpenProfile: (() -> Unit)? = null
 ) {
-    // We will implement this
+    StoryAvatar(
+        userId = userId,
+        size = size,
+        avatarUrl = avatarUrl,
+        username = username,
+        displayName = displayName,
+        modifier = modifier,
+        onOpenProfile = onOpenProfile
+    )
 }

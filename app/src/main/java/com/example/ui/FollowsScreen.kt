@@ -151,8 +151,19 @@ fun FollowsScreen(
         )
 
         if (isLoading) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(8) {
+                    com.example.ui.effects.RainbowDustPlaceholder(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(64.dp),
+                        cornerRadius = 12.dp
+                    )
+                }
             }
         } else {
             val list = when (selectedTab) {
@@ -219,14 +230,13 @@ fun FollowListItem(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AsyncImage(
-            model = user.avatarUrl.ifEmpty { "https://api.dicebear.com/7.x/avataaars/png?seed=${user.id}" },
-            contentDescription = "Avatar",
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(Color.LightGray),
-            contentScale = ContentScale.Crop
+        com.example.ui.components.StoryAvatar(
+            userId = user.id,
+            size = 48.dp,
+            avatarUrl = user.avatarUrl,
+            username = user.username,
+            displayName = user.displayName,
+            onOpenProfile = { onNavigateToProfile(user.id) }
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
