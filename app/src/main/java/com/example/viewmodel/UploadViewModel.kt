@@ -44,16 +44,21 @@ class UploadViewModel : ViewModel() {
             try {
                 // 1. Upload each to Google Drive
                 val uploadedUrls = mutableListOf<String>()
+                var primaryMeta: com.example.repository.UploadedMediaResult? = null
                 
                 for ((index, uri) in mediaUris.withIndex()) {
-                    val mimeType = context.contentResolver.getType(uri) ?: if (isVideo) "video/mp4" else "image/jpeg"
-                    _uploadState.value = UploadState.UploadingProgress(50) // Mock intermediate progress
-                    globalUploadState.value = UploadState.UploadingProgress(50)
+                    _uploadState.value = UploadState.UploadingProgress((index * 100 / mediaUris.size).coerceAtLeast(15))
+                    globalUploadState.value = _uploadState.value
                     
-                    val secureUrl = RepositoryManager.mediaRepository.uploadMedia(uri, {})
+                    val uploadedMeta = RepositoryManager.mediaRepository.uploadMediaWithMeta(uri) { pct ->
+                        val step = ((index + (pct / 100f)) / mediaUris.size * 90f).toInt().coerceIn(5, 95)
+                        _uploadState.value = UploadState.UploadingProgress(step)
+                        globalUploadState.value = UploadState.UploadingProgress(step)
+                    }
                     
-                    if (secureUrl != null) {
-                        val normalized = com.example.utils.GoogleDrivePermissionRepairManager.normalizeDriveUrl(secureUrl, isVideo)
+                    if (uploadedMeta != null) {
+                        val normalized = com.example.utils.GoogleDrivePermissionRepairManager.normalizeDriveUrl(uploadedMeta.url, isVideo)
+                        if (primaryMeta == null) primaryMeta = uploadedMeta
                         uploadedUrls.add(normalized)
                     }
 
@@ -62,7 +67,7 @@ class UploadViewModel : ViewModel() {
                     globalUploadState.value = UploadState.UploadingProgress(overallProgress)
                 }
                 
-                if (uploadedUrls.isNotEmpty()) {
+                if (uploadedUrls.size == mediaUris.size && uploadedUrls.isNotEmpty()) {
                     _uploadState.value = UploadState.Uploading // Processing stage
                     globalUploadState.value = UploadState.Uploading
                     
@@ -75,11 +80,14 @@ class UploadViewModel : ViewModel() {
                     }
 
                     var generatedThumbnailUrl: String? = null
+                    var posterFileId = ""
                     if (isVideo && mediaUris.isNotEmpty()) {
                         try {
                             val thumbFile = com.example.utils.MediaDimensionHelper.extractVideoThumbnail(context, firstUri)
                             if (thumbFile != null && thumbFile.exists()) {
-                                generatedThumbnailUrl = RepositoryManager.mediaRepository.uploadMedia(android.net.Uri.fromFile(thumbFile))
+                                val thumbMeta = RepositoryManager.mediaRepository.uploadMediaWithMeta(android.net.Uri.fromFile(thumbFile))
+                                generatedThumbnailUrl = thumbMeta?.url
+                                posterFileId = thumbMeta?.fileId.orEmpty()
                                 try { thumbFile.delete() } catch (_: Exception) {}
                             }
                         } catch (e: Exception) {
@@ -102,7 +110,11 @@ class UploadViewModel : ViewModel() {
                         videoWidth = dims.width,
                         videoHeight = dims.height,
                         aspectRatio = dims.aspectRatio,
-                        thumbnailUrl = generatedThumbnailUrl
+                        thumbnailUrl = generatedThumbnailUrl,
+                        mediaId = primaryMeta?.fileId.orEmpty(),
+                        mediaMimeType = primaryMeta?.mimeType.orEmpty(),
+                        mediaSize = primaryMeta?.sizeBytes ?: 0L,
+                        posterId = posterFileId
                     )
 
                     if (success) {

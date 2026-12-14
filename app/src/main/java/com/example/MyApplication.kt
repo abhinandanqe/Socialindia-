@@ -136,6 +136,7 @@ class MyApplication : Application(), ImageLoaderFactory {
                         data.contains("export=view") ||
                         (data.contains("drive.google.com/thumbnail") && data.contains("id="))
                     if (!isExplicitDriveImage && (
+                        com.example.utils.MediaResolver.isBareDriveFileId(data) ||
                         data.contains("drive.google.com") ||
                         data.contains("googleapis.com/drive") ||
                         data.contains("drive.usercontent.google.com")

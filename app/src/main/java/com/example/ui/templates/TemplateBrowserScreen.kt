@@ -1147,13 +1147,6 @@ private fun TemplateAutoplayPreviewDialog(
  */
 @Composable
 private fun TemplateBrowserSkeletonGrid(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "template_skeleton")
-    val alpha by transition.animateFloat(
-        initialValue = 0.28f,
-        targetValue = 0.65f,
-        animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
-        label = "skeleton_alpha"
-    )
     val skelNavClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
@@ -1162,13 +1155,14 @@ private fun TemplateBrowserSkeletonGrid(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier
     ) {
-        items(6) {
-            Box(
+        items(6) { idx ->
+            com.example.ui.effects.RainbowDustPlaceholder(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(260.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color.White.copy(alpha = alpha * 0.22f))
+                    .height(260.dp),
+                shape = RoundedCornerShape(18.dp),
+                speckCount = 450,
+                seedOffset = idx * 140
             )
         }
     }

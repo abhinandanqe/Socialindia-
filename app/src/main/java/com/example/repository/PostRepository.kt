@@ -57,7 +57,11 @@ class PostRepository {
         locationName: String = "",
         latitude: Double = 0.0,
         longitude: Double = 0.0,
-        customPostId: String? = null
+        customPostId: String? = null,
+        mediaId: String = "",
+        mediaMimeType: String = "",
+        mediaSize: Long = 0L,
+        posterId: String = ""
     ): Boolean {
         var savedToFirestore = false
         return try {
@@ -160,6 +164,10 @@ class PostRepository {
                 "isUserVerified" to isAuthorVerified,
                 "userVerificationBadgeUrl" to authorBadgeUrl,
                 "postUrl" to publicPreviewUrl,
+                "mediaId" to mediaId.ifBlank { com.example.utils.MediaResolver.extractGoogleDriveFileId(publicPreviewUrl).orEmpty() },
+                "mediaMimeType" to mediaMimeType,
+                "mediaSize" to mediaSize,
+                "posterId" to posterId.ifBlank { com.example.utils.MediaResolver.extractGoogleDriveFileId(publicThumbUrl).orEmpty() },
                 "thumbnailUrl" to publicThumbUrl,
                 "mediaType" to (if (isMediaImage) "image" else "video"),
                 "caption" to caption,
@@ -1163,23 +1171,27 @@ class PostRepository {
                 if (post.closeFriendsOnly && post.userId != currentUid) return@mapNotNull null
 
                 val rawUrl = post.postUrl.ifEmpty { post.postUrls.firstOrNull() ?: "" }
+                    .ifEmpty { post.mediaId }
                     .ifEmpty { post.blurredThumbnailUrl }
                     .ifEmpty { post.thumbnailUrl ?: "" }
+                    .ifEmpty { post.posterId }
                 val isExclusiveOrPaid = post.isExclusive || post.isPaidPost || post.hasVaultMedia
                 if (!isExclusiveOrPaid && rawUrl.isBlank()) return@mapNotNull null
                 if (com.example.utils.MediaResolver.isDummyOrSampleUrl(rawUrl)) return@mapNotNull null
 
                 val effectiveMediaUrl = post.postUrl.ifEmpty { post.postUrls.firstOrNull() ?: "" }
+                    .ifEmpty { post.mediaId }
                 val isPostImage = when {
                     post.mediaType.equals("video", ignoreCase = true) || post.mediaType.equals("reel", ignoreCase = true) -> false
                     post.mediaType.equals("image", ignoreCase = true) || post.postUrls.size > 1 -> true
                     else -> com.example.utils.MediaResolver.isImage(effectiveMediaUrl)
                 }
+                val rawPosterCandidate = (post.thumbnailUrl ?: "").ifEmpty { post.posterId }
                 val effectiveThumb = if (isPostImage) {
-                    com.example.utils.MediaResolver.resolveImageUrl((post.thumbnailUrl ?: "").ifEmpty { effectiveMediaUrl })
+                    com.example.utils.MediaResolver.resolveImageUrl(rawPosterCandidate.ifEmpty { effectiveMediaUrl })
                         .ifBlank { effectiveMediaUrl }
                 } else {
-                    com.example.utils.MediaResolver.resolveVideoPosterUrl(effectiveMediaUrl, post.thumbnailUrl)
+                    com.example.utils.MediaResolver.resolveVideoPosterUrl(effectiveMediaUrl, rawPosterCandidate)
                 }
 
                 com.example.model.Video(

@@ -465,57 +465,40 @@ fun ModernCommentBottomSheet(
                     .fillMaxWidth()
             ) {
                 if (isLoadingInitialComments && topLevelComments.isEmpty()) {
-                    val infiniteTransition = rememberInfiniteTransition(label = "commentShimmer")
-                    val shimmerOffset by infiniteTransition.animateFloat(
-                        initialValue = 0f,
-                        targetValue = 1000f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(durationMillis = 1000, easing = LinearEasing),
-                            repeatMode = RepeatMode.Restart
-                        ),
-                        label = "commentShimmerOffset"
-                    )
-                    val shimmerBrush = androidx.compose.ui.graphics.Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.06f),
-                            Color.White.copy(alpha = 0.16f),
-                            Color.White.copy(alpha = 0.06f)
-                        ),
-                        start = androidx.compose.ui.geometry.Offset(shimmerOffset - 300f, 0f),
-                        end = androidx.compose.ui.geometry.Offset(shimmerOffset, 300f)
-                    )
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        items(6, key = { "comment_skel_$it" }, contentType = { "comment_skeleton" }) {
+                        items(6, key = { "comment_skel_$it" }, contentType = { "comment_skeleton" }) { idx ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.Top
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(shimmerBrush)
+                                com.example.ui.effects.RainbowDustPlaceholder(
+                                    modifier = Modifier.size(36.dp),
+                                    shape = CircleShape,
+                                    speckCount = 52,
+                                    seedOffset = idx * 80
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Box(
+                                    com.example.ui.effects.RainbowDustPlaceholder(
                                         modifier = Modifier
                                             .width(110.dp)
-                                            .height(12.dp)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(shimmerBrush)
+                                            .height(12.dp),
+                                        shape = RoundedCornerShape(4.dp),
+                                        speckCount = 40,
+                                        seedOffset = idx * 80 + 20
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
-                                    Box(
+                                    com.example.ui.effects.RainbowDustPlaceholder(
                                         modifier = Modifier
                                             .fillMaxWidth(0.82f)
-                                            .height(14.dp)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(shimmerBrush)
+                                            .height(14.dp),
+                                        shape = RoundedCornerShape(4.dp),
+                                        speckCount = 64,
+                                        seedOffset = idx * 80 + 50
                                     )
                                 }
                             }

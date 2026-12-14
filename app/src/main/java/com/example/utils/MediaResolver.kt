@@ -108,7 +108,7 @@ object MediaResolver {
         val fileId = extractGoogleDriveFileId(resolved)
         if (!fileId.isNullOrEmpty()) {
             GoogleDrivePermissionRepairManager.repairPermissionAsync(fileId)
-            return "https://drive.usercontent.google.com/download?id=$fileId&export=download&confirm=t"
+            return buildDriveVideoUrl(fileId)
         }
 
         if (resolved.contains("drive.google.com/uc") && !resolved.contains("confirm=t")) {
@@ -126,7 +126,7 @@ object MediaResolver {
         if (!fileId.isNullOrEmpty()) {
             GoogleDrivePermissionRepairManager.repairPermissionAsync(fileId)
             return listOf(
-                "https://drive.usercontent.google.com/download?id=$fileId&export=download&confirm=t",
+                buildDriveVideoUrl(fileId),
                 "https://drive.google.com/uc?id=$fileId&export=download&confirm=t",
                 "https://drive.google.com/uc?export=download&id=$fileId&confirm=t"
             ).distinct()
@@ -141,8 +141,8 @@ object MediaResolver {
         if (!fileId.isNullOrEmpty()) {
             GoogleDrivePermissionRepairManager.repairPermissionAsync(fileId)
             return listOf(
-                "https://drive.google.com/thumbnail?id=$fileId&sz=w1080",
-                "https://lh3.googleusercontent.com/d/$fileId=w1080",
+                buildDriveImageUrl(fileId, 1080),
+                buildDriveImageFallbackUrl(fileId, 1080),
                 "https://drive.usercontent.google.com/download?id=$fileId&export=view",
                 "https://drive.google.com/uc?id=$fileId&export=view"
             ).distinct()
@@ -162,7 +162,7 @@ object MediaResolver {
         val driveId = extractGoogleDriveFileId(cleanThumb) ?: extractGoogleDriveFileId(cleanVideo)
         if (!driveId.isNullOrEmpty()) {
             GoogleDrivePermissionRepairManager.repairPermissionAsync(driveId)
-            return "https://drive.google.com/thumbnail?id=$driveId&sz=w1080"
+            return buildDriveImageUrl(driveId, 1080)
         }
 
         if (cleanVideo.contains("res.cloudinary.com") && cleanVideo.contains("/video/upload/")) {
@@ -253,7 +253,7 @@ object MediaResolver {
         if (!fileId.isNullOrEmpty()) {
             GoogleDrivePermissionRepairManager.repairPermissionAsync(fileId)
             // High-resolution direct image thumbnail endpoint that loads without cookie/auth blocks
-            return "https://drive.google.com/thumbnail?id=$fileId&sz=w1080"
+            return buildDriveImageUrl(fileId, 1080)
         }
 
         return resolved
@@ -262,6 +262,9 @@ object MediaResolver {
     fun extractGoogleDriveFileId(url: String): String? {
         return try {
             val clean = url.trim().substringBefore("#")
+            if (isBareDriveFileId(clean)) {
+                return clean
+            }
             if (clean.contains("drive.google.com/file/d/")) {
                 val parts = clean.split("/")
                 val dIndex = parts.indexOf("d")
@@ -285,6 +288,27 @@ object MediaResolver {
         } catch (e: Exception) {
             null
         }
+    }
+
+    fun buildDriveVideoUrl(fileId: String): String =
+        "https://drive.usercontent.google.com/download?id=$fileId&export=download&confirm=t"
+
+    fun buildDriveImageUrl(fileId: String, maxWidthPx: Int = 1080): String =
+        "https://drive.google.com/thumbnail?id=$fileId&sz=w$maxWidthPx"
+
+    fun buildDriveImageFallbackUrl(fileId: String, maxWidthPx: Int = 1080): String =
+        "https://lh3.googleusercontent.com/d/$fileId=w$maxWidthPx"
+
+    fun isBareDriveFileId(value: String?): Boolean {
+        if (value.isNullOrBlank()) return false
+        val trimmed = value.trim()
+        return trimmed.length in 18..64 && trimmed.matches(Regex("^[a-zA-Z0-9_-]+$"))
+    }
+
+    fun isEphemeralDeadHost(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val lower = url.lowercase()
+        return lower.contains("tmpfiles.org") || lower.contains("uguu.se")
     }
 
     fun isImage(url: String?): Boolean {

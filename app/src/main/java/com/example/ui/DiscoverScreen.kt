@@ -619,25 +619,6 @@ fun DiscoverScreen(
                 }
             }
         } else if (isLoading && explorePosts.isEmpty()) {
-            val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "exploreShimmer")
-            val shimmerTranslate by infiniteTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = 1000f,
-                animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                    animation = tween(durationMillis = 1050, easing = androidx.compose.animation.core.LinearEasing),
-                    repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-                ),
-                label = "exploreShimmerOffset"
-            )
-            val shimmerBrush = Brush.linearGradient(
-                colors = listOf(
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                ),
-                start = androidx.compose.ui.geometry.Offset(shimmerTranslate - 300f, 0f),
-                end = androidx.compose.ui.geometry.Offset(shimmerTranslate, 300f)
-            )
             val exploreSkelBottomClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp
             LazyVerticalStaggeredGrid(
                 columns = StaggeredGridCells.Fixed(3),
@@ -648,11 +629,13 @@ fun DiscoverScreen(
             ) {
                 items(12, key = { "explore_skeleton_$it" }, contentType = { "explore_skeleton" }) { idx ->
                     val ratio = if (idx % 5 == 2) 0.5f else 1f
-                    Box(
+                    com.example.ui.effects.RainbowDustPlaceholder(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(ratio)
-                            .background(shimmerBrush)
+                            .aspectRatio(ratio),
+                        shape = RoundedCornerShape(0.dp),
+                        speckCount = 430,
+                        seedOffset = idx * 130
                     )
                 }
             }

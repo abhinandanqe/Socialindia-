@@ -501,25 +501,6 @@ fun ProfileScreen(
         }
     ) { padding ->
         if (isLoading && profileUser == null) {
-            val infiniteTransition = rememberInfiniteTransition(label = "profileShimmer")
-            val shimmerTranslate by infiniteTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = 1000f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 1000, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "profileShimmerOffset"
-            )
-            val shimmerBrush = androidx.compose.ui.graphics.Brush.linearGradient(
-                colors = listOf(
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                ),
-                start = Offset(shimmerTranslate - 300f, 0f),
-                end = Offset(shimmerTranslate, 300f)
-            )
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -531,71 +512,77 @@ fun ProfileScreen(
                         .padding(horizontal = 16.dp, vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(84.dp)
-                            .clip(CircleShape)
-                            .background(shimmerBrush)
+                    com.example.ui.effects.RainbowDustPlaceholder(
+                        modifier = Modifier.size(84.dp),
+                        shape = CircleShape,
+                        speckCount = 120,
+                        seedOffset = 50
                     )
                     Spacer(modifier = Modifier.width(24.dp))
                     Row(
                         modifier = Modifier.weight(1f),
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
-                        repeat(3) {
+                        repeat(3) { idx ->
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(
+                                com.example.ui.effects.RainbowDustPlaceholder(
                                     modifier = Modifier
                                         .width(36.dp)
-                                        .height(16.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(shimmerBrush)
+                                        .height(16.dp),
+                                    shape = RoundedCornerShape(4.dp),
+                                    speckCount = 30,
+                                    seedOffset = 180 + idx * 35
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Box(
+                                com.example.ui.effects.RainbowDustPlaceholder(
                                     modifier = Modifier
                                         .width(48.dp)
-                                        .height(12.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(shimmerBrush)
+                                        .height(12.dp),
+                                    shape = RoundedCornerShape(4.dp),
+                                    speckCount = 32,
+                                    seedOffset = 300 + idx * 35
                                 )
                             }
                         }
                     }
                 }
-                Box(
+                com.example.ui.effects.RainbowDustPlaceholder(
                     modifier = Modifier
                         .padding(horizontal = 16.dp)
                         .width(140.dp)
-                        .height(14.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(shimmerBrush)
+                        .height(14.dp),
+                    shape = RoundedCornerShape(4.dp),
+                    speckCount = 48,
+                    seedOffset = 420
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                Box(
+                com.example.ui.effects.RainbowDustPlaceholder(
                     modifier = Modifier
                         .padding(horizontal = 16.dp)
                         .width(220.dp)
-                        .height(12.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(shimmerBrush)
+                        .height(12.dp),
+                    shape = RoundedCornerShape(4.dp),
+                    speckCount = 60,
+                    seedOffset = 480
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 Column(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(1.5.dp)
                 ) {
-                    repeat(3) {
+                    repeat(3) { r ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(1.5.dp)
                         ) {
-                            repeat(3) {
-                                Box(
+                            repeat(3) { c ->
+                                com.example.ui.effects.RainbowDustPlaceholder(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .aspectRatio(1f)
-                                        .background(shimmerBrush)
+                                        .aspectRatio(1f),
+                                    shape = RoundedCornerShape(0.dp),
+                                    speckCount = 420,
+                                    seedOffset = 550 + (r * 3 + c) * 90
                                 )
                             }
                         }
@@ -894,26 +881,86 @@ fun ProfileScreen(
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     val avatarUrlVal = profileUser?.avatarUrl
-                                                    if (!avatarUrlVal.isNullOrEmpty()) {
-                                                        AsyncImage(
+                                                    val avatarCandidates = remember(avatarUrlVal) {
+                                                        com.example.utils.MediaResolver.getFallbackImageUrls(avatarUrlVal)
+                                                    }
+                                                    var avatarIdx by remember(avatarUrlVal) { mutableIntStateOf(0) }
+                                                    var avatarRetryNonce by remember(avatarUrlVal) { mutableIntStateOf(0) }
+                                                    val resolvedAvatarCandidate = avatarCandidates.getOrElse(avatarIdx) { avatarUrlVal.orEmpty() }
+                                                    val avatarInitials = remember(profileUser?.username, profileUser?.fullName) {
+                                                        val label = profileUser?.fullName?.ifBlank { profileUser?.username }?.trim().orEmpty()
+                                                        label.split(Regex("\\s+")).filter { it.isNotBlank() }.take(2)
+                                                            .joinToString("") { it.first().uppercaseChar().toString() }
+                                                            .ifBlank { profileUser?.username?.take(2)?.uppercase() ?: "SI" }
+                                                    }
+                                                    if (resolvedAvatarCandidate.isNotBlank()) {
+                                                        SubcomposeAsyncImage(
                                                             model = ImageRequest.Builder(context)
-                                                                .data(avatarUrlVal)
-                                                                .crossfade(true)
+                                                                .data(resolvedAvatarCandidate)
+                                                                .setParameter("retry_nonce", avatarRetryNonce, memoryCacheKey = null)
+                                                                .crossfade(200)
                                                                 .diskCachePolicy(CachePolicy.ENABLED)
                                                                 .memoryCachePolicy(CachePolicy.ENABLED)
+                                                                .listener(onError = { _, _ ->
+                                                                    if (avatarIdx + 1 < avatarCandidates.size) {
+                                                                        avatarIdx++
+                                                                    }
+                                                                })
                                                                 .build(),
                                                             contentDescription = "Profile Picture",
                                                             modifier = Modifier
                                                                 .fillMaxSize()
                                                                 .clip(CircleShape),
-                                                            contentScale = ContentScale.Crop
+                                                            contentScale = ContentScale.Crop,
+                                                            loading = {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .fillMaxSize()
+                                                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                                                    contentAlignment = Alignment.Center
+                                                                ) {
+                                                                    Text(
+                                                                        text = avatarInitials,
+                                                                        fontSize = 24.sp,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                    )
+                                                                }
+                                                            },
+                                                            error = {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .fillMaxSize()
+                                                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                                                        .clickable {
+                                                                            avatarIdx = 0
+                                                                            avatarRetryNonce++
+                                                                        },
+                                                                    contentAlignment = Alignment.Center
+                                                                ) {
+                                                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                                        Text(
+                                                                            text = avatarInitials,
+                                                                            fontSize = 22.sp,
+                                                                            fontWeight = FontWeight.Bold,
+                                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                        )
+                                                                        Icon(
+                                                                            Icons.Default.Refresh,
+                                                                            contentDescription = "Retry avatar",
+                                                                            tint = MaterialTheme.colorScheme.primary,
+                                                                            modifier = Modifier.size(14.dp)
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
                                                         )
                                                     } else {
-                                                        Icon(
-                                                            Icons.Default.Person,
-                                                            contentDescription = "Profile",
-                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            modifier = Modifier.size(40.dp)
+                                                        Text(
+                                                            text = avatarInitials,
+                                                            fontSize = 24.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                                         )
                                                     }
                                                 }
@@ -3017,9 +3064,13 @@ private fun ProfilePostTileCard(
                 val isCarousel = post.postUrls.size > 1
                 val fallbackLockedUrl = post.blurredThumbnailUrl
                     .ifBlank { post.thumbnailUrl.orEmpty() }
+                    .ifBlank { post.posterId }
                     .ifBlank { com.example.utils.MediaResolver.resolveVideoPosterUrl(post.postUrl, post.thumbnailUrl) }
                     .ifBlank { post.postUrl.ifEmpty { post.postUrls.firstOrNull().orEmpty() } }
-                    .ifBlank { post.userAvatarUrl ?: post.userProfilePic ?: "" }
+                val effectivePostMediaUrl = post.postUrl
+                    .ifEmpty { post.postUrls.firstOrNull().orEmpty() }
+                    .ifEmpty { post.mediaId }
+                val explicitPoster = (post.thumbnailUrl ?: "").ifBlank { post.posterId }
                 val rawMediaUrl = when {
                     isLockedTile -> fallbackLockedUrl
                     isExclusiveItem && vaultThumbUrl.isNotBlank() -> {
@@ -3030,22 +3081,49 @@ private fun ProfilePostTileCard(
                         }
                     }
                     isVideo -> {
-                        com.example.utils.MediaResolver.resolveVideoPosterUrl(post.postUrl, post.thumbnailUrl)
-                            .ifBlank { post.thumbnailUrl?.takeIf { it.isNotEmpty() } ?: fallbackLockedUrl }
+                        com.example.utils.MediaResolver.resolveVideoPosterUrl(effectivePostMediaUrl, explicitPoster)
+                            .ifBlank { explicitPoster }
                     }
                     else -> {
-                        post.thumbnailUrl?.takeIf { it.isNotEmpty() }
-                            ?: post.postUrl.ifEmpty { post.postUrls.firstOrNull() ?: fallbackLockedUrl }
+                        explicitPoster.takeIf { it.isNotEmpty() } ?: effectivePostMediaUrl
                     }
                 }
-                val candidateUrls = remember(rawMediaUrl, isImage, isLockedTile) {
-                    val primary = com.example.utils.MediaResolver.resolveVideoPosterUrl(rawMediaUrl, rawMediaUrl)
-                        .ifBlank { com.example.utils.MediaResolver.resolveImageUrl(rawMediaUrl) }
-                        .ifBlank { rawMediaUrl }
-                    com.example.utils.MediaResolver.getFallbackImageUrls(primary).ifEmpty { listOf(primary) }
+                val tileContext = LocalContext.current
+                var extractedLocalPoster by remember(post.id, effectivePostMediaUrl) { mutableStateOf<String?>(null) }
+                var tileLoadFailed by remember(post.id, rawMediaUrl) { mutableStateOf(false) }
+                var tileRetryNonce by remember(post.id) { mutableIntStateOf(0) }
+
+                LaunchedEffect(post.id, isVideo, rawMediaUrl, tileLoadFailed, tileRetryNonce) {
+                    if (isVideo && !isLockedTile && (rawMediaUrl.isBlank() || tileLoadFailed) && effectivePostMediaUrl.isNotBlank()) {
+                        val extracted = com.example.utils.ExoPlayerUtils.extractVideoThumbnail(
+                            context = tileContext,
+                            rawVideoUrl = effectivePostMediaUrl,
+                            postId = post.id
+                        )
+                        if (!extracted.isNullOrBlank()) {
+                            extractedLocalPoster = extracted
+                            tileLoadFailed = false
+                        }
+                    }
                 }
-                var fallbackIdx by remember(rawMediaUrl) { mutableIntStateOf(0) }
-                val mediaUrl = candidateUrls.getOrElse(fallbackIdx) { rawMediaUrl }
+
+                val activeSourceUrl = extractedLocalPoster ?: rawMediaUrl
+                val candidateUrls = remember(activeSourceUrl, isImage, isLockedTile) {
+                    if (activeSourceUrl.isBlank()) {
+                        emptyList()
+                    } else if (activeSourceUrl.startsWith("file://") || activeSourceUrl.startsWith("content://")) {
+                        listOf(activeSourceUrl)
+                    } else {
+                        val primary = if (isVideo) {
+                            com.example.utils.MediaResolver.resolveVideoPosterUrl(activeSourceUrl, activeSourceUrl)
+                        } else {
+                            com.example.utils.MediaResolver.resolveImageUrl(activeSourceUrl)
+                        }.ifBlank { activeSourceUrl }
+                        com.example.utils.MediaResolver.getFallbackImageUrls(primary).ifEmpty { listOf(primary) }
+                    }
+                }
+                var fallbackIdx by remember(activeSourceUrl, tileRetryNonce) { mutableIntStateOf(0) }
+                val mediaUrl = candidateUrls.getOrElse(fallbackIdx) { activeSourceUrl }
 
                 Box(
                     modifier = Modifier
@@ -3068,7 +3146,6 @@ private fun ProfilePostTileCard(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    val tileContext = LocalContext.current
                     if (mediaUrl.isBlank()) {
                         Box(
                             modifier = Modifier
@@ -3080,23 +3157,46 @@ private fun ProfilePostTileCard(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = if (isVideo) Icons.Default.PlayCircleOutline else Icons.Default.Photo,
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.45f),
-                                modifier = Modifier.size(28.dp)
-                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(
+                                    imageVector = if (isVideo) Icons.Default.PlayCircleOutline else Icons.Default.Photo,
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.5f),
+                                    modifier = Modifier.size(28.dp)
+                                )
+                                if (!isLockedTile && effectivePostMediaUrl.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Surface(
+                                        color = Color.White.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.clickable {
+                                            tileLoadFailed = false
+                                            tileRetryNonce++
+                                        }
+                                    ) {
+                                        Text(
+                                            text = "Retry",
+                                            color = Color.White.copy(alpha = 0.85f),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     } else {
-                        val tileRequest = remember(mediaUrl) {
+                        val tileRequest = remember(mediaUrl, tileRetryNonce) {
                             com.example.utils.ExoPlayerUtils.buildFastPosterRequest(
                                 context = tileContext,
                                 url = mediaUrl,
-                                widthPx = 360,
-                                heightPx = 360,
+                                widthPx = 480,
+                                heightPx = 480,
                                 onError = {
                                     if (fallbackIdx + 1 < candidateUrls.size) {
                                         fallbackIdx++
+                                    } else {
+                                        tileLoadFailed = true
                                     }
                                 }
                             )
@@ -3115,10 +3215,11 @@ private fun ProfilePostTileCard(
                                 .then(if (isLockedTile) Modifier.graphicsLayer { alpha = 0.32f } else Modifier),
                             contentScale = ContentScale.Crop,
                             loading = {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(ProfileTilePlaceholderBrush)
+                                com.example.ui.effects.RainbowDustPlaceholder(
+                                    modifier = Modifier.fillMaxSize(),
+                                    shape = RoundedCornerShape(0.dp),
+                                    speckCount = 420,
+                                    seedOffset = post.id.hashCode() and 0x3FF
                                 )
                             },
                             error = {
@@ -3132,12 +3233,32 @@ private fun ProfilePostTileCard(
                                         ),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = if (isVideo) Icons.Default.PlayCircleOutline else Icons.Default.Photo,
-                                        contentDescription = null,
-                                        tint = Color.White.copy(alpha = 0.45f),
-                                        modifier = Modifier.size(28.dp)
-                                    )
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Icon(
+                                            imageVector = if (isVideo) Icons.Default.PlayCircleOutline else Icons.Default.Photo,
+                                            contentDescription = null,
+                                            tint = Color.White.copy(alpha = 0.5f),
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Surface(
+                                            color = Color.White.copy(alpha = 0.14f),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.clickable {
+                                                fallbackIdx = 0
+                                                tileLoadFailed = false
+                                                tileRetryNonce++
+                                            }
+                                        ) {
+                                            Text(
+                                                text = "Retry",
+                                                color = Color.White.copy(alpha = 0.85f),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         )
@@ -3170,11 +3291,14 @@ private fun ProfilePostTileCard(
                             label = "grid_float_y"
                         )
                         Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.22f)),
+                            modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center
                         ) {
+                            com.example.ui.effects.TelegramSpoilerParticlesOverlay(
+                                modifier = Modifier.fillMaxSize(),
+                                fadeAlpha = 1f,
+                                paletteMode = com.example.ui.effects.SPOILER_PALETTE
+                            )
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -3436,10 +3560,11 @@ private fun ProfileReelTileCard(
                             .then(if (isLockedTile) Modifier.graphicsLayer { alpha = 0.32f } else Modifier),
                         contentScale = ContentScale.Crop,
                         loading = {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(ProfileTilePlaceholderBrush)
+                            com.example.ui.effects.RainbowDustPlaceholder(
+                                modifier = Modifier.fillMaxSize(),
+                                shape = RoundedCornerShape(2.dp),
+                                speckCount = 420,
+                                seedOffset = (reel.id.hashCode() and 0x3FF) + 17
                             )
                         },
                         error = {

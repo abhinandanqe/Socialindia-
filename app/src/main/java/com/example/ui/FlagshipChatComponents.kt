@@ -23,6 +23,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.CallMade
+import androidx.compose.material.icons.automirrored.filled.CallMissed
+import androidx.compose.material.icons.automirrored.filled.CallReceived
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
@@ -646,6 +649,9 @@ fun FlagshipChatWindow(
             )
         }
         var showHeaderOverflowMenu by remember { mutableStateOf(false) }
+        var showClearChatConfirm by remember { mutableStateOf(false) }
+        val dissolvingMessageStaggers = remember { mutableStateMapOf<String, Long>() }
+        val collapsedMessageIds = remember { mutableStateMapOf<String, Boolean>() }
         val activeStatusText = remember(isVanishModeActive, isOtherUserTyping, resolvedOtherUser.status, resolvedOtherUser.lastSeen) {
             when {
                 isVanishModeActive -> "Vanish Mode • Disappearing messages"
@@ -800,6 +806,20 @@ fun FlagshipChatWindow(
                                 } else {
                                     showChatUserInfoDialog = true
                                 }
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Clear Chat", color = Color(0xFFE53935)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteSweep,
+                                    contentDescription = null,
+                                    tint = Color(0xFFE53935)
+                                )
+                            },
+                            onClick = {
+                                showHeaderOverflowMenu = false
+                                showClearChatConfirm = true
                             }
                         )
                     }
@@ -1080,6 +1100,39 @@ fun FlagshipChatWindow(
         }
 
         // Messages List
+        if (showClearChatConfirm) {
+            AlertDialog(
+                onDismissRequest = { showClearChatConfirm = false },
+                title = { Text("Clear Chat?", fontWeight = FontWeight.Bold) },
+                text = { Text("All messages in this conversation will dissolve for you.") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showClearChatConfirm = false
+                            val visibleMsgIds = displayedMessages
+                                .filter { collapsedMessageIds[it.id] != true }
+                                .takeLast(18)
+                            visibleMsgIds.forEachIndexed { i, m ->
+                                dissolvingMessageStaggers[m.id] = i * 40L
+                            }
+                            val maxDelay = (visibleMsgIds.size * 40L) + 450L
+                            val allIds = displayedMessages.map { it.id }
+                            scope.launch {
+                                kotlinx.coroutines.delay(maxDelay)
+                                allIds.forEach { collapsedMessageIds[it] = true }
+                                RepositoryManager.socialRepository.clearChatForUser(currentUserId, resolvedOtherUser.id)
+                            }
+                        }
+                    ) {
+                        Text("Clear Chat", color = Color(0xFFE53935), fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showClearChatConfirm = false }) { Text("Cancel") }
+                }
+            )
+        }
+
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -1105,45 +1158,64 @@ fun FlagshipChatWindow(
                         includeBuiltInAbuse = privacyControls.filterOffensiveComments
                     )
                 }
-                FlagshipMessageBubble(
-                    message = message,
-                    isMine = isMine,
-                    showPeerAvatar = showPeerAvatar,
-                    currentUserId = currentUserId,
-                    otherUser = resolvedOtherUser,
-                    filteredReason = filteredReason,
-                    onPeerAvatarClick = { onViewProfile(resolvedOtherUser.id) },
-                    onViewProfile = { uid -> onViewProfile(uid) },
-                    onPhotoClick = { url ->
-                        fullScreenPhotoUrl = url
-                        fullScreenPhotoSubtitle = formatTime(message.timestamp)
-                    },
-                    onVideoClick = { url ->
-                        fullScreenVideoUrl = url
-                        fullScreenVideoSubtitle = formatTime(message.timestamp)
-                    },
-                    onReelClick = { reelId ->
-                        onOpenReel(reelId)
-                    },
-                    onReply = {
-                        replyingToMessage = message
-                    },
-                    onReaction = { emoji ->
-                        scope.launch {
-                            val newReaction = if (message.reaction == emoji) null else emoji
-                            RepositoryManager.socialRepository.reactToChatMessage(message.id, newReaction)
+                val isMsgCollapsed = collapsedMessageIds[message.id] == true
+                AnimatedVisibility(
+                    visible = !isMsgCollapsed,
+                    exit = shrinkVertically(animationSpec = tween(250)) + fadeOut(animationSpec = tween(150))
+                ) {
+                    com.example.ui.effects.DustDissolveContainer(
+                        isDissolving = dissolvingMessageStaggers.containsKey(message.id),
+                        staggerDelayMs = dissolvingMessageStaggers[message.id] ?: 0L,
+                        fallbackArgb = if (isMine) 0xFF3797F0.toInt() else 0xFF475569.toInt(),
+                        onDissolveAnimationStarted = {
+                            val stagger = dissolvingMessageStaggers[message.id] ?: 0L
+                            scope.launch {
+                                kotlinx.coroutines.delay(150L + stagger)
+                                collapsedMessageIds[message.id] = true
+                            }
                         }
-                    },
-                    onEdit = { newText ->
-                        scope.launch {
-                            RepositoryManager.socialRepository.editChatMessage(message.id, newText)
-                        }
-                    },
-                    onDelete = { forEveryone ->
-                        scope.launch {
-                            RepositoryManager.socialRepository.deleteChatMessage(message.id, forEveryone, currentUserId)
-                        }
-                    },
+                    ) {
+                        FlagshipMessageBubble(
+                            message = message,
+                            isMine = isMine,
+                            showPeerAvatar = showPeerAvatar,
+                            currentUserId = currentUserId,
+                            otherUser = resolvedOtherUser,
+                            filteredReason = filteredReason,
+                            onPeerAvatarClick = { onViewProfile(resolvedOtherUser.id) },
+                            onViewProfile = { uid -> onViewProfile(uid) },
+                            onPhotoClick = { url ->
+                                fullScreenPhotoUrl = url
+                                fullScreenPhotoSubtitle = formatTime(message.timestamp)
+                            },
+                            onVideoClick = { url ->
+                                fullScreenVideoUrl = url
+                                fullScreenVideoSubtitle = formatTime(message.timestamp)
+                            },
+                            onReelClick = { reelId ->
+                                onOpenReel(reelId)
+                            },
+                            onReply = {
+                                replyingToMessage = message
+                            },
+                            onReaction = { emoji ->
+                                scope.launch {
+                                    val newReaction = if (message.reaction == emoji) null else emoji
+                                    RepositoryManager.socialRepository.reactToChatMessage(message.id, newReaction)
+                                }
+                            },
+                            onEdit = { newText ->
+                                scope.launch {
+                                    RepositoryManager.socialRepository.editChatMessage(message.id, newText)
+                                }
+                            },
+                            onDelete = { forEveryone ->
+                                dissolvingMessageStaggers[message.id] = 0L
+                                scope.launch {
+                                    kotlinx.coroutines.delay(410L)
+                                    RepositoryManager.socialRepository.deleteChatMessage(message.id, forEveryone, currentUserId)
+                                }
+                            },
                     onPin = {
                         scope.launch {
                             val cleanPreview = ChatUpgradeCatalog.stripSystemTags(message.message)
@@ -1161,6 +1233,9 @@ fun FlagshipChatWindow(
                     },
                     onForward = {
                         forwardingMessage = message
+                    },
+                    onCallBackClick = { isVid ->
+                        onCallClick(isVid)
                     }
                 )
             }
@@ -1834,6 +1909,7 @@ fun FlagshipMessageBubble(
     filteredReason: String? = null,
     onPeerAvatarClick: () -> Unit = {},
     onViewProfile: (String) -> Unit = {},
+    onCallBackClick: (Boolean) -> Unit = {},
     currentUserId: String = ""
 ) {
     val context = LocalContext.current
@@ -2053,6 +2129,109 @@ fun FlagshipMessageBubble(
                     reason = filteredReason,
                     onRevealClick = { revealFilteredMessage = true }
                 )
+            } else if (message.mediaType == "call") {
+                val payload = (message.mediaUrl ?: "").removePrefix("call://").split("|")
+                val callStatusRaw = payload.getOrNull(0)?.ifBlank { "ended" } ?: "ended"
+                val callDurationSec = payload.getOrNull(1)?.toIntOrNull() ?: message.videoDurationSeconds
+                val callIsVideo = payload.getOrNull(2)?.toBooleanStrictOrNull() ?: false
+                val isMissedOrFailed = callStatusRaw == "missed" || callStatusRaw == "declined" || callStatusRaw == "cancelled"
+                val callTitle = when (callStatusRaw) {
+                    "missed" -> "Missed Call"
+                    "declined" -> "Declined Call"
+                    "cancelled" -> "Canceled Call"
+                    else -> if (isMine) "Outgoing Call" else "Incoming Call"
+                }
+                val arrowIcon = when {
+                    isMissedOrFailed -> Icons.AutoMirrored.Filled.CallMissed
+                    isMine -> Icons.AutoMirrored.Filled.CallMade
+                    else -> Icons.AutoMirrored.Filled.CallReceived
+                }
+                val arrowTint = when {
+                    isMissedOrFailed -> Color(0xFFFF3B30)
+                    isMine -> Color(0xFF34C759)
+                    else -> Color(0xFF60A5FA)
+                }
+                val durationLabel = if (callDurationSec > 0) {
+                    String.format(java.util.Locale.US, "%02d:%02d", callDurationSec / 60, callDurationSec % 60)
+                } else ""
+                val bubbleGradient = if (isMine) {
+                    androidx.compose.ui.graphics.Brush.linearGradient(
+                        listOf(Color(0xFF2E96E0), Color(0xFF7B52E6))
+                    )
+                } else {
+                    androidx.compose.ui.graphics.Brush.linearGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.surfaceVariant,
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
+                        )
+                    )
+                }
+                val primaryText = if (isMine) Color.White else MaterialTheme.colorScheme.onSurface
+                val secondaryText = if (isMine) Color.White.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
+
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color.Transparent,
+                    modifier = Modifier
+                        .widthIn(min = 210.dp, max = 270.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(bubbleGradient)
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onTap = { onCallBackClick(callIsVideo) },
+                                onLongPress = { showReactionMenu = !showReactionMenu }
+                            )
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = callTitle,
+                                color = primaryText,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = arrowIcon,
+                                    contentDescription = null,
+                                    tint = arrowTint,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = buildString {
+                                        append(formatTime(message.timestamp))
+                                        if (durationLabel.isNotEmpty()) append(", $durationLabel")
+                                    },
+                                    color = secondaryText,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(primaryText.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (callIsVideo) Icons.Default.Videocam else Icons.Default.Call,
+                                contentDescription = "Call back",
+                                tint = primaryText,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                }
             } else if (message.mediaType == "gift_box") {
                 Box(
                     modifier = Modifier.pointerInput(Unit) {

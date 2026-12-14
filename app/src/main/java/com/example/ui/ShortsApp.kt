@@ -55,13 +55,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
 data class CallState(
+    val callId: String = "",
     val isVideo: Boolean,
     val peerId: String,
     val peerUsername: String,
     val peerDisplayName: String = "",
     val peerAvatarUrl: String = "",
     val isOutgoing: Boolean,
-    val status: String, // "calling", "ringing", "connected", "declined", "ended"
+    val status: String, // "calling", "ringing", "connecting", "connected", "declined", "ended"
+    val startedAtMs: Long = System.currentTimeMillis(),
+    val connectedAtMs: Long = 0L,
+    val incomingVideoUpgrade: Boolean = false,
     val sdpOffer: String? = null,
     val sdpAnswer: String? = null,
     val candidates: List<String> = emptyList()
@@ -70,6 +74,7 @@ data class CallState(
 object GlobalCallManager {
     val activeCallState = MutableStateFlow<CallState?>(null)
     val heartEventFlow = kotlinx.coroutines.flow.MutableSharedFlow<Long>(extraBufferCapacity = 16)
+    private var missedTimerJob: kotlinx.coroutines.Job? = null
     
     fun sendHeart() {
         val current = activeCallState.value ?: return
@@ -90,9 +95,8 @@ object GlobalCallManager {
         isVideo: Boolean = true
     ) {
         val currentUserId = com.example.model.RepositoryManager.getCurrentUserId()
-        val sanitizedCurrent = currentUserId.replace(Regex("[^a-zA-Z0-9_]"), "_")
-        val sanitizedPeer = peerId.replace(Regex("[^a-zA-Z0-9_]"), "_")
-        val roomID = if (sanitizedCurrent < sanitizedPeer) "${sanitizedCurrent}_${sanitizedPeer}" else "${sanitizedPeer}_${sanitizedCurrent}"
+        val nowMs = System.currentTimeMillis()
+        val roomID = com.example.calls.CallHistoryRepository.generateDeterministicCallId(currentUserId, peerId, nowMs)
         
         val activeAcc = com.example.auth.MultiAccountManager.activeAccount.value
         val fbUser = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
@@ -104,6 +108,7 @@ object GlobalCallManager {
         val myAvatarUrl: String = activeAcc?.avatarUrl ?: fbUser?.photoUrl?.toString() ?: ""
 
         val state = CallState(
+            callId = roomID,
             isVideo = isVideo,
             peerId = peerId,
             peerUsername = peerUsername,
@@ -111,14 +116,19 @@ object GlobalCallManager {
             peerAvatarUrl = peerAvatarUrl,
             isOutgoing = true,
             status = "calling",
+            startedAtMs = nowMs,
             sdpOffer = roomID
         )
         activeCallState.value = state
         
-        // Start outgoing ringtone
         com.example.utils.SoundManager.startRingtone(context, isOutgoing = true)
+        com.example.calls.ActiveCallForegroundService.start(
+            context = context,
+            peerName = peerDisplayName.ifEmpty { peerUsername },
+            isVideo = isVideo,
+            status = "Ringing"
+        )
         
-        // Send signal via Firebase
         com.example.model.RepositoryManager.socialRepository.sendCallSignaling(
             receiverId = peerId,
             type = "offer",
@@ -128,15 +138,52 @@ object GlobalCallManager {
                 "senderDisplayName" to myDisplayName,
                 "senderAvatarUrl" to myAvatarUrl,
                 "roomID" to roomID,
-                "timestamp" to System.currentTimeMillis()
+                "timestamp" to nowMs
             )
         )
+
+        missedTimerJob?.cancel()
+        missedTimerJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+            delay(1400L)
+            activeCallState.value?.let { cur ->
+                if (cur.callId == roomID && cur.status == "calling") {
+                    activeCallState.value = cur.copy(status = "ringing")
+                }
+            }
+            delay(43600L)
+            val cur = activeCallState.value
+            if (cur != null && cur.callId == roomID && (cur.status == "calling" || cur.status == "ringing")) {
+                com.example.utils.SoundManager.stopRingtone()
+                com.example.calls.ActiveCallForegroundService.stop(context)
+                com.example.model.RepositoryManager.socialRepository.sendCallSignaling(
+                    receiverId = cur.peerId,
+                    type = "end",
+                    data = mapOf("timestamp" to System.currentTimeMillis(), "callId" to roomID)
+                )
+                launch(kotlinx.coroutines.Dispatchers.IO) {
+                    com.example.calls.CallHistoryRepository.recordSyncedCallResult(
+                        callId = roomID,
+                        callerUid = currentUserId,
+                        callerUsername = myUsername,
+                        callerPhotoUrl = myAvatarUrl,
+                        receiverUid = cur.peerId,
+                        receiverUsername = cur.peerDisplayName.ifEmpty { cur.peerUsername },
+                        receiverPhotoUrl = cur.peerAvatarUrl,
+                        isVideo = cur.isVideo,
+                        resultStatus = "missed",
+                        durationSeconds = 0L
+                    )
+                }
+                activeCallState.value = null
+            }
+        }
     }
 
     fun acceptCall(context: android.content.Context) {
         val current = activeCallState.value ?: return
+        missedTimerJob?.cancel()
         com.example.utils.SoundManager.stopRingtone()
-        activeCallState.value = current.copy(status = "connected")
+        activeCallState.value = current.copy(status = "connected", connectedAtMs = System.currentTimeMillis())
         
         val currentUserId = com.example.model.RepositoryManager.getCurrentUserId()
         val activeAcc = com.example.auth.MultiAccountManager.activeAccount.value
@@ -145,9 +192,8 @@ object GlobalCallManager {
             ?: activeAcc?.displayName?.ifEmpty { null }
             ?: fbUser?.displayName?.ifEmpty { null }
             ?: "User"
-        val roomID = current.sdpOffer ?: (if (currentUserId < current.peerId) "${currentUserId}_${current.peerId}" else "${current.peerId}_${currentUserId}").replace(Regex("[^a-zA-Z0-9_]"), "_")
+        val roomID = current.callId.ifBlank { current.sdpOffer ?: com.example.calls.CallHistoryRepository.generateDeterministicCallId(currentUserId, current.peerId, current.startedAtMs) }
         
-        // Signal caller that call was accepted
         com.example.model.RepositoryManager.socialRepository.sendCallSignaling(
             receiverId = current.peerId,
             type = "answer",
@@ -157,7 +203,6 @@ object GlobalCallManager {
             )
         )
         
-        // Launch Native Social India CallActivity safely
         try {
             val intent = android.content.Intent(context, CallActivity::class.java).apply {
                 putExtra("userID", currentUserId.ifBlank { "user_${System.currentTimeMillis()}" })
@@ -178,40 +223,108 @@ object GlobalCallManager {
         activeCallState.value = null
     }
 
-    fun declineCall() {
+    fun declineCall(context: android.content.Context? = null) {
         val current = activeCallState.value ?: return
+        missedTimerJob?.cancel()
         com.example.utils.SoundManager.stopRingtone()
+        context?.let { com.example.calls.ActiveCallForegroundService.stop(it) }
         activeCallState.value = current.copy(status = "declined")
         
         com.example.model.RepositoryManager.socialRepository.sendCallSignaling(
             receiverId = current.peerId,
             type = "decline",
-            data = mapOf("timestamp" to System.currentTimeMillis())
+            data = mapOf("timestamp" to System.currentTimeMillis(), "callId" to current.callId)
         )
+
+        val currentUserId = com.example.model.RepositoryManager.getCurrentUserId()
+        val activeAcc = com.example.auth.MultiAccountManager.activeAccount.value
+        val myName = activeAcc?.username?.ifBlank { activeAcc.displayName } ?: "User"
+        val myPhoto = activeAcc?.avatarUrl.orEmpty()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            com.example.calls.CallHistoryRepository.recordSyncedCallResult(
+                callId = current.callId.ifBlank { current.sdpOffer ?: com.example.calls.CallHistoryRepository.generateDeterministicCallId(current.peerId, currentUserId, current.startedAtMs) },
+                callerUid = if (current.isOutgoing) currentUserId else current.peerId,
+                callerUsername = if (current.isOutgoing) myName else current.peerDisplayName.ifEmpty { current.peerUsername },
+                callerPhotoUrl = if (current.isOutgoing) myPhoto else current.peerAvatarUrl,
+                receiverUid = if (current.isOutgoing) current.peerId else currentUserId,
+                receiverUsername = if (current.isOutgoing) current.peerDisplayName.ifEmpty { current.peerUsername } else myName,
+                receiverPhotoUrl = if (current.isOutgoing) current.peerAvatarUrl else myPhoto,
+                isVideo = current.isVideo,
+                resultStatus = "declined",
+                durationSeconds = 0L
+            )
+        }
         
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             activeCallState.value = null
-            val currentUserId = com.example.model.RepositoryManager.getCurrentUserId()
             com.example.model.RepositoryManager.socialRepository.clearCallSignaling(currentUserId)
         }, 1200)
     }
 
-    fun endCall() {
+    fun endCall(context: android.content.Context? = null) {
         val current = activeCallState.value ?: return
+        missedTimerJob?.cancel()
         com.example.utils.SoundManager.stopRingtone()
+        context?.let { com.example.calls.ActiveCallForegroundService.stop(it) }
         activeCallState.value = current.copy(status = "ended")
         
         com.example.model.RepositoryManager.socialRepository.sendCallSignaling(
             receiverId = current.peerId,
             type = "end",
-            data = mapOf("timestamp" to System.currentTimeMillis())
+            data = mapOf("timestamp" to System.currentTimeMillis(), "callId" to current.callId)
         )
+
+        val currentUserId = com.example.model.RepositoryManager.getCurrentUserId()
+        val activeAcc = com.example.auth.MultiAccountManager.activeAccount.value
+        val myName = activeAcc?.username?.ifBlank { activeAcc.displayName } ?: "User"
+        val myPhoto = activeAcc?.avatarUrl.orEmpty()
+        val durationSec = if (current.connectedAtMs > 0L) ((System.currentTimeMillis() - current.connectedAtMs) / 1000L).coerceAtLeast(1L) else 0L
+        val statusToLog = when {
+            durationSec > 0L -> "ended"
+            current.isOutgoing -> "cancelled"
+            else -> "missed"
+        }
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            com.example.calls.CallHistoryRepository.recordSyncedCallResult(
+                callId = current.callId.ifBlank { current.sdpOffer ?: com.example.calls.CallHistoryRepository.generateDeterministicCallId(currentUserId, current.peerId, current.startedAtMs) },
+                callerUid = if (current.isOutgoing) currentUserId else current.peerId,
+                callerUsername = if (current.isOutgoing) myName else current.peerDisplayName.ifEmpty { current.peerUsername },
+                callerPhotoUrl = if (current.isOutgoing) myPhoto else current.peerAvatarUrl,
+                receiverUid = if (current.isOutgoing) current.peerId else currentUserId,
+                receiverUsername = if (current.isOutgoing) current.peerDisplayName.ifEmpty { current.peerUsername } else myName,
+                receiverPhotoUrl = if (current.isOutgoing) current.peerAvatarUrl else myPhoto,
+                isVideo = current.isVideo,
+                resultStatus = statusToLog,
+                durationSeconds = durationSec
+            )
+        }
         
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             activeCallState.value = null
-            val currentUserId = com.example.model.RepositoryManager.getCurrentUserId()
             com.example.model.RepositoryManager.socialRepository.clearCallSignaling(currentUserId)
         }, 1000)
+    }
+
+    fun requestVideoUpgrade() {
+        val current = activeCallState.value ?: return
+        com.example.model.RepositoryManager.socialRepository.sendCallSignaling(
+            receiverId = current.peerId,
+            type = "upgrade_video_req",
+            data = mapOf("callId" to current.callId, "timestamp" to System.currentTimeMillis())
+        )
+    }
+
+    fun respondVideoUpgrade(accepted: Boolean) {
+        val current = activeCallState.value ?: return
+        activeCallState.value = current.copy(
+            incomingVideoUpgrade = false,
+            isVideo = if (accepted) true else current.isVideo
+        )
+        com.example.model.RepositoryManager.socialRepository.sendCallSignaling(
+            receiverId = current.peerId,
+            type = "upgrade_video_resp",
+            data = mapOf("accepted" to accepted, "callId" to current.callId, "timestamp" to System.currentTimeMillis())
+        )
     }
 }
 
@@ -514,6 +627,7 @@ fun ShortsApp() {
                                 val roomID = data["roomID"] as? String ?: data["sdp"] as? String ?: ""
                                 if (GlobalCallManager.activeCallState.value == null) {
                                     GlobalCallManager.activeCallState.value = CallState(
+                                        callId = roomID,
                                         isVideo = mediaType == "video",
                                         peerId = senderId,
                                         peerUsername = senderUsername,
@@ -521,6 +635,7 @@ fun ShortsApp() {
                                         peerAvatarUrl = senderAvatarUrl,
                                         isOutgoing = false,
                                         status = "ringing",
+                                        startedAtMs = timestamp,
                                         sdpOffer = roomID
                                     )
                                 }
@@ -593,6 +708,19 @@ fun ShortsApp() {
                             "heart" -> {
                                 GlobalCallManager.heartEventFlow.tryEmit(System.currentTimeMillis())
                             }
+                            "upgrade_video_req" -> {
+                                val current = GlobalCallManager.activeCallState.value
+                                if (current != null && current.peerId == senderId) {
+                                    GlobalCallManager.activeCallState.value = current.copy(incomingVideoUpgrade = true)
+                                }
+                            }
+                            "upgrade_video_resp" -> {
+                                val accepted = data["accepted"] as? Boolean ?: false
+                                val current = GlobalCallManager.activeCallState.value
+                                if (current != null && current.peerId == senderId && accepted) {
+                                    GlobalCallManager.activeCallState.value = current.copy(isVideo = true)
+                                }
+                            }
                         }
                     }
                 }
@@ -602,6 +730,7 @@ fun ShortsApp() {
     
     var showSuspensionKyc by remember { mutableStateOf(false) }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     if (!isFaceUnlocked) {
         com.example.ui.security.FaceLockScreen(
             onUnlocked = {
@@ -1904,20 +2033,36 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
         }
     }
 
-    // 100% Full Screen Immersive Instagram Calling Overlay on top of EVERYTHING (unless minimized to PiP)
+    // 100% Full Screen Telegram-Style Calling Overlay or Slim "Return to call" bar when minimized
     activeCallState?.let { call ->
+        var minimizedTickSec by remember(call.callId, call.connectedAtMs) { mutableIntStateOf(0) }
+        LaunchedEffect(call.callId, call.status, call.connectedAtMs) {
+            if (call.status == "connected") {
+                while (true) {
+                    delay(1000L)
+                    minimizedTickSec++
+                }
+            } else {
+                minimizedTickSec = 0
+            }
+        }
         if (!isCallMinimizedToPip) {
             CallOverlayScreen(
                 call = call,
                 onMinimizeToPip = {
                     isCallMinimizedToPip = true
-                    GlobalPipController.startCallPip(
-                        callId = call.peerId,
-                        peerName = call.peerDisplayName.ifEmpty { call.peerUsername },
-                        peerAvatar = call.peerAvatarUrl,
-                        isAudio = !call.isVideo
-                    )
                 }
+            )
+        } else {
+            com.example.calls.SlimReturnToCallBar(
+                peerName = call.peerDisplayName.ifEmpty { call.peerUsername },
+                elapsedSeconds = minimizedTickSec,
+                onReturnClick = { isCallMinimizedToPip = false },
+                onEndClick = {
+                    isCallMinimizedToPip = false
+                    GlobalCallManager.endCall(context)
+                },
+                modifier = Modifier.align(Alignment.TopCenter)
             )
         }
     }
@@ -1942,6 +2087,10 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
 
     // Global 3D Coin Collect & Withdrawal Celebration Overlay
     com.example.ui.components.CoinCelebrationOverlay()
+
+    // Global Single-Pass GPU Particle Engine Overlay (Dust dissolve, Spoiler unlock bursts)
+    com.example.ui.effects.GlobalParticleOverlay()
+    }
 }
 
 @Composable
@@ -1950,28 +2099,7 @@ fun CallOverlayScreen(
     onMinimizeToPip: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var callDurationSeconds by remember { mutableStateOf(0) }
-    var isMicMuted by remember { mutableStateOf(false) }
-    var isSpeakerOn by remember { mutableStateOf(true) }
-
-    BackHandler {
-        onMinimizeToPip()
-    }
-
-    val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
-    ) { _ -> }
-
-    LaunchedEffect(call.peerId, call.isVideo) {
-        val permissions = mutableListOf<String>()
-        if (call.isVideo) {
-            permissions.add(android.Manifest.permission.CAMERA)
-        }
-        permissions.add(android.Manifest.permission.RECORD_AUDIO)
-        try {
-            permissionLauncher.launch(permissions.toTypedArray())
-        } catch (_: Exception) {}
-    }
+    var callDurationSeconds by remember(call.callId) { mutableIntStateOf(0) }
 
     LaunchedEffect(call.status) {
         if (call.status == "connected") {
@@ -1982,401 +2110,31 @@ fun CallOverlayScreen(
         }
     }
 
-    val formatTime = { sec: Int ->
-        val mins = sec / 60
-        val secs = sec % 60
-        String.format("%02d:%02d", mins, secs)
-    }
-
-    // Concentric pulsating wave animations for Instagram-style incoming/outgoing ringing
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val pulseScale1 by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.45f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulse1"
+    com.example.calls.TelegramStyleCallScreen(
+        peerName = call.peerDisplayName.ifEmpty { call.peerUsername },
+        peerUsername = call.peerUsername,
+        peerAvatarUrl = call.peerAvatarUrl,
+        isVideo = call.isVideo,
+        isOutgoing = call.isOutgoing,
+        callStatus = call.status,
+        elapsedSeconds = callDurationSeconds,
+        incomingVideoUpgradeRequest = call.incomingVideoUpgrade,
+        onAcceptCall = { GlobalCallManager.acceptCall(context) },
+        onDeclineCall = { GlobalCallManager.declineCall(context) },
+        onMinimize = onMinimizeToPip,
+        onEndCall = { GlobalCallManager.endCall(context) },
+        onToggleMute = { muted ->
+            runCatching {
+                val am = context.getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
+                am?.isMicrophoneMute = muted
+            }
+        },
+        onChangeAudioRoute = { route ->
+            com.example.calls.CallAudioRouter.applyRoute(context, route)
+        },
+        onRequestVideoUpgrade = { GlobalCallManager.requestVideoUpgrade() },
+        onRespondVideoUpgrade = { accepted -> GlobalCallManager.respondVideoUpgrade(accepted) }
     )
-    val pulseAlpha1 by infiniteTransition.animateFloat(
-        initialValue = 0.5f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulseAlpha1"
-    )
-    val pulseScale2 by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.75f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, delayMillis = 600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulse2"
-    )
-    val pulseAlpha2 by infiniteTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, delayMillis = 600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulseAlpha2"
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF1E0A2A),
-                        Color(0xFF12061A),
-                        Color(0xFF0A0310),
-                        Color(0xFF000000)
-                    )
-                )
-            )
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-        contentAlignment = Alignment.Center
-    ) {
-        FloatingHeartsContainer(modifier = Modifier.fillMaxSize())
-
-        // Minimize to Floating PiP Mini-Player Button (Top-Left)
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = Color.White.copy(alpha = 0.14f),
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(top = 22.dp, start = 16.dp)
-                .clickable { onMinimizeToPip() }
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PictureInPictureAlt,
-                    contentDescription = "Minimize Call to PiP",
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "PiP",
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-
-        // Top Status Bar: Call Type Badge & Security Notice
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
-                    .padding(horizontal = 16.dp, vertical = 7.dp)
-            ) {
-                Icon(
-                    imageVector = if (call.isVideo) Icons.Default.Videocam else Icons.Default.Call,
-                    contentDescription = null,
-                    tint = if (call.isVideo) Color(0xFF69C9D0) else Color(0xFF43D854),
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (call.isVideo) "Social India Video Call" else "Social India Audio Call",
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Lock,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.45f),
-                    modifier = Modifier.size(11.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = "End-to-end encrypted",
-                    color = Color.White.copy(alpha = 0.45f),
-                    fontSize = 11.sp
-                )
-            }
-        }
-
-        // Center Content: Pulsing Avatar & Peer Details
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .align(Alignment.Center)
-                .padding(bottom = 60.dp)
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(220.dp)
-            ) {
-                if (call.status == "ringing" || call.status == "calling") {
-                    Box(
-                        modifier = Modifier
-                            .size(130.dp)
-                            .graphicsLayer {
-                                scaleX = pulseScale2
-                                scaleY = pulseScale2
-                                alpha = pulseAlpha2
-                            }
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(Color(0xFFEE1D52).copy(alpha = 0.45f), Color.Transparent)
-                                ),
-                                CircleShape
-                            )
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(130.dp)
-                            .graphicsLayer {
-                                scaleX = pulseScale1
-                                scaleY = pulseScale1
-                                alpha = pulseAlpha1
-                            }
-                            .border(2.5.dp, Color(0xFF69C9D0).copy(alpha = pulseAlpha1), CircleShape)
-                    )
-                }
-
-                // Main Caller/Callee Profile Picture
-                Box(
-                    modifier = Modifier
-                        .size(130.dp)
-                        .clip(CircleShape)
-                        .border(
-                            3.5.dp,
-                            Brush.linearGradient(
-                                listOf(
-                                    Color(0xFFF58529),
-                                    Color(0xFFDD2A7B),
-                                    Color(0xFF8134AF)
-                                )
-                            ),
-                            CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val avatarUrl = call.peerAvatarUrl
-                    AsyncImage(
-                        model = avatarUrl,
-                        contentDescription = call.peerUsername,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = call.peerDisplayName.ifEmpty { call.peerUsername },
-                color = Color.White,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text(
-                text = "@${call.peerUsername}",
-                color = Color.White.copy(alpha = 0.65f),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Normal
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            val statusText = when (call.status) {
-                "ringing" -> if (call.isOutgoing) "Ringing..." else "Incoming call..."
-                "calling" -> "Calling..."
-                "connecting" -> "Connecting..."
-                "connected" -> formatTime(callDurationSeconds)
-                "declined" -> "Call Declined"
-                "ended" -> "Call Ended"
-                else -> ""
-            }
-
-            Text(
-                text = statusText,
-                color = if (call.status == "declined" || call.status == "ended") Color(0xFFFF5252) else Color(0xFF69C9D0),
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-
-        // Bottom Controls - Instagram Style
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(bottom = 40.dp, start = 32.dp, end = 32.dp)
-        ) {
-            if (call.status == "ringing" && !call.isOutgoing) {
-                // Incoming Call: Big Red Decline + Big Green Accept
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceAround,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        IconButton(
-                            onClick = {
-                                com.example.utils.SoundManager.playClickSound()
-                                GlobalCallManager.declineCall()
-                            },
-                            modifier = Modifier
-                                .size(72.dp)
-                                .background(Color(0xFFEE1D52), CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CallEnd,
-                                contentDescription = "Decline",
-                                tint = Color.White,
-                                modifier = Modifier.size(32.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text("Decline", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
-                    }
-
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        IconButton(
-                            onClick = {
-                                com.example.utils.SoundManager.playClickSound()
-                                GlobalCallManager.acceptCall(context)
-                            },
-                            modifier = Modifier
-                                .size(72.dp)
-                                .background(Color(0xFF43D854), CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = if (call.isVideo) Icons.Default.Videocam else Icons.Default.Call,
-                                contentDescription = "Accept",
-                                tint = Color.White,
-                                modifier = Modifier.size(32.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text("Accept", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
-                    }
-                }
-            } else {
-                // Outgoing Calling or In-Call: End Call Button + Quick Controls
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 24.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Mute Mic Toggle
-                        IconButton(
-                            onClick = {
-                                isMicMuted = !isMicMuted
-                                com.example.utils.SoundManager.playClickSound()
-                            },
-                            modifier = Modifier
-                                .size(52.dp)
-                                .background(if (isMicMuted) Color.White else Color.White.copy(alpha = 0.15f), CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = if (isMicMuted) Icons.Default.MicOff else Icons.Default.Mic,
-                                contentDescription = "Mute",
-                                tint = if (isMicMuted) Color.Black else Color.White,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-
-                        // Speakerphone Toggle
-                        IconButton(
-                            onClick = {
-                                isSpeakerOn = !isSpeakerOn
-                                com.example.utils.SoundManager.playClickSound()
-                            },
-                            modifier = Modifier
-                                .size(52.dp)
-                                .background(if (isSpeakerOn) Color.White.copy(alpha = 0.3f) else Color.White.copy(alpha = 0.15f), CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = if (isSpeakerOn) Icons.Default.VolumeUp else Icons.Default.VolumeMute,
-                                contentDescription = "Speaker",
-                                tint = Color.White,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-
-                        // Heart send button
-                        IconButton(
-                            onClick = {
-                                GlobalCallManager.sendHeart()
-                            },
-                            modifier = Modifier
-                                .size(52.dp)
-                                .background(Color(0xFFEE1D52).copy(alpha = 0.25f), CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Favorite,
-                                contentDescription = "Heart",
-                                tint = Color(0xFFEE1D52),
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-
-                    // Large Red End Call Button
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        IconButton(
-                            onClick = {
-                                com.example.utils.SoundManager.playClickSound()
-                                GlobalCallManager.endCall()
-                            },
-                            modifier = Modifier
-                                .size(72.dp)
-                                .background(Color(0xFFEE1D52), CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CallEnd,
-                                contentDescription = "End Call",
-                                tint = Color.White,
-                                modifier = Modifier.size(32.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = if (call.status == "calling") "Cancel" else "End",
-                            color = Color.White.copy(alpha = 0.85f),
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-            }
-        }
-    }
 }
 data class FloatingHeartState(
     val id: Long,

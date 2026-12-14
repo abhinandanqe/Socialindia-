@@ -112,59 +112,42 @@ fun FlagshipNotificationCenter(
         }
 
         if (isInitialNotifLoading && filteredNotifications.isEmpty()) {
-            val infiniteTransition = rememberInfiniteTransition(label = "notifShimmer")
-            val shimmerOffset by infiniteTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = 1000f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 1000, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "notifShimmerOffset"
-            )
-            val shimmerBrush = androidx.compose.ui.graphics.Brush.linearGradient(
-                colors = listOf(
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                ),
-                start = androidx.compose.ui.geometry.Offset(shimmerOffset - 300f, 0f),
-                end = androidx.compose.ui.geometry.Offset(shimmerOffset, 300f)
-            )
             val notifNavBottomClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 8.dp, bottom = notifNavBottomClearance)
             ) {
-                items(8, key = { "notif_skel_$it" }, contentType = { "notif_skeleton" }) {
+                items(8, key = { "notif_skel_$it" }, contentType = { "notif_skeleton" }) { idx ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(shimmerBrush)
+                        com.example.ui.effects.RainbowDustPlaceholder(
+                            modifier = Modifier.size(44.dp),
+                            shape = CircleShape,
+                            speckCount = 60,
+                            seedOffset = idx * 80
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Box(
+                            com.example.ui.effects.RainbowDustPlaceholder(
                                 modifier = Modifier
                                     .width(120.dp)
-                                    .height(13.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(shimmerBrush)
+                                    .height(13.dp),
+                                shape = RoundedCornerShape(4.dp),
+                                speckCount = 48,
+                                seedOffset = idx * 80 + 25
                             )
                             Spacer(modifier = Modifier.height(6.dp))
-                            Box(
+                            com.example.ui.effects.RainbowDustPlaceholder(
                                 modifier = Modifier
                                     .fillMaxWidth(0.75f)
-                                    .height(12.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(shimmerBrush)
+                                    .height(12.dp),
+                                shape = RoundedCornerShape(4.dp),
+                                speckCount = 56,
+                                seedOffset = idx * 80 + 50
                             )
                         }
                     }

@@ -329,9 +329,59 @@ service cloud.firestore {
       return hasPositiveAmount && notApprovedStatus;
     }
 
-    // Admin-Only Secrets (Merchant gateway secrets, AI provider keys)
+    // Schema validator for users/{userId}/call_history/{callId} entries.
+    // Enforces non-negative duration, valid call status/type enums, and strict field/size bounds.
+    function isValidCallHistoryEntry(data) {
+      return data.keys().hasAll(['status']) &&
+             data.keys().hasOnly([
+               'callId',
+               'callerId',
+               'receiverId',
+               'callerUid',
+               'receiverUid',
+               'peerUid',
+               'peerUsername',
+               'peerPhotoUrl',
+               'isVideo',
+               'isOutgoing',
+               'callType',
+               'status',
+               'timestamp',
+               'duration',
+               'createdAt',
+               'endedAt'
+             ]) &&
+             data.status is string &&
+             data.status in [
+               'calling', 'ringing', 'connected', 'active',
+               'ended', 'missed', 'declined', 'rejected',
+               'busy', 'failed', 'cancelled'
+             ] &&
+             (!('callId' in data) || (data.callId is string && data.callId.size() >= 1 && data.callId.size() <= 128)) &&
+             (!('callerId' in data) || (data.callerId is string && data.callerId.size() >= 1 && data.callerId.size() <= 128)) &&
+             (!('receiverId' in data) || (data.receiverId is string && data.receiverId.size() >= 1 && data.receiverId.size() <= 128)) &&
+             (!('callerUid' in data) || (data.callerUid is string && data.callerUid.size() >= 1 && data.callerUid.size() <= 128)) &&
+             (!('receiverUid' in data) || (data.receiverUid is string && data.receiverUid.size() >= 1 && data.receiverUid.size() <= 128)) &&
+             (!('peerUid' in data) || (data.peerUid is string && data.peerUid.size() <= 128)) &&
+             (!('peerUsername' in data) || (data.peerUsername is string && data.peerUsername.size() <= 120)) &&
+             (!('peerPhotoUrl' in data) || (data.peerPhotoUrl is string && data.peerPhotoUrl.size() <= 1024)) &&
+             (!('isVideo' in data) || data.isVideo is bool) &&
+             (!('isOutgoing' in data) || data.isOutgoing is bool) &&
+             (!('callType' in data) || (data.callType is string && data.callType in ['VOICE', 'VIDEO', 'AUDIO', 'voice', 'video', 'audio'])) &&
+             (!('duration' in data) || (data.duration is number && data.duration >= 0 && data.duration <= 864000)) &&
+             (!('timestamp' in data) || (data.timestamp is timestamp || (data.timestamp is int && data.timestamp >= 0))) &&
+             (!('createdAt' in data) || (data.createdAt is timestamp || (data.createdAt is int && data.createdAt >= 0))) &&
+             (!('endedAt' in data) || data.endedAt == null || (data.endedAt is timestamp || (data.endedAt is int && data.endedAt >= 0)));
+    }
+
+    // Server-Only Google Drive Pool Credentials (Cloud Functions Admin SDK ONLY)
+    match /admin_secrets/drive_pool_credentials {
+      allow read, write: if false;
+    }
+
+    // Admin-Only Secrets (Merchant gateway secrets, AI provider keys; drive_pool_credentials excluded)
     match /admin_secrets/{secretId} {
-      allow read, write: if isAdmin();
+      allow read, write: if secretId != 'drive_pool_credentials' && isAdmin();
     }
 
     // Admin Google Drive Storage Pool Accounts (OAuth tokens — strictly Admin-only)
@@ -354,7 +404,7 @@ service cloud.firestore {
                         (!('availableBalance' in request.resource.data) || (request.resource.data.availableBalance is number && request.resource.data.availableBalance >= 0)) &&
                         (!('coins' in request.resource.data) || (request.resource.data.coins is number && request.resource.data.coins >= 0))
                       ) ||
-                    (isOwner(userId) && !touchesPrivilegedUserFields()) ||
+                    (isOwner(userId) && !touchesPrivilegedUserFields() && (!('uid' in request.resource.data) || request.resource.data.uid == userId)) ||
                     (
                       isSignedIn() &&
                       request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -362,7 +412,10 @@ service cloud.firestore {
                         'followersCount',
                         'followingCount'
                       ]) &&
-                      !touchesPrivilegedUserFields()
+                      !touchesPrivilegedUserFields() &&
+                      (!('followerCount' in request.resource.data) || (request.resource.data.followerCount is number && request.resource.data.followerCount >= 0)) &&
+                      (!('followersCount' in request.resource.data) || (request.resource.data.followersCount is number && request.resource.data.followersCount >= 0)) &&
+                      (!('followingCount' in request.resource.data) || (request.resource.data.followingCount is number && request.resource.data.followingCount >= 0))
                     );
       allow delete: if isAdmin();
 
@@ -427,6 +480,25 @@ service cloud.firestore {
       match /close_friends/{friendId} {
         allow read, write: if isOwner(userId);
       }
+
+      // Call History Subcollection (Owner reads/updates/deletes/clears; authenticated caller may create a peer log without overwriting existing entries)
+      match /call_history/{callId} {
+        allow read, delete: if isOwner(userId) || isAdmin();
+        allow create: if isValidCallHistoryEntry(request.resource.data) && (
+                        isOwner(userId) ||
+                        (
+                          isSignedIn() &&
+                          'callerId' in request.resource.data &&
+                          'receiverId' in request.resource.data &&
+                          request.resource.data.callerId == request.auth.uid &&
+                          request.resource.data.receiverId == userId
+                        )
+                      );
+        allow update: if isOwner(userId) &&
+                      isValidCallHistoryEntry(request.resource.data) &&
+                      (!('callerId' in resource.data) || request.resource.data.callerId == resource.data.callerId) &&
+                      (!('receiverId' in resource.data) || request.resource.data.receiverId == resource.data.receiverId);
+      }
     }
 
     // Global Case-Insensitive @username Uniqueness Registry
@@ -473,9 +545,15 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
                     request.resource.data.userId == request.auth.uid &&
                     request.resource.data.userId != 'anonymous_user' &&
-                    request.resource.data.userId != '';
+                    request.resource.data.userId != '' &&
+                    (!('unlockCount' in request.resource.data) || (request.resource.data.unlockCount is number && request.resource.data.unlockCount == 0)) &&
+                    (!('exclusiveRevenue' in request.resource.data) || (request.resource.data.exclusiveRevenue is number && request.resource.data.exclusiveRevenue == 0));
       allow update: if isSignedIn() && (
-                      resource.data.userId == request.auth.uid ||
+                      (
+                        resource.data.userId == request.auth.uid &&
+                        request.resource.data.userId == resource.data.userId &&
+                        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['unlockCount', 'exclusiveRevenue'])
+                      ) ||
                       isAdmin() ||
                       request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                         'likesCount',
@@ -491,11 +569,7 @@ service cloud.firestore {
                         'reportsCount',
                         'notInterestedCount',
                         'collaboratorIds',
-                        'pendingCollaboratorIds',
-                        'trialWatchTimeMs',
-                        'isTrialReel',
-                        'unlockCount',
-                        'exclusiveRevenue'
+                        'pendingCollaboratorIds'
                       ])
                     );
       allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());

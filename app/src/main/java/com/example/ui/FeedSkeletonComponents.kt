@@ -1,238 +1,149 @@
 package com.example.ui
 
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
+import com.example.ui.effects.RainbowDustPlaceholder
+import com.example.ui.effects.RainbowOrbitSpinner
 
 @Composable
 fun rememberShimmerBrush(): Brush {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val shimmerColors = if (isDark) {
-        listOf(
-            Color(0xFF1E1E24).copy(alpha = 0.5f),
-            Color(0xFF2C2C34).copy(alpha = 0.8f),
-            Color(0xFF1E1E24).copy(alpha = 0.5f)
-        )
-    } else {
-        listOf(
-            Color(0xFFE5E7EB).copy(alpha = 0.6f),
-            Color(0xFFF3F4F6).copy(alpha = 0.95f),
-            Color(0xFFE5E7EB).copy(alpha = 0.6f)
-        )
-    }
-
-    val transition = rememberInfiniteTransition(label = "shimmer_transition")
-    val translateAnim by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1200f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmer_translate"
-    )
-
-    return Brush.linearGradient(
-        colors = shimmerColors,
-        start = Offset(x = translateAnim - 350f, y = translateAnim - 350f),
-        end = Offset(x = translateAnim, y = translateAnim)
-    )
+    val baseFill = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+    return Brush.linearGradient(listOf(baseFill, baseFill))
 }
 
 @Composable
 fun InstagramFeedLoadingSpinner(
     modifier: Modifier = Modifier,
     size: androidx.compose.ui.unit.Dp = 32.dp,
+    @Suppress("UNUSED_PARAMETER")
     strokeWidth: androidx.compose.ui.unit.Dp = 2.5.dp
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "ig_spinner")
-    val rotationState = infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(850, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "ig_spin_rot"
+    RainbowOrbitSpinner(
+        modifier = modifier,
+        size = size
     )
-    val spinnerBrush = remember {
-        Brush.sweepGradient(
-            colors = listOf(
-                Color(0xFFF58529),
-                Color(0xFFDD2A7B),
-                Color(0xFF8134AF),
-                Color(0xFF515BD4)
-            )
-        )
-    }
-
-    androidx.compose.foundation.Canvas(
-        modifier = modifier
-            .size(size)
-            .graphicsLayer { rotationZ = rotationState.value }
-    ) {
-        val sweepAngle = 270f
-        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
-            width = strokeWidth.toPx(),
-            cap = androidx.compose.ui.graphics.StrokeCap.Round
-        )
-        // Subtle track
-        drawCircle(
-            color = Color.Gray.copy(alpha = 0.2f),
-            style = stroke
-        )
-        // Instagram vibrant gradient arc
-        drawArc(
-            brush = spinnerBrush,
-            startAngle = 0f,
-            sweepAngle = sweepAngle,
-            useCenter = false,
-            style = stroke
-        )
-    }
 }
 
 @Composable
 fun HomeFeedPostSkeleton() {
-    val brush = rememberShimmerBrush()
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 20.dp)
     ) {
-        // Post Header Skeleton
+        // Post Header Rainbow Dust Placeholder
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Avatar
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(brush)
+            RainbowDustPlaceholder(
+                modifier = Modifier.size(40.dp),
+                shape = CircleShape,
+                speckCount = 64,
+                seedOffset = 10
             )
 
             Spacer(modifier = Modifier.width(12.dp))
 
             Column {
-                // Username
-                Box(
+                RainbowDustPlaceholder(
                     modifier = Modifier
                         .height(13.dp)
-                        .width(110.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(brush)
+                        .width(110.dp),
+                    shape = RoundedCornerShape(4.dp),
+                    speckCount = 48,
+                    seedOffset = 80
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Subtitle/Time
-                Box(
+                RainbowDustPlaceholder(
                     modifier = Modifier
                         .height(10.dp)
-                        .width(70.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(brush)
+                        .width(70.dp),
+                    shape = RoundedCornerShape(4.dp),
+                    speckCount = 36,
+                    seedOffset = 140
                 )
             }
 
             Spacer(modifier = Modifier.weight(1f))
 
-            // Options dots
-            Box(
-                modifier = Modifier
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(brush)
+            RainbowDustPlaceholder(
+                modifier = Modifier.size(18.dp),
+                shape = CircleShape,
+                speckCount = 24,
+                seedOffset = 190
             )
         }
 
-        // Media Skeleton Container (Instagram 4:5 vertical photo / video ratio)
-        Box(
+        // Media Rainbow Dust Container (4:5 vertical photo / video ratio, 520 specks)
+        RainbowDustPlaceholder(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(4f / 5f)
-                .background(brush),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Image,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.2f),
-                modifier = Modifier.size(48.dp)
-            )
-        }
+                .aspectRatio(4f / 5f),
+            shape = RoundedCornerShape(0.dp),
+            speckCount = 560,
+            seedOffset = 220
+        )
 
-        // Action Buttons Skeleton
+        // Action Buttons Placeholders
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Like, Comment, Share, Repost pills
-            repeat(4) {
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(brush)
+            repeat(4) { idx ->
+                RainbowDustPlaceholder(
+                    modifier = Modifier.size(24.dp),
+                    shape = CircleShape,
+                    speckCount = 28,
+                    seedOffset = 800 + idx * 31
                 )
                 Spacer(modifier = Modifier.width(16.dp))
             }
 
             Spacer(modifier = Modifier.weight(1f))
 
-            // Save icon pill
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(brush)
+            RainbowDustPlaceholder(
+                modifier = Modifier.size(24.dp),
+                shape = CircleShape,
+                speckCount = 28,
+                seedOffset = 940
             )
         }
 
-        // Caption Lines Skeleton
+        // Caption Lines Placeholders
         Column(modifier = Modifier.padding(horizontal = 14.dp)) {
-            Box(
+            RainbowDustPlaceholder(
                 modifier = Modifier
                     .height(12.dp)
-                    .fillMaxWidth(0.75f)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(brush)
+                    .fillMaxWidth(0.75f),
+                shape = RoundedCornerShape(4.dp),
+                speckCount = 56,
+                seedOffset = 990
             )
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            Box(
+            RainbowDustPlaceholder(
                 modifier = Modifier
                     .height(12.dp)
-                    .fillMaxWidth(0.45f)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(brush)
+                    .fillMaxWidth(0.45f),
+                shape = RoundedCornerShape(4.dp),
+                speckCount = 42,
+                seedOffset = 1060
             )
         }
     }
@@ -242,18 +153,12 @@ fun HomeFeedPostSkeleton() {
 fun MediaShimmerPlaceholder(
     modifier: Modifier = Modifier
 ) {
-    val brush = rememberShimmerBrush()
-    Box(
-        modifier = modifier.background(brush),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.Image,
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.15f),
-            modifier = Modifier.size(36.dp)
-        )
-    }
+    RainbowDustPlaceholder(
+        modifier = modifier,
+        shape = RoundedCornerShape(8.dp),
+        speckCount = 540,
+        seedOffset = 1120
+    )
 }
 
 @Composable

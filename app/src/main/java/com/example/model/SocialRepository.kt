@@ -759,6 +759,41 @@ class SocialRepository(context: Context) {
         }
     }
 
+    suspend fun clearChatForUser(currentUserId: String, otherUserId: String) = withContext(Dispatchers.IO) {
+        if (currentUserId.isBlank() || otherUserId.isBlank()) return@withContext
+        try {
+            val snap = firestore.collection("chats")
+                .where(
+                    com.google.firebase.firestore.Filter.or(
+                        com.google.firebase.firestore.Filter.and(
+                            com.google.firebase.firestore.Filter.equalTo("senderId", currentUserId),
+                            com.google.firebase.firestore.Filter.equalTo("receiverId", otherUserId)
+                        ),
+                        com.google.firebase.firestore.Filter.and(
+                            com.google.firebase.firestore.Filter.equalTo("senderId", otherUserId),
+                            com.google.firebase.firestore.Filter.equalTo("receiverId", currentUserId)
+                        )
+                    )
+                )
+                .get()
+                .await()
+            val docs = snap.documents
+            docs.chunked(400).forEach { chunk ->
+                val batch = firestore.batch()
+                chunk.forEach { d ->
+                    batch.update(
+                        d.reference,
+                        "deletedFor",
+                        com.google.firebase.firestore.FieldValue.arrayUnion(currentUserId)
+                    )
+                }
+                batch.commit().await()
+            }
+        } catch (e: Exception) {
+            Log.e("SocialRepository", "Error clearing chat", e)
+        }
+    }
+
     suspend fun markMessagesAsRead(currentUserId: String, otherUserId: String, messages: List<com.example.model.MessageEntity>) = withContext(Dispatchers.IO) {
         val unread = messages.filter { it.receiverId == currentUserId && it.status != "read" }
         for (m in unread) {

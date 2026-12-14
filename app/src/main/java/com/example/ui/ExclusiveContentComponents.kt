@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -24,8 +25,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -166,27 +172,18 @@ fun ExclusiveGridLockBadge(
 }
 
 /**
- * Shimmer skeleton loader used while vault media or unlocked library loads.
+ * Rainbow dust skeleton loader used while vault media or unlocked library loads.
  */
 @Composable
 fun ExclusiveSkeletonBox(
     modifier: Modifier = Modifier,
     cornerRadius: Int = 14
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "exclusive_shimmer")
-    val alpha by infiniteTransition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 0.65f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(850, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "shimmer_alpha"
-    )
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(cornerRadius.dp))
-            .background(Color(0xFF232330).copy(alpha = alpha))
+    com.example.ui.effects.RainbowDustPlaceholder(
+        modifier = modifier,
+        shape = RoundedCornerShape(cornerRadius.dp),
+        speckCount = 500,
+        seedOffset = 1700
     )
 }
 
@@ -264,6 +261,20 @@ fun ExclusiveLockedOverlay(
         purchaseStatus.equals("refunded", true)
 
     val context = androidx.compose.ui.platform.LocalContext.current
+    val density = LocalDensity.current.density
+    var overlayBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var isBurstingUnlock by remember { mutableStateOf(false) }
+    val spoilerBlurAlpha by animateFloatAsState(
+        targetValue = if (isBurstingUnlock) 0.15f else 1f,
+        animationSpec = tween(durationMillis = 500),
+        label = "spoiler_blur_fade"
+    )
+    LaunchedEffect(isBurstingUnlock) {
+        if (isBurstingUnlock) {
+            kotlinx.coroutines.delay(520L)
+            isBurstingUnlock = false
+        }
+    }
     val resolvedPrimaryPreview = remember(blurredPreviewUrl, creatorAvatarUrl) {
         val raw = blurredPreviewUrl.trim()
         when {
@@ -301,9 +312,22 @@ fun ExclusiveLockedOverlay(
     Box(
         modifier = modifier
             .background(Color(0xFF1A1625))
-            .clickable {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onUnlockClick()
+            .onGloballyPositioned { coords ->
+                runCatching { overlayBoundsInRoot = coords.boundsInRoot() }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures { localOffset ->
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    isBurstingUnlock = true
+                    val origin = overlayBoundsInRoot.topLeft + localOffset
+                    com.example.ui.effects.GlobalParticleEngine.emitSpoilerUnlockBurst(
+                        originInRoot = origin,
+                        boundsInRoot = overlayBoundsInRoot,
+                        density = density,
+                        rainbowMode = com.example.ui.effects.SPOILER_PALETTE.equals("rainbow", ignoreCase = true)
+                    )
+                    onUnlockClick()
+                }
             }
             .testTag("exclusive_locked_tap_area"),
         contentAlignment = Alignment.Center
@@ -339,23 +363,15 @@ fun ExclusiveLockedOverlay(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(20.dp)
+                    .blur((20f * spoilerBlurAlpha).dp)
             )
         }
 
-        // Light translucent scrim preserving the real blurred photo/video preview clearly beneath
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Black.copy(alpha = 0.14f),
-                            Color.Black.copy(alpha = 0.24f),
-                            Color.Black.copy(alpha = 0.42f)
-                        )
-                    )
-                )
+        // Telegram-style Spoiler Scrim (35% dark) + ~1,500 twinkling drifting specks
+        com.example.ui.effects.TelegramSpoilerParticlesOverlay(
+            modifier = Modifier.fillMaxSize(),
+            fadeAlpha = spoilerBlurAlpha,
+            paletteMode = com.example.ui.effects.SPOILER_PALETTE
         )
 
         // Subtle top-left content tag

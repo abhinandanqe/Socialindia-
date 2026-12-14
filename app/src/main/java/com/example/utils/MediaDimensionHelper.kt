@@ -131,14 +131,26 @@ object MediaDimensionHelper {
         return try {
             retriever = MediaMetadataRetriever()
             retriever.setDataSource(context, uri)
-            val bitmap = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            // Capture representative frame at ~0.5 s (fallback to keyframe 0 if shorter)
+            val rawBitmap = retriever.getFrameAtTime(500_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 ?: retriever.frameAtTime
-            if (bitmap != null) {
+            if (rawBitmap != null) {
+                val maxWidth = 640
+                val finalBitmap = if (rawBitmap.width > maxWidth) {
+                    val targetH = ((rawBitmap.height.toFloat() / rawBitmap.width.toFloat()) * maxWidth).toInt().coerceAtLeast(1)
+                    val scaled = android.graphics.Bitmap.createScaledBitmap(rawBitmap, maxWidth, targetH, true)
+                    if (scaled !== rawBitmap) rawBitmap.recycle()
+                    scaled
+                } else {
+                    rawBitmap
+                }
                 val thumbFile = java.io.File(context.cacheDir, "thumb_${System.currentTimeMillis()}.jpg")
                 java.io.FileOutputStream(thumbFile).use { out ->
-                    bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+                    finalBitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 86, out)
+                    out.flush()
                 }
-                bitmap.recycle()
+                finalBitmap.recycle()
                 thumbFile
             } else null
         } catch (e: Exception) {

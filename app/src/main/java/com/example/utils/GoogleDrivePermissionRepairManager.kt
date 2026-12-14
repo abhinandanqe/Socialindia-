@@ -35,10 +35,12 @@ object GoogleDrivePermissionRepairManager {
         .retryOnConnectionFailure(true)
         .build()
 
-    // Cache of file IDs that have actually been confirmed as public 'anyone' readers
+    // Cache of file IDs and shared app folders confirmed public 'anyone' readers
     private val repairedFileIds = ConcurrentHashMap.newKeySet<String>()
     private val inFlightRepairs = ConcurrentHashMap.newKeySet<String>()
     private val cachedBearerTokens = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private val sharedFolderIdsByTokenHash = ConcurrentHashMap<String, String>()
+    const val SHARED_APP_FOLDER_NAME = "SocialIndia_App_Media"
 
     fun cacheBearerToken(token: String?) {
         if (!token.isNullOrBlank() && !token.startsWith("pool_linked_") && !token.startsWith("1//") && !cachedBearerTokens.contains(token)) {
@@ -133,10 +135,112 @@ object GoogleDrivePermissionRepairManager {
             }
 
             if (attempt < maxRetries) {
-                delay(attempt * 400L)
+                delay(500L shl (attempt - 1).coerceAtMost(3)) // 500ms, 1000ms, 2000ms backoff
             }
         }
         return@withContext false
+    }
+
+    /**
+     * Finds or creates the single dedicated shared app folder ("SocialIndia_App_Media")
+     * and guarantees it is shared as "anyone with the link -> reader" with 3-retry backoff.
+     */
+    suspend fun ensureSharedAppMediaFolder(
+        token: String,
+        existingFolderId: String? = null
+    ): String? = withContext(Dispatchers.IO) {
+        if (token.isBlank() || token.startsWith("pool_linked_")) return@withContext null
+        val cacheKey = token.takeLast(24)
+        sharedFolderIdsByTokenHash[cacheKey]?.takeIf { it.isNotBlank() }?.let { cachedId ->
+            if (ensurePublicPermission(cachedId, token, maxRetries = 2)) return@withContext cachedId
+        }
+        if (!existingFolderId.isNullOrBlank()) {
+            try {
+                val checkReq = Request.Builder()
+                    .url("https://www.googleapis.com/drive/v3/files/${existingFolderId.trim()}?fields=id,trashed,mimeType")
+                    .addHeader("Authorization", "Bearer $token")
+                    .get()
+                    .build()
+                httpClient.newCall(checkReq).execute().use { resp ->
+                    val body = resp.body?.string()
+                    if (resp.isSuccessful && body != null) {
+                        val j = JSONObject(body)
+                        if (!j.optBoolean("trashed", false)) {
+                            val fid = j.optString("id")
+                            if (fid.isNotBlank() && ensurePublicPermission(fid, token, maxRetries = 3)) {
+                                sharedFolderIdsByTokenHash[cacheKey] = fid
+                                return@withContext fid
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+
+        // Query Drive for existing SocialIndia_App_Media folder
+        try {
+            val q = java.net.URLEncoder.encode(
+                "name='$SHARED_APP_FOLDER_NAME' and mimeType='application/vnd.google-apps.folder' and trashed=false",
+                "UTF-8"
+            )
+            val findReq = Request.Builder()
+                .url("https://www.googleapis.com/drive/v3/files?q=$q&fields=files(id,name)&pageSize=1")
+                .addHeader("Authorization", "Bearer $token")
+                .get()
+                .build()
+            httpClient.newCall(findReq).execute().use { resp ->
+                val body = resp.body?.string()
+                if (resp.isSuccessful && body != null) {
+                    val arr = JSONObject(body).optJSONArray("files")
+                    if (arr != null && arr.length() > 0) {
+                        val foundId = arr.getJSONObject(0).optString("id")
+                        if (foundId.isNotBlank() && ensurePublicPermission(foundId, token, maxRetries = 3)) {
+                            sharedFolderIdsByTokenHash[cacheKey] = foundId
+                            return@withContext foundId
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Folder search failed: ${e.message}")
+        }
+
+        // Create dedicated shared app media folder
+        try {
+            val meta = JSONObject().apply {
+                put("name", SHARED_APP_FOLDER_NAME)
+                put("mimeType", "application/vnd.google-apps.folder")
+                put("description", "Social India public app media (anyone with link: viewer)")
+            }
+            val mediaType = "application/json; charset=UTF-8".toMediaTypeOrNull()
+            val createReq = Request.Builder()
+                .url("https://www.googleapis.com/upload/drive/v3/files?fields=id")
+                .addHeader("Authorization", "Bearer $token")
+                .post(meta.toString().toRequestBody(mediaType))
+                .build()
+            // Drive metadata-only folder creation uses /drive/v3/files (not /upload)
+            val metaReq = Request.Builder()
+                .url("https://www.googleapis.com/drive/v3/files?fields=id")
+                .addHeader("Authorization", "Bearer $token")
+                .post(meta.toString().toRequestBody(mediaType))
+                .build()
+            httpClient.newCall(metaReq).execute().use { resp ->
+                val body = resp.body?.string()
+                if (resp.isSuccessful && body != null) {
+                    val createdId = JSONObject(body).optString("id")
+                    if (createdId.isNotBlank()) {
+                        val sharedOk = ensurePublicPermission(createdId, token, maxRetries = 3)
+                        if (sharedOk) {
+                            sharedFolderIdsByTokenHash[cacheKey] = createdId
+                            return@withContext createdId
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Folder create failed: ${e.message}")
+        }
+        return@withContext null
     }
 
     /**

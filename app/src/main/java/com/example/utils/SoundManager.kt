@@ -168,6 +168,28 @@ object SoundManager {
                 ringtone?.isLooping = true
             }
             ringtone?.play()
+            if (!isOutgoing) {
+                startIncomingVibration(ctx)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun startIncomingVibration(ctx: Context) {
+        try {
+            val pattern = longArrayOf(0L, 450L, 350L, 450L, 900L)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                val vm = ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager
+                vm?.defaultVibrator?.vibrate(android.os.VibrationEffect.createWaveform(pattern, 0))
+            } else {
+                @Suppress("DEPRECATION")
+                val v = ctx.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    v?.vibrate(android.os.VibrationEffect.createWaveform(pattern, 0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    v?.vibrate(pattern, 0)
+                }
+            }
         } catch (_: Throwable) {}
     }
 
@@ -175,6 +197,15 @@ object SoundManager {
         try {
             ringtone?.stop()
             ringtone = null
+            appContext?.let { ctx ->
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    val vm = ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager
+                    vm?.defaultVibrator?.cancel()
+                } else {
+                    @Suppress("DEPRECATION")
+                    (ctx.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator)?.cancel()
+                }
+            }
         } catch (_: Throwable) {}
     }
 

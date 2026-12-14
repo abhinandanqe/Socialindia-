@@ -3000,3 +3000,219 @@ exports.adminSetUserRole = functions.https.onCall(async (data, context) => {
   return { success: true, userId: targetUid, isAdmin: makeAdmin };
 });
 
+// ============================================================================
+// GOOGLE DRIVE 5 TB SERVER POOL HELPERS & UPLOAD SESSION CALLABLES
+// Keeps OAuth refresh tokens strictly server-side in `admin_secrets/drive_pool_credentials`.
+// ============================================================================
+const DRIVE_APP_FOLDER_NAME = "SocialIndia_App_Media";
+
+async function getServerDriveOAuthCredentials(db) {
+  const secretSnap = await db.collection("admin_secrets").doc("drive_pool_credentials").get();
+  const sData = secretSnap.exists ? (secretSnap.data() || {}) : {};
+  const clientId = String(sData.clientId || process.env.GOOGLE_DRIVE_CLIENT_ID || "").trim();
+  const clientSecret = String(sData.clientSecret || process.env.GOOGLE_DRIVE_CLIENT_SECRET || "").trim();
+  const refreshToken = String(sData.refreshToken || process.env.GOOGLE_DRIVE_REFRESH_TOKEN || "").trim();
+  const cachedFolderId = String(sData.folderId || "").trim();
+  if (!clientId || !clientSecret || !refreshToken) {
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      "5 TB Drive OAuth refresh credentials not configured yet on server."
+    );
+  }
+  const tokenResp = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: refreshToken,
+      grant_type: "refresh_token",
+    }).toString(),
+  });
+  const tokenJson = await tokenResp.json();
+  if (!tokenResp.ok || !tokenJson.access_token) {
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      `Drive OAuth refresh failed: ${tokenJson.error_description || tokenJson.error || tokenResp.status}`
+    );
+  }
+  return { accessToken: tokenJson.access_token, cachedFolderId };
+}
+
+async function ensureDrivePublicPermissionWithRetry(fileId, accessToken, maxRetries = 3) {
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      const resp = await fetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/permissions?supportsAllDrives=true`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ type: "anyone", role: "reader" }),
+        }
+      );
+      if (resp.ok || resp.status === 200 || resp.status === 201) {
+        return true;
+      }
+      const txt = await resp.text();
+      if (txt.toLowerCase().includes("alreadyexists")) return true;
+    } catch (_) {}
+    if (attempt < maxRetries) {
+      await new Promise((r) => setTimeout(r, 500 * Math.pow(2, attempt - 1)));
+    }
+  }
+  return false;
+}
+
+async function ensureServerSharedFolder(db, accessToken, cachedFolderId) {
+  if (cachedFolderId) {
+    const check = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cachedFolderId)}?fields=id,trashed`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    if (check.ok) {
+      const info = await check.json();
+      if (info && info.id && !info.trashed) {
+        await ensureDrivePublicPermissionWithRetry(info.id, accessToken, 3);
+        return info.id;
+      }
+    }
+  }
+  const q = encodeURIComponent(
+    `name='${DRIVE_APP_FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`
+  );
+  const searchResp = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=1`,
+    { headers: { Authorization: `Bearer ${accessToken}` } }
+  );
+  if (searchResp.ok) {
+    const searchJson = await searchResp.json();
+    const existingId = searchJson?.files?.[0]?.id;
+    if (existingId) {
+      await ensureDrivePublicPermissionWithRetry(existingId, accessToken, 3);
+      await db.collection("admin_secrets").doc("drive_pool_credentials").set({ folderId: existingId }, { merge: true });
+      return existingId;
+    }
+  }
+  const createResp = await fetch("https://www.googleapis.com/drive/v3/files?fields=id", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      name: DRIVE_APP_FOLDER_NAME,
+      mimeType: "application/vnd.google-apps.folder",
+      description: "Social India shared app media (Anyone with link: Viewer)",
+    }),
+  });
+  const created = await createResp.json();
+  if (!createResp.ok || !created.id) {
+    throw new functions.https.HttpsError("internal", "Could not create shared Drive app folder");
+  }
+  const ok = await ensureDrivePublicPermissionWithRetry(created.id, accessToken, 3);
+  if (!ok) {
+    throw new functions.https.HttpsError("internal", "Could not mark shared Drive folder as public reader");
+  }
+  await db.collection("admin_secrets").doc("drive_pool_credentials").set({ folderId: created.id }, { merge: true });
+  return created.id;
+}
+
+exports.adminSaveDriveOAuthConfig = functions.https.onCall(async (data, context) => {
+  const db = admin.firestore();
+  if (!(await isAdminCaller(db, context.auth))) {
+    throw new functions.https.HttpsError("permission-denied", "Admin only");
+  }
+  const clientId = String(data?.clientId || "").trim();
+  const clientSecret = String(data?.clientSecret || "").trim();
+  const refreshToken = String(data?.refreshToken || "").trim();
+  const folderId = String(data?.folderId || "").trim();
+  if (!clientId || !clientSecret || !refreshToken) {
+    throw new functions.https.HttpsError("invalid-argument", "clientId, clientSecret, refreshToken required");
+  }
+  await db.collection("admin_secrets").doc("drive_pool_credentials").set(
+    {
+      clientId,
+      clientSecret,
+      refreshToken,
+      folderId,
+      updatedBy: context.auth.uid,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    },
+    { merge: true }
+  );
+  const { accessToken } = await getServerDriveOAuthCredentials(db);
+  const resolvedFolderId = await ensureServerSharedFolder(db, accessToken, folderId);
+  return { success: true, folderId: resolvedFolderId };
+});
+
+exports.mintDriveUploadSession = functions.https.onCall(async (data, context) => {
+  if (!context.auth || !context.auth.uid) {
+    throw new functions.https.HttpsError("unauthenticated", "Authentication required");
+  }
+  const db = admin.firestore();
+  const fileName = String(data?.fileName || `SocialIndia_${Date.now()}.bin`).replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120);
+  const mimeType = String(data?.mimeType || "application/octet-stream").trim();
+  const sizeBytes = Number(data?.sizeBytes || 0);
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > 1024 * 1024 * 1024) {
+    throw new functions.https.HttpsError("invalid-argument", "Valid file size <= 1 GB required");
+  }
+  const { accessToken, cachedFolderId } = await getServerDriveOAuthCredentials(db);
+  const folderId = await ensureServerSharedFolder(db, accessToken, cachedFolderId);
+
+  const initResp = await fetch(
+    "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,mimeType,size&supportsAllDrives=true",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json; charset=UTF-8",
+        "X-Upload-Content-Type": mimeType,
+        "X-Upload-Content-Length": String(sizeBytes),
+      },
+      body: JSON.stringify({
+        name: fileName,
+        parents: [folderId],
+        appProperties: { uploaderUid: context.auth.uid },
+      }),
+    }
+  );
+  const sessionUri = initResp.headers.get("location") || "";
+  if (!initResp.ok || !sessionUri) {
+    const errText = await initResp.text();
+    throw new functions.https.HttpsError("internal", `Drive session init failed (${initResp.status}): ${errText.slice(0, 200)}`);
+  }
+  return { sessionUri, folderId };
+});
+
+exports.finalizeDriveUploadPermission = functions.https.onCall(async (data, context) => {
+  if (!context.auth || !context.auth.uid) {
+    throw new functions.https.HttpsError("unauthenticated", "Authentication required");
+  }
+  const db = admin.firestore();
+  const fileId = String(data?.fileId || "").trim();
+  if (!/^[a-zA-Z0-9_-]{15,80}$/.test(fileId)) {
+    throw new functions.https.HttpsError("invalid-argument", "Invalid Drive fileId");
+  }
+  const { accessToken } = await getServerDriveOAuthCredentials(db);
+  const shared = await ensureDrivePublicPermissionWithRetry(fileId, accessToken, 3);
+  if (!shared) {
+    throw new functions.https.HttpsError("internal", "Could not make Drive file publicly readable after 3 retries");
+  }
+  const metaResp = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=id,mimeType,size,shared,parents`,
+    { headers: { Authorization: `Bearer ${accessToken}` } }
+  );
+  const meta = metaResp.ok ? await metaResp.json() : {};
+  return {
+    shared: true,
+    fileId,
+    mimeType: String(meta.mimeType || data?.mimeType || ""),
+    size: Number(meta.size || data?.sizeBytes || 0),
+    parents: meta.parents || [],
+  };
+});
+
+

@@ -241,7 +241,10 @@ class ProfileViewModel : ViewModel() {
                                     username = str("username").ifEmpty { str("displayName").ifEmpty { "User_${doc.id.take(5)}" } },
                                     displayName = str("displayName").ifEmpty { str("fullName") },
                                     bio = str("bio"),
-                                    avatarUrl = str("avatarUrl").ifEmpty { str("profilePicUrl").ifEmpty { str("avatar_url").ifEmpty { str("photoUrl") } } },
+                                    avatarUrl = str("avatarFileId")
+                        .takeIf { it.isNotBlank() }
+                        ?.let { com.example.utils.MediaResolver.buildDriveImageUrl(it, 1080) }
+                        ?: str("profilePicUrl").ifEmpty { str("avatarUrl").ifEmpty { str("avatar_url").ifEmpty { str("photoUrl") } } },
                                     isVerified = isUserVerified,
                                     verificationStatus = vStatus,
                                     verificationBadgeUrl = str("verificationBadgeUrl"),
@@ -429,7 +432,8 @@ class ProfileViewModel : ViewModel() {
         pronouns: String = "", 
         gender: String = "", 
         isAiCreator: Boolean = false, 
-        onComplete: () -> Unit
+        onComplete: () -> Unit,
+        onError: (String) -> Unit = {}
     ) {
         viewModelScope.launch {
             _isSaving.value = true
@@ -439,21 +443,27 @@ class ProfileViewModel : ViewModel() {
                 val userId = com.example.model.RepositoryManager.getCurrentUserId()
                 if (userId.isEmpty()) {
                     _isSaving.value = false
+                    onError("Please sign in again to save profile")
                     return@launch
                 }
-                var uploadedAvatarUrl: String? = null
+                var uploadedAvatarMeta: com.example.repository.UploadedMediaResult? = null
                 if (imageUri != null) {
                     try {
-                        uploadedAvatarUrl = com.example.model.RepositoryManager.mediaRepository.uploadMedia(imageUri)
+                        uploadedAvatarMeta = com.example.model.RepositoryManager.mediaRepository.uploadMediaWithMeta(imageUri)
+                        if (uploadedAvatarMeta == null) {
+                            throw IllegalStateException("Upload failed")
+                        }
                     } catch (e: Exception) {
                         Log.e("ProfileViewModel", "Failed to upload avatar", e)
-                        com.example.viewmodel.UploadViewModel.globalUploadState.value = com.example.viewmodel.UploadState.Error("Failed to upload avatar: ${e.message ?: "Network error"}")
+                        com.example.viewmodel.UploadViewModel.globalUploadState.value = com.example.viewmodel.UploadState.Error("Upload failed: ${e.message ?: "Retry"}")
                         delay(2000)
                         com.example.viewmodel.UploadViewModel.globalUploadState.value = com.example.viewmodel.UploadState.Idle
                         _isSaving.value = false
+                        onError("Upload failed — tap Save to retry")
                         return@launch
                     }
                 }
+                val uploadedAvatarUrl = uploadedAvatarMeta?.url
                 val updateData = mutableMapOf<String, Any>(
                     "username" to username,
                     "fullName" to fullName,
@@ -463,7 +473,14 @@ class ProfileViewModel : ViewModel() {
                     "isAiCreator" to isAiCreator
                 )
                 if (uploadedAvatarUrl != null) {
+                    updateData["avatarUrl"] = uploadedAvatarUrl
                     updateData["profilePicUrl"] = uploadedAvatarUrl
+                    updateData["avatar_url"] = uploadedAvatarUrl
+                    if (uploadedAvatarMeta.fileId.isNotBlank()) {
+                        updateData["avatarFileId"] = uploadedAvatarMeta.fileId
+                        updateData["avatarMimeType"] = uploadedAvatarMeta.mimeType
+                        updateData["avatarSize"] = uploadedAvatarMeta.sizeBytes
+                    }
                 }
                 com.example.model.RepositoryManager.firestore.collection("users").document(userId)
                     .update(updateData).await()
@@ -482,6 +499,7 @@ class ProfileViewModel : ViewModel() {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.e("ProfileViewModel", "Error updating profile", e)
                 com.example.viewmodel.UploadViewModel.globalUploadState.value = com.example.viewmodel.UploadState.Error(e.message ?: "Failed")
+                onError(e.message ?: "Failed to update profile")
                 delay(2000)
                 com.example.viewmodel.UploadViewModel.globalUploadState.value = com.example.viewmodel.UploadState.Idle
             } finally {
@@ -532,14 +550,16 @@ class ProfileViewModel : ViewModel() {
     ): FirebasePost? {
         return try {
             val p = doc.toObject(FirebasePost::class.java)
-            val pUrl = doc.getString("postUrl")
+            val mediaIdStr = doc.getString("mediaId")?.trim().orEmpty()
+            val posterIdStr = doc.getString("posterId")?.trim().orEmpty()
+            val pUrl = (doc.getString("postUrl")
                 ?: doc.getString("videoUrl")
                 ?: doc.getString("fileUrl")
-                ?: ""
-            val rawThumb = doc.getString("thumbnailUrl")
+                ?: "").ifBlank { mediaIdStr }
+            val rawThumb = (doc.getString("thumbnailUrl")
                 ?: doc.getString("coverUrl")
                 ?: doc.getString("imageUrl")
-                ?: ""
+                ?: "").ifBlank { posterIdStr }
             val mType = doc.getString("mediaType").orEmpty()
             val isImg = when {
                 mType.equals("video", ignoreCase = true) || mType.equals("reel", ignoreCase = true) -> false

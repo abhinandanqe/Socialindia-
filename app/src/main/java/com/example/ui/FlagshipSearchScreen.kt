@@ -806,25 +806,6 @@ fun FlagshipSearchScreen(
             }
 
             if (isSearching) {
-                val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "flagshipSearchShimmer")
-                val shimmerOffset by infiniteTransition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 1000f,
-                    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                        animation = tween(durationMillis = 1000, easing = androidx.compose.animation.core.LinearEasing),
-                        repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-                    ),
-                    label = "flagshipSearchShimmerOffset"
-                )
-                val shimmerBrush = Brush.linearGradient(
-                    colors = listOf(
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                    ),
-                    start = androidx.compose.ui.geometry.Offset(shimmerOffset - 300f, 0f),
-                    end = androidx.compose.ui.geometry.Offset(shimmerOffset, 300f)
-                )
                 if (selectedTab == "Videos" || selectedTab == "Tags") {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(3),
@@ -833,12 +814,12 @@ fun FlagshipSearchScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                         contentPadding = PaddingValues(vertical = 8.dp)
                     ) {
-                        items(9, key = { "search_grid_skel_$it" }, contentType = { "search_grid_skel" }) {
-                            Box(
-                                modifier = Modifier
-                                    .aspectRatio(0.68f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(shimmerBrush)
+                        items(9, key = { "search_grid_skel_$it" }, contentType = { "search_grid_skel" }) { idx ->
+                            com.example.ui.effects.RainbowDustPlaceholder(
+                                modifier = Modifier.aspectRatio(0.68f),
+                                shape = RoundedCornerShape(8.dp),
+                                speckCount = 420,
+                                seedOffset = idx * 140
                             )
                         }
                     }
@@ -847,35 +828,37 @@ fun FlagshipSearchScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(vertical = 12.dp)
                     ) {
-                        items(8, key = { "search_row_skel_$it" }, contentType = { "search_row_skel" }) {
+                        items(8, key = { "search_row_skel_$it" }, contentType = { "search_row_skel" }) { idx ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .background(shimmerBrush)
+                                com.example.ui.effects.RainbowDustPlaceholder(
+                                    modifier = Modifier.size(48.dp),
+                                    shape = CircleShape,
+                                    speckCount = 60,
+                                    seedOffset = idx * 90
                                 )
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Box(
+                                    com.example.ui.effects.RainbowDustPlaceholder(
                                         modifier = Modifier
                                             .width(130.dp)
-                                            .height(14.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(shimmerBrush)
+                                            .height(14.dp),
+                                        shape = RoundedCornerShape(6.dp),
+                                        speckCount = 48,
+                                        seedOffset = idx * 90 + 30
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
-                                    Box(
+                                    com.example.ui.effects.RainbowDustPlaceholder(
                                         modifier = Modifier
                                             .width(90.dp)
-                                            .height(12.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(shimmerBrush)
+                                            .height(12.dp),
+                                        shape = RoundedCornerShape(6.dp),
+                                        speckCount = 36,
+                                        seedOffset = idx * 90 + 60
                                     )
                                 }
                             }

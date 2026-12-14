@@ -161,12 +161,13 @@ class MediaUploadWorker(
             }
 
             val uploadedUrls = mutableListOf<String>()
+            var primaryMeta: com.example.repository.UploadedMediaResult? = null
             val totalCount = mediaUris.size
             for ((index, uri) in mediaUris.withIndex()) {
                 val baseFrac = index.toFloat() / totalCount.toFloat()
                 var lastPct = 10 + (baseFrac * 68f).toInt()
                 updateProgress(lastPct, "Uploading ($lastPct%)...")
-                val secureUrl = RepositoryManager.mediaRepository.uploadMedia(uri) { partPct ->
+                val uploadedMeta = RepositoryManager.mediaRepository.uploadMediaWithMeta(uri) { partPct ->
                     val combinedPct = (10f + (baseFrac + (partPct / 100f) / totalCount.toFloat()) * 70f).toInt().coerceIn(10, 82)
                     if (combinedPct - lastPct >= 5) {
                         lastPct = combinedPct
@@ -181,9 +182,11 @@ class MediaUploadWorker(
                         )
                     }
                 }
+                val secureUrl = uploadedMeta?.url
                 if (!VideoTranscoder.isValidRemoteMediaUrl(secureUrl)) {
-                    throw IllegalStateException("Upload returned invalid media URL")
+                    throw IllegalStateException("Upload failed: public storage permission did not complete")
                 }
+                if (primaryMeta == null) primaryMeta = uploadedMeta
                 uploadedUrls.add(secureUrl!!)
             }
 
@@ -191,17 +194,22 @@ class MediaUploadWorker(
 
             val mainMediaUrl = uploadedUrls.first()
             var generatedThumbnailUrl: String? = null
+            var posterFileId = ""
             val customCoverStr = specJson.optString("customCoverUri", "")
             if (customCoverStr.isNotBlank()) {
                 runCatching {
-                    generatedThumbnailUrl = RepositoryManager.mediaRepository.uploadMedia(Uri.parse(customCoverStr))
+                    val coverMeta = RepositoryManager.mediaRepository.uploadMediaWithMeta(Uri.parse(customCoverStr))
+                    generatedThumbnailUrl = coverMeta?.url
+                    posterFileId = coverMeta?.fileId.orEmpty()
                 }
             }
             if (generatedThumbnailUrl == null && isVideo) {
                 runCatching {
                     val thumbFile = MediaDimensionHelper.extractVideoThumbnail(applicationContext, mediaUris.first())
                     if (thumbFile != null && thumbFile.exists()) {
-                        generatedThumbnailUrl = RepositoryManager.mediaRepository.uploadMedia(Uri.fromFile(thumbFile))
+                        val thumbMeta = RepositoryManager.mediaRepository.uploadMediaWithMeta(Uri.fromFile(thumbFile))
+                        generatedThumbnailUrl = thumbMeta?.url
+                        posterFileId = thumbMeta?.fileId.orEmpty()
                         com.example.utils.ExoPlayerUtils.registerLocalFastPreview(
                             context = applicationContext,
                             remoteMediaUrl = mainMediaUrl,
@@ -301,7 +309,11 @@ class MediaUploadWorker(
                 locationName = specJson.optString("locationName", ""),
                 latitude = specJson.optDouble("latitude", 0.0),
                 longitude = specJson.optDouble("longitude", 0.0),
-                customPostId = generatedPostId
+                customPostId = generatedPostId,
+                mediaId = primaryMeta?.fileId.orEmpty(),
+                mediaMimeType = primaryMeta?.mimeType.orEmpty(),
+                mediaSize = primaryMeta?.sizeBytes ?: 0L,
+                posterId = posterFileId
             )
 
             if (!createdOk) {

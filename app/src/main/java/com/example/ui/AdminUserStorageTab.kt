@@ -44,6 +44,7 @@ fun AdminUserStorageTab() {
     var accounts by remember { mutableStateOf<List<AdminDriveAccount>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showServerConfigDialog by remember { mutableStateOf(false) }
     var editingAccount by remember { mutableStateOf<AdminDriveAccount?>(null) }
     var realUploadedMediaCount by remember { mutableIntStateOf(0) }
     var isConnectingGoogle by remember { mutableStateOf(false) }
@@ -109,15 +110,31 @@ fun AdminUserStorageTab() {
                         e.intent?.let { authRecoveryLauncher.launch(it) }
                     } catch (_: Throwable) {}
                 }
-                idTokenFallback?.takeIf { it.isNotBlank() } ?: "pool_linked_${cleanEmail.lowercase()}"
+                idTokenFallback?.takeIf { it.isNotBlank() && !it.startsWith("pool_linked_") } ?: ""
             } catch (_: Throwable) {
-                idTokenFallback?.takeIf { it.isNotBlank() } ?: "pool_linked_${cleanEmail.lowercase()}"
+                idTokenFallback?.takeIf { it.isNotBlank() && !it.startsWith("pool_linked_") } ?: ""
             }
 
+            if (token.isBlank() || token.startsWith("pool_linked_")) {
+                isConnectingGoogle = false
+                Toast.makeText(
+                    context,
+                    "Google Drive OAuth permission needed — approve Drive access or configure Server 5TB OAuth.",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@launch
+            }
+
+            // Ensure dedicated publicly shared SocialIndia_App_Media folder on this Drive account
+            val sharedFolderId = withContext(Dispatchers.IO) {
+                com.example.utils.GoogleDrivePermissionRepairManager.ensureSharedAppMediaFolder(
+                    accessToken = token,
+                    existingFolderId = existing?.folderId
+                )
+            } ?: existing?.folderId.orEmpty()
+
             // Auto-fetch real Google Drive storage quota (5 TB, 2 TB, 100 GB, 15 GB)
-            val quota = if (token.isNotBlank() && !token.startsWith("pool_linked_")) {
-                AdminDriveStoragePoolManager.fetchAccountStorageQuota(token)
-            } else null
+            val quota = AdminDriveStoragePoolManager.fetchAccountStorageQuota(token)
 
             val realLimit = quota?.first ?: existing?.totalStorageBytes?.takeIf { it > 0L } ?: (15L * 1024 * 1024 * 1024)
             val realUsage = quota?.second ?: existing?.usedStorageBytes ?: 0L
@@ -131,6 +148,7 @@ fun AdminUserStorageTab() {
                 displayName = displayName,
                 accessToken = token,
                 refreshToken = token,
+                folderId = sharedFolderId,
                 totalStorageBytes = realLimit,
                 usedStorageBytes = realUsage,
                 priorityOrder = existing?.priorityOrder ?: (accounts.size + 1),
@@ -398,12 +416,13 @@ fun AdminUserStorageTab() {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "1-Tap me account chooser khulega (Multiple accounts link kar sakte hain)",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
+                    TextButton(
+                        onClick = { showServerConfigDialog = true }
+                    ) {
+                        Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Server 5TB OAuth", fontSize = 12.sp)
+                    }
                     TextButton(
                         onClick = {
                             editingAccount = null
@@ -531,6 +550,99 @@ fun AdminUserStorageTab() {
             }
         )
     }
+
+    if (showServerConfigDialog) {
+        ServerDriveOAuthConfigDialog(
+            onDismiss = { showServerConfigDialog = false },
+            onSave = { clientId, clientSecret, refreshToken, folderId ->
+                coroutineScope.launch {
+                    val folder = com.example.repository.ServerDriveUploadClient.saveAdminDriveOAuthConfig(
+                        clientId = clientId,
+                        clientSecret = clientSecret,
+                        refreshToken = refreshToken,
+                        folderId = folderId
+                    )
+                    if (!folder.isNullOrBlank()) {
+                        Toast.makeText(
+                            context,
+                            "✅ Server Drive configured! Shared folder: $folder",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        showServerConfigDialog = false
+                    } else {
+                        Toast.makeText(
+                            context,
+                            "Failed to verify OAuth credentials on server",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ServerDriveOAuthConfigDialog(
+    onDismiss: () -> Unit,
+    onSave: (clientId: String, clientSecret: String, refreshToken: String, folderId: String) -> Unit
+) {
+    var clientId by remember { mutableStateOf("") }
+    var clientSecret by remember { mutableStateOf("") }
+    var refreshToken by remember { mutableStateOf("") }
+    var folderId by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Server 5 TB Drive OAuth (Secure)") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Stored only in admin_secrets on Cloud Functions — never exposed to user apps. Creates public folder SocialIndia_App_Media.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = clientId,
+                    onValueChange = { clientId = it },
+                    label = { Text("OAuth Client ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = clientSecret,
+                    onValueChange = { clientSecret = it },
+                    label = { Text("OAuth Client Secret") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = refreshToken,
+                    onValueChange = { refreshToken = it },
+                    label = { Text("OAuth Refresh Token (1//...)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = folderId,
+                    onValueChange = { folderId = it },
+                    label = { Text("Shared Folder ID (Optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(clientId.trim(), clientSecret.trim(), refreshToken.trim(), folderId.trim()) },
+                enabled = clientId.isNotBlank() && clientSecret.isNotBlank() && refreshToken.isNotBlank()
+            ) {
+                Text("Verify & Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 @Composable

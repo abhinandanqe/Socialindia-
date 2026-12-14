@@ -260,64 +260,50 @@ fun SearchScreen(
             }
 
             if (isSearching) {
-                val shimmerTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "search_shimmer")
-                val translateAnim by shimmerTransition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 1000f,
-                    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                        animation = androidx.compose.animation.core.tween(durationMillis = 1000, easing = androidx.compose.animation.core.LinearEasing),
-                        repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-                    ),
-                    label = "search_shimmer_translate"
-                )
-                val baseColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                val highlightColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
-                val shimmerBrush = androidx.compose.ui.graphics.Brush.linearGradient(
-                    colors = listOf(baseColor, highlightColor, baseColor),
-                    start = androidx.compose.ui.geometry.Offset.Zero,
-                    end = androidx.compose.ui.geometry.Offset(x = translateAnim, y = translateAnim)
-                )
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = 8.dp)
                 ) {
-                    items(6) {
+                    items(6) { idx ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(50.dp)
-                                    .clip(CircleShape)
-                                    .background(shimmerBrush)
+                            com.example.ui.effects.RainbowDustPlaceholder(
+                                modifier = Modifier.size(50.dp),
+                                shape = CircleShape,
+                                speckCount = 64,
+                                seedOffset = idx * 100
                             )
                             Spacer(modifier = Modifier.width(16.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Box(
+                                com.example.ui.effects.RainbowDustPlaceholder(
                                     modifier = Modifier
                                         .width(130.dp)
-                                        .height(14.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(shimmerBrush)
+                                        .height(14.dp),
+                                    shape = RoundedCornerShape(4.dp),
+                                    speckCount = 48,
+                                    seedOffset = idx * 100 + 25
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Box(
+                                com.example.ui.effects.RainbowDustPlaceholder(
                                     modifier = Modifier
                                         .width(90.dp)
-                                        .height(12.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(shimmerBrush)
+                                        .height(12.dp),
+                                    shape = RoundedCornerShape(4.dp),
+                                    speckCount = 36,
+                                    seedOffset = idx * 100 + 50
                                 )
                             }
-                            Box(
+                            com.example.ui.effects.RainbowDustPlaceholder(
                                 modifier = Modifier
                                     .width(78.dp)
-                                    .height(32.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(shimmerBrush)
+                                    .height(32.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                speckCount = 44,
+                                seedOffset = idx * 100 + 75
                             )
                         }
                     }

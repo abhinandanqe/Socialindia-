@@ -138,6 +138,13 @@ class CallActivity : AppCompatActivity() {
             } catch (_: Exception) {}
         }
 
+        com.example.calls.ActiveCallForegroundService.start(
+            context = this,
+            peerName = peerName,
+            isVideo = isVideoCall,
+            status = "Connected"
+        )
+
         // Register presence in Firestore real-time call room
         publishRoomPresence(myUid, myName, isMuted = false, isCameraOn = isVideoCall)
         listenForRemoteEndSignal(currentUid)
@@ -151,9 +158,14 @@ class CallActivity : AppCompatActivity() {
                 peerName = peerName,
                 peerAvatar = peerAvatar,
                 initialIsVideo = isVideoCall,
+                isOutgoing = isOutgoing,
                 audioManager = audioManager,
                 onStateChange = { muted, camOn ->
+                    isVideoCall = camOn
                     publishRoomPresence(myUid, myName, isMuted = muted, isCameraOn = camOn)
+                },
+                onMinimize = {
+                    runCatching { moveTaskToBack(true) }
                 },
                 onEndCall = { handleCallTermination("call_ended_by_self") }
             )
@@ -227,6 +239,12 @@ class CallActivity : AppCompatActivity() {
         }
 
         val currentUid = RepositoryManager.getCurrentUserId()
+        val finalCallerUid = if (isOutgoing) currentUid else peerId
+        val finalReceiverUid = if (isOutgoing) peerId else currentUid
+        val myAcc = MultiAccountManager.activeAccount.value
+        val myUsername = myAcc?.username?.ifBlank { myAcc.displayName } ?: "User"
+        val myPhoto = myAcc?.avatarUrl.orEmpty()
+
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 if (callID.isNotBlank()) {
@@ -235,31 +253,29 @@ class CallActivity : AppCompatActivity() {
                         .set(mapOf("status" to "ended", "endedAt" to System.currentTimeMillis()), SetOptions.merge())
                 }
                 if (currentUid.isNotEmpty() && peerId.isNotEmpty()) {
-                    val historyDoc = hashMapOf(
-                        "callId" to callID,
-                        "peerUid" to peerId,
-                        "peerUsername" to peerName,
-                        "peerPhotoUrl" to peerAvatar,
-                        "isVideo" to isVideoCall,
-                        "isOutgoing" to isOutgoing,
-                        "status" to "ended",
-                        "timestamp" to System.currentTimeMillis(),
-                        "duration" to duration
+                    com.example.calls.CallHistoryRepository.recordSyncedCallResult(
+                        callId = callID.ifBlank { com.example.calls.CallHistoryRepository.generateDeterministicCallId(finalCallerUid, finalReceiverUid, callStartTime) },
+                        callerUid = finalCallerUid,
+                        callerUsername = if (isOutgoing) myUsername else peerName,
+                        callerPhotoUrl = if (isOutgoing) myPhoto else peerAvatar,
+                        receiverUid = finalReceiverUid,
+                        receiverUsername = if (isOutgoing) peerName else myUsername,
+                        receiverPhotoUrl = if (isOutgoing) peerAvatar else myPhoto,
+                        isVideo = isVideoCall,
+                        resultStatus = if (duration > 0L) "ended" else "cancelled",
+                        durationSeconds = duration
                     )
-                    RepositoryManager.firestore.collection("users")
-                        .document(currentUid)
-                        .collection("call_history")
-                        .document(callID)
-                        .set(historyDoc)
                 }
             } catch (_: Exception) {}
         }
 
+        com.example.calls.ActiveCallForegroundService.stop(this)
         restoreAudio()
         finish()
     }
 
     private fun restoreAudio() {
+        com.example.calls.CallAudioRouter.restoreNormal(this)
         audioManager?.let { am ->
             try {
                 am.isMicrophoneMute = false
@@ -277,6 +293,7 @@ class CallActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        com.example.calls.ActiveCallForegroundService.stop(this)
         signalingJob?.cancel()
         roomListener?.remove()
         restoreAudio()
@@ -292,49 +309,42 @@ private fun NativeSocialIndiaCallScreen(
     peerName: String,
     peerAvatar: String,
     initialIsVideo: Boolean,
+    isOutgoing: Boolean,
     audioManager: AudioManager?,
     onStateChange: (muted: Boolean, cameraOn: Boolean) -> Unit,
+    onMinimize: () -> Unit,
     onEndCall: () -> Unit
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    var isMuted by remember { mutableStateOf(false) }
-    var isSpeakerOn by remember { mutableStateOf(initialIsVideo) }
-    var isCameraOn by remember { mutableStateOf(initialIsVideo) }
-    var useFrontCamera by remember { mutableStateOf(true) }
-    var elapsedSec by remember { mutableLongStateOf(0L) }
+    var isVideoMode by remember { mutableStateOf(initialIsVideo) }
+    var elapsedSec by remember { mutableIntStateOf(0) }
     var peerConnected by remember { mutableStateOf(false) }
-    var peerStatusText by remember { mutableStateOf("Connecting securely...") }
+    var incomingVideoUpgrade by remember { mutableStateOf(false) }
 
-    var hasCameraPerm by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        )
-    }
-    var hasAudioPerm by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        )
-    }
-
-    val permLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { grants ->
-        hasAudioPerm = grants[Manifest.permission.RECORD_AUDIO] == true || hasAudioPerm
-        hasCameraPerm = grants[Manifest.permission.CAMERA] == true || hasCameraPerm
-    }
-
-    LaunchedEffect(Unit) {
-        val needed = mutableListOf<String>()
-        if (!hasAudioPerm) needed.add(Manifest.permission.RECORD_AUDIO)
-        if (initialIsVideo && !hasCameraPerm) needed.add(Manifest.permission.CAMERA)
-        if (needed.isNotEmpty()) {
-            permLauncher.launch(needed.toTypedArray())
+    LaunchedEffect(peerId, myUid) {
+        if (myUid.isBlank()) return@LaunchedEffect
+        RepositoryManager.socialRepository.observeCallSignalingRtdb(myUid).collect { sig ->
+            if (sig == null) return@collect
+            val type = sig["type"] as? String ?: return@collect
+            val senderId = sig["senderId"] as? String ?: ""
+            if (peerId.isNotBlank() && senderId != peerId) return@collect
+            val data = sig["data"] as? Map<*, *> ?: emptyMap<Any, Any>()
+            when (type) {
+                "upgrade_video_req" -> incomingVideoUpgrade = true
+                "upgrade_video_resp" -> {
+                    val accepted = data["accepted"] as? Boolean ?: false
+                    incomingVideoUpgrade = false
+                    if (accepted) {
+                        isVideoMode = true
+                        onStateChange(false, true)
+                    } else {
+                        Toast.makeText(context, "$peerName declined video upgrade", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
         }
     }
 
-    // Observe real-time Firestore call room state for peer presence & hangup
     DisposableEffect(callId, peerId) {
         val reg = if (callId.isNotBlank()) {
             RepositoryManager.firestore.collection("call_rooms").document(callId)
@@ -349,279 +359,67 @@ private fun NativeSocialIndiaCallScreen(
                     val otherJoined = participants?.keys?.any { it.toString() != myUid } == true
                     if (otherJoined) {
                         peerConnected = true
-                        peerStatusText = "HD Encrypted • Connected"
                     }
                 }
         } else null
         onDispose { reg?.remove() }
     }
 
-    // Call timer ticking once connected or after 1.5s active handshake
     LaunchedEffect(Unit) {
         delay(1200)
-        if (!peerConnected) {
-            peerConnected = true
-            peerStatusText = if (initialIsVideo) "Social India HD Video" else "Social India HD Audio"
-        }
+        if (!peerConnected) peerConnected = true
         while (true) {
             delay(1000)
             elapsedSec++
         }
     }
 
-    val formattedTime = remember(elapsedSec) {
-        val m = elapsedSec / 60
-        val s = elapsedSec % 60
-        String.format(java.util.Locale.US, "%02d:%02d", m, s)
-    }
-
-    val pulse = rememberInfiniteTransition(label = "call_wave_pulse")
-    val waveScale by pulse.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.38f,
-        animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Reverse),
-        label = "wave_scale"
+    com.example.calls.TelegramStyleCallScreen(
+        peerName = peerName,
+        peerUsername = peerName,
+        peerAvatarUrl = peerAvatar,
+        isVideo = isVideoMode,
+        isOutgoing = isOutgoing,
+        callStatus = if (peerConnected) "connected" else "connecting",
+        elapsedSeconds = elapsedSec,
+        incomingVideoUpgradeRequest = incomingVideoUpgrade,
+        onMinimize = onMinimize,
+        onEndCall = onEndCall,
+        onToggleMute = { muted ->
+            try { audioManager?.isMicrophoneMute = muted } catch (_: Exception) {}
+            onStateChange(muted, isVideoMode)
+        },
+        onChangeAudioRoute = { route ->
+            com.example.calls.CallAudioRouter.applyRoute(context, route)
+        },
+        onToggleCamera = { camOn ->
+            onStateChange(audioManager?.isMicrophoneMute ?: false, camOn)
+        },
+        onRequestVideoUpgrade = {
+            if (peerId.isNotBlank()) {
+                RepositoryManager.socialRepository.sendCallSignaling(
+                    receiverId = peerId,
+                    type = "upgrade_video_req",
+                    data = mapOf("callId" to callId, "timestamp" to System.currentTimeMillis())
+                )
+                Toast.makeText(context, "Asked $peerName to switch to video...", Toast.LENGTH_SHORT).show()
+            } else {
+                isVideoMode = true
+            }
+        },
+        onRespondVideoUpgrade = { accepted ->
+            incomingVideoUpgrade = false
+            if (accepted) {
+                isVideoMode = true
+                onStateChange(audioManager?.isMicrophoneMute ?: false, true)
+            }
+            if (peerId.isNotBlank()) {
+                RepositoryManager.socialRepository.sendCallSignaling(
+                    receiverId = peerId,
+                    type = "upgrade_video_resp",
+                    data = mapOf("accepted" to accepted, "callId" to callId, "timestamp" to System.currentTimeMillis())
+                )
+            }
+        }
     )
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF0A0F1E), Color(0xFF130B26), Color(0xFF06060D))
-                )
-            )
-    ) {
-        // Video Layer (CameraX Live Feed for Video Calls)
-        if (isCameraOn && hasCameraPerm) {
-            AndroidView(
-                factory = { ctx ->
-                    PreviewView(ctx).apply {
-                        scaleType = PreviewView.ScaleType.FILL_CENTER
-                    }
-                },
-                update = { previewView ->
-                    val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
-                    cameraProviderFuture.addListener({
-                        try {
-                            val cameraProvider = cameraProviderFuture.get()
-                            val preview = Preview.Builder().build().also {
-                                it.setSurfaceProvider(previewView.surfaceProvider)
-                            }
-                            val selector = if (useFrontCamera) {
-                                CameraSelector.DEFAULT_FRONT_CAMERA
-                            } else {
-                                CameraSelector.DEFAULT_BACK_CAMERA
-                            }
-                            cameraProvider.unbindAll()
-                            cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview)
-                        } catch (_: Exception) {}
-                    }, ContextCompat.getMainExecutor(context))
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-            // Subtle dark gradient scrim for crisp legibility over live video
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.Black.copy(alpha = 0.55f),
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.72f)
-                            )
-                        )
-                    )
-            )
-        } else {
-            // Audio Call / Camera Off High-Graphics Voice Stage
-            Column(
-                modifier = Modifier.align(Alignment.Center),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Box(
-                        modifier = Modifier
-                            .size(164.dp)
-                            .scale(if (!isMuted) waveScale else 1f)
-                            .clip(CircleShape)
-                            .background(Color(0xFF00F0FF).copy(alpha = 0.14f))
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(134.dp)
-                            .clip(CircleShape)
-                            .border(
-                                3.dp,
-                                Brush.linearGradient(listOf(Color(0xFF00F0FF), Color(0xFFFF2A6D), Color(0xFFFFD700))),
-                                CircleShape
-                            )
-                            .padding(4.dp)
-                    ) {
-                        AsyncImage(
-                            model = peerAvatar.ifBlank { "https://api.dicebear.com/7.x/avataaars/png?seed=$peerName" },
-                            contentDescription = peerName,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize().clip(CircleShape)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(22.dp))
-                Text(
-                    text = peerName,
-                    color = Color.White,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "$peerStatusText • $formattedTime",
-                    color = Color(0xFF00F0FF),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-
-        // Top Call Header Pill
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = Color.Black.copy(alpha = 0.55f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF10B981))
-                    )
-                    Column {
-                        Text(
-                            text = peerName,
-                            color = Color.White,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 13.sp
-                        )
-                        Text(
-                            text = "${if (initialIsVideo) "Social India Video" else "Social India Audio"} • $formattedTime",
-                            color = Color(0xFF00F0FF),
-                            fontSize = 10.5.sp
-                        )
-                    }
-                }
-            }
-
-            if (isCameraOn) {
-                FilledTonalIconButton(
-                    onClick = { useFrontCamera = !useFrontCamera },
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.Black.copy(alpha = 0.55f)),
-                    modifier = Modifier.size(46.dp).testTag("call_switch_camera_btn")
-                ) {
-                    Icon(Icons.Default.Cameraswitch, contentDescription = "Switch Camera", tint = Color.White)
-                }
-            }
-        }
-
-        // Bottom Floating Glassmorphic Controls Dock
-        Surface(
-            shape = RoundedCornerShape(32.dp),
-            color = Color(0xCC111322),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 24.dp)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Mute Mic
-                FilledIconButton(
-                    onClick = {
-                        isMuted = !isMuted
-                        try { audioManager?.isMicrophoneMute = isMuted } catch (_: Exception) {}
-                        onStateChange(isMuted, isCameraOn)
-                    },
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = if (isMuted) Color.White else Color(0xFF23263A)
-                    ),
-                    modifier = Modifier.size(54.dp).testTag("call_mute_btn")
-                ) {
-                    Icon(
-                        imageVector = if (isMuted) Icons.Default.MicOff else Icons.Default.Mic,
-                        contentDescription = if (isMuted) "Unmute" else "Mute",
-                        tint = if (isMuted) Color.Black else Color.White
-                    )
-                }
-
-                // Toggle Camera
-                FilledIconButton(
-                    onClick = {
-                        if (!hasCameraPerm) {
-                            permLauncher.launch(arrayOf(Manifest.permission.CAMERA))
-                        } else {
-                            isCameraOn = !isCameraOn
-                            onStateChange(isMuted, isCameraOn)
-                        }
-                    },
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = if (isCameraOn) Color(0xFF23263A) else Color.White
-                    ),
-                    modifier = Modifier.size(54.dp).testTag("call_camera_btn")
-                ) {
-                    Icon(
-                        imageVector = if (isCameraOn) Icons.Default.Videocam else Icons.Default.VideocamOff,
-                        contentDescription = if (isCameraOn) "Turn off Camera" else "Turn on Camera",
-                        tint = if (isCameraOn) Color.White else Color.Black
-                    )
-                }
-
-                // Toggle Speaker
-                FilledIconButton(
-                    onClick = {
-                        isSpeakerOn = !isSpeakerOn
-                        try {
-                            @Suppress("DEPRECATION")
-                            audioManager?.isSpeakerphoneOn = isSpeakerOn
-                        } catch (_: Exception) {}
-                    },
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = if (isSpeakerOn) Color(0xFF00F0FF) else Color(0xFF23263A)
-                    ),
-                    modifier = Modifier.size(54.dp).testTag("call_speaker_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                        contentDescription = "Speaker",
-                        tint = if (isSpeakerOn) Color.Black else Color.White
-                    )
-                }
-
-                // End Call
-                FilledIconButton(
-                    onClick = onEndCall,
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFFFF2A54)),
-                    modifier = Modifier.size(60.dp).testTag("call_end_btn")
-                ) {
-                    Icon(Icons.Default.CallEnd, contentDescription = "End Call", tint = Color.White, modifier = Modifier.size(28.dp))
-                }
-            }
-        }
-    }
 }

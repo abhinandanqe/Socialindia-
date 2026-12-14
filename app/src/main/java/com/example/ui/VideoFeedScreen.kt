@@ -5264,40 +5264,6 @@ fun ProfileStat(value: String, label: String) {
 
 @Composable
 fun InstagramShimmerLoading() {
-    val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "instagram_loading")
-    val alpha by infiniteTransition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 0.75f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = androidx.compose.animation.core.tween(900, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
-        ),
-        label = "shimmer_alpha"
-    )
-
-    val spinnerRotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.LinearEasing),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-        ),
-        label = "instagram_spinner_rotation"
-    )
-
-    val instagramGradient = remember {
-        Brush.sweepGradient(
-            listOf(
-                Color(0xFFFEDA75), // Yellow
-                Color(0xFFFA7E1E), // Orange
-                Color(0xFFD62976), // Pink
-                Color(0xFF962FBF), // Purple
-                Color(0xFF4F5BD5), // Blue
-                Color(0xFFFEDA75)  // Cycle back
-            )
-        )
-    }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -5305,7 +5271,7 @@ fun InstagramShimmerLoading() {
             .statusBarsPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Instagram Top Bar Skeleton
+            // Top Bar Rainbow Dust Placeholder
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -5313,45 +5279,43 @@ fun InstagramShimmerLoading() {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // App Logo Placeholder
-                Box(
+                com.example.ui.effects.RainbowDustPlaceholder(
                     modifier = Modifier
                         .height(24.dp)
-                        .width(110.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.White.copy(alpha = alpha * 0.4f))
+                        .width(110.dp),
+                    shape = RoundedCornerShape(6.dp),
+                    speckCount = 48,
+                    seedOffset = 10
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Box(modifier = Modifier.size(24.dp).clip(CircleShape).background(Color.White.copy(alpha = alpha * 0.3f)))
-                    Box(modifier = Modifier.size(24.dp).clip(CircleShape).background(Color.White.copy(alpha = alpha * 0.3f)))
+                    com.example.ui.effects.RainbowDustPlaceholder(modifier = Modifier.size(24.dp), shape = CircleShape, speckCount = 30, seedOffset = 70)
+                    com.example.ui.effects.RainbowDustPlaceholder(modifier = Modifier.size(24.dp), shape = CircleShape, speckCount = 30, seedOffset = 110)
                 }
             }
 
-            // Instagram Stories Tray Skeleton
+            // Stories Tray Rainbow Dust Placeholder
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                repeat(5) {
+                repeat(5) { idx ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            modifier = Modifier
-                                .size(64.dp)
-                                .clip(CircleShape)
-                                .border(2.dp, instagramGradient, CircleShape)
-                                .padding(3.dp)
-                                .clip(CircleShape)
-                                .background(Color.Gray.copy(alpha = alpha * 0.5f))
+                        com.example.ui.effects.RainbowDustPlaceholder(
+                            modifier = Modifier.size(64.dp),
+                            shape = CircleShape,
+                            speckCount = 80,
+                            seedOffset = 160 + idx * 90
                         )
                         Spacer(modifier = Modifier.height(6.dp))
-                        Box(
+                        com.example.ui.effects.RainbowDustPlaceholder(
                             modifier = Modifier
                                 .height(10.dp)
-                                .width(46.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(Color.Gray.copy(alpha = alpha * 0.4f))
+                                .width(46.dp),
+                            shape = RoundedCornerShape(3.dp),
+                            speckCount = 32,
+                            seedOffset = 200 + idx * 90
                         )
                     }
                 }
@@ -5359,59 +5323,53 @@ fun InstagramShimmerLoading() {
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Instagram Feed Card Skeleton
+            // Reels / Feed Card Rainbow Dust Placeholder
             Column(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                // Post header
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.Gray.copy(alpha = alpha * 0.6f))
+                    com.example.ui.effects.RainbowDustPlaceholder(
+                        modifier = Modifier.size(36.dp),
+                        shape = CircleShape,
+                        speckCount = 48,
+                        seedOffset = 650
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
-                        Box(modifier = Modifier.height(12.dp).width(90.dp).clip(RoundedCornerShape(3.dp)).background(Color.Gray.copy(alpha = alpha * 0.6f)))
+                        com.example.ui.effects.RainbowDustPlaceholder(
+                            modifier = Modifier.height(12.dp).width(90.dp),
+                            shape = RoundedCornerShape(3.dp),
+                            speckCount = 40,
+                            seedOffset = 710
+                        )
                         Spacer(modifier = Modifier.height(4.dp))
-                        Box(modifier = Modifier.height(9.dp).width(50.dp).clip(RoundedCornerShape(2.dp)).background(Color.Gray.copy(alpha = alpha * 0.35f)))
-                    }
-                }
-
-                // Post media box with shimmer and signature Instagram rotating spinner
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .background(Color(0xFF18181E).copy(alpha = alpha * 0.8f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    // Iconic Instagram Rotating Gradient Spinner Ring
-                    androidx.compose.foundation.Canvas(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .graphicsLayer {
-                                this.rotationZ = spinnerRotation
-                            }
-                    ) {
-                        drawArc(
-                            brush = instagramGradient,
-                            startAngle = 0f,
-                            sweepAngle = 285f,
-                            useCenter = false,
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(
-                                width = 3.5.dp.toPx(),
-                                cap = androidx.compose.ui.graphics.StrokeCap.Round
-                            )
+                        com.example.ui.effects.RainbowDustPlaceholder(
+                            modifier = Modifier.height(9.dp).width(50.dp),
+                            shape = RoundedCornerShape(2.dp),
+                            speckCount = 28,
+                            seedOffset = 760
                         )
                     }
                 }
 
-                // Post action bar
+                // Main media box with Rainbow Dust + 12-speck Orbit Spinner
+                com.example.ui.effects.RainbowDustPlaceholder(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    shape = RoundedCornerShape(0.dp),
+                    speckCount = 650,
+                    seedOffset = 800
+                ) {
+                    com.example.ui.effects.RainbowOrbitSpinner(
+                        size = 44.dp,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -5420,17 +5378,36 @@ fun InstagramShimmerLoading() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Box(modifier = Modifier.size(24.dp).clip(CircleShape).background(Color.Gray.copy(alpha = alpha * 0.5f)))
-                        Box(modifier = Modifier.size(24.dp).clip(CircleShape).background(Color.Gray.copy(alpha = alpha * 0.5f)))
-                        Box(modifier = Modifier.size(24.dp).clip(CircleShape).background(Color.Gray.copy(alpha = alpha * 0.5f)))
+                        repeat(3) { idx ->
+                            com.example.ui.effects.RainbowDustPlaceholder(
+                                modifier = Modifier.size(24.dp),
+                                shape = CircleShape,
+                                speckCount = 28,
+                                seedOffset = 1500 + idx * 35
+                            )
+                        }
                     }
-                    Box(modifier = Modifier.size(24.dp).clip(RoundedCornerShape(3.dp)).background(Color.Gray.copy(alpha = alpha * 0.5f)))
+                    com.example.ui.effects.RainbowDustPlaceholder(
+                        modifier = Modifier.size(24.dp),
+                        shape = RoundedCornerShape(3.dp),
+                        speckCount = 28,
+                        seedOffset = 1620
+                    )
                 }
 
-                // Likes count & caption line
-                Box(modifier = Modifier.padding(start = 14.dp).height(12.dp).width(120.dp).clip(RoundedCornerShape(3.dp)).background(Color.Gray.copy(alpha = alpha * 0.5f)))
+                com.example.ui.effects.RainbowDustPlaceholder(
+                    modifier = Modifier.padding(start = 14.dp).height(12.dp).width(120.dp),
+                    shape = RoundedCornerShape(3.dp),
+                    speckCount = 42,
+                    seedOffset = 1680
+                )
                 Spacer(modifier = Modifier.height(6.dp))
-                Box(modifier = Modifier.padding(start = 14.dp).height(11.dp).width(200.dp).clip(RoundedCornerShape(3.dp)).background(Color.Gray.copy(alpha = alpha * 0.35f)))
+                com.example.ui.effects.RainbowDustPlaceholder(
+                    modifier = Modifier.padding(start = 14.dp).height(11.dp).width(200.dp),
+                    shape = RoundedCornerShape(3.dp),
+                    speckCount = 52,
+                    seedOffset = 1730
+                )
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }

@@ -233,7 +233,14 @@ object AdminDriveStoragePoolManager {
         fileUri: Uri,
         mimeType: String,
         onProgress: (Int) -> Unit = {}
-    ): String? = withContext(Dispatchers.IO) {
+    ): String? = uploadToAdminDrivePoolWithMeta(context, fileUri, mimeType, onProgress)?.mediaUrl
+
+    suspend fun uploadToAdminDrivePoolWithMeta(
+        context: Context,
+        fileUri: Uri,
+        mimeType: String,
+        onProgress: (Int) -> Unit = {}
+    ): GoogleDriveManager.UploadedDriveMeta? = withContext(Dispatchers.IO) {
         try {
             val accounts = getAllAccounts().filter { it.isActive && !it.isFull }
             if (accounts.isEmpty()) {
@@ -273,12 +280,12 @@ object AdminDriveStoragePoolManager {
                         continue
                     }
 
-                    val uploadedUrl = uploadFileToSpecificAccount(tempFile, targetAccount, mimeType, isVid, ext)
-                    if (uploadedUrl != null) {
+                    val uploadedMeta = uploadFileToSpecificAccount(tempFile, targetAccount, mimeType, isVid, ext, onProgress)
+                    if (uploadedMeta != null) {
                         // Update stats
                         updateAccountStats(targetAccount.id, fileSize)
                         onProgress(100)
-                        return@withContext uploadedUrl
+                        return@withContext uploadedMeta
                     }
                 }
             } finally {
@@ -295,71 +302,35 @@ object AdminDriveStoragePoolManager {
         account: AdminDriveAccount,
         mimeType: String,
         isVid: Boolean,
-        ext: String
-    ): String? = withContext(Dispatchers.IO) {
+        ext: String,
+        onProgress: (Int) -> Unit = {}
+    ): GoogleDriveManager.UploadedDriveMeta? = withContext(Dispatchers.IO) {
         try {
             val token = account.accessToken.ifEmpty { account.refreshToken }
-            if (token.isBlank()) return@withContext null
-
-            val metadata = JSONObject().apply {
-                put("name", "SocialIndia_${System.currentTimeMillis()}$ext")
-                if (account.folderId.isNotBlank()) {
-                    val parents = org.json.JSONArray()
-                    parents.put(account.folderId)
-                    put("parents", parents)
-                }
-            }
+            if (token.isBlank() || token.startsWith("pool_linked_")) return@withContext null
 
             val actualMime = when {
                 isVid && (mimeType == "application/octet-stream" || mimeType.isEmpty()) -> "video/mp4"
                 !isVid && (mimeType == "application/octet-stream" || mimeType.isEmpty()) -> "image/jpeg"
                 else -> mimeType
             }
-            val requestBody = MultipartBody.Builder()
-                .setType(MultipartBody.FORM)
-                .addFormDataPart("metadata", null, metadata.toString().toRequestBody("application/json; charset=UTF-8".toMediaTypeOrNull()))
-                .addFormDataPart("file", tempFile.name, tempFile.asRequestBody(actualMime.toMediaTypeOrNull()))
-                .build()
-
-            val request = Request.Builder()
-                .url("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink")
-                .addHeader("Authorization", "Bearer $token")
-                .post(requestBody)
-                .build()
-
-            val response = httpClient.newCall(request).execute()
-            val responseBody = response.body?.string()
-
-            if (response.isSuccessful && responseBody != null) {
-                val json = JSONObject(responseBody)
-                val fileId = json.getString("id")
-
-                // Make file public read and verify confirmation so other IDs/devices can play it immediately
-                var confirmed = GoogleDrivePermissionRepairManager.ensurePublicPermission(fileId, token, maxRetries = 4)
-                if (!confirmed) {
-                    Log.w(TAG, "Pool permission confirmation failed for $fileId on ${account.email}; trying background repair fallback.")
-                    GoogleDrivePermissionRepairManager.repairPermissionAsync(fileId)
-                    kotlinx.coroutines.delay(450L)
-                    confirmed = GoogleDrivePermissionRepairManager.ensurePublicPermission(fileId, token, maxRetries = 2)
-                }
-                if (!confirmed) {
-                    Log.w(TAG, "Skipping Drive file $fileId because public permission could not be confirmed for other IDs.")
-                    return@withContext null
-                }
-
-                val isImage = !isVid && (ext == ".jpg" || ext == ".png" || ext == ".webp" || ext == ".gif" || actualMime.startsWith("image/"))
-                if (isImage) {
-                    return@withContext "https://drive.google.com/thumbnail?id=$fileId&sz=w1080"
-                }
-                return@withContext "https://drive.usercontent.google.com/download?id=$fileId&export=download&confirm=t&ext=$ext"
-            } else {
-                Log.e(TAG, "Drive Pool file upload HTTP fail: ${response.code} - $responseBody")
-                // Check if quota exceeded error from Google Drive
-                if (responseBody?.contains("quota", ignoreCase = true) == true ||
-                    responseBody?.contains("storage", ignoreCase = true) == true) {
-                    markAccountFull(account.id, true)
+            val sharedFolderId = GoogleDrivePermissionRepairManager.ensureSharedAppMediaFolder(token, account.folderId)
+            if (!sharedFolderId.isNullOrBlank() && sharedFolderId != account.folderId) {
+                runCatching {
+                    RepositoryManager.firestore.collection(COLLECTION_ACCOUNTS)
+                        .document(account.id)
+                        .update("folderId", sharedFolderId)
+                        .await()
                 }
             }
+            return@withContext GoogleDriveManager.uploadLocalFileResumableWithToken(
+                file = tempFile,
+                fileName = "SocialIndia_${System.currentTimeMillis()}$ext",
+                mimeType = actualMime,
+                token = token,
+                folderId = sharedFolderId ?: account.folderId.takeIf { it.isNotBlank() },
+                onProgress = onProgress
+            )
         } catch (e: Exception) {
             Log.e(TAG, "Exception uploading to account ${account.email}", e)
         }

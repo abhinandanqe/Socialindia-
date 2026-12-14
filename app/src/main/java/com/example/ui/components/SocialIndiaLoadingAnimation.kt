@@ -357,17 +357,6 @@ fun SocialIndiaBrandPullToRefreshIndicator(
     val progress = state.distanceFraction.coerceIn(0f, 1.5f)
     if (!isRefreshing && progress <= 0.03f) return
 
-    val infiniteTransition = rememberInfiniteTransition(label = "si_ptr_spin")
-    val ringRotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "ptr_ring_rotation"
-    )
-    val effectiveRotation = if (isRefreshing) ringRotation else progress * 280f
     val translateYDp = if (isRefreshing) 14.dp else (progress * 52f).coerceIn(0f, 64f).dp
 
     Box(
@@ -384,39 +373,13 @@ fun SocialIndiaBrandPullToRefreshIndicator(
             modifier = Modifier.size(54.dp)
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .drawBehind {
-                        rotate(effectiveRotation) {
-                            val strokeW = 3.2.dp.toPx()
-                            drawArc(
-                                brush = Brush.sweepGradient(
-                                    colors = listOf(
-                                        Color(0xFFFF8C42), // Saffron
-                                        Color(0xFFFF1E56), // Social India Crimson
-                                        Color(0xFF9933FF), // Violet
-                                        Color(0xFF10B981), // Green accent
-                                        Color(0xFFFF8C42)
-                                    )
-                                ),
-                                startAngle = 0f,
-                                sweepAngle = if (isRefreshing) 300f else (progress.coerceAtMost(1f) * 320f),
-                                useCenter = false,
-                                style = Stroke(width = strokeW, cap = StrokeCap.Round),
-                                topLeft = Offset(strokeW, strokeW),
-                                size = androidx.compose.ui.geometry.Size(
-                                    size.width - strokeW * 2f,
-                                    size.height - strokeW * 2f
-                                )
-                            )
-                        }
-                    },
+                modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                TikTokOrbitLoadingSpinner(
-                    dotSize = 9.dp,
-                    orbitRadius = 8.dp,
-                    cycleDurationMs = 700
+                com.example.ui.effects.RainbowPullRefreshIndicator(
+                    pullFraction = progress.coerceAtMost(1f),
+                    isRefreshing = isRefreshing,
+                    size = 42.dp
                 )
             }
         }

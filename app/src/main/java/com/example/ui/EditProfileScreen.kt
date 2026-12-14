@@ -232,11 +232,23 @@ fun EditProfileScreen(
                                         )
                                         originalUsername = trimmedUsername
                                     }
-                                    profileViewModel.updateProfile(context, trimmedUsername, name, bio, photoUri, null, onComplete = {
-                                        isSaving = false
-                                        Toast.makeText(context, "Profile saved successfully! ✨", Toast.LENGTH_SHORT).show()
-                                        onBack()
-                                    })
+                                    profileViewModel.updateProfile(
+                                        context = context,
+                                        username = trimmedUsername,
+                                        fullName = name,
+                                        bio = bio,
+                                        imageUri = photoUri,
+                                        imageBytes = null,
+                                        onComplete = {
+                                            isSaving = false
+                                            Toast.makeText(context, "Profile saved successfully! ✨", Toast.LENGTH_SHORT).show()
+                                            onBack()
+                                        },
+                                        onError = { errMsg ->
+                                            isSaving = false
+                                            Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
+                                        }
+                                    )
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {

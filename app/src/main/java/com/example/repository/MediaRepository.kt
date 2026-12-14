@@ -20,6 +20,13 @@ import java.io.FileOutputStream
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
+data class UploadedMediaResult(
+    val url: String,
+    val fileId: String = "",
+    val mimeType: String = "",
+    val sizeBytes: Long = 0L
+)
+
 class MediaRepository(private val context: Context) {
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(60, TimeUnit.SECONDS)
@@ -27,7 +34,10 @@ class MediaRepository(private val context: Context) {
         .readTimeout(90, TimeUnit.SECONDS)
         .build()
 
-    suspend fun uploadMedia(fileUri: Uri, onProgress: (Int) -> Unit = {}): String? = withContext(Dispatchers.IO) {
+    suspend fun uploadMedia(fileUri: Uri, onProgress: (Int) -> Unit = {}): String? =
+        uploadMediaWithMeta(fileUri, onProgress)?.url
+
+    suspend fun uploadMediaWithMeta(fileUri: Uri, onProgress: (Int) -> Unit = {}): UploadedMediaResult? = withContext(Dispatchers.IO) {
         onProgress(3)
         val resolverMime = try { context.contentResolver.getType(fileUri) } catch (_: Exception) { null }
         val uriStr = fileUri.toString().lowercase()
@@ -115,7 +125,11 @@ class MediaRepository(private val context: Context) {
         }
         val mediaType = uploadMime.toMediaTypeOrNull()
 
-        fun cleanupAndValidate(candidateUrl: String?, verifyBytes: Boolean = false): String? {
+        fun cleanupAndValidate(
+            candidateUrl: String?,
+            fileId: String = "",
+            verifyBytes: Boolean = false
+        ): UploadedMediaResult? {
             if (!VideoTranscoder.isValidRemoteMediaUrl(candidateUrl)) return null
             val trimmed = candidateUrl!!.trim()
             if (verifyBytes && !verifyRemoteMediaReachable(trimmed, isImage)) {
@@ -124,11 +138,63 @@ class MediaRepository(private val context: Context) {
             }
             try { activeUploadFile.delete() } catch (_: Exception) {}
             onProgress(100)
-            return trimmed
+            return UploadedMediaResult(
+                url = trimmed,
+                fileId = fileId,
+                mimeType = uploadMime,
+                sizeBytes = fileSizeBytes
+            )
+        }
+
+        val driveFileName = "SocialIndia_${System.currentTimeMillis()}$ext"
+
+        // =========================================================================
+        // PRIMARY TIER: 5 TB Admin Google Drive via Server-Minted Resumable Session
+        // (Zero secrets on client; supports >100 MB videos & 3-retry public permission)
+        // =========================================================================
+        try {
+            val serverDriveMeta = ServerDriveUploadClient.uploadTo5TbAdminPool(
+                file = activeUploadFile,
+                fileName = driveFileName,
+                mimeType = uploadMime
+            ) { pct -> onProgress(pct) }
+            if (serverDriveMeta != null) {
+                cleanupAndValidate(
+                    candidateUrl = serverDriveMeta.mediaUrl,
+                    fileId = serverDriveMeta.fileId,
+                    verifyBytes = false
+                )?.let { valid ->
+                    com.example.utils.AdminDriveStoragePoolManager.recordMediaUploadInPool(fileSizeBytes)
+                    Log.d("MediaRepository", "Uploaded to 5 TB Server Drive Pool: fileId=${valid.fileId}")
+                    return@withContext valid
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("MediaRepository", "Server 5 TB Drive session skipped: ${e.message}")
         }
 
         // =========================================================================
-        // PRIMARY TIER: Firebase Cloud Storage (Permanent, Range-capable, CORS/Rules backed)
+        // TIER 2: Direct Admin Drive Pool (when Admin has live OAuth token locally)
+        // =========================================================================
+        try {
+            val adminPoolMeta = com.example.utils.AdminDriveStoragePoolManager.uploadToAdminDrivePoolWithMeta(
+                context, Uri.fromFile(activeUploadFile), uploadMime
+            ) { p -> onProgress(50 + (p / 2)) }
+            if (adminPoolMeta != null) {
+                cleanupAndValidate(
+                    candidateUrl = adminPoolMeta.mediaUrl,
+                    fileId = adminPoolMeta.fileId
+                )?.let { valid ->
+                    Log.d("MediaRepository", "Uploaded to Admin Drive Storage Pool: fileId=${valid.fileId}")
+                    return@withContext valid
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("MediaRepository", "Admin Drive pool upload skipped: ${e.message}")
+        }
+
+        // =========================================================================
+        // TIER 3: Firebase Cloud Storage (Permanent, Range-capable, CORS/Rules backed)
         // =========================================================================
         val storageCandidates = listOfNotNull(
             runCatching { FirebaseStorage.getInstance() }.getOrNull(),
@@ -154,10 +220,10 @@ class MediaRepository(private val context: Context) {
                     }
                     uploadTask.await()
                     val downloadUrl = mediaRef.downloadUrl.await().toString()
-                    cleanupAndValidate(downloadUrl, verifyBytes = !isVideo)?.let { validUrl ->
+                    cleanupAndValidate(downloadUrl, verifyBytes = !isVideo)?.let { valid ->
                         com.example.utils.AdminDriveStoragePoolManager.recordMediaUploadInPool(fileSizeBytes)
-                        Log.d("MediaRepository", "Uploaded to Firebase Storage (${storage.reference.bucket}): $validUrl")
-                        return@withContext validUrl
+                        Log.d("MediaRepository", "Uploaded to Firebase Storage (${storage.reference.bucket}): ${valid.url}")
+                        return@withContext valid
                     }
                 } catch (e: Exception) {
                     Log.w("MediaRepository", "Firebase Storage upload attempt $attempt failed (${storage.reference.bucket}): ${e.message}")
@@ -167,164 +233,36 @@ class MediaRepository(private val context: Context) {
         }
 
         // =========================================================================
-        // FALLBACK TIER 1: Admin Drive Storage Pool (If active account has OAuth token)
-        // =========================================================================
-        try {
-            val adminPoolUrl = com.example.utils.AdminDriveStoragePoolManager.uploadToAdminDrivePool(
-                context, Uri.fromFile(activeUploadFile), uploadMime
-            ) { p -> onProgress(50 + (p / 2)) }
-            cleanupAndValidate(adminPoolUrl)?.let { validUrl ->
-                Log.d("MediaRepository", "Uploaded to Admin Drive Storage Pool: $validUrl")
-                return@withContext validUrl
-            }
-        } catch (e: Exception) {
-            Log.w("MediaRepository", "Admin Drive pool upload skipped: ${e.message}")
-        }
-
-        // =========================================================================
-        // FALLBACK TIER 2: User's Own Google Drive (Permanent, Public Anyone Permission)
+        // TIER 4: Creator's Own Google Drive (Permanent, Shared Folder + 3-retry anyone:reader)
         // =========================================================================
         try {
             val googleAccount = com.google.android.gms.auth.api.signin.GoogleSignIn.getLastSignedInAccount(context)
             val driveScope = com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.file")
             if (googleAccount != null && com.google.android.gms.auth.api.signin.GoogleSignIn.hasPermissions(googleAccount, driveScope)) {
-                val driveUrl = com.example.utils.GoogleDriveManager.uploadUri(context, Uri.fromFile(activeUploadFile), uploadMime)
-                cleanupAndValidate(driveUrl, verifyBytes = true)?.let { validUrl ->
-                    Log.d("MediaRepository", "Uploaded to Google Drive: $validUrl")
-                    return@withContext validUrl
+                val driveMeta = com.example.utils.GoogleDriveManager.uploadUriWithMeta(
+                    context,
+                    Uri.fromFile(activeUploadFile),
+                    uploadMime,
+                    onProgress = onProgress
+                )
+                if (driveMeta != null) {
+                    cleanupAndValidate(
+                        candidateUrl = driveMeta.mediaUrl,
+                        fileId = driveMeta.fileId,
+                        verifyBytes = false
+                    )?.let { valid ->
+                        Log.d("MediaRepository", "Uploaded to User Google Drive: fileId=${valid.fileId}")
+                        return@withContext valid
+                    }
                 }
             }
         } catch (e: Exception) {
             Log.w("MediaRepository", "User Google Drive upload skipped: ${e.message}")
         }
 
-        // =========================================================================
-        // FALLBACK TIER 3: Catbox.moe (Permanent CDN fallback)
-        // =========================================================================
-        fun uploadToCatbox(fileToUpload: File, mime: okhttp3.MediaType?): String? {
-            val requestBody = MultipartBody.Builder()
-                .setType(MultipartBody.FORM)
-                .addFormDataPart("reqtype", "fileupload")
-                .addFormDataPart("fileToUpload", fileToUpload.name, fileToUpload.asRequestBody(mime))
-                .build()
-
-            val request = Request.Builder()
-                .url("https://catbox.moe/user/api.php")
-                .header("User-Agent", "SocialIndia/2.0")
-                .post(requestBody)
-                .build()
-
-            httpClient.newCall(request).execute().use { response ->
-                val url = response.body?.string()?.trim()
-                if (response.isSuccessful) {
-                    return cleanupAndValidate(url, verifyBytes = true)
-                }
-            }
-            return null
-        }
-
-        try {
-            onProgress(70)
-            uploadToCatbox(activeUploadFile, mediaType)?.let { validUrl ->
-                com.example.utils.AdminDriveStoragePoolManager.recordMediaUploadInPool(fileSizeBytes)
-                Log.d("MediaRepository", "Uploaded to permanent Catbox CDN: $validUrl")
-                return@withContext validUrl
-            }
-            // If WebP upload yielded a broken/0-byte URL on Catbox, re-encode as fresh JPEG and retry once
-            if (isImage && !isGif && ext.equals(".webp", ignoreCase = true)) {
-                val jpgFallback = compressImageToJpeg(activeUploadFile, context.cacheDir)
-                if (jpgFallback != null && jpgFallback.exists() && jpgFallback.length() > 0L) {
-                    val jpgUrl = uploadToCatbox(jpgFallback, "image/jpeg".toMediaTypeOrNull())
-                    if (jpgUrl != null) {
-                        try { activeUploadFile.delete() } catch (_: Exception) {}
-                        try { jpgFallback.delete() } catch (_: Exception) {}
-                        com.example.utils.AdminDriveStoragePoolManager.recordMediaUploadInPool(fileSizeBytes)
-                        Log.d("MediaRepository", "Uploaded JPEG fallback to permanent Catbox CDN: $jpgUrl")
-                        return@withContext jpgUrl
-                    }
-                    try { jpgFallback.delete() } catch (_: Exception) {}
-                }
-            }
-        } catch (e: Exception) {
-            Log.w("MediaRepository", "Catbox CDN upload failed (${e.message}), trying next provider...")
-        }
-
-        // =========================================================================
-        // FALLBACK TIER 4: tmpfiles.org
-        // =========================================================================
-        try {
-            onProgress(80)
-            val requestBody = MultipartBody.Builder()
-                .setType(MultipartBody.FORM)
-                .addFormDataPart("file", activeUploadFile.name, activeUploadFile.asRequestBody(mediaType))
-                .build()
-
-            val request = Request.Builder()
-                .url("https://tmpfiles.org/api/v1/upload")
-                .header("User-Agent", "SocialIndia/2.0")
-                .post(requestBody)
-                .build()
-
-            httpClient.newCall(request).execute().use { response ->
-                val body = response.body?.string()
-                if (response.isSuccessful && !body.isNullOrEmpty()) {
-                    val json = JSONObject(body)
-                    if (json.optString("status") == "success") {
-                        val pageUrl = json.optJSONObject("data")?.optString("url")
-                        if (!pageUrl.isNullOrEmpty()) {
-                            val directDlUrl = resolveTmpfilesDirectUrl(pageUrl)
-                            cleanupAndValidate(directDlUrl, verifyBytes = true)?.let { validUrl ->
-                                com.example.utils.AdminDriveStoragePoolManager.recordMediaUploadInPool(fileSizeBytes)
-                                Log.d("MediaRepository", "Uploaded to tmpfiles: $validUrl")
-                                return@withContext validUrl
-                            }
-                        }
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.w("MediaRepository", "tmpfiles upload failed (${e.message}), trying next provider...")
-        }
-
-        // =========================================================================
-        // FALLBACK TIER 5: Uguu CDN
-        // =========================================================================
-        try {
-            onProgress(88)
-            val requestBody = MultipartBody.Builder()
-                .setType(MultipartBody.FORM)
-                .addFormDataPart("files[]", activeUploadFile.name, activeUploadFile.asRequestBody(mediaType))
-                .build()
-
-            val request = Request.Builder()
-                .url("https://uguu.se/upload.php")
-                .header("User-Agent", "SocialIndia/2.0")
-                .post(requestBody)
-                .build()
-
-            httpClient.newCall(request).execute().use { response ->
-                val body = response.body?.string()
-                if (response.isSuccessful && !body.isNullOrEmpty()) {
-                    val json = JSONObject(body)
-                    if (json.optBoolean("success")) {
-                        val filesArr = json.optJSONArray("files")
-                        if (filesArr != null && filesArr.length() > 0) {
-                            val url = filesArr.getJSONObject(0).optString("url")
-                            cleanupAndValidate(url, verifyBytes = true)?.let { validUrl ->
-                                com.example.utils.AdminDriveStoragePoolManager.recordMediaUploadInPool(fileSizeBytes)
-                                Log.d("MediaRepository", "Uploaded to Uguu CDN: $validUrl")
-                                return@withContext validUrl
-                            }
-                        }
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.w("MediaRepository", "Uguu CDN upload failed (${e.message}), trying next provider...")
-        }
-
+        // Ephemeral hosts (tmpfiles.org / uguu.se) removed so expired 404/HTML links are never written to Firebase.
         try { activeUploadFile.delete() } catch (_: Exception) {}
-        Log.e("MediaRepository", "All cloud upload tiers failed. Check network connectivity.")
+        Log.e("MediaRepository", "All durable Drive/Storage upload tiers failed. Returning null so caller retries.")
         return@withContext null
     }
 

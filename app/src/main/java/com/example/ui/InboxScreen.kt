@@ -5,6 +5,11 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -267,6 +272,21 @@ fun InboxScreen(
         ) {
         var selectedFilterPill by remember { mutableStateOf("All") }
         val unreadCount = remember(notifications) { notifications.count { !it.isRead } }
+        var missedCallsCount by remember(currentUserId) { mutableIntStateOf(0) }
+        LaunchedEffect(currentUserId) {
+            if (currentUserId.isNotBlank()) {
+                runCatching {
+                    val snap = RepositoryManager.firestore.collection("users")
+                        .document(currentUserId)
+                        .collection("call_history")
+                        .whereEqualTo("status", "missed")
+                        .limit(30)
+                        .get()
+                        .await()
+                    missedCallsCount = snap.size()
+                }
+            }
+        }
 
         // Instagram Direct Top Bar: Back arrow, username dropdown, Call History, New Message icon
         Row(
@@ -324,18 +344,33 @@ fun InboxScreen(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = { onNavigate("call_history") },
-                    modifier = Modifier
-                        .size(40.dp)
-                        .bounceClick()
+                BadgedBox(
+                    badge = {
+                        if (missedCallsCount > 0) {
+                            Badge(containerColor = Color(0xFFFF3B30)) {
+                                Text(
+                                    text = if (missedCallsCount > 9) "9+" else missedCallsCount.toString(),
+                                    color = Color.White,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
                 ) {
-                    Icon(
-                        Icons.Default.PhoneCallback,
-                        contentDescription = "Call History",
-                        tint = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    IconButton(
+                        onClick = { onNavigate("call_history") },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .bounceClick()
+                    ) {
+                        Icon(
+                            Icons.Default.PhoneCallback,
+                            contentDescription = "Call History",
+                            tint = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
                 IconButton(
                     onClick = {
@@ -613,7 +648,36 @@ fun InboxScreen(
 
             var isInitialInboxLoading by remember { mutableStateOf(allUsers.isEmpty()) }
             var isInboxRefreshing by remember { mutableStateOf(false) }
+            var conversationPendingDelete by remember { mutableStateOf<com.example.model.User?>(null) }
+            val dissolvingConvIds = remember { mutableStateMapOf<String, Long>() }
+            val collapsedConvIds = remember { mutableStateMapOf<String, Boolean>() }
             val inboxPullState = rememberPullToRefreshState()
+
+            conversationPendingDelete?.let { targetUser ->
+                AlertDialog(
+                    onDismissRequest = { conversationPendingDelete = null },
+                    title = { Text("Delete Conversation?", fontWeight = FontWeight.Bold) },
+                    text = { Text("Delete your chat history with @${targetUser.username}?") },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                val victim = targetUser
+                                conversationPendingDelete = null
+                                dissolvingConvIds[victim.id] = 0L
+                                coroutineScope.launch {
+                                    kotlinx.coroutines.delay(410L)
+                                    RepositoryManager.socialRepository.clearChatForUser(currentUserId, victim.id)
+                                }
+                            }
+                        ) {
+                            Text("Delete", color = Color(0xFFE53935), fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { conversationPendingDelete = null }) { Text("Cancel") }
+                    }
+                )
+            }
 
             LaunchedEffect(allUsers) {
                 if (allUsers.isNotEmpty()) {
@@ -665,27 +729,6 @@ fun InboxScreen(
             }
 
             val showInboxSkeleton = isInitialInboxLoading && filteredChatUsers.isEmpty() && suggestedUsers.isEmpty()
-            val inboxShimmerBrush = if (showInboxSkeleton) {
-                val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "inboxShimmer")
-                val shimmerX by infiniteTransition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 1000f,
-                    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                        animation = androidx.compose.animation.core.tween(1000, easing = androidx.compose.animation.core.LinearEasing),
-                        repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-                    ),
-                    label = "inboxShimmerX"
-                )
-                androidx.compose.ui.graphics.Brush.linearGradient(
-                    colors = listOf(
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                    ),
-                    start = androidx.compose.ui.geometry.Offset(shimmerX - 300f, 0f),
-                    end = androidx.compose.ui.geometry.Offset(shimmerX, 300f)
-                )
-            } else null
 
             val inboxNavBottomClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 20.dp
 
@@ -945,157 +988,181 @@ fun InboxScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                     }
 
-                    if (showInboxSkeleton && inboxShimmerBrush != null) {
-                        items(7, key = { "inbox_skel_$it" }, contentType = { "inbox_skeleton" }) {
-                            val shimmerBrush = inboxShimmerBrush
+                    if (showInboxSkeleton) {
+                        items(7, key = { "inbox_skel_$it" }, contentType = { "inbox_skeleton" }) { idx ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(56.dp)
-                                        .clip(CircleShape)
-                                        .background(shimmerBrush)
+                                com.example.ui.effects.RainbowDustPlaceholder(
+                                    modifier = Modifier.size(56.dp),
+                                    shape = CircleShape,
+                                    speckCount = 80,
+                                    seedOffset = idx * 100
                                 )
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Box(
+                                    com.example.ui.effects.RainbowDustPlaceholder(
                                         modifier = Modifier
                                             .width(130.dp)
-                                            .height(14.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(shimmerBrush)
+                                            .height(14.dp),
+                                        shape = RoundedCornerShape(6.dp),
+                                        speckCount = 48,
+                                        seedOffset = idx * 100 + 30
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
-                                    Box(
+                                    com.example.ui.effects.RainbowDustPlaceholder(
                                         modifier = Modifier
                                             .width(180.dp)
-                                            .height(12.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(shimmerBrush)
+                                            .height(12.dp),
+                                        shape = RoundedCornerShape(6.dp),
+                                        speckCount = 56,
+                                        seedOffset = idx * 100 + 60
                                     )
                                 }
                             }
                         }
                     } else if (pagedChatUsers.isNotEmpty()) {
-                        items(pagedChatUsers, key = { it.id }, contentType = { "chat_user_row" }) { u ->
+                        itemsIndexed(pagedChatUsers, key = { _, it -> it.id }, contentType = { _, _ -> "chat_user_row" }) { rowIdx, u ->
                             val isRowLocked = remember(lockedChatKeys, currentUserId, u.id) {
                                 lockedChatKeys.contains(com.example.utils.InstagramFeaturesManager.chatPairKey(currentUserId, u.id))
                             }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { openChatSafely(u) }
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            val isConvCollapsed = collapsedConvIds[u.id] == true
+                            AnimatedVisibility(
+                                visible = !isConvCollapsed,
+                                exit = shrinkVertically(animationSpec = tween(250)) + fadeOut(animationSpec = tween(150))
                             ) {
-                                Box {
-                                    UserLiveAvatar(userId = u.id, avatarUrl = u.avatarUrl, size = 56.dp, onClick = {
-                                        if (u.id.isNotBlank()) onNavigate("profile/${android.net.Uri.encode(u.id.trim())}")
-                                    })
-                                    if (u.status == "online") {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.BottomEnd)
-                                                .size(14.dp)
-                                                .background(Color(0xFF43D854), CircleShape)
-                                                .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = u.username,
-                                            color = MaterialTheme.colorScheme.onBackground,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 15.sp
-                                        )
-                                        if (u.isVerified) {
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            VerificationBadge(isVerified = true, badgeUrl = null, modifier = Modifier.size(14.dp))
+                                com.example.ui.effects.DustDissolveContainer(
+                                    isDissolving = dissolvingConvIds.containsKey(u.id),
+                                    staggerDelayMs = dissolvingConvIds[u.id] ?: 0L,
+                                    fallbackArgb = 0xFF6366F1.toInt(),
+                                    onDissolveAnimationStarted = {
+                                        val stagger = dissolvingConvIds[u.id] ?: 0L
+                                        coroutineScope.launch {
+                                            kotlinx.coroutines.delay(150L + stagger)
+                                            collapsedConvIds[u.id] = true
                                         }
-                                        // Real DM Flame Streak Counter Badge (only shown if real streak > 0)
-                                        if (u.dmStreakCount > 0) {
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Surface(
-                                                shape = RoundedCornerShape(10.dp),
-                                                color = Color(0xFFFF6D00).copy(alpha = 0.16f),
-                                                border = androidx.compose.foundation.BorderStroke(0.8.dp, Color(0xFFFF9100).copy(alpha = 0.45f))
-                                            ) {
-                                                Text(
-                                                    text = "🔥 ${u.dmStreakCount}",
-                                                    fontSize = 10.5.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = Color(0xFFFF6D00),
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                    }
+                                ) {
+                                    @OptIn(ExperimentalFoundationApi::class)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .combinedClickable(
+                                                onClick = { openChatSafely(u) },
+                                                onLongClick = { conversationPendingDelete = u }
+                                            )
+                                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box {
+                                            UserLiveAvatar(userId = u.id, avatarUrl = u.avatarUrl, size = 56.dp, onClick = {
+                                                if (u.id.isNotBlank()) onNavigate("profile/${android.net.Uri.encode(u.id.trim())}")
+                                            })
+                                            if (u.status == "online") {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomEnd)
+                                                        .size(14.dp)
+                                                        .background(Color(0xFF43D854), CircleShape)
+                                                        .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
                                                 )
                                             }
                                         }
-                                    }
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    if (isRowLocked) {
-                                        Text(
-                                            text = "🔒 Locked Chat • Tap to unlock",
-                                            color = Color(0xFF34D399),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1
-                                        )
-                                    } else if (u.liveActivityStatus.isNotBlank()) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = Color(0xFF00E676).copy(alpha = 0.14f)
-                                            ) {
+                                        Spacer(modifier = Modifier.width(14.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Text(
-                                                    text = u.liveActivityStatus,
-                                                    color = Color(0xFF00C853),
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    text = u.username,
+                                                    color = MaterialTheme.colorScheme.onBackground,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 15.sp
                                                 )
-                                            }
-                                        }
-                                    } else {
-                                        val realSubtext = remember(u.status, u.lastSeen, u.bio, u.username) {
-                                            when {
-                                                u.status == "online" -> "Active now"
-                                                u.lastSeen > 0L -> {
-                                                    val diffMin = ((System.currentTimeMillis() - u.lastSeen) / 60_000L).coerceAtLeast(1L)
-                                                    when {
-                                                        diffMin < 60L -> "Active ${diffMin}m ago"
-                                                        diffMin < 1440L -> "Active ${diffMin / 60L}h ago"
-                                                        else -> "Active ${diffMin / 1440L}d ago"
+                                                if (u.isVerified) {
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    VerificationBadge(isVerified = true, badgeUrl = null, modifier = Modifier.size(14.dp))
+                                                }
+                                                // Real DM Flame Streak Counter Badge (only shown if real streak > 0)
+                                                if (u.dmStreakCount > 0) {
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Surface(
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        color = Color(0xFFFF6D00).copy(alpha = 0.16f),
+                                                        border = androidx.compose.foundation.BorderStroke(0.8.dp, Color(0xFFFF9100).copy(alpha = 0.45f))
+                                                    ) {
+                                                        Text(
+                                                            text = "🔥 ${u.dmStreakCount}",
+                                                            fontSize = 10.5.sp,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            color = Color(0xFFFF6D00),
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                                        )
                                                     }
                                                 }
-                                                u.bio.isNotBlank() -> u.bio
-                                                else -> "@${u.username.ifBlank { "user" }}"
+                                            }
+                                            Spacer(modifier = Modifier.height(3.dp))
+                                            if (isRowLocked) {
+                                                Text(
+                                                    text = "🔒 Locked Chat • Tap to unlock",
+                                                    color = Color(0xFF34D399),
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1
+                                                )
+                                            } else if (u.liveActivityStatus.isNotBlank()) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        color = Color(0xFF00E676).copy(alpha = 0.14f)
+                                                    ) {
+                                                        Text(
+                                                            text = u.liveActivityStatus,
+                                                            color = Color(0xFF00C853),
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                            } else {
+                                                val realSubtext = remember(u.status, u.lastSeen, u.bio, u.username) {
+                                                    when {
+                                                        u.status == "online" -> "Active now"
+                                                        u.lastSeen > 0L -> {
+                                                            val diffMin = ((System.currentTimeMillis() - u.lastSeen) / 60_000L).coerceAtLeast(1L)
+                                                            when {
+                                                                diffMin < 60L -> "Active ${diffMin}m ago"
+                                                                diffMin < 1440L -> "Active ${diffMin / 60L}h ago"
+                                                                else -> "Active ${diffMin / 1440L}d ago"
+                                                            }
+                                                        }
+                                                        u.bio.isNotBlank() -> u.bio
+                                                        else -> "@${u.username.ifBlank { "user" }}"
+                                                    }
+                                                }
+                                                Text(
+                                                    text = realSubtext,
+                                                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
+                                                    fontSize = 13.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
                                         }
-                                        Text(
-                                            text = realSubtext,
-                                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
-                                            fontSize = 13.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        IconButton(
+                                            onClick = { openChatSafely(u) },
+                                            modifier = Modifier.size(38.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.PhotoCamera,
+                                                contentDescription = "Camera",
+                                                tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
                                     }
-                                }
-                                IconButton(
-                                    onClick = { openChatSafely(u) },
-                                    modifier = Modifier.size(38.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.PhotoCamera,
-                                        contentDescription = "Camera",
-                                        tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
-                                        modifier = Modifier.size(22.dp)
-                                    )
                                 }
                             }
                         }

@@ -235,21 +235,23 @@ fun OriginalStoryTray(
                     ) {
                         val currentUserRealtime by com.example.model.RepositoryManager.currentUserState.collectAsStateWithLifecycle()
                         val effectiveAvatar = if (currentUserRealtime?.avatarUrl?.isNotEmpty() == true) currentUserRealtime?.avatarUrl ?: userAvatar else userAvatar
-                        var myPreviewFailed by remember(myLatestStory?.id, myLatestStory?.imageUrl) { mutableStateOf(false) }
+                        val resolvedAvatarCandidates = remember(effectiveAvatar) {
+                            com.example.utils.MediaResolver.getFallbackImageUrls(effectiveAvatar)
+                        }
+                        var myAvatarFallbackIdx by remember(effectiveAvatar) { mutableIntStateOf(0) }
                         var myAvatarFailed by remember(effectiveAvatar) { mutableStateOf(false) }
-                        val canUseStoryImg = hasStory && !myPreviewFailed && myLatestStory?.imageUrl?.isNotBlank() == true &&
-                            com.example.utils.MediaResolver.isImage(myLatestStory.imageUrl)
-                        val previewUrl = if (canUseStoryImg) myLatestStory!!.imageUrl else effectiveAvatar
-                        if (previewUrl.isNotBlank() && (!myAvatarFailed || canUseStoryImg)) {
-                            val myStoryReq = remember(previewUrl) {
+                        val displayAvatarUrl = resolvedAvatarCandidates.getOrElse(myAvatarFallbackIdx) { effectiveAvatar }
+                        // Story tray bubble ALWAYS shows Profile Photo (like Instagram); uploaded story media shows inside StoryViewer on tap
+                        if (displayAvatarUrl.isNotBlank() && !myAvatarFailed) {
+                            val myStoryReq = remember(displayAvatarUrl) {
                                 ExoPlayerUtils.buildFastPosterRequest(
                                     context = context,
-                                    url = previewUrl,
+                                    url = displayAvatarUrl,
                                     widthPx = 200,
                                     heightPx = 200,
                                     onError = {
-                                        if (canUseStoryImg && !myPreviewFailed) {
-                                            myPreviewFailed = true
+                                        if (myAvatarFallbackIdx + 1 < resolvedAvatarCandidates.size) {
+                                            myAvatarFallbackIdx++
                                         } else {
                                             myAvatarFailed = true
                                         }
@@ -406,12 +408,14 @@ fun OriginalStoryTray(
                         )
                         .padding(4.2.dp)
                 ) {
-                    var storyImgFailed by remember(story.id, story.imageUrl) { mutableStateOf(false) }
+                    val resolvedFriendAvatarCandidates = remember(story.avatarUrl) {
+                        com.example.utils.MediaResolver.getFallbackImageUrls(story.avatarUrl)
+                    }
+                    var avatarFallbackIdx by remember(story.id, story.avatarUrl) { mutableIntStateOf(0) }
                     var avatarImgFailed by remember(story.id, story.avatarUrl) { mutableStateOf(false) }
-                    val canUseStoryImg = !hasExclusiveStory && !storyImgFailed && story.imageUrl.isNotBlank() &&
-                        com.example.utils.MediaResolver.isImage(story.imageUrl)
-                    val displayPreviewUrl = if (canUseStoryImg) story.imageUrl else story.avatarUrl
-                    if (displayPreviewUrl.isNotBlank() && (!avatarImgFailed || canUseStoryImg)) {
+                    val displayPreviewUrl = resolvedFriendAvatarCandidates.getOrElse(avatarFallbackIdx) { story.avatarUrl }
+                    // Story tray bubble ALWAYS shows user's Profile Photo (like Instagram); uploaded story opens inside StoryViewer on tap
+                    if (displayPreviewUrl.isNotBlank() && !avatarImgFailed) {
                         val storyImgReq = remember(displayPreviewUrl) {
                             ExoPlayerUtils.buildFastPosterRequest(
                                 context = context,
@@ -419,8 +423,8 @@ fun OriginalStoryTray(
                                 widthPx = 200,
                                 heightPx = 200,
                                 onError = {
-                                    if (canUseStoryImg && !storyImgFailed) {
-                                        storyImgFailed = true
+                                    if (avatarFallbackIdx + 1 < resolvedFriendAvatarCandidates.size) {
+                                        avatarFallbackIdx++
                                     } else {
                                         avatarImgFailed = true
                                     }
