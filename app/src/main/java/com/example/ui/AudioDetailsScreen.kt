@@ -221,7 +221,7 @@ fun AudioDetailsScreen(
                             scope.launch {
                                 val newSaved = RepositoryManager.socialRepository.toggleSaveSound(currentUserId, currentSound)
                                 isSaved = newSaved
-                                SavedAudioRepository.toggleSaved(
+                                SavedAudioRepository.toggleSave(
                                     context,
                                     ITunesTrack(
                                         id = currentSound.id.toLongOrNull() ?: currentSound.id.hashCode().toLong(),
@@ -549,7 +549,7 @@ fun AudioDetailsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(9f / 16f),
-                            cornerRadius = 2.dp
+                            shape = RoundedCornerShape(2.dp)
                         )
                     }
                 }

@@ -30,6 +30,7 @@ enum class MediaSource {
     VIDEO_EDITOR,
     LIVE,
     CHAT_VOICE,
+    MUSIC_PREVIEW,
     OTHER
 }
 

@@ -161,7 +161,7 @@ fun FollowsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(64.dp),
-                        cornerRadius = 12.dp
+                        shape = RoundedCornerShape(12.dp)
                     )
                 }
             }

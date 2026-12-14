@@ -242,7 +242,7 @@ object StoryRingIndexManager {
     fun mergeTrayStories(stories: List<StoryUiModel>, viewerId: String = RepositoryManager.getCurrentUserId()) {
         val now = System.currentTimeMillis()
         val nonLive = stories.filter { !it.isLive && !StoryRingStateEvaluator.isActiveStoryTime(0L, 0).let { _ -> (now - it.timestamp) > StoryRingStateEvaluator.STORY_TTL_MS } }
-        val grouped = nonLive.groupBy { it.userId }
+        val grouped = nonLive.filter { !it.userId.isNullOrBlank() }.groupBy { it.userId.orEmpty() }
 
         val prevOwners = ownerStoriesCache.keys.toSet()
         for (old in prevOwners) {

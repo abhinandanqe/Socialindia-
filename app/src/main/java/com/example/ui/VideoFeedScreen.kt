@@ -2374,6 +2374,7 @@ fun VideoPlayerItem(
         VideoOverlay(
             video = video,
             isVisible = isVisible,
+            hideOverlays = hideOverlays,
             doubleTapTrigger = doubleTapTrigger,
             isAudioPlaying = isVisible && !isManuallyPaused,
             isExclusiveLocked = isExclusivePaidReel && !isExclusiveReelUnlocked,
@@ -2999,6 +3000,7 @@ fun FriendsFeedEmptyState(
 fun VideoOverlay(
     video: Video,
     isVisible: Boolean = true,
+    hideOverlays: Boolean = false,
     doubleTapTrigger: Int = 0,
     isAudioPlaying: Boolean = true,
     isExclusiveLocked: Boolean = false,

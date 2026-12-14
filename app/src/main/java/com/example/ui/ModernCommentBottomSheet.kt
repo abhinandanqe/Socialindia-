@@ -1228,7 +1228,6 @@ private fun ModernCommentSheetContent(
                 )
             }
         }
-    }
 
     // --- GIF & STICKER PICKER BOTTOM SHEET ---
     if (showCreatePollDialog) {

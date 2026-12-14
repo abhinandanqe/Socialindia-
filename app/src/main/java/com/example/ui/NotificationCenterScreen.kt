@@ -621,7 +621,7 @@ private fun NotificationAvatarComponent(notification: SocialIndiaNotification) {
                 userId = notification.actorUid,
                 size = 44.dp,
                 avatarUrl = notification.actorPhoto,
-                username = notification.actorName,
+                username = notification.actorUsername,
                 enableStoryTap = true,
                 modifier = Modifier.align(Alignment.Center)
             )
