@@ -570,10 +570,22 @@ fun VideoFeedScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             val showCommentsForPager = selectedVideoForComments != null
+            HideBottomNavWhileActive(
+                key = "video_feed_overlays",
+                active = showCommentsForPager ||
+                    selectedStoryGroup != null ||
+                    selectedCreatorProfile != null ||
+                    activeChatUser != null ||
+                    showCreateStoryDialog ||
+                    selectedVideoForStoryEditor != null ||
+                    selectedMusicForVideos != null ||
+                    selectedVideoForShare != null ||
+                    selectedVideoForLikes != null ||
+                    selectedVideoForRepost != null
+            )
             val config = androidx.compose.ui.platform.LocalConfiguration.current
             val screenWidthDp = config.screenWidthDp.dp
             val screenHeightDp = config.screenHeightDp.dp
-            val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             val cardSpringSpec = androidx.compose.animation.core.spring<androidx.compose.ui.unit.Dp>(
                 dampingRatio = 0.85f,
                 stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
@@ -589,7 +601,7 @@ fun VideoFeedScreen(
                 label = "pagerHeight"
             )
             val pagerTopPad by androidx.compose.animation.core.animateDpAsState(
-                targetValue = if (showCommentsForPager) statusBarTopDp + 8.dp else 0.dp,
+                targetValue = if (showCommentsForPager) 8.dp else 0.dp,
                 animationSpec = cardSpringSpec,
                 label = "pagerTopPad"
             )
@@ -598,6 +610,10 @@ fun VideoFeedScreen(
                 animationSpec = cardSpringSpec,
                 label = "pagerCorner"
             )
+            val safePagerWidth = pagerWidth.coerceAtLeast(1.dp)
+            val safePagerHeight = pagerHeight.coerceAtLeast(1.dp)
+            val safePagerTopPad = pagerTopPad.coerceAtLeast(0.dp)
+            val safePagerCorner = pagerCornerState.value.coerceAtLeast(0.dp)
             val commentsIsSoundEnabled by com.example.utils.GlobalFeedAudioState.isSoundEnabled.collectAsStateWithLifecycle()
 
             Box(
@@ -627,10 +643,10 @@ fun VideoFeedScreen(
                 ),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = pagerTopPad)
-                    .width(pagerWidth)
-                    .height(pagerHeight)
-                    .clip(RoundedCornerShape(pagerCornerState.value))
+                    .padding(top = safePagerTopPad)
+                    .width(safePagerWidth)
+                    .height(safePagerHeight)
+                    .clip(RoundedCornerShape(safePagerCorner))
                     .background(Color(0xFF0C1014))
                     .clickable(
                         enabled = showCommentsForPager,
@@ -746,11 +762,12 @@ fun VideoFeedScreen(
             }
             if (showCommentsForPager && commentSheetHeightFrac < 0.78f) {
                 // Round 27dp mute button at the right end of the 219x291dp card's bottom edge
-                val cardEndMuteX = ((pagerWidth / 2) + 22.dp)
+                val cardEndMuteX = ((safePagerWidth / 2) + 22.dp)
+                val safeMuteTop = (safePagerTopPad + safePagerHeight - 29.dp).coerceAtLeast(0.dp)
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = pagerTopPad + pagerHeight - 29.dp)
+                        .padding(top = safeMuteTop)
                         .offset(x = cardEndMuteX)
                         .size(27.dp)
                         .clip(CircleShape)
@@ -2399,7 +2416,7 @@ fun VideoPlayerItem(
             onUserMentionClick = onUserMentionClick
         )
 
-        val reelProgressBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 74.dp
+        val reelProgressBottom = if (hideOverlays) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 74.dp
         ReelPlaybackProgressBar(
             exoPlayer = exoPlayer,
             isVisible = isVisible,
@@ -3102,6 +3119,12 @@ fun VideoOverlay(
                     realTimeRepostsCount = fbPost.repostsCount
                     realTimeSharesCount = fbPost.sharesCount
                     realTimeSavesCount = fbPost.savesCount
+                    if (currentUserId.isNotEmpty() && fbPost.repostedByUserIds.contains(currentUserId)) {
+                        isReelRepostedLocal = true
+                        video.isReposted = true
+                        val savedNote = fbPost.repostThoughts[currentUserId].orEmpty()
+                        if (savedNote.isNotBlank()) localRepostNote = savedNote
+                    }
                 }
             }
         } catch (_: Exception) {}
@@ -3118,7 +3141,10 @@ fun VideoOverlay(
     var showReelGiftSheet by remember(video.id) { mutableStateOf(false) }
     var reelGiftBurst by remember(video.id) { mutableStateOf<ContentGiftBurstEvent?>(null) }
     var isReelRepostedLocal by remember(video.id, video.isReposted) { mutableStateOf(video.isReposted) }
+    var localRepostNote by remember(video.id) { mutableStateOf(video.repostThought.orEmpty()) }
     var showReelRepostPill by remember(video.id) { mutableStateOf(false) }
+    var showRepostThoughtOverlay by remember(video.id) { mutableStateOf(false) }
+    val currentUserRealtime by com.example.model.RepositoryManager.currentUserState.collectAsStateWithLifecycle()
 
     LaunchedEffect(showReelRepostPill) {
         if (showReelRepostPill) {
@@ -3148,7 +3174,7 @@ fun VideoOverlay(
                     )
             )
 
-            // Bottom Left: 44dp gradient-ring avatar, bold 15sp username, verified badge (verified users only), FollowButton, 14sp caption
+            // Bottom Left: Repost floating bubble (Screenshot 9), 44dp gradient-ring avatar, bold 15sp username, verified badge, FollowButton, 14sp caption
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -3156,6 +3182,15 @@ fun VideoOverlay(
                     .padding(start = 16.dp, end = 72.dp, bottom = aboveFloatingNavBottom + 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                RepostBubbleAvatarBadge(
+                    visible = isReelRepostedLocal && currentUserId.isNotEmpty(),
+                    userId = currentUserId,
+                    userAvatarUrl = currentUserRealtime?.avatarUrl ?: com.example.model.RepositoryManager.currentUserAvatar,
+                    username = com.example.model.RepositoryManager.currentUsername,
+                    thoughtNote = localRepostNote,
+                    onClick = { showRepostThoughtOverlay = true },
+                    modifier = Modifier.padding(bottom = 2.dp)
+                )
                 if (!video.reposterUsername.isNullOrBlank()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -3482,14 +3517,14 @@ fun VideoOverlay(
                                 contentId = video.id,
                                 ownerUid = video.userId,
                                 contentType = "reel",
-                                note = "",
+                                note = localRepostNote,
                                 currentUserId = currentUserId,
                                 currentUsername = RepositoryManager.currentUsername,
-                                currentUserAvatar = RepositoryManager.currentUserAvatar
+                                currentUserAvatar = currentUserRealtime?.avatarUrl ?: RepositoryManager.currentUserAvatar
                             )
                         }
                     } else {
-                        onRepostClick()
+                        showRepostThoughtOverlay = true
                     }
                 },
                 onShareClick = {
@@ -3526,42 +3561,73 @@ fun VideoOverlay(
 
         // Fixed overlay Repost Toast positioned above the bottom nav (never affects layout flow)
         if (showReelRepostPill) {
-            val currentUserRealtime by com.example.model.RepositoryManager.currentUserState.collectAsStateWithLifecycle()
             RepostFloatingPill(
                 visible = true,
                 userAvatarUrl = currentUserRealtime?.avatarUrl ?: com.example.model.RepositoryManager.currentUserAvatar,
                 onAddThoughtClick = {
                     showReelRepostPill = false
-                    onRepostClick()
+                    showRepostThoughtOverlay = true
                 },
                 onUndoClick = {
                     showReelRepostPill = false
                     isReelRepostedLocal = false
+                    localRepostNote = ""
                     realTimeRepostsCount = (realTimeRepostsCount - 1).coerceAtLeast(0)
                     video.isReposted = false
                     video.repostsCount = realTimeRepostsCount
                     if (currentUserId.isNotEmpty()) {
                         scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                            try {
-                                val postRef = RepositoryManager.firestore.collection("posts").document(video.id)
-                                RepositoryManager.firestore.runTransaction { transaction ->
-                                    val snap = transaction.get(postRef)
-                                    if (snap.exists()) {
-                                        val users = (snap.get("repostedByUserIds") as? List<*>)
-                                            ?.filterIsInstance<String>()
-                                            ?.toMutableList() ?: mutableListOf()
-                                        users.remove(currentUserId)
-                                        transaction.update(postRef, "repostedByUserIds", users)
-                                        transaction.update(postRef, "repostsCount", users.size)
-                                    }
-                                }.await()
-                            } catch (_: Exception) {}
+                            RepositoryManager.socialRepository.undoRepost(video.id, currentUserId)
                         }
                     }
                 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 18.dp)
+            )
+        }
+
+        // Screenshot 11: In-Reel Repost Thought Overlay (Add thought / emoji / Save / Delete)
+        if (showRepostThoughtOverlay) {
+            RepostNoteOverlay(
+                userId = currentUserId,
+                userAvatarUrl = currentUserRealtime?.avatarUrl ?: com.example.model.RepositoryManager.currentUserAvatar,
+                username = com.example.model.RepositoryManager.currentUsername,
+                initialNote = localRepostNote,
+                onDismiss = { showRepostThoughtOverlay = false },
+                onSaveNote = { updatedNote ->
+                    localRepostNote = updatedNote
+                    isReelRepostedLocal = true
+                    video.isReposted = true
+                    video.repostThought = updatedNote
+                    showRepostThoughtOverlay = false
+                    scope.launch {
+                        RepositoryManager.socialRepository.repostContent(
+                            contentId = video.id,
+                            ownerUid = video.userId,
+                            contentType = "reel",
+                            note = updatedNote,
+                            currentUserId = currentUserId,
+                            currentUsername = RepositoryManager.currentUsername,
+                            currentUserAvatar = currentUserRealtime?.avatarUrl ?: RepositoryManager.currentUserAvatar
+                        )
+                    }
+                },
+                onDeleteRepost = {
+                    showRepostThoughtOverlay = false
+                    showReelRepostPill = false
+                    isReelRepostedLocal = false
+                    localRepostNote = ""
+                    realTimeRepostsCount = (realTimeRepostsCount - 1).coerceAtLeast(0)
+                    video.isReposted = false
+                    video.repostsCount = realTimeRepostsCount
+                    video.repostThought = null
+                    if (currentUserId.isNotEmpty()) {
+                        scope.launch {
+                            RepositoryManager.socialRepository.undoRepost(video.id, currentUserId)
+                        }
+                    }
+                }
             )
         }
 

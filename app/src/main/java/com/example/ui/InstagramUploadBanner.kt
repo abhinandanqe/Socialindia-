@@ -3,6 +3,7 @@ package com.example.ui
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Collections
@@ -23,8 +25,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -59,40 +66,67 @@ fun InstagramUploadBanner(
             label = "upload_progress"
         )
 
-        val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+        val infiniteTransition = rememberInfiniteTransition(label = "charging_upload")
         val shimmerAlpha by infiniteTransition.animateFloat(
-            initialValue = 0.6f,
+            initialValue = 0.65f,
             targetValue = 1.0f,
             animationSpec = infiniteRepeatable(
-                animation = tween(800, easing = LinearEasing),
+                animation = tween(700, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "shimmer"
         )
+        val chargeWavePhase by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(950, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "charge_wave"
+        )
+        val ringSpinDeg by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "charging_ring"
+        )
 
-        val displayThumbnail = upload?.thumbnailUri ?: if (isPostingStory) "https://api.dicebear.com/7.x/avataaars/png?seed=story" else null
-        val displayCaption = if (isPostingStory) "Uploading Story..." else (if (upload?.caption?.isNotBlank() == true) upload?.caption ?: "New Post" else "New Post")
+        val displayThumbnail = upload?.thumbnailUri
+        val displayCaption = if (isPostingStory) "Uploading Story..." else (upload?.caption?.takeIf { it.isNotBlank() } ?: "Publishing")
         val isVideoDisplay = upload?.isVideo == true || isPostingStory
-        val displayStatusText = if (isPostingStory) "Preparing..." else upload?.statusText ?: ""
+        val displayStatusText = if (isPostingStory) "Supercharging story..." else upload?.statusText ?: ""
         val isSuccess = upload?.status == UploadStatus.SUCCESS
         val isError = upload?.status == UploadStatus.ERROR
-        val animatedProgressToUse = if (isPostingStory) 0.5f else animatedProgress
-        
+        val animatedProgressToUse = (if (isPostingStory) 0.5f else animatedProgress).coerceIn(0f, 1f)
+        val isActivelyUploading = !isSuccess && !isError
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 6.dp)
-                .shadow(8.dp, RoundedCornerShape(14.dp))
-                .clip(RoundedCornerShape(14.dp))
+                .shadow(10.dp, RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xFF262626),
-                            Color(0xFF1A1A1A)
+                            Color(0xFF191D21),
+                            Color(0xFF111518)
                         )
                     )
                 )
-                .border(1.dp, Color(0xFF3E3E3E), RoundedCornerShape(14.dp))
+                .border(
+                    1.dp,
+                    when {
+                        isSuccess -> Color(0xFF00E676).copy(alpha = 0.55f)
+                        isError -> Color(0xFFFF5252).copy(alpha = 0.55f)
+                        else -> Color(0xFF00E676).copy(alpha = 0.40f * shimmerAlpha)
+                    },
+                    RoundedCornerShape(16.dp)
+                )
                 .clickable {
                     if (isError || isSuccess) {
                         GlobalUploadManager.dismissUpload()
@@ -104,61 +138,63 @@ fun InstagramUploadBanner(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                // Thumbnail preview
+                // Thumbnail preview with mobile charging energy ring
                 Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.DarkGray)
-                        .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(8.dp)),
+                    modifier = Modifier.size(50.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (displayThumbnail != null) {
-                        AsyncImage(
-                            model = displayThumbnail,
-                            contentDescription = "Upload Thumbnail",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
+                    if (isActivelyUploading) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            rotate(degrees = ringSpinDeg) {
+                                drawCircle(
+                                    brush = Brush.sweepGradient(
+                                        listOf(
+                                            Color(0xFF00E676),
+                                            Color(0xFF00E5FF),
+                                            Color.Transparent,
+                                            Color(0xFF00E676)
+                                        )
+                                    ),
+                                    radius = size.minDimension / 2f - 1.5.dp.toPx(),
+                                    style = Stroke(width = 2.5.dp.toPx())
+                                )
+                            }
+                        }
                     }
-                    if (isVideoDisplay) {
-                        Box(
-                            modifier = Modifier
-                                .size(18.dp)
-                                .background(Color.Black.copy(alpha = 0.5f), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Color(0xFF232830)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!displayThumbnail.isNullOrBlank()) {
+                            AsyncImage(
+                                model = displayThumbnail,
+                                contentDescription = "Upload Thumbnail",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        } else {
                             Icon(
-                                imageVector = Icons.Default.PlayArrow,
+                                imageVector = Icons.Default.Bolt,
                                 contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(12.dp)
+                                tint = Color(0xFF00E676),
+                                modifier = Modifier.size(22.dp)
                             )
                         }
-                    } else if ((upload?.itemCount ?: 1) > 1) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = Color.Black.copy(alpha = 0.72f),
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(2.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
+                        if (isVideoDisplay) {
+                            Box(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .background(Color.Black.copy(alpha = 0.55f), CircleShape),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Collections,
+                                    imageVector = Icons.Default.PlayArrow,
                                     contentDescription = null,
                                     tint = Color.White,
-                                    modifier = Modifier.size(9.dp)
-                                )
-                                Spacer(modifier = Modifier.width(2.dp))
-                                Text(
-                                    text = "${upload?.itemCount ?: 1}",
-                                    color = Color.White,
-                                    fontSize = 8.5.sp,
-                                    fontWeight = FontWeight.Bold
+                                    modifier = Modifier.size(12.dp)
                                 )
                             }
                         }
@@ -233,12 +269,20 @@ fun InstagramUploadBanner(
                                 }
                             }
                             else -> {
-                                Text(
-                                    text = "${(animatedProgressToUse * 100).toInt()}%",
-                                    color = Color.White.copy(alpha = shimmerAlpha),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.Bolt,
+                                        contentDescription = "Uploading",
+                                        tint = Color(0xFF00E676).copy(alpha = shimmerAlpha),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "${(animatedProgressToUse * 100).toInt()}%",
+                                        color = Color(0xFF00E676),
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
                             }
                         }
                     }
@@ -259,17 +303,80 @@ fun InstagramUploadBanner(
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // Progress bar
+                    // Mobile-charging liquid energy battery progress bar
                     if (!isSuccess && !isError) {
-                        LinearProgressIndicator(
-                            progress = { animatedProgressToUse },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp)),
-                            color = Color(0xFFEE1D52),
-                            trackColor = Color(0xFF333333)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Canvas(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(10.dp)
+                            ) {
+                                val cornerPx = size.height / 2f
+                                drawRoundRect(
+                                    color = Color(0xFF232C28),
+                                    cornerRadius = CornerRadius(cornerPx, cornerPx)
+                                )
+                                val fillW = (size.width * animatedProgressToUse.coerceAtLeast(0.06f)).coerceAtMost(size.width)
+                                if (fillW > 0f) {
+                                    drawRoundRect(
+                                        brush = Brush.horizontalGradient(
+                                            colors = listOf(
+                                                Color(0xFF00C853),
+                                                Color(0xFF00E676),
+                                                Color(0xFF00E5FF)
+                                            ),
+                                            endX = fillW
+                                        ),
+                                        size = Size(fillW, size.height),
+                                        cornerRadius = CornerRadius(cornerPx, cornerPx)
+                                    )
+                                    // Moving smartphone charge energy surge + sparks along filled liquid
+                                    val pulseX = fillW * chargeWavePhase
+                                    val pulseWidth = (fillW * 0.28f).coerceAtLeast(8.dp.toPx())
+                                    val clampedStart = (pulseX - pulseWidth / 2f).coerceIn(0f, (fillW - 2f).coerceAtLeast(0f))
+                                    val clampedW = (fillW - clampedStart).coerceAtMost(pulseWidth)
+                                    if (clampedW > 1f) {
+                                        drawRoundRect(
+                                            brush = Brush.horizontalGradient(
+                                                colors = listOf(
+                                                    Color.Transparent,
+                                                    Color.White.copy(alpha = 0.65f),
+                                                    Color.Transparent
+                                                ),
+                                                startX = clampedStart,
+                                                endX = clampedStart + clampedW
+                                            ),
+                                            topLeft = Offset(clampedStart, 0f),
+                                            size = Size(clampedW, size.height),
+                                            cornerRadius = CornerRadius(cornerPx, cornerPx)
+                                        )
+                                    }
+                                    // Three flowing charging orb droplets rushing into the charge tip
+                                    for (orbIdx in 0..2) {
+                                        val p = (chargeWavePhase + orbIdx * 0.33f) % 1f
+                                        val orbX = (fillW * p).coerceIn(4f, (fillW - 4f).coerceAtLeast(4f))
+                                        val orbY = size.height * (0.35f + 0.3f * ((orbIdx + 1) % 2))
+                                        drawCircle(
+                                            color = Color.White.copy(alpha = (1f - p) * 0.85f),
+                                            radius = 1.6.dp.toPx(),
+                                            center = Offset(orbX, orbY)
+                                        )
+                                    }
+                                }
+                            }
+                            // Tiny battery cap on the right edge (classic mobile charging capsule silhouette)
+                            Box(
+                                modifier = Modifier
+                                    .padding(start = 2.dp)
+                                    .width(3.dp)
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp))
+                                    .background(Color(0xFF00E676).copy(alpha = if (animatedProgressToUse > 0.96f) 1f else 0.4f))
+                            )
+                        }
                     }
                 }
 

@@ -5,6 +5,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalAnimationApi
@@ -31,6 +32,7 @@ import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
@@ -44,6 +46,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -53,8 +56,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -123,6 +128,7 @@ fun InstagramRepostButton(
     val reducedMotion = rememberReducedMotionEnabled()
 
     val scaleAnim = remember { Animatable(1f) }
+    val rotationAnim = remember { Animatable(0f) }
     val tintColor = if (isReposted) activeTint else inactiveTint
 
     val triggerBounceAndRotate = {
@@ -131,15 +137,25 @@ fun InstagramRepostButton(
         } catch (_: Throwable) {}
         if (!reducedMotion) {
             scope.launch {
-                scaleAnim.snapTo(SocialMotion.PressScale)
-                scaleAnim.animateTo(
-                    targetValue = 1.18f,
-                    animationSpec = SocialMotion.floatSpec(SocialMotion.DurationQuick)
-                )
-                scaleAnim.animateTo(
-                    targetValue = 1.0f,
-                    animationSpec = SocialMotion.springPop()
-                )
+                launch {
+                    scaleAnim.snapTo(SocialMotion.PressScale)
+                    scaleAnim.animateTo(
+                        targetValue = 1.24f,
+                        animationSpec = SocialMotion.floatSpec(SocialMotion.DurationQuick)
+                    )
+                    scaleAnim.animateTo(
+                        targetValue = 1.0f,
+                        animationSpec = SocialMotion.springPop()
+                    )
+                }
+                launch {
+                    rotationAnim.snapTo(0f)
+                    rotationAnim.animateTo(
+                        targetValue = 180f,
+                        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                    )
+                    rotationAnim.snapTo(0f)
+                }
             }
         }
         onClick()
@@ -165,6 +181,7 @@ fun InstagramRepostButton(
                     .graphicsLayer {
                         scaleX = scaleAnim.value
                         scaleY = scaleAnim.value
+                        rotationZ = rotationAnim.value
                     }
             )
             Spacer(modifier = Modifier.height(2.dp))
@@ -196,6 +213,7 @@ fun InstagramRepostButton(
                     .graphicsLayer {
                         scaleX = scaleAnim.value
                         scaleY = scaleAnim.value
+                        rotationZ = rotationAnim.value
                     }
             )
             if (repostCount > 0) {
@@ -500,26 +518,25 @@ fun RepostFloatingPill(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(contentAlignment = Alignment.BottomEnd) {
-                    AsyncImage(
-                        model = userAvatarUrl.ifEmpty { "https://api.dicebear.com/7.x/avataaars/svg?seed=me" },
-                        contentDescription = "Your Avatar",
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .border(1.dp, Color.White, CircleShape),
-                        contentScale = ContentScale.Crop
+                    val userIdForAvatar = RepositoryManager.getCurrentUserId()
+                    com.example.ui.components.StoryAvatar(
+                        userId = userIdForAvatar,
+                        size = 28.dp,
+                        avatarUrl = userAvatarUrl,
+                        username = RepositoryManager.currentUsername,
+                        enableStoryTap = false
                     )
                     Box(
                         modifier = Modifier
                             .size(14.dp)
-                            .background(Color(0xFF00E676), CircleShape)
+                            .background(Color(0xFF7C3AED), CircleShape)
                             .border(1.dp, Color.Black, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.Default.Repeat,
                             contentDescription = null,
-                            tint = Color.Black,
+                            tint = Color.White,
                             modifier = Modifier.size(9.dp)
                         )
                     }
@@ -536,7 +553,7 @@ fun RepostFloatingPill(
                     )
                     Text(
                         text = "Tap to add a thought...",
-                        color = Color(0xFF00E676),
+                        color = Color(0xFFA78BFA),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
@@ -559,6 +576,299 @@ fun RepostFloatingPill(
                         fontWeight = FontWeight.Bold
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Screenshot 9: Floating Repost Avatar with purple badge & white thought bubble on bottom-left of Reel.
+ */
+@Composable
+fun RepostBubbleAvatarBadge(
+    visible: Boolean,
+    userId: String,
+    userAvatarUrl: String,
+    username: String,
+    thoughtNote: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val reducedMotion = rememberReducedMotionEnabled()
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (reducedMotion) fadeIn(tween(120)) else scaleIn(
+            initialScale = 0.6f,
+            animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)
+        ) + fadeIn(tween(180)),
+        exit = scaleOut(targetScale = 0.7f, animationSpec = tween(150)) + fadeOut(tween(150)),
+        modifier = modifier
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .bounceClick(pressedScale = 0.92f)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { onClick() }
+                .testTag("repost_bubble_avatar_badge")
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color.White,
+                shadowElevation = 6.dp
+            ) {
+                Text(
+                    text = thoughtNote.ifBlank { "🥰" },
+                    color = Color(0xFF111111),
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .widthIn(max = 120.dp)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .offset(y = (-2).dp)
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+            )
+            Box(contentAlignment = Alignment.BottomEnd) {
+                com.example.ui.components.StoryAvatar(
+                    userId = userId,
+                    size = 42.dp,
+                    avatarUrl = userAvatarUrl,
+                    username = username,
+                    enableStoryTap = false
+                )
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF7C3AED))
+                        .border(1.5.dp, Color.White, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Repeat,
+                        contentDescription = "Reposted",
+                        tint = Color.White,
+                        modifier = Modifier.size(11.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Screenshot 11: Instagram In-Reel Repost Thought Overlay with bubble editor, quick emoji strip,
+ * "You reposted this reel. Delete", and sticky "Save" pill button.
+ */
+@Composable
+fun RepostNoteOverlay(
+    userId: String,
+    userAvatarUrl: String,
+    username: String,
+    initialNote: String,
+    onDismiss: () -> Unit,
+    onSaveNote: (String) -> Unit,
+    onDeleteRepost: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val reducedMotion = rememberReducedMotionEnabled()
+    var noteText by remember(initialNote) { mutableStateOf(initialNote) }
+    val quickEmojis = listOf("❤️", "🥺", "😭", "😂", "🥰", "💔", "😔")
+    val rawNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val safeBottomInset = if (rawNavBottom > 0.dp) rawNavBottom else 20.dp
+
+    HideBottomNavWhileActive(key = "repost_thought_overlay", active = true)
+    BackHandler { onDismiss() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.62f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onDismiss() }
+            .padding(bottom = safeBottomInset)
+            .imePadding()
+    ) {
+        // Center Bubble + Avatar + Delete action (Screenshot 11)
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .padding(horizontal = 32.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {},
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = Color.White,
+                shadowElevation = 10.dp,
+                modifier = Modifier
+                    .widthIn(min = 160.dp, max = 260.dp)
+                    .heightIn(min = 48.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                ) {
+                    if (noteText.isEmpty()) {
+                        Text(
+                            text = "Add a thought...",
+                            color = Color(0xFF6B6F76),
+                            fontSize = 16.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    BasicTextField(
+                        value = noteText,
+                        onValueChange = { if (it.length <= 60) noteText = it },
+                        textStyle = TextStyle(
+                            color = Color(0xFF111111),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center
+                        ),
+                        cursorBrush = SolidColor(Color(0xFF111111)),
+                        maxLines = 2
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .offset(y = (-3).dp)
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+
+            Box(contentAlignment = Alignment.BottomEnd) {
+                com.example.ui.components.StoryAvatar(
+                    userId = userId,
+                    size = 84.dp,
+                    avatarUrl = userAvatarUrl,
+                    username = username,
+                    enableStoryTap = false
+                )
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF7C3AED))
+                        .border(2.dp, Color.White, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Repeat,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "You reposted this reel. ",
+                    color = Color.White.copy(alpha = 0.78f),
+                    fontSize = 13.5.sp
+                )
+                Text(
+                    text = "Delete",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.5.sp,
+                    modifier = Modifier
+                        .bounceClick(pressedScale = 0.92f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onDeleteRepost() }
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                        .testTag("repost_delete_button")
+                )
+            }
+        }
+
+        // Bottom Emoji Quick Bar + Full-Width White Save Pill (Screenshot 11)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {},
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 18.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                for (emoji in quickEmojis) {
+                    val popScale = remember(emoji) { Animatable(1f) }
+                    Text(
+                        text = emoji,
+                        fontSize = 28.sp,
+                        modifier = Modifier
+                            .graphicsLayer {
+                                scaleX = popScale.value
+                                scaleY = popScale.value
+                            }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                if (!reducedMotion) {
+                                    scope.launch {
+                                        popScale.snapTo(1f)
+                                        popScale.animateTo(1.28f, tween(90))
+                                        popScale.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium))
+                                    }
+                                }
+                                if (noteText.isBlank() || quickEmojis.contains(noteText)) {
+                                    noteText = emoji
+                                } else if (noteText.length + emoji.length <= 60) {
+                                    noteText += emoji
+                                }
+                            }
+                    )
+                }
+            }
+
+            Button(
+                onClick = { onSaveNote(noteText.trim()) },
+                shape = RoundedCornerShape(24.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = Color(0xFF111111)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .bounceClick(pressedScale = 0.96f)
+                    .testTag("repost_save_note_button")
+            ) {
+                Text("Save", fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
         }
     }

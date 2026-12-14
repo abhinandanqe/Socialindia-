@@ -118,6 +118,18 @@ fun HomeFeedScreen(
     var storyVideoToShare by remember { mutableStateOf<com.example.model.Video?>(null) }
     var selectedStoryGroup by remember { mutableStateOf<Pair<List<StoryUiModel>, Int>?>(null) }
     var selectedLiveStory by remember { mutableStateOf<StoryUiModel?>(null) }
+    HideBottomNavWhileActive(
+        key = "home_feed_overlays",
+        active = selectedVideoForComments != null ||
+            selectedVideoForLikes != null ||
+            selectedVideoForShare != null ||
+            selectedVideoForOptions != null ||
+            selectedVideoForRepost != null ||
+            showCreateStoryDialog ||
+            storyVideoToShare != null ||
+            selectedStoryGroup != null ||
+            selectedLiveStory != null
+    )
     var feedSuggestedUsers by remember { mutableStateOf(com.example.ui.GlobalState.cachedHomeSuggestions) }
     var activeHomeAds by remember { mutableStateOf(com.example.ui.GlobalState.cachedHomeAds) }
     val scope = rememberCoroutineScope()

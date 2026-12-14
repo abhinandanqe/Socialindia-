@@ -240,6 +240,15 @@ fun ProfileScreen(
     var showProfileNoteComposer by remember { mutableStateOf(false) }
     var showProfileMyNoteOptions by remember { mutableStateOf(false) }
     var showProfileFriendNoteSheet by remember { mutableStateOf(false) }
+    HideBottomNavWhileActive(
+        key = "profile_overlays",
+        active = showStoryCreator ||
+            showProfileStoryViewer ||
+            showHighlightViewer ||
+            showProfileNoteComposer ||
+            showProfileMyNoteOptions ||
+            showProfileFriendNoteSheet
+    )
     val scope = rememberCoroutineScope()
 
     // Real-time listener for this profile's active non-live stories (24h)

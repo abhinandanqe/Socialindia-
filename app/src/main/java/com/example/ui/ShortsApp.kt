@@ -774,17 +774,18 @@ fun ShortsApp() {
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
-                val hideBottomBarRoutes = listOf(
-                    "upload", "professional_dashboard", "monetization", "auth", "edit_profile", "settings",
-                    "wallet", "admin_panel", "business_dashboard", "business_setup", "create_advertisement",
-                    "admin_ad_manager", "identity_verification", "account_security", "store", "referrals"
-                )
-                val isMessengerRoute = currentRoute != null && (
-                    currentRoute.startsWith("inbox") ||
-                        currentRoute.startsWith("broadcast_chat/")
-                )
-            if (currentRoute != null && currentRoute !in hideBottomBarRoutes && !currentRoute.startsWith("webview/") && !isMessengerRoute) {
-                BottomNavigationBar(
+                val topLevelTabRoutes = setOf("home", "reels", "discover", "profile", "profile/{userId}")
+                val hideNavByOverlay by GlobalUiChromeState.hideBottomNav.collectAsStateWithLifecycle()
+                val storyLaunchForBar by com.example.repository.StoryRingIndexManager.launchRequest.collectAsStateWithLifecycle()
+                val isStoryOverlayForBar = storyLaunchForBar != null && storyLaunchForBar?.stories?.isNotEmpty() == true
+                val isCallOverlayForBar = activeCallState != null && !isCallMinimizedToPip
+                if (currentRoute != null &&
+                    currentRoute in topLevelTabRoutes &&
+                    !hideNavByOverlay &&
+                    !isStoryOverlayForBar &&
+                    !isCallOverlayForBar
+                ) {
+                    BottomNavigationBar(
                     currentRoute = currentRoute,
                     userAvatarUrl = userAvatarUrl,
                     hasUnreadMessages = hasUnreadDmDot,

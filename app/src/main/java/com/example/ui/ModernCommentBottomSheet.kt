@@ -487,54 +487,42 @@ private fun ModernCommentSheetContent(
             .fillMaxWidth()
             .background(palette.sheetContainer)
     ) {
-        // Subtle compact header row (Sort + Poll + Close) preserving all actions without clutter
-        Row(
+        // Clean Instagram-style centered Comments header with minimal icon actions
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 12.dp, vertical = 4.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Comments",
-                    color = palette.primaryText,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = NumberFormat.getNumberInstance(Locale.US).format(totalCommentCount),
-                    color = palette.secondaryText,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Surface(
-                    color = palette.chipUnselected,
-                    shape = RoundedCornerShape(14.dp),
+            Text(
+                text = "Comments",
+                color = palette.primaryText,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.Center)
+            )
+            Row(
+                modifier = Modifier.align(Alignment.CenterEnd),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Poll,
+                    contentDescription = "Add Poll",
+                    tint = palette.secondaryText,
                     modifier = Modifier
+                        .size(18.dp)
                         .bounceClick(pressedScale = 0.92f)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) { showCreatePollDialog = true }
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                    ) {
-                        Icon(Icons.Default.Poll, contentDescription = "Add Poll", tint = Color(0xFF0095F6), modifier = Modifier.size(13.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Poll", color = palette.primaryText, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
-
-                Surface(
-                    color = palette.chipUnselected,
-                    shape = RoundedCornerShape(14.dp),
+                )
+                Icon(
+                    imageVector = if (sortOrder == "Top") Icons.Default.TrendingUp else Icons.Default.Schedule,
+                    contentDescription = "Sort ($sortOrder)",
+                    tint = palette.secondaryText,
                     modifier = Modifier
+                        .size(18.dp)
                         .bounceClick(pressedScale = 0.92f)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -542,26 +530,7 @@ private fun ModernCommentSheetContent(
                         ) {
                             sortOrder = if (sortOrder == "Top") "Newest" else "Top"
                         }
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (sortOrder == "Top") Icons.Default.TrendingUp else Icons.Default.Schedule,
-                            contentDescription = "Sort",
-                            tint = palette.secondaryText,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = sortOrder,
-                            color = palette.primaryText,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
+                )
             }
         }
 

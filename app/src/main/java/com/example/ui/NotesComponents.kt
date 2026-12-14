@@ -5,12 +5,19 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -469,16 +476,21 @@ fun CreateNoteDialog(
     var trackArtwork by remember { mutableStateOf(existingNote?.musicTrackArtwork ?: "") }
     var trackId by remember { mutableStateOf(existingNote?.musicTrackId ?: "") }
     var showMusicPicker by remember { mutableStateOf(false) }
+    var showAudioTrimmer by remember { mutableStateOf(false) }
+    var clipStartSeconds by remember { mutableIntStateOf(0) }
+    var clipDurationSeconds by remember { mutableIntStateOf(existingNote?.musicDurationSeconds?.coerceIn(5, 30) ?: 30) }
     var isSubmitting by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val palette = com.example.ui.components.rememberSocialSheetPalette()
+    val canShare = noteText.isNotBlank() || trackName.isNotBlank()
 
     val isPlayingTrack by GlobalAudioPreviewManager.isPlaying.collectAsState()
     val currentPlayingUrl by GlobalAudioPreviewManager.currentUrl.collectAsState()
-    val isCurrentTrackPlaying = isPlayingTrack && currentPlayingUrl == trackUrl
+    val isCurrentTrackPlaying = isPlayingTrack && currentPlayingUrl == trackUrl && trackUrl.isNotBlank()
 
-    val quickEmojis = listOf("💭", "🔥", "❤️", "😂", "🎧", "☕", "✨", "🍕", "🚀", "💯", "😴", "🥳")
+    val quickEmojis = listOf("💭", "🔥", "❤️", "😂", "🎧", "☕", "✨", "🥳")
 
     DisposableEffect(Unit) {
         onDispose {
@@ -491,25 +503,36 @@ fun CreateNoteDialog(
             GlobalAudioPreviewManager.stop()
             onDismiss()
         },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
+        BackHandler {
+            GlobalAudioPreviewManager.stop()
+            onDismiss()
+        }
+
+        val rawNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val safeBottomPad = if (rawNavBottom > 0.dp) rawNavBottom else 20.dp
+
         Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .wrapContentHeight(),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp
+            modifier = Modifier.fillMaxSize(),
+            color = palette.sheetContainer
         ) {
-            Column(
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .padding(bottom = safeBottomPad)
+                    .imePadding()
             ) {
-                // Header Bar
+                // Top Bar: X close
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -518,21 +541,373 @@ fun CreateNoteDialog(
                             GlobalAudioPreviewManager.stop()
                             onDismiss()
                         },
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(40.dp)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurface)
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = palette.primaryText,
+                            modifier = Modifier.size(26.dp)
+                        )
                     }
-
                     Text(
                         text = if (existingNote != null) "Edit Note" else "New Note",
+                        color = palette.primaryText,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp
                     )
+                    Spacer(modifier = Modifier.size(40.dp))
+                }
+
+                // Centered Instagram Note Bubble + Avatar + Quick Icons / Adjust Pill
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(contentAlignment = Alignment.TopEnd) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.widthIn(min = 160.dp, max = 230.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(22.dp),
+                                color = if (palette.isDark) Color(0xFF2C2D31) else Color(0xFFF3F4F7),
+                                shadowElevation = 4.dp,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    if (trackName.isNotBlank()) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .bounceClick(pressedScale = 0.92f)
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null
+                                                ) {
+                                                    if (trackUrl.isNotBlank()) {
+                                                        GlobalAudioPreviewManager.playOrToggle(context, trackUrl)
+                                                    } else {
+                                                        showMusicPicker = true
+                                                    }
+                                                }
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isCurrentTrackPlaying) Icons.Default.Pause else Icons.Default.GraphicEq,
+                                                contentDescription = null,
+                                                tint = Color(0xFFE1306C),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text(
+                                                text = trackName,
+                                                color = palette.primaryText,
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                        }
+                                        if (trackArtist.isNotBlank()) {
+                                            Text(
+                                                text = trackArtist,
+                                                color = palette.secondaryText,
+                                                fontSize = 11.5.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                    }
+
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        if (noteText.isEmpty()) {
+                                            Text(
+                                                text = "Say something",
+                                                color = palette.secondaryText,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = noteText,
+                                            onValueChange = { if (it.length <= 60) noteText = it },
+                                            textStyle = TextStyle(
+                                                color = palette.primaryText,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                textAlign = TextAlign.Center
+                                            ),
+                                            cursorBrush = SolidColor(Color(0xFF4F5BD5)),
+                                            maxLines = 3,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("note_text_input")
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "${noteText.length}/60",
+                                        color = if (noteText.length >= 55) MaterialTheme.colorScheme.error else palette.secondaryText.copy(alpha = 0.7f),
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            }
+                        }
+
+                        // Top-right red X remove-music badge (matches Screenshot 6)
+                        if (trackName.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .offset(x = 6.dp, y = (-6).dp)
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFED2B54))
+                                    .bounceClick(pressedScale = 0.92f)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        GlobalAudioPreviewManager.stop()
+                                        trackName = ""
+                                        trackArtist = ""
+                                        trackUrl = ""
+                                        trackArtwork = ""
+                                        trackId = ""
+                                        clipStartSeconds = 0
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Remove song",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Bubble nubs
+                    Box(
+                        modifier = Modifier
+                            .offset(x = (-18).dp, y = (-2).dp)
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(if (palette.isDark) Color(0xFF2C2D31) else Color(0xFFF3F4F7))
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    // Centered Avatar
+                    StoryAvatar(
+                        userId = currentUserId,
+                        size = 86.dp,
+                        avatarUrl = currentUserAvatar,
+                        username = currentUsername,
+                        enableStoryTap = false
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Adjust button (when song is attached -> Screenshot 6) OR quick Music / Prompt / 2s Loop buttons
+                    if (trackName.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = palette.fieldSurface,
+                            modifier = Modifier
+                                .bounceClick(pressedScale = 0.92f)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { showAudioTrimmer = true }
+                                .testTag("adjust_note_audio_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.GraphicEq,
+                                    contentDescription = "Adjust audio",
+                                    tint = palette.primaryText,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Adjust",
+                                    color = palette.primaryText,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    } else {
+                        var isRecordingLoopVideo by remember { mutableStateOf(false) }
+                        var hasLoopVideoAttached by remember { mutableStateOf(noteText.startsWith("📹 ")) }
+
+                        LaunchedEffect(isRecordingLoopVideo) {
+                            if (isRecordingLoopVideo) {
+                                kotlinx.coroutines.delay(1800L)
+                                isRecordingLoopVideo = false
+                                hasLoopVideoAttached = true
+                                if (!noteText.startsWith("📹")) {
+                                    noteText = ("📹 2s Loop • " + noteText).take(60)
+                                }
+                                Toast.makeText(context, "2-Second Looping Video Note captured!", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = palette.fieldSurface,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .bounceClick(pressedScale = 0.92f)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) { showMusicPicker = true }
+                                    .testTag("add_music_button")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Default.MusicNote,
+                                        contentDescription = "Add Music",
+                                        tint = Color(0xFFE1306C),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = palette.fieldSurface,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .bounceClick(pressedScale = 0.92f)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        val nextPrompt = quickEmojis.random()
+                                        if (noteText.length + nextPrompt.length <= 60) {
+                                            noteText += nextPrompt
+                                        }
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Default.EmojiEmotions,
+                                        contentDescription = "Add Emoji",
+                                        tint = Color(0xFF4F5BD5),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = palette.fieldSurface,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .bounceClick(pressedScale = 0.92f)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) { isRecordingLoopVideo = true }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Default.Videocam,
+                                        contentDescription = "2s Video Note",
+                                        tint = if (hasLoopVideoAttached || isRecordingLoopVideo) Color(0xFFEE1D52) else Color(0xFF10B981),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp)
+                        ) {
+                            items(quickEmojis) { emo ->
+                                Surface(
+                                    onClick = {
+                                        if (noteText.length + emo.length <= 60) noteText += emo
+                                    },
+                                    shape = CircleShape,
+                                    color = palette.fieldSurface,
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(emo, fontSize = 15.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Bottom Bar: Share with friends > (left) & Share pill button (right) matching Screenshot 6
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .bounceClick(pressedScale = 0.92f)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                selectedAudience = if (selectedAudience == "followers") "close_friends" else "followers"
+                            }
+                            .padding(horizontal = 6.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (selectedAudience == "close_friends") Icons.Default.Stars else Icons.Default.People,
+                            contentDescription = "Audience",
+                            tint = if (selectedAudience == "close_friends") Color(0xFF10B981) else palette.primaryText,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (selectedAudience == "close_friends") "Close Friends ›" else "Share with friends ›",
+                            color = palette.primaryText,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
 
                     Button(
                         onClick = {
-                            if (noteText.isBlank()) {
-                                Toast.makeText(context, "Please enter some text", Toast.LENGTH_SHORT).show()
+                            if (!canShare) {
+                                Toast.makeText(context, "Add text or music to share a Note", Toast.LENGTH_SHORT).show()
                                 return@Button
                             }
                             isSubmitting = true
@@ -543,14 +918,14 @@ fun CreateNoteDialog(
                                     userId = currentUserId,
                                     username = currentUsername,
                                     avatarUrl = currentUserAvatar,
-                                    text = noteText.trim(),
+                                    text = noteText.trim().ifBlank { if (trackName.isNotBlank()) "♪ $trackName" else "" },
                                     musicTrackId = trackId.ifBlank { null },
                                     musicTrackName = trackName.ifBlank { null },
                                     musicTrackArtist = trackArtist.ifBlank { null },
                                     musicTrackUrl = trackUrl.ifBlank { null },
                                     musicTrackArtwork = trackArtwork.ifBlank { null },
                                     musicProvider = "S45",
-                                    musicDurationSeconds = 30,
+                                    musicDurationSeconds = clipDurationSeconds,
                                     audience = selectedAudience,
                                     reactions = existingNote?.reactions ?: emptyMap()
                                 )
@@ -564,350 +939,22 @@ fun CreateNoteDialog(
                                 }
                             }
                         },
-                        enabled = !isSubmitting && noteText.isNotBlank(),
-                        shape = RoundedCornerShape(18.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        enabled = !isSubmitting && canShare,
+                        shape = RoundedCornerShape(22.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF4F5BD5),
+                            contentColor = Color.White,
+                            disabledContainerColor = palette.fieldSurface,
+                            disabledContentColor = palette.secondaryText
+                        ),
+                        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
                         modifier = Modifier.testTag("share_note_button")
                     ) {
                         if (isSubmitting) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
                         } else {
-                            Text("Share", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("Share", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Centered Interactive Live Preview
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.widthIn(max = 240.dp)
-                    ) {
-                        // Live Thought Bubble
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
-                            shadowElevation = 3.dp,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = if (noteText.isNotBlank()) noteText else "Share a thought...",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    textAlign = TextAlign.Center,
-                                    color = if (noteText.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-
-                                if (trackName.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
-                                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.MusicNote,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = trackName,
-                                            fontSize = 11.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // Nub
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        // Large Centered Avatar
-                        Box(
-                            modifier = Modifier
-                                .size(68.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (currentUserAvatar.isNotEmpty()) {
-                                AsyncImage(
-                                    model = currentUserAvatar,
-                                    contentDescription = "Avatar",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Default.Person,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(36.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Text Input Field
-                OutlinedTextField(
-                    value = noteText,
-                    onValueChange = { if (it.length <= 60) noteText = it },
-                    placeholder = { Text("What's on your mind? (60 char max)", fontSize = 13.sp) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("note_text_input"),
-                    shape = RoundedCornerShape(14.dp),
-                    maxLines = 3,
-                    supportingText = {
-                        Text(
-                            text = "${noteText.length}/60",
-                            fontSize = 11.sp,
-                            modifier = Modifier.fillMaxWidth(),
-                            textAlign = TextAlign.End,
-                            color = if (noteText.length >= 55) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                )
-
-                // Quick Emoji Tap Tray
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    items(quickEmojis) { emo ->
-                        Surface(
-                            onClick = {
-                                if (noteText.length + emo.length <= 60) {
-                                    noteText += emo
-                                }
-                            },
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(emo, fontSize = 16.sp)
-                            }
-                        }
-                    }
-                }
-
-                // Instagram Note Prompts & 2-Second Looping Video Note Controls
-                var isRecordingLoopVideo by remember { mutableStateOf(false) }
-                var hasLoopVideoAttached by remember { mutableStateOf(noteText.startsWith("📹 ")) }
-                val notePrompts = remember {
-                    listOf(
-                        "🎧 Song on repeat?",
-                        "☕ Weekend plans?",
-                        "🔥 Hot take today:",
-                        "📍 Current mood in 3 emojis",
-                        "🎬 Late night thoughts..."
-                    )
-                }
-
-                LaunchedEffect(isRecordingLoopVideo) {
-                    if (isRecordingLoopVideo) {
-                        kotlinx.coroutines.delay(2000L)
-                        isRecordingLoopVideo = false
-                        hasLoopVideoAttached = true
-                        if (!noteText.startsWith("📹")) {
-                            noteText = ("📹 2s Loop • " + noteText).take(60)
-                        }
-                        Toast.makeText(context, "2-Second Looping Video Note captured!", Toast.LENGTH_SHORT).show()
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = { isRecordingLoopVideo = true },
-                        shape = RoundedCornerShape(16.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(32.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.Videocam,
-                            contentDescription = "2s Video Note",
-                            modifier = Modifier.size(14.dp),
-                            tint = if (isRecordingLoopVideo || hasLoopVideoAttached) Color(0xFFEE1D52) else MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = when {
-                                isRecordingLoopVideo -> "Recording 2s..."
-                                hasLoopVideoAttached -> "✓ 2s Video Loop"
-                                else -> "2s Video Note"
-                            },
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-
-                    LazyRow(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        items(notePrompts) { prompt ->
-                            Surface(
-                                onClick = { noteText = prompt.take(60) },
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                            ) {
-                                Text(
-                                    text = prompt,
-                                    fontSize = 10.sp,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // S45 Music Attachment Card or Selector
-                if (trackName.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (trackArtwork.isNotBlank()) {
-                                AsyncImage(
-                                    model = trackArtwork,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)),
-                                    contentScale = ContentScale.Crop
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(MaterialTheme.colorScheme.primary),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Default.MusicNote, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                            }
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(trackName, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (trackArtist.isNotBlank()) {
-                                    Text(trackArtist, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                }
-                            }
-
-                            if (trackUrl.isNotBlank()) {
-                                IconButton(
-                                    onClick = { GlobalAudioPreviewManager.playOrToggle(context, trackUrl) },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        if (isCurrentTrackPlaying) Icons.Default.PauseCircle else Icons.Default.PlayCircle,
-                                        contentDescription = "Preview",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(26.dp)
-                                    )
-                                }
-                            }
-
-                            IconButton(
-                                onClick = {
-                                    GlobalAudioPreviewManager.stop()
-                                    trackName = ""
-                                    trackArtist = ""
-                                    trackUrl = ""
-                                    trackArtwork = ""
-                                    trackId = ""
-                                },
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Icon(Icons.Default.Close, contentDescription = "Remove music", modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = { showMusicPicker = true },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("add_music_button")
-                    ) {
-                        Icon(Icons.Default.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Add song from S45 Music (Optional)", fontSize = 12.sp)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Audience Selector
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text("Shared with", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = selectedAudience == "followers",
-                            onClick = { selectedAudience = "followers" },
-                            label = { Text("Followers you follow back", fontSize = 11.sp) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilterChip(
-                            selected = selectedAudience == "close_friends",
-                            onClick = { selectedAudience = "close_friends" },
-                            label = { Text("Close Friends ⭐", fontSize = 11.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Color(0xFF10B981).copy(alpha = 0.2f),
-                                selectedLabelColor = Color(0xFF059669)
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
                     }
                 }
             }
@@ -926,9 +973,309 @@ fun CreateNoteDialog(
                 trackUrl = url
                 trackArtwork = artwork
                 trackId = id
+                clipStartSeconds = 0
                 showMusicPicker = false
+                if (url.isNotBlank()) {
+                    showAudioTrimmer = true
+                }
             }
         )
+    }
+
+    if (showAudioTrimmer && trackName.isNotBlank()) {
+        NoteAudioTrimmerSheet(
+            trackName = trackName,
+            trackArtist = trackArtist,
+            trackUrl = trackUrl,
+            trackArtwork = trackArtwork,
+            initialStartSeconds = clipStartSeconds,
+            initialClipDuration = clipDurationSeconds,
+            onDismiss = {
+                GlobalAudioPreviewManager.stop()
+                showAudioTrimmer = false
+            },
+            onDone = { startSec, durSec ->
+                clipStartSeconds = startSec
+                clipDurationSeconds = durSec
+                GlobalAudioPreviewManager.stop()
+                showAudioTrimmer = false
+            }
+        )
+    }
+}
+
+/**
+ * Screenshot 7 style "New song" 30s audio segment waveform trimmer sheet for Notes.
+ */
+@Composable
+private fun NoteAudioTrimmerSheet(
+    trackName: String,
+    trackArtist: String,
+    trackUrl: String,
+    trackArtwork: String,
+    initialStartSeconds: Int,
+    initialClipDuration: Int,
+    onDismiss: () -> Unit,
+    onDone: (startSeconds: Int, clipDurationSeconds: Int) -> Unit
+) {
+    val context = LocalContext.current
+    val palette = com.example.ui.components.rememberSocialSheetPalette()
+    var clipStartSeconds by remember { mutableIntStateOf(initialStartSeconds.coerceIn(0, 60)) }
+    var clipDurationSeconds by remember { mutableIntStateOf(initialClipDuration.coerceIn(10, 30)) }
+    val isPlaying by GlobalAudioPreviewManager.isPlaying.collectAsState()
+    val currentUrl by GlobalAudioPreviewManager.currentUrl.collectAsState()
+    val isPreviewPlaying = isPlaying && currentUrl == trackUrl && trackUrl.isNotBlank()
+
+    LaunchedEffect(trackUrl) {
+        if (trackUrl.isNotBlank() && !isPreviewPlaying) {
+            GlobalAudioPreviewManager.playOrToggle(context, trackUrl)
+        }
+    }
+
+    val rawNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val safeBottomPad = if (rawNavBottom > 0.dp) rawNavBottom else 20.dp
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        BackHandler { onDismiss() }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.45f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { onDismiss() },
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                color = palette.sheetContainer,
+                shadowElevation = 18.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                        .padding(bottom = safeBottomPad),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(33.dp)
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(1.5.dp))
+                            .background(palette.grabber)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "New song",
+                            color = palette.primaryText,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                            modifier = Modifier.align(Alignment.CenterStart)
+                        )
+                        Text(
+                            text = "Done",
+                            color = Color(0xFF4F5BD5),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .bounceClick(pressedScale = 0.92f)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { onDone(clipStartSeconds, clipDurationSeconds) }
+                                .padding(4.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.fieldSurface),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (trackArtwork.isNotBlank()) {
+                            AsyncImage(
+                                model = trackArtwork,
+                                contentDescription = trackName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Icon(Icons.Default.MusicNote, contentDescription = null, tint = Color(0xFFE1306C))
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = trackName,
+                        color = palette.primaryText,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (trackArtist.isNotBlank()) {
+                        Text(
+                            text = trackArtist,
+                            color = palette.secondaryText,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Scrub timeline + Duration badge + Stop/Play toggle (Screenshot 7)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .border(1.5.dp, palette.grabber.copy(alpha = 0.55f), CircleShape)
+                                .bounceClick(pressedScale = 0.92f)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    clipDurationSeconds = when (clipDurationSeconds) {
+                                        30 -> 15
+                                        else -> 30
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "$clipDurationSeconds",
+                                color = palette.secondaryText,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(palette.fieldSurface)
+                        ) {
+                            val startFrac = (clipStartSeconds / 60f).coerceIn(0f, 0.7f)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(0.30f)
+                                    .offset(x = (startFrac * 180).dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(Color(0xFFE1306C))
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(palette.primaryText)
+                                .bounceClick(pressedScale = 0.92f)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    if (trackUrl.isNotBlank()) {
+                                        GlobalAudioPreviewManager.playOrToggle(context, trackUrl)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isPreviewPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                contentDescription = if (isPreviewPlaying) "Pause" else "Play",
+                                tint = palette.sheetContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Draggable Waveform Trim Box (Screenshot 7)
+                    val heights = remember {
+                        listOf(0.35f, 0.55f, 0.42f, 0.80f, 0.65f, 0.92f, 0.50f, 0.88f, 0.74f, 0.45f, 0.95f, 0.68f, 0.78f, 0.48f, 0.85f, 0.60f, 0.40f, 0.72f, 0.55f, 0.38f)
+                    }
+                    var dragAccPx by remember { mutableFloatStateOf(0f) }
+                    val dragWaveformState = rememberDraggableState { dx ->
+                        dragAccPx += dx
+                        val stepPx = 12f
+                        if (kotlin.math.abs(dragAccPx) >= stepPx) {
+                            val secDelta = (dragAccPx / stepPx).toInt()
+                            dragAccPx -= secDelta * stepPx
+                            clipStartSeconds = (clipStartSeconds - secDelta).coerceIn(0, 45)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(2.dp, Color(0xFFFFD60A), RoundedCornerShape(14.dp))
+                            .background(palette.fieldSurface.copy(alpha = 0.65f))
+                            .draggable(
+                                state = dragWaveformState,
+                                orientation = Orientation.Horizontal
+                            )
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            for (idx in heights.indices) {
+                                val shifted = heights[(idx + clipStartSeconds) % heights.size]
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.5.dp)
+                                        .height((40.dp * shifted).coerceAtLeast(8.dp))
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(palette.secondaryText.copy(alpha = 0.65f))
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Clip: ${clipStartSeconds}s – ${clipStartSeconds + clipDurationSeconds}s • Drag waveform to adjust",
+                        color = palette.secondaryText,
+                        fontSize = 11.5.sp
+                    )
+                }
+            }
+        }
     }
 }
 

@@ -91,6 +91,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -167,6 +168,7 @@ fun AudioPickerSheet(
     val savedKeys by SavedAudioRepository.savedKeys.collectAsStateWithLifecycle()
 
     var activeTrack by remember { mutableStateOf<ITunesTrack?>(null) }
+    var activeRowKey by remember { mutableStateOf<String?>(null) }
     var isPreviewPlaying by remember { mutableStateOf(false) }
     var previewJob by remember { mutableStateOf<Job?>(null) }
 
@@ -230,19 +232,21 @@ fun AudioPickerSheet(
         if (clearActiveBar) {
             runCatching { previewPlayer?.stop() }
             activeTrack = null
+            activeRowKey = null
         }
         isPreviewPlaying = false
         abandonAudioFocus()
         GlobalMediaSessionManager.releaseFocus(MediaSource.MUSIC_PREVIEW, context)
     }
 
-    fun startOrTogglePreview(track: ITunesTrack) {
+    fun startOrTogglePreview(track: ITunesTrack, rowKey: String? = null) {
         val url = track.previewUrl?.trim().orEmpty()
         if (url.isBlank()) {
             Toast.makeText(context, "Preview unavailable for this track", Toast.LENGTH_SHORT).show()
             return
         }
-        val sameTrack = activeTrack?.let { AudioColorUtils.trackStableKey(it) == AudioColorUtils.trackStableKey(track) } == true
+        val targetRowKey = rowKey ?: AudioColorUtils.trackStableKey(track)
+        val sameTrack = activeRowKey == targetRowKey && activeTrack != null
         if (sameTrack) {
             if (isPreviewPlaying) {
                 runCatching { previewPlayer?.pause() }
@@ -259,6 +263,7 @@ fun AudioPickerSheet(
 
         previewJob?.cancel()
         activeTrack = track
+        activeRowKey = targetRowKey
         GlobalMediaSessionManager.requestFocus(MediaSource.MUSIC_PREVIEW, context)
         requestAudioFocus()
         isPreviewPlaying = true
@@ -439,6 +444,10 @@ fun AudioPickerSheet(
                 },
             contentAlignment = Alignment.BottomCenter
         ) {
+            val rawNavInsetBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars
+                .asPaddingValues().calculateBottomPadding()
+            val safeBottomInset = if (rawNavInsetBottom > 0.dp) rawNavInsetBottom else 24.dp
+
             // Sheet container starts 34dp from screen top, 28dp top corners
             Surface(
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -458,7 +467,7 @@ fun AudioPickerSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .navigationBarsPadding()
+                            .padding(bottom = safeBottomInset)
                     ) {
                         // Grabber zone (33x3dp #8A8B8F, 8dp from top)
                         Box(
@@ -562,7 +571,7 @@ fun AudioPickerSheet(
                                 Box(
                                     modifier = Modifier
                                         .height(32.dp)
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(RoundedCornerShape(16.dp))
                                         .background(
                                             if (isSelected) palette.chipSelectedFill else palette.chipUnselected
                                         )
@@ -733,10 +742,11 @@ fun AudioPickerSheet(
 
                                 itemsIndexed(
                                     items = displayedTracks,
-                                    key = { idx, t -> "${AudioColorUtils.trackStableKey(t)}_$idx" }
+                                    key = { idx, t -> "${idx}_${AudioColorUtils.trackStableKey(t)}_${t.id ?: 0L}" }
                                 ) { idx, track ->
                                     val key = AudioColorUtils.trackStableKey(track)
-                                    val isCurrentTrack = activeTrack?.let { AudioColorUtils.trackStableKey(it) == key } == true
+                                    val rowKey = "${idx}_${key}_${track.id ?: 0L}"
+                                    val isCurrentTrack = activeRowKey == rowKey && activeTrack != null
                                     val isSaved = savedKeys.contains(key)
                                     val isTrending = selectedChip == "Trending" ||
                                         track.category.orEmpty().contains("Trending", ignoreCase = true) ||
@@ -751,7 +761,7 @@ fun AudioPickerSheet(
                                         palette = palette,
                                         onClick = {
                                             SoundManager.playClickSound()
-                                            startOrTogglePreview(track)
+                                            startOrTogglePreview(track, rowKey)
                                         },
                                         onBookmarkClick = {
                                             SoundManager.playClickSound()
@@ -768,12 +778,12 @@ fun AudioPickerSheet(
                         }
                     }
 
-                    // AudioMiniPlayer docked 9dp from sides and bottom
+                    // AudioMiniPlayer docked 9dp from sides and cleanly above gesture bar
                     AudioMiniPlayer(
                         track = activeTrack,
                         isPlaying = isPreviewPlaying,
                         onTogglePlayPause = {
-                            activeTrack?.let { startOrTogglePreview(it) }
+                            activeTrack?.let { startOrTogglePreview(it, activeRowKey) }
                         },
                         onUseAudio = {
                             activeTrack?.let { chosen ->
@@ -785,8 +795,7 @@ fun AudioPickerSheet(
                         },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(horizontal = 9.dp, vertical = 9.dp)
+                            .padding(start = 9.dp, end = 9.dp, top = 9.dp, bottom = safeBottomInset + 9.dp)
                     )
                 }
             }
@@ -885,7 +894,11 @@ fun AudioRow(
                 } else Modifier
                 Text(
                     text = track.name?.ifBlank { "Untitled Audio" } ?: "Untitled Audio",
-                    color = palette.primaryText,
+                    color = if (isActiveTrack) {
+                        if (palette.isDark) EqualizerBarColor else Color(0xFF4F7CF6)
+                    } else {
+                        palette.primaryText
+                    },
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,

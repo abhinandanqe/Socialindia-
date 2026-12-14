@@ -135,12 +135,12 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
-              f"• Social India v{vname} (Build {vcode}) UI Polish, Story Rings, Notes & Music Upgrade\n"
-              "• Coins & Rewards: Firebase Cloud Functions SDK integration + friendly error states & celebration animations\n"
-              "• Profile & Inbox Notes: dedicated touch targets separating Note composer/replies from Story avatars\n"
-              "• Shared StoryAvatar: single-clock animated rings app-wide (Feed, Reels, Comments, Inbox, Chat, Notifications, Nav)\n"
-              "• Reels Comments Sheet: draggable sheet with shrunken live Reel card, Author tags, replies & sticky emoji bar\n"
-              "• Unified Music UI: AudioPickerSheet, AudioRow equalizer/marquee & dominant-tint AudioMiniPlayer everywhere"
+              f"• Social India v{vname} (Build {vcode}) Crash Fix, Full-Screen Chrome, Repost Bubble & Charging Uploader\n"
+              "• Zero Comment Crash: coerced spring-animated VideoFeed padding & fixed shrunken Reel progress bar placement\n"
+              "• Auto-Hide Bottom Nav: hides cleanly on Audio Details, Reels/Feed Comments & overlays with crisp Back navigation\n"
+              "• Instagram Repost Animation & Note Overlay: 180° spin + purple Repost badge, quick emoji bubble & Save/Delete\n"
+              "• Music Picker & Note Audio Trimmer: unique per-row equalizer highlight, safe gesture-bar clearance & 30s waveform trim\n"
+              "• Mobile Charging Upload Animation: flowing liquid battery energy bar, spinning charge ring & bolt percentage"
           )
 
           manifest = {
