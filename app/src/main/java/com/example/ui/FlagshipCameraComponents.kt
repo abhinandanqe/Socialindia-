@@ -248,7 +248,7 @@ fun FlagshipCameraModeSelector(
     onModeSelected: (String) -> Unit
 ) {
     val reducedMotion = com.example.ui.motion.rememberReducedMotionEnabled()
-    val modes = listOf("Post", "Story", "Reel", "Templates", "Live", "Audio Room")
+    val modes = listOf("Post", "Story", "Reel", "Poll", "Templates", "Live", "Audio Room")
     val scrollState = rememberScrollState()
     Row(
         modifier = Modifier

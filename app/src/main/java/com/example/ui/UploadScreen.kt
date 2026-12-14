@@ -199,6 +199,7 @@ fun UploadScreen(
     var isTrialReel by remember { mutableStateOf(false) }
     var addYoursPromptText by remember { mutableStateOf("") }
     var showAddYoursDialog by remember { mutableStateOf(false) }
+    var showCreatePollSheet by remember { mutableStateOf(false) }
     var isSubscribersOnlyContent by remember { mutableStateOf(false) }
     var isPaidContent by remember { mutableStateOf(false) }
     var contentPriceText by remember { mutableStateOf("19") }
@@ -296,7 +297,7 @@ fun UploadScreen(
 
     // Google Play Compliant Zero-Permission Android Photo Picker (Photos + Videos)
     val photoPickerLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(10)
+        ActivityResultContracts.PickMultipleVisualMedia(20)
     ) { uris: List<Uri> ->
         if (uris.isNotEmpty()) {
             selectedMediaUris = uris
@@ -873,7 +874,7 @@ fun UploadScreen(
                                 isGeneratingCaption = true
                                 coroutineScope.launch {
                                     val generated = com.example.model.GeminiService.generateCaption(
-                                        "Write a high-engagement viral Instagram/Reels caption with emojis and 6 trending hashtags for an Indian social media post. Return only the caption and hashtags."
+                                        "Write a high-engagement viral Social India/Reels caption with emojis and 6 trending hashtags for an Indian social media post. Return only the caption and hashtags."
                                     )
                                     if (generated.isNotEmpty()) {
                                         val newText = if (descriptionValue.text.isEmpty()) generated else "${descriptionValue.text}\n\n$generated"
@@ -1746,6 +1747,28 @@ fun UploadScreen(
                     Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 
+                // 10. Create Live Poll / Quiz Row (Moved from Home into Upload / Post Creator)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showCreatePollSheet = true }
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .testTag("share_create_poll_quiz_row"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Poll, contentDescription = null, tint = Color(0xFFFF2A5F), modifier = Modifier.size(24.dp))
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Live Poll / Quiz", color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Post an interactive community poll or trivia quiz from here",
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                            fontSize = 12.sp
+                        )
+                    }
+                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
                 Spacer(modifier = Modifier.height(24.dp))
             }
             
@@ -1937,6 +1960,15 @@ fun UploadScreen(
                 defaultType = if (selectedMediaUris.size > 1) "carousel" else if (captureMode == "Story") "story" else "reel",
                 onDismiss = { showPublishTemplateFromShare = false },
                 onPublished = { showPublishTemplateFromShare = false }
+            )
+        }
+
+        if (showCreatePollSheet) {
+            CreateFeedPollQuizSheet(
+                creatorId = currentUser?.id.orEmpty().ifBlank { com.example.model.RepositoryManager.getCurrentUserId() },
+                creatorUsername = currentUser?.username.orEmpty().ifBlank { "Creator" },
+                creatorAvatarUrl = currentUser?.avatarUrl.orEmpty(),
+                onDismiss = { showCreatePollSheet = false }
             )
         }
 
@@ -2472,8 +2504,22 @@ fun UploadScreen(
                     }
                     FlagshipCameraModeSelector(
                         currentMode = captureMode,
-                        onModeSelected = { captureMode = it }
+                        onModeSelected = { chosen ->
+                            if (chosen == "Poll") {
+                                showCreatePollSheet = true
+                            } else {
+                                captureMode = chosen
+                            }
+                        }
                     )
+                    if (showCreatePollSheet) {
+                        CreateFeedPollQuizSheet(
+                            creatorId = currentUser?.id.orEmpty().ifBlank { com.example.model.RepositoryManager.getCurrentUserId() },
+                            creatorUsername = currentUser?.username.orEmpty().ifBlank { "Creator" },
+                            creatorAvatarUrl = currentUser?.avatarUrl.orEmpty(),
+                            onDismiss = { showCreatePollSheet = false }
+                        )
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

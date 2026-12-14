@@ -581,7 +581,7 @@ private fun StatusOverviewView(
                 "HUMAN_KYC_PASSED" -> "Your live human face check is confirmed (not a bot). Note: Official Blue Tick badge requires verified subscription payment & Admin approval."
                 "PENDING", "UNDER_REVIEW" -> "Your human video KYC & appeal are under compliance review. You can also retry Video KYC below if needed."
                 "FAILED", "REJECTED" -> "Your previous verification attempt could not be completed: $failureReason"
-                else -> "Complete an Instagram-style live Video Selfie scan to prove you are a real human. (Blue Tick badge is unlocked separately via verified plan payment.)"
+                else -> "Complete a live Social India Video Selfie scan to prove you are a real human. (Blue Tick badge is unlocked separately via verified plan payment.)"
             },
             fontSize = 13.sp,
             color = subTextColor,

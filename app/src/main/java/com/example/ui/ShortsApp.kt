@@ -644,7 +644,11 @@ fun ShortsApp() {
                     "wallet", "admin_panel", "business_dashboard", "business_setup", "create_advertisement",
                     "admin_ad_manager", "identity_verification", "account_security", "store", "referrals"
                 )
-            if (currentRoute != null && currentRoute !in hideBottomBarRoutes && !currentRoute.startsWith("webview/")) {
+                val isMessengerRoute = currentRoute != null && (
+                    currentRoute.startsWith("inbox") ||
+                        currentRoute.startsWith("broadcast_chat/")
+                )
+            if (currentRoute != null && currentRoute !in hideBottomBarRoutes && !currentRoute.startsWith("webview/") && !isMessengerRoute) {
                 BottomNavigationBar(
                     currentRoute = currentRoute,
                     userAvatarUrl = userAvatarUrl,
@@ -1028,9 +1032,11 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                     InboxScreen(
                         initialTab = tab,
                         onNavigateToHome = {
-                            navController.safeNavigate("home") {
-                                popUpTo("home") { inclusive = false }
-                                launchSingleTop = true
+                            if (!navController.popBackStack()) {
+                                navController.safeNavigate("home") {
+                                    popUpTo("home") { inclusive = false }
+                                    launchSingleTop = true
+                                }
                             }
                         },
                         onNavigate = { route ->
@@ -1042,9 +1048,11 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                     InboxScreen(
                         initialTab = "messages",
                         onNavigateToHome = {
-                            navController.safeNavigate("home") {
-                                popUpTo("home") { inclusive = false }
-                                launchSingleTop = true
+                            if (!navController.popBackStack()) {
+                                navController.safeNavigate("home") {
+                                    popUpTo("home") { inclusive = false }
+                                    launchSingleTop = true
+                                }
                             }
                         },
                         onNavigate = { route ->
@@ -1729,7 +1737,9 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
             }
             
             InstagramUploadBanner(
-                modifier = Modifier.align(Alignment.TopCenter)
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
             )
 
             androidx.compose.animation.AnimatedVisibility(

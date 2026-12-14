@@ -122,6 +122,7 @@ object FeedPollRepository {
             val expiresAt = now + durationHours.coerceIn(1, 168) * 60L * 60L * 1000L
 
             val payload = hashMapOf(
+                "userId" to creatorId,
                 "creatorId" to creatorId,
                 "creatorUsername" to creatorUsername.ifBlank { "Creator" },
                 "creatorAvatarUrl" to creatorAvatarUrl,

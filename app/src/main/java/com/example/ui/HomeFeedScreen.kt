@@ -63,6 +63,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.ui.PlayerView
 import androidx.compose.animation.core.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -405,7 +409,7 @@ fun HomeFeedScreen(
                     if (viewportHeight <= 0) return@derivedStateOf null
                     val viewportCenter = viewportStart + viewportHeight / 2
 
-                    // Extract matching video items from layoutInfo (must be at least 45% visible to autoplay)
+                    // Extract matching video items from layoutInfo (autoplay at ~60% visible like Instagram)
                     val candidateItems = visibleItems.filter { itemInfo ->
                         val rawKey = itemInfo.key as? String ?: return@filter false
                         val realId = rawKey.substringBeforeLast("_", rawKey)
@@ -416,7 +420,7 @@ fun HomeFeedScreen(
                         val visibleBottom = minOf(itemBottom, viewportEnd)
                         val visibleHeight = maxOf(0, visibleBottom - visibleTop)
                         val fraction = visibleHeight.toFloat() / itemInfo.size.toFloat().coerceAtLeast(1f)
-                        fraction >= 0.38f
+                        fraction >= 0.58f
                     }
 
                     if (candidateItems.isEmpty()) {
@@ -568,22 +572,22 @@ fun HomeFeedScreen(
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f),
                             thickness = 0.5.dp
                         )
-                        // Creator Pro Suite Quick-Launch Strip
+                        // Creator Pro Suite Quick-Launch Strip (Crisp Vector Icons)
                         val isSpinEnabled by remember {
                             com.example.repository.ProCreatorSuiteRepository.observeSpinEnabled()
                         }.collectAsStateWithLifecycle(initialValue = true)
                         val proSuiteShortcuts = remember(isSpinEnabled) {
                             listOf(
-                                Triple("🏆 Leaderboard", "leaderboard", Color(0xFFFFB300)),
+                                Triple("Leaderboard", "leaderboard", Color(0xFFFFB300) to Icons.Filled.EmojiEvents),
                                 Triple(
-                                    if (isSpinEnabled) "🎡 Daily Spin & Box" else "🎁 Lucky Boxes",
+                                    if (isSpinEnabled) "Daily Spin & Box" else "Lucky Boxes",
                                     "daily_rewards",
-                                    Color(0xFFFF2A6D)
+                                    Color(0xFFFF2A6D) to Icons.Filled.CardGiftcard
                                 ),
-                                Triple("✨ Frames & Themes", "cosmetics_store", Color(0xFF9C27B0)),
-                                Triple("🤝 Brand Collabs", "brand_collabs", Color(0xFF10B981)),
-                                Triple("🎬 Watch Party", "watch_party/new", Color(0xFF00BCD4)),
-                                Triple("🔥 Hot Templates", "templates", Color(0xFFEE1D52))
+                                Triple("Frames & Themes", "cosmetics_store", Color(0xFF9C27B0) to Icons.Filled.Palette),
+                                Triple("Brand Collabs", "brand_collabs", Color(0xFF10B981) to Icons.Filled.Handshake),
+                                Triple("Watch Party", "watch_party/new", Color(0xFF00BCD4) to Icons.Filled.LiveTv),
+                                Triple("Templates", "templates", Color(0xFFEE1D52) to Icons.Filled.AutoAwesomeMosaic)
                             )
                         }
                         androidx.compose.foundation.lazy.LazyRow(
@@ -592,281 +596,277 @@ fun HomeFeedScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             items(proSuiteShortcuts.size, key = { proSuiteShortcuts[it].second }) { i ->
-                                val (label, route, accent) = proSuiteShortcuts[i]
+                                val (label, route, stylePair) = proSuiteShortcuts[i]
+                                val (accent, iconVec) = stylePair
                                 Surface(
                                     onClick = { onNavigate(route) },
                                     shape = RoundedCornerShape(50),
-                                    color = accent.copy(alpha = if (isAppDark) 0.16f else 0.12f),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
-                                    modifier = Modifier.testTag("home_pro_shortcut_$i")
-                                ) {
-                                    Text(
-                                        text = label,
-                                        color = if (isAppDark) Color.White else Color(0xFF141418),
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 2027 Creator Earning & 1 Lakh New Year Bonus Card on Home Page
-                    item(key = "home_2027_creator_bonus_banner", contentType = "promo_banner") {
-                        val hasDismissed2027Popup by com.example.ui.GlobalState.hasDismissed2027BonusPopup.collectAsStateWithLifecycle()
-                        Surface(
-                            onClick = { com.example.ui.GlobalState.hasDismissed2027BonusPopup.value = false },
-                            shape = RoundedCornerShape(18.dp),
-                            color = Color.Transparent,
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.2.dp,
-                                Brush.horizontalGradient(listOf(Color(0xFFEE1D52), Color(0xFFFF9933), Color(0xFF6366F1)))
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(
-                                        Brush.linearGradient(
-                                            colors = if (isAppDark) {
-                                                listOf(Color(0xFF1D1128), Color(0xFF2B1020), Color(0xFF14192D))
-                                            } else {
-                                                listOf(Color(0xFFFFF1F5), Color(0xFFFFF7ED), Color(0xFFEEF2FF))
-                                            }
-                                        )
-                                    )
-                                    .padding(14.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(CircleShape)
-                                            .background(Brush.linearGradient(listOf(Color(0xFFEE1D52), Color(0xFFFF9933)))),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text("🎉", fontSize = 20.sp)
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "2027 New Year Offer • 1 Jan Bonus",
-                                            color = if (isAppDark) Color(0xFFFFD54F) else Color(0xFFBE123C),
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 13.sp
-                                        )
-                                        Text(
-                                            text = "1,00,000+ (1 Lakh) users ko bonus! Jitna zyada video upload karenge utna zyada earning fayda milega.",
-                                            color = if (isAppDark) Color.White.copy(alpha = 0.88f) else Color(0xFF334155),
-                                            fontSize = 11.5.sp,
-                                            lineHeight = 15.sp
-                                        )
-                                    }
-                                    Button(
-                                        onClick = { onNavigate("upload") },
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEE1D52)),
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                                    ) {
-                                        Text("Upload", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Instagram-Style Hot Video Templates Showcase right on Home Screen
-                    item(key = "home_hot_video_templates_strip", contentType = "templates_strip") {
-                        var homeVideoTemplates by remember {
-                            mutableStateOf(
-                                com.example.ui.templates.SAMPLE_SOCIAL_INDIA_TEMPLATES
-                                    .filter { it.type == "reel" || it.type == "quick_story" || it.type == "story" }
-                                    .sortedByDescending { it.usageCount }
-                            )
-                        }
-                        LaunchedEffect(Unit) {
-                            try {
-                                val (fetched, _) = com.example.ui.templates.TemplateRepository.fetchAllTemplates(context)
-                                val videoTpls = fetched
-                                    .filter { it.type == "reel" || it.type == "quick_story" || it.type == "story" }
-                                    .sortedByDescending { it.usageCount }
-                                if (videoTpls.isNotEmpty()) {
-                                    homeVideoTemplates = videoTpls
-                                }
-                            } catch (_: Exception) {}
-                        }
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 6.dp, bottom = 10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
+                                    color = accent.copy(alpha = if (isAppDark) 0.16f else 0.10f),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        .bounceClick(enableHaptics = false)
+                                        .testTag("home_pro_shortcut_$i")
                                 ) {
-                                    Text(
-                                        text = "🔥 Hot Video Templates",
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 14.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = Color(0xFFEE1D52).copy(alpha = 0.16f)
-                                    ) {
-                                        Text(
-                                            text = "REELS",
-                                            color = Color(0xFFEE1D52),
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 9.sp,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                        .clickable { onNavigate("templates") }
-                                        .padding(horizontal = 4.dp),
-                                    contentAlignment = Alignment.CenterEnd
-                                ) {
-                                    Text(
-                                        text = "See all →",
-                                        color = Color(0xFF0095F6),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                            androidx.compose.foundation.lazy.LazyRow(
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                items(homeVideoTemplates.size, key = { homeVideoTemplates[it].id }) { idx ->
-                                    val tpl = homeVideoTemplates[idx]
-                                    val c1 = Color(tpl.previewGradientStart)
-                                    val c2 = Color(tpl.previewGradientEnd)
-                                    Surface(
-                                        onClick = { onNavigate("templates/${tpl.id}") },
-                                        shape = RoundedCornerShape(18.dp),
-                                        color = Color.Transparent,
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, c1.copy(alpha = 0.6f)),
-                                        modifier = Modifier
-                                            .width(166.dp)
-                                            .height(114.dp)
-                                            .testTag("home_template_card_${tpl.id}")
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.padding(start = 7.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(
-                                                    Brush.linearGradient(
-                                                        listOf(c1.copy(alpha = 0.88f), c2.copy(alpha = 0.94f))
-                                                    )
-                                                )
-                                                .padding(11.dp)
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(accent.copy(alpha = 0.22f)),
+                                            contentAlignment = Alignment.Center
                                         ) {
-                                            Column(
-                                                modifier = Modifier.fillMaxSize(),
-                                                verticalArrangement = Arrangement.SpaceBetween
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Surface(
-                                                        shape = RoundedCornerShape(50),
-                                                        color = Color.Black.copy(alpha = 0.48f)
-                                                    ) {
-                                                        Text(
-                                                            text = "${tpl.typeLabel} • ${(tpl.duration / 1000L).coerceAtLeast(1L)}s",
-                                                            color = Color.White,
-                                                            fontSize = 9.5.sp,
-                                                            fontWeight = FontWeight.ExtraBold,
-                                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                                        )
-                                                    }
-                                                    Icon(
-                                                        Icons.Default.PlayCircleFilled,
-                                                        contentDescription = "Preview video template",
-                                                        tint = Color.White,
-                                                        modifier = Modifier.size(18.dp)
+                                            Icon(
+                                                imageVector = iconVec,
+                                                contentDescription = label,
+                                                tint = accent,
+                                                modifier = Modifier.size(13.5.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = label,
+                                            color = if (isAppDark) Color.White else Color(0xFF141418),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Instagram-Style Quick Reels Autoplay Strip with Creator ID
+                    item(key = "home_quick_reels_strip", contentType = "quick_reels_strip") {
+                        val quickReels = remember(displayedVideos) {
+                            displayedVideos
+                                .filter { !it.isMediaAnImage && it.videoUrl.isNotBlank() && !it.isExclusiveContent && !it.isPaidPost }
+                                .take(10)
+                        }
+                        if (quickReels.isNotEmpty()) {
+                            val quickReelsRowState = androidx.compose.foundation.lazy.rememberLazyListState()
+                            val activeQuickIdx by remember {
+                                derivedStateOf { quickReelsRowState.firstVisibleItemIndex }
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp, bottom = 10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.SmartDisplay,
+                                            contentDescription = "Quick Reels",
+                                            tint = Color(0xFFEE1D52),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = "Quick Reels",
+                                            color = MaterialTheme.colorScheme.onBackground,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 14.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = Color(0xFFEE1D52).copy(alpha = 0.16f)
+                                        ) {
+                                            Text(
+                                                text = "REELS",
+                                                color = Color(0xFFEE1D52),
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 9.sp,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .clickable { onNavigate("reels") }
+                                            .padding(horizontal = 4.dp),
+                                        contentAlignment = Alignment.CenterEnd
+                                    ) {
+                                        Text(
+                                            text = "See all →",
+                                            color = Color(0xFF0095F6),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                                androidx.compose.foundation.lazy.LazyRow(
+                                    state = quickReelsRowState,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    items(quickReels.size, key = { quickReels[it].id }) { idx ->
+                                        val reel = quickReels[idx]
+                                        val isAutoplaying = isHomeFeedAllowed &&
+                                            idx == activeQuickIdx &&
+                                            selectedStoryGroup == null &&
+                                            !showCreateStoryDialog
+                                        val posterUrl = remember(reel.id, reel.thumbnailUrl, reel.videoUrl) {
+                                            com.example.utils.MediaResolver.resolveVideoPosterUrl(reel.videoUrl, reel.thumbnailUrl)
+                                        }
+                                        val creatorName = reel.user.username.ifBlank { "Creator" }
+                                        val creatorAvatar = reel.user.avatarUrl
+                                        val isCreatorVerified = reel.user.isVerified ||
+                                            reel.user.verificationStatus == "approved" ||
+                                            reel.user.verificationStatus == com.example.model.VerificationStatus.VERIFIED_ACTIVE
+
+                                        Surface(
+                                            onClick = {
+                                                com.example.viewmodel.VideoViewModel.selectedVideoIdToPlay = reel.id
+                                                onNavigate("reels")
+                                            },
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = Color(0xFF121318),
+                                            border = androidx.compose.foundation.BorderStroke(
+                                                width = 1.dp,
+                                                color = if (isAutoplaying) Color(0xFFEE1D52).copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+                                            ),
+                                            modifier = Modifier
+                                                .width(138.dp)
+                                                .height(226.dp)
+                                                .bounceClick(enableHaptics = false)
+                                                .testTag("home_quick_reel_${reel.id}")
+                                        ) {
+                                            Box(modifier = Modifier.fillMaxSize()) {
+                                                // Fast cached poster underneath to avoid black frame during buffer
+                                                if (posterUrl.isNotBlank()) {
+                                                    AsyncImage(
+                                                        model = com.example.utils.ExoPlayerUtils.buildFastPosterRequest(context, posterUrl, 400, 680),
+                                                        contentDescription = reel.caption.take(40),
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
                                                     )
                                                 }
-                                                Column {
-                                                    Text(
-                                                        text = tpl.title,
-                                                        color = Color.White,
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        fontSize = 13.sp,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
+                                                // Live muted autoplay on active visible card only (low RAM)
+                                                if (isAutoplaying) {
+                                                    MiniAutoPlayer(
+                                                        videoUrl = reel.videoUrl,
+                                                        modifier = Modifier.fillMaxSize()
                                                     )
-                                                    val usageTxt = if (tpl.usageCount > 0L) {
-                                                        "${com.example.ui.templates.formatUsageCount(tpl.usageCount)} uses • Use Template"
-                                                    } else {
-                                                        "Use Video Template"
+                                                }
+                                                // Soft top & bottom gradients for legible Quick ID
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(
+                                                            Brush.verticalGradient(
+                                                                listOf(
+                                                                    Color.Black.copy(alpha = 0.28f),
+                                                                    Color.Transparent,
+                                                                    Color.Black.copy(alpha = 0.78f)
+                                                                )
+                                                            )
+                                                        )
+                                                )
+                                                // Top-right Autoplay/Reels pill
+                                                Row(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(8.dp)
+                                                        .background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                                                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (isAutoplaying) Icons.AutoMirrored.Filled.VolumeOff else Icons.Filled.PlayArrow,
+                                                        contentDescription = null,
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(12.dp)
+                                                    )
+                                                }
+                                                // Bottom Creator Quick ID + Badge + Caption snippet
+                                                Column(
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomStart)
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    if (reel.caption.isNotBlank()) {
+                                                        Text(
+                                                            text = reel.caption,
+                                                            color = Color.White.copy(alpha = 0.92f),
+                                                            fontSize = 11.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
                                                     }
-                                                    Text(
-                                                        text = usageTxt,
-                                                        color = Color.White.copy(alpha = 0.92f),
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clickable {
+                                                                val uid = reel.userId.ifBlank { reel.user.id }.trim()
+                                                                if (uid.isNotBlank()) {
+                                                                    onNavigate("profile/${android.net.Uri.encode(uid)}")
+                                                                }
+                                                            }
+                                                    ) {
+                                                        ChatUserAvatar(
+                                                            userId = reel.userId.ifBlank { reel.user.id },
+                                                            avatarUrl = creatorAvatar,
+                                                            username = creatorName,
+                                                            displayName = reel.user.displayName,
+                                                            size = 22.dp
+                                                        )
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text(
+                                                            text = "@$creatorName",
+                                                            color = Color.White,
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontSize = 11.5.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false)
+                                                        )
+                                                        if (isCreatorVerified) {
+                                                            Spacer(modifier = Modifier.width(3.dp))
+                                                            VerificationBadge(
+                                                                user = reel.user,
+                                                                modifier = Modifier.size(12.dp),
+                                                                showDialogOnClick = false
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
                             }
+                            androidx.compose.material3.HorizontalDivider(
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f),
+                                thickness = 0.5.dp
+                            )
                         }
-                        androidx.compose.material3.HorizontalDivider(
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f),
-                            thickness = 0.5.dp
-                        )
-                    }
-
-                    // Interactive Live Community Polls & Quizzes Deck
-                    item(key = "home_feed_polls_strip", contentType = "polls_strip") {
-                        HomeFeedPollsStrip(
-                            currentUserId = currentUserId,
-                            currentUsername = currentUsername.ifBlank { "Creator" },
-                            currentUserAvatar = userAvatar,
-                            onNavigateToProfile = { uid ->
-                                if (uid.isNotBlank()) onNavigate("profile/${android.net.Uri.encode(uid.trim())}")
-                            }
-                        )
-                        androidx.compose.material3.HorizontalDivider(
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f),
-                            thickness = 0.5.dp
-                        )
                     }
 
                     // Skeleton Loading when videos are empty
@@ -1054,6 +1054,17 @@ fun HomeFeedScreen(
                             )
                         }
 
+                            if (index == 2) {
+                                HomeFeedPollsStrip(
+                                    currentUserId = currentUserId,
+                                    currentUsername = currentUsername.ifBlank { "Creator" },
+                                    currentUserAvatar = userAvatar,
+                                    onNavigateToProfile = { uid ->
+                                        if (uid.isNotBlank()) onNavigate("profile/${android.net.Uri.encode(uid.trim())}")
+                                    }
+                                )
+                            }
+
                             if (activeHomeAds.isNotEmpty() && (index + 1) % 4 == 0) {
                                 val adIdx = ((index + 1) / 4 - 1) % activeHomeAds.size
                                 val ad = activeHomeAds[adIdx]
@@ -1075,6 +1086,51 @@ fun HomeFeedScreen(
                         if (displayedVideos.isNotEmpty() && isLoading) {
                             item(key = "home_pagination_skeleton", contentType = "post_skeleton") {
                                 HomeFeedPostSkeleton()
+                            }
+                        }
+
+                        if (!isLoading && displayedVideos.isNotEmpty()) {
+                            item(key = "home_all_caught_up", contentType = "caught_up") {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 24.dp, vertical = 22.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(CircleShape)
+                                            .border(
+                                                2.dp,
+                                                Brush.linearGradient(
+                                                    listOf(Color(0xFFFBAA47), Color(0xFFD91A46), Color(0xFFA60F93))
+                                                ),
+                                                CircleShape
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "All caught up",
+                                            tint = Color(0xFFEE1D52),
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "You're all caught up",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp,
+                                        color = MaterialTheme.colorScheme.onBackground
+                                    )
+                                    Text(
+                                        text = "You've seen all recent posts from Social India creators.",
+                                        fontSize = 12.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
                             }
                         }
                     }
@@ -1493,33 +1549,7 @@ fun HomeFeedScreen(
             )
         }
 
-    // Closable 2027 New Year 1-Lakh Creator Bonus Pop-up on Home Page
-    val hasDismissed2027Bonus by com.example.ui.GlobalState.hasDismissed2027BonusPopup.collectAsStateWithLifecycle()
-    val bonusPrefs = remember { context.getSharedPreferences("si_2027_bonus_prefs", android.content.Context.MODE_PRIVATE) }
-    var show2027BonusPopup by remember {
-        mutableStateOf(!bonusPrefs.getBoolean("closed_jan1_2027_popup_once", false))
-    }
-    if (show2027BonusPopup && !hasDismissed2027Bonus) {
-        NewYear2027CreatorBonusDialog(
-            onUploadNow = {
-                bonusPrefs.edit().putBoolean("closed_jan1_2027_popup_once", true).apply()
-                com.example.ui.GlobalState.hasDismissed2027BonusPopup.value = true
-                show2027BonusPopup = false
-                onNavigate("upload")
-            },
-            onReferNow = {
-                bonusPrefs.edit().putBoolean("closed_jan1_2027_popup_once", true).apply()
-                com.example.ui.GlobalState.hasDismissed2027BonusPopup.value = true
-                show2027BonusPopup = false
-                onNavigate("referrals")
-            },
-            onDismiss = {
-                bonusPrefs.edit().putBoolean("closed_jan1_2027_popup_once", true).apply()
-                com.example.ui.GlobalState.hasDismissed2027BonusPopup.value = true
-                show2027BonusPopup = false
-            }
-        )
-    }
+    // 2027 popup removed from Home Page per user request (composable kept below for test compatibility).
 
     selectedVideoForOptions?.let { video ->
         HomeMoreOptionsBottomSheet(
@@ -2723,7 +2753,43 @@ fun HomeVideoPostItem(
                                 }
                             )
                         }
-                        Box(modifier = Modifier.fillMaxSize().background(Color(0xFF14151C))) {
+                        var pinchScale by remember(rawSingleImg) { mutableFloatStateOf(1f) }
+                        var pinchOffset by remember(rawSingleImg) { mutableStateOf(Offset.Zero) }
+                        val animatedPinchScale by animateFloatAsState(
+                            targetValue = pinchScale,
+                            animationSpec = com.example.ui.motion.SocialMotion.springSnappy(),
+                            label = "photo_pinch_scale"
+                        )
+                        val animatedPinchOffset by androidx.compose.animation.core.animateOffsetAsState(
+                            targetValue = pinchOffset,
+                            animationSpec = com.example.ui.motion.SocialMotion.springSnappy(),
+                            label = "photo_pinch_offset"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color(0xFF14151C))
+                                .pointerInput(rawSingleImg) {
+                                    awaitEachGesture {
+                                        awaitFirstDown(requireUnconsumed = false)
+                                        do {
+                                            val event = awaitPointerEvent()
+                                            val pressedCount = event.changes.count { it.pressed }
+                                            if (pressedCount >= 2) {
+                                                val zoom = event.calculateZoom()
+                                                val pan = event.calculatePan()
+                                                pinchScale = (pinchScale * zoom).coerceIn(1f, 3f)
+                                                if (pinchScale > 1.02f) {
+                                                    pinchOffset += pan
+                                                }
+                                                event.changes.forEach { it.consume() }
+                                            }
+                                        } while (event.changes.any { it.pressed })
+                                        pinchScale = 1f
+                                        pinchOffset = Offset.Zero
+                                    }
+                                }
+                        ) {
                             if (isSingleImgLoading && !isSingleImgFailed) {
                                 ExclusiveSkeletonBox(modifier = Modifier.fillMaxSize(), cornerRadius = 0)
                             }
@@ -2735,7 +2801,14 @@ fun HomeVideoPostItem(
                             coil.compose.AsyncImage(
                                 model = singleImgReq,
                                 contentDescription = "Post Media",
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = animatedPinchScale
+                                        scaleY = animatedPinchScale
+                                        translationX = animatedPinchOffset.x
+                                        translationY = animatedPinchOffset.y
+                                    },
                                 contentScale = if (selectedAspectMode == "Original") ContentScale.Fit else ContentScale.Crop,
                                 colorFilter = singleColorFilter,
                                 onLoading = {

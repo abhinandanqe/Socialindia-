@@ -135,11 +135,11 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
-              f"• Social India v{vname} (Build {vcode}) Instagram-style UI, scroll & motion update\n"
-              "• Direct Chat: clean 36dp profile header, live Active status, grouped 28dp avatars, instant initials placeholder, and shared reel preview cards\n"
-              "• Single continuous vertical scroll with sticky tabs on Profile & pull-to-refresh on Feed, Inbox & Profile\n"
-              "• Transparent edge-to-edge frosted glass floating nav + 24dp fade + dark glass Reels UI\n"
-              "• Zero tap ripple/flash, 0.92 spring press bounce, 300ms slide+fade transitions & 200ms image fade-in"
+              f"• Social India v{vname} (Build {vcode}) Messenger, Home, Quick Reels & Official Icon Update\n"
+              "• Messenger & Chat: hides floating bottom nav in Messenger so typing box & send bar stay 100% visible, clean Back button & top header clearance\n"
+              "• Home Feed: removed 2027 popup/banner, upgraded top strip vector icons, Instagram-style autoplay Quick Reels with Creator ID, and 'You're all caught up' card\n"
+              "• Polls & Admin: moved Poll/Quiz creator from Home into Upload/Post Studio and added Live Polls delete moderation in Admin Panel\n"
+              "• Official Notification Logo + Smoother draggable Comments (60%-100%) with instant optimistic likes & inline pinch-zoom"
           )
 
           manifest = {

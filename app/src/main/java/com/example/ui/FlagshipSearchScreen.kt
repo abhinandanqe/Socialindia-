@@ -449,7 +449,7 @@ fun FlagshipSearchScreen(
             LazyColumn(
                 state = defaultListState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp)
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp)
             ) {
                 // 🏆 Weekly Trending Creators Leaderboard & Badges (Gold, Silver, Bronze, Verified Star)
                 if (trendingCreatorsLeaderboard.isNotEmpty()) {
@@ -891,7 +891,7 @@ fun FlagshipSearchScreen(
                         } else {
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(vertical = 12.dp),
+                                contentPadding = PaddingValues(top = 12.dp, bottom = 112.dp),
                                 verticalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
                                 // AI Grounded Answer Card (if available and verified)
@@ -1120,7 +1120,7 @@ fun FlagshipSearchScreen(
                             LazyColumn(
                                 state = audioListState,
                                 modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(16.dp),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 itemsIndexed(pagedSounds, key = { idx, s -> "snd_${s.id}_$idx" }, contentType = { _, _ -> "sound_card" }) { idx, sound ->

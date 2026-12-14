@@ -102,7 +102,8 @@ class SocialIndiaMessagingService : FirebaseMessagingService() {
         val ringUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
 
         val notificationBuilder = NotificationCompat.Builder(this, CALL_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.sym_call_incoming)
+            .setSmallIcon(com.example.R.drawable.ic_notification)
+            .setColor(0xFFEE1D52.toInt())
             .setContentTitle("Incoming $callTypeStr")
             .setContentText("$peerName is calling you on Social India")
             .setPriority(NotificationCompat.PRIORITY_HIGH)

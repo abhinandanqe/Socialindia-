@@ -191,7 +191,7 @@ service cloud.firestore {
         val isLoading by adminViewModel.isLoading.collectAsStateWithLifecycle()
         
         var currentTab by remember { mutableStateOf(0) }
-        val tabs = listOf("Users", "User Storage", "Monetization", "Withdrawals", "Deposits & UTR", "Gifts", "Bank Manager", "Creator Payouts", "Settings", "ZEGO Cloud", "Stickers", "Moderation & KYC", "App Updates", "Referrals", "Exclusive Content")
+        val tabs = listOf("Users", "User Storage", "Monetization", "Withdrawals", "Deposits & UTR", "Gifts", "Bank Manager", "Creator Payouts", "Settings", "ZEGO Cloud", "Stickers", "Moderation & KYC", "App Updates", "Referrals", "Exclusive Content", "Live Polls")
         var withdrawals by remember { mutableStateOf<List<WithdrawalRequest>>(emptyList()) }
         var deposits by remember { mutableStateOf<List<DepositRequest>>(emptyList()) }
         var adminUpiQrUrl by remember { mutableStateOf(com.example.utils.UpiPaymentManager.getCustomQrUrl()) }
@@ -1243,6 +1243,8 @@ service cloud.firestore {
                         AdminReferralTab()
                     } else if (currentTab == 14) {
                         AdminExclusiveContentTab()
+                    } else if (currentTab == 15) {
+                        AdminLivePollsTab()
                     }
                 }
             }
@@ -3119,6 +3121,136 @@ fun AdminModerationAndKycTab(
                                     Text("Warn User", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF38BDF8))
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AdminLivePollsTab() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val polls by remember { com.example.repository.FeedPollRepository.listenActivePolls(60L) }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    var deletingPollId by remember { mutableStateOf<String?>(null) }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item(key = "admin_polls_header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "Live Polls & Quizzes (${polls.size})",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Manage or delete community polls & quizzes created by users",
+                        color = Color.LightGray,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+        if (polls.isEmpty()) {
+            item(key = "admin_polls_empty") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF25252D)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "No active polls or quizzes right now.",
+                        color = Color.LightGray,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(20.dp)
+                    )
+                }
+            }
+        } else {
+            items(polls, key = { it.id }) { poll ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF25252D)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "@${poll.creatorUsername.ifBlank { poll.creatorId.take(8) }}",
+                                    color = Color(0xFF38BDF8),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    text = if (poll.isQuiz) "QUIZ • ${poll.totalVotes} votes" else "POLL • ${poll.totalVotes} votes",
+                                    color = Color.LightGray,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Button(
+                                enabled = deletingPollId != poll.id,
+                                onClick = {
+                                    deletingPollId = poll.id
+                                    scope.launch {
+                                        val res = com.example.repository.FeedPollRepository.deletePoll(poll.id)
+                                        deletingPollId = null
+                                        if (res.isSuccess) {
+                                            Toast.makeText(context, "Poll deleted", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            Toast.makeText(
+                                                context,
+                                                res.exceptionOrNull()?.message ?: "Delete failed",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                if (deletingPollId == poll.id) {
+                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete Poll", tint = Color.White, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Delete", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                        Text(
+                            text = poll.question,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp
+                        )
+                        poll.options.forEach { opt ->
+                            Text(
+                                text = "• ${opt.text} (${opt.votesCount})",
+                                color = Color.LightGray,
+                                fontSize = 12.sp
+                            )
                         }
                     }
                 }

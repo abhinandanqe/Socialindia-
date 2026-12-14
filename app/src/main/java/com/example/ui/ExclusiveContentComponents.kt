@@ -1387,7 +1387,8 @@ private fun postLocalVideoUnlockNotification(
             nm.createNotificationChannel(channel)
         }
         val notification = androidx.core.app.NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+            .setSmallIcon(com.example.R.drawable.ic_notification)
+            .setColor(0xFFEE1D52.toInt())
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(body))

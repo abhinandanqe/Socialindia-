@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.Share
@@ -248,6 +249,12 @@ fun InboxScreen(
         currentUserId = RepositoryManager.getCurrentUserId()
     }
 
+    androidx.activity.compose.BackHandler(
+        enabled = selectedChatUser == null && selectedGroupChat == null && !showGroupCreationDialog && storyMentionForPreview == null
+    ) {
+        onNavigateToHome()
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -271,13 +278,16 @@ fun InboxScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
-                    onClick = { onNavigateToHome() },
+                    onClick = {
+                        com.example.utils.SoundManager.playClickSound()
+                        onNavigateToHome()
+                    },
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .bounceClick()
                 ) {
                     Icon(
-                        imageVector = Icons.Default.ArrowBack,
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
                         tint = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.size(24.dp)
@@ -677,7 +687,7 @@ fun InboxScreen(
                 )
             } else null
 
-            val inboxNavBottomClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp
+            val inboxNavBottomClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 20.dp
 
             PullToRefreshBox(
                 isRefreshing = isInboxRefreshing,
@@ -1313,7 +1323,7 @@ fun InboxScreen(
                         }
                     }
                 } else {
-                    val groupsNavBottomClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp
+                    val groupsNavBottomClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 20.dp
                     LazyColumn(
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(bottom = groupsNavBottomClearance),

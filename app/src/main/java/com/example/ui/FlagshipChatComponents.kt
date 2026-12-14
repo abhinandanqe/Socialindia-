@@ -654,6 +654,7 @@ fun FlagshipChatWindow(
             }
         }
         TopAppBar(
+            windowInsets = WindowInsets(0, 0, 0, 0),
             title = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1088,7 +1089,7 @@ fun FlagshipChatWindow(
             contentPadding = PaddingValues(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            itemsIndexed(displayedMessages, key = { index, m -> "msg_${m.id}_$index" }) { index, message ->
+            itemsIndexed(displayedMessages, key = { index, m -> m.id.ifBlank { "tmp_${m.timestamp}_$index" } }) { index, message ->
                 val isMine = message.senderId == currentUserId
                 val nextMessage = displayedMessages.getOrNull(index + 1)
                 val showPeerAvatar = !isMine && (

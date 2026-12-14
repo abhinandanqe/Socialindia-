@@ -41,6 +41,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -212,6 +213,7 @@ fun ModernCommentBottomSheet(
     var mentionSuggestions by remember { mutableStateOf<List<User>>(emptyList()) }
     LaunchedEffect(currentMentionQuery) {
         if (currentMentionQuery != null) {
+            delay(250L)
             RepositoryManager.socialRepository.searchUsersForMention(currentMentionQuery).collect { users ->
                 mentionSuggestions = users
             }
@@ -278,7 +280,7 @@ fun ModernCommentBottomSheet(
     // Quick emoji bar list
     val quickEmojis = listOf("❤️", "🙌", "🔥", "👏", "😢", "😍", "😮", "😂", "💯", "✨")
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -300,7 +302,7 @@ fun ModernCommentBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.78f)
+                .fillMaxHeight(0.92f)
                 .navigationBarsPadding()
                 .imePadding()
         ) {
@@ -699,11 +701,11 @@ fun ModernCommentBottomSheet(
                                 }
                             }
                         }
-                        itemsIndexed(
+                        items(
                             items = pagedTopLevelComments,
-                            key = { index, comment -> "${comment.id}_$index" },
-                            contentType = { _, _ -> "comment_row" }
-                        ) { _, comment ->
+                            key = { comment -> comment.id.ifBlank { "${comment.userId}_${comment.timestamp?.time ?: 0L}_${comment.text.hashCode()}" } },
+                            contentType = { "comment_row" }
+                        ) { comment ->
                             ModernCommentItem(
                                 comment = comment,
                                 currentUserId = currentUserId,
@@ -1590,17 +1592,20 @@ fun ModernCommentItem(
                 ),
             verticalAlignment = Alignment.Top
         ) {
-            // User Avatar
-            AsyncImage(
-                model = comment.avatarUrl.takeIf { it.isNotBlank() },
-                contentDescription = "Avatar",
-                contentScale = ContentScale.Crop,
+            // Cached User Avatar with gradient initials fallback (never blank or janky)
+            Box(
                 modifier = Modifier
-                    .size(36.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.1f))
                     .clickable { onProfileClick(comment.userId) }
-            )
+            ) {
+                ChatUserAvatar(
+                    userId = comment.userId,
+                    avatarUrl = comment.avatarUrl,
+                    username = comment.username,
+                    displayName = comment.username,
+                    size = 36.dp
+                )
+            }
 
             Spacer(modifier = Modifier.width(12.dp))
 
@@ -1890,35 +1895,62 @@ fun ModernCommentItem(
                 }
             }
 
-            // Like Heart Button on the right
+            // Optimistic Instant Like Heart Button on the right
+            var optimisticLiked by remember(comment.id, hasLiked) { mutableStateOf(hasLiked) }
+            var optimisticDelta by remember(comment.id, hasLiked, comment.likedBy.size) { mutableIntStateOf(0) }
+            val effectiveLikedCount = (comment.likedBy.size + optimisticDelta).coerceAtLeast(0)
+            val isLikedByCreator = videoCreatorId.isNotBlank() && comment.likedBy.contains(videoCreatorId)
+
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.padding(start = 8.dp)
             ) {
                 IconButton(
                     onClick = {
+                        val nextLiked = !optimisticLiked
+                        optimisticLiked = nextLiked
+                        optimisticDelta += if (nextLiked) 1 else -1
                         scope.launch {
-                            heartScale.animateTo(1.35f, tween(100))
-                            heartScale.animateTo(1.0f, tween(150))
-                            RepositoryManager.socialRepository.toggleCommentLikeFirebase(videoId, comment.id, currentUserId)
+                            heartScale.animateTo(1.32f, tween(90))
+                            heartScale.animateTo(1.0f, spring(dampingRatio = 0.5f, stiffness = 500f))
+                        }
+                        scope.launch {
+                            try {
+                                RepositoryManager.socialRepository.toggleCommentLikeFirebase(videoId, comment.id, currentUserId)
+                            } catch (_: Exception) {
+                                optimisticLiked = !nextLiked
+                                optimisticDelta += if (nextLiked) -1 else 1
+                            }
                         }
                     },
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
-                        imageVector = if (hasLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        imageVector = if (optimisticLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                         contentDescription = "Like",
-                        tint = if (hasLiked) Color(0xFFFF2D55) else Color.White.copy(alpha = 0.45f),
+                        tint = if (optimisticLiked) Color(0xFFFF2D55) else Color.White.copy(alpha = 0.45f),
                         modifier = Modifier
                             .size(17.dp)
-                            .scale(heartScale.value)
+                            .graphicsLayer {
+                                scaleX = heartScale.value
+                                scaleY = heartScale.value
+                            }
                     )
                 }
-                if (comment.likedBy.isNotEmpty()) {
+                if (effectiveLikedCount > 0) {
                     Text(
-                        text = "${comment.likedBy.size}",
-                        color = Color.White.copy(alpha = 0.5f),
+                        text = "$effectiveLikedCount",
+                        color = Color.White.copy(alpha = 0.55f),
                         fontSize = 11.sp
+                    )
+                }
+                if (isLikedByCreator) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "♥ Author",
+                        color = Color(0xFFFF5252),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
@@ -2142,34 +2174,51 @@ fun ModernReplyItem(
             }
         }
 
-        // Reply Like Button
+        // Optimistic Reply Like Button
+        var optimisticReplyLiked by remember(reply.id, hasLiked) { mutableStateOf(hasLiked) }
+        var optimisticReplyDelta by remember(reply.id, hasLiked, reply.likedBy.size) { mutableIntStateOf(0) }
+        val effectiveReplyLikes = (reply.likedBy.size + optimisticReplyDelta).coerceAtLeast(0)
+
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(start = 6.dp)
         ) {
             IconButton(
                 onClick = {
+                    val nextLiked = !optimisticReplyLiked
+                    optimisticReplyLiked = nextLiked
+                    optimisticReplyDelta += if (nextLiked) 1 else -1
                     scope.launch {
-                        heartScale.animateTo(1.35f, tween(100))
-                        heartScale.animateTo(1.0f, tween(150))
-                        RepositoryManager.socialRepository.toggleCommentLikeFirebase(videoId, reply.id, currentUserId)
+                        heartScale.animateTo(1.32f, tween(90))
+                        heartScale.animateTo(1.0f, spring(dampingRatio = 0.5f, stiffness = 500f))
+                    }
+                    scope.launch {
+                        try {
+                            RepositoryManager.socialRepository.toggleCommentLikeFirebase(videoId, reply.id, currentUserId)
+                        } catch (_: Exception) {
+                            optimisticReplyLiked = !nextLiked
+                            optimisticReplyDelta += if (nextLiked) -1 else 1
+                        }
                     }
                 },
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(26.dp)
             ) {
                 Icon(
-                    imageVector = if (hasLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    imageVector = if (optimisticReplyLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                     contentDescription = "Like",
-                    tint = if (hasLiked) Color(0xFFFF2D55) else Color.White.copy(alpha = 0.45f),
+                    tint = if (optimisticReplyLiked) Color(0xFFFF2D55) else Color.White.copy(alpha = 0.45f),
                     modifier = Modifier
                         .size(15.dp)
-                        .scale(heartScale.value)
+                        .graphicsLayer {
+                            scaleX = heartScale.value
+                            scaleY = heartScale.value
+                        }
                 )
             }
-            if (reply.likedBy.isNotEmpty()) {
+            if (effectiveReplyLikes > 0) {
                 Text(
-                    text = "${reply.likedBy.size}",
-                    color = Color.White.copy(alpha = 0.5f),
+                    text = "$effectiveReplyLikes",
+                    color = Color.White.copy(alpha = 0.55f),
                     fontSize = 10.sp
                 )
             }
