@@ -1159,7 +1159,7 @@ fun FlagshipChatWindow(
                     )
                 }
                 val isMsgCollapsed = collapsedMessageIds[message.id] == true
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = !isMsgCollapsed,
                     exit = shrinkVertically(animationSpec = tween(250)) + fadeOut(animationSpec = tween(150))
                 ) {
@@ -1237,7 +1237,9 @@ fun FlagshipChatWindow(
                     onCallBackClick = { isVid ->
                         onCallClick(isVid)
                     }
-                )
+                        )
+                    }
+                }
             }
 
             // Local Pending Uploads Bubbles

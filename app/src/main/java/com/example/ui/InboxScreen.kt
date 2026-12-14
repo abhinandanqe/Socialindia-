@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import android.widget.Toast
 import coil.compose.AsyncImage
+import kotlinx.coroutines.tasks.await
 import com.example.model.RepositoryManager
 import com.example.model.MessageEntity
 import com.example.model.Video
@@ -664,7 +665,7 @@ fun InboxScreen(
                                 val victim = targetUser
                                 conversationPendingDelete = null
                                 dissolvingConvIds[victim.id] = 0L
-                                coroutineScope.launch {
+                                scope.launch {
                                     kotlinx.coroutines.delay(410L)
                                     RepositoryManager.socialRepository.clearChatForUser(currentUserId, victim.id)
                                 }
@@ -1030,7 +1031,7 @@ fun InboxScreen(
                                 lockedChatKeys.contains(com.example.utils.InstagramFeaturesManager.chatPairKey(currentUserId, u.id))
                             }
                             val isConvCollapsed = collapsedConvIds[u.id] == true
-                            AnimatedVisibility(
+                            androidx.compose.animation.AnimatedVisibility(
                                 visible = !isConvCollapsed,
                                 exit = shrinkVertically(animationSpec = tween(250)) + fadeOut(animationSpec = tween(150))
                             ) {
@@ -1040,7 +1041,7 @@ fun InboxScreen(
                                     fallbackArgb = 0xFF6366F1.toInt(),
                                     onDissolveAnimationStarted = {
                                         val stagger = dissolvingConvIds[u.id] ?: 0L
-                                        coroutineScope.launch {
+                                        scope.launch {
                                             kotlinx.coroutines.delay(150L + stagger)
                                             collapsedConvIds[u.id] = true
                                         }

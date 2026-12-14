@@ -887,8 +887,8 @@ fun ProfileScreen(
                                                     var avatarIdx by remember(avatarUrlVal) { mutableIntStateOf(0) }
                                                     var avatarRetryNonce by remember(avatarUrlVal) { mutableIntStateOf(0) }
                                                     val resolvedAvatarCandidate = avatarCandidates.getOrElse(avatarIdx) { avatarUrlVal.orEmpty() }
-                                                    val avatarInitials = remember(profileUser?.username, profileUser?.fullName) {
-                                                        val label = profileUser?.fullName?.ifBlank { profileUser?.username }?.trim().orEmpty()
+                                                    val avatarInitials = remember(profileUser?.username, profileUser?.displayName) {
+                                                        val label = profileUser?.displayName?.ifBlank { profileUser?.username }?.trim().orEmpty()
                                                         label.split(Regex("\\s+")).filter { it.isNotBlank() }.take(2)
                                                             .joinToString("") { it.first().uppercaseChar().toString() }
                                                             .ifBlank { profileUser?.username?.take(2)?.uppercase() ?: "SI" }
@@ -3095,10 +3095,9 @@ private fun ProfilePostTileCard(
 
                 LaunchedEffect(post.id, isVideo, rawMediaUrl, tileLoadFailed, tileRetryNonce) {
                     if (isVideo && !isLockedTile && (rawMediaUrl.isBlank() || tileLoadFailed) && effectivePostMediaUrl.isNotBlank()) {
-                        val extracted = com.example.utils.ExoPlayerUtils.extractVideoThumbnail(
+                        val extracted = com.example.utils.ExoPlayerUtils.getOrExtractRemoteVideoPoster(
                             context = tileContext,
-                            rawVideoUrl = effectivePostMediaUrl,
-                            postId = post.id
+                            rawVideoUrl = effectivePostMediaUrl
                         )
                         if (!extracted.isNullOrBlank()) {
                             extractedLocalPoster = extracted

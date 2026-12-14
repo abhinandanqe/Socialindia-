@@ -342,7 +342,7 @@ fun CallHistoryScreen(
                                 }
                                 is CallHistoryDisplayItem -> {
                                     val isCollapsed = collapsedIds[row.callId] == true
-                                    AnimatedVisibility(
+                                    androidx.compose.animation.AnimatedVisibility(
                                         visible = !isCollapsed,
                                         exit = shrinkVertically(animationSpec = tween(250)) + fadeOut(animationSpec = tween(150))
                                     ) {

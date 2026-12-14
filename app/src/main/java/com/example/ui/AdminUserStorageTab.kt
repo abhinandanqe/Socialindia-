@@ -128,8 +128,8 @@ fun AdminUserStorageTab() {
             // Ensure dedicated publicly shared SocialIndia_App_Media folder on this Drive account
             val sharedFolderId = withContext(Dispatchers.IO) {
                 com.example.utils.GoogleDrivePermissionRepairManager.ensureSharedAppMediaFolder(
-                    accessToken = token,
-                    existingFolderId = existing?.folderId
+                    token,
+                    existing?.folderId
                 )
             } ?: existing?.folderId.orEmpty()
 
@@ -556,13 +556,14 @@ fun AdminUserStorageTab() {
             onDismiss = { showServerConfigDialog = false },
             onSave = { clientId, clientSecret, refreshToken, folderId ->
                 coroutineScope.launch {
-                    val folder = com.example.repository.ServerDriveUploadClient.saveAdminDriveOAuthConfig(
+                    val result = com.example.repository.ServerDriveUploadClient.saveAdminDriveOAuthConfig(
                         clientId = clientId,
                         clientSecret = clientSecret,
                         refreshToken = refreshToken,
                         folderId = folderId
                     )
-                    if (!folder.isNullOrBlank()) {
+                    val folder = result.getOrNull()?.optString("folderId").orEmpty()
+                    if (result.isSuccess && folder.isNotBlank()) {
                         Toast.makeText(
                             context,
                             "✅ Server Drive configured! Shared folder: $folder",
@@ -570,11 +571,8 @@ fun AdminUserStorageTab() {
                         ).show()
                         showServerConfigDialog = false
                     } else {
-                        Toast.makeText(
-                            context,
-                            "Failed to verify OAuth credentials on server",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        val err = result.exceptionOrNull()?.message ?: "Failed to verify OAuth credentials on server"
+                        Toast.makeText(context, err, Toast.LENGTH_LONG).show()
                     }
                 }
             }
