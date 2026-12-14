@@ -589,8 +589,7 @@ fun ShortsApp() {
         }
         onDispose {
             if (currentUserId.isNotEmpty()) {
-                @kotlin.OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
-                kotlinx.coroutines.GlobalScope.launch {
+                RepositoryManager.launchSafeIO {
                     RepositoryManager.socialRepository.setUserStatus(currentUserId, false)
                 }
             }

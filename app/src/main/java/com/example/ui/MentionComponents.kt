@@ -602,7 +602,7 @@ fun StoryMentionPreviewDialog(
 
     DisposableEffect(mediaUrl) {
         if (!isImage && mediaUrl.isNotBlank()) {
-            val player = androidx.media3.exoplayer.ExoPlayer.Builder(context).build().apply {
+            val player = com.example.utils.ExoPlayerUtils.acquireRecycledPlayer(context).apply {
                 val resolved = com.example.utils.MediaResolver.resolveVideoUrl(mediaUrl).ifEmpty { mediaUrl }
                 val mediaItem = androidx.media3.common.MediaItem.fromUri(android.net.Uri.parse(resolved))
                 setMediaItem(mediaItem)
@@ -613,7 +613,7 @@ fun StoryMentionPreviewDialog(
             exoPlayer = player
         }
         onDispose {
-            exoPlayer?.release()
+            com.example.utils.ExoPlayerUtils.releaseToPool(exoPlayer)
             exoPlayer = null
         }
     }

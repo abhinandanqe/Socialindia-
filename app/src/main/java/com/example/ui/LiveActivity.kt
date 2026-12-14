@@ -527,7 +527,7 @@ class LiveActivity : AppCompatActivity() {
             val uid = RepositoryManager.getCurrentUserId().ifBlank { hostUid }
             LivePresenceManager.endLive(liveId, uid)
             if (elapsedMinutes >= 0.1) {
-                kotlinx.coroutines.GlobalScope.launch(Dispatchers.IO) {
+                RepositoryManager.launchSafeIO {
                     SocialIndiaZegoConfig.recordLiveSessionMinutes(elapsedMinutes)
                 }
             }

@@ -15,7 +15,6 @@ import com.example.viewmodel.StoryViewModel
 
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.GlobalScope
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border

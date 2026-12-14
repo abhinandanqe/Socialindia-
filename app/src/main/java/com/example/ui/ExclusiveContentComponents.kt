@@ -344,12 +344,13 @@ fun ExclusiveLockedOverlay(
         )
 
         if (activePreviewUrl.isNotBlank()) {
-            val previewReq = remember(activePreviewUrl) {
+            val useHwBlur = remember(context) { com.example.utils.DevicePerformanceManager.supportsHardwareBlur(context) }
+            val previewReq = remember(activePreviewUrl, useHwBlur) {
                 com.example.utils.ExoPlayerUtils.buildFastPosterRequest(
                     context = context,
                     url = activePreviewUrl,
-                    widthPx = 720,
-                    heightPx = 960,
+                    widthPx = if (useHwBlur) 180 else 72,
+                    heightPx = if (useHwBlur) 240 else 96,
                     onError = {
                         if (candidateIdx + 1 < previewCandidates.size) {
                             candidateIdx++
@@ -363,7 +364,8 @@ fun ExclusiveLockedOverlay(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur((20f * spoilerBlurAlpha).dp)
+                    .graphicsLayer { alpha = spoilerBlurAlpha }
+                    .then(if (useHwBlur) Modifier.blur(8.dp) else Modifier)
             )
         }
 
@@ -935,13 +937,20 @@ fun ExclusiveUnlockBottomSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     if (blurredThumbnailUrl.isNotBlank()) {
+                        val sheetCtx = LocalContext.current
+                        val thumbReq = remember(blurredThumbnailUrl) {
+                            com.example.utils.ExoPlayerUtils.buildFastPosterRequest(
+                                context = sheetCtx,
+                                url = blurredThumbnailUrl,
+                                widthPx = 64,
+                                heightPx = 64
+                            )
+                        }
                         AsyncImage(
-                            model = blurredThumbnailUrl,
+                            model = thumbReq,
                             contentDescription = "Blurred Preview Thumbnail",
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .blur(10.dp)
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
                     Box(

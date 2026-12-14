@@ -3594,25 +3594,6 @@ private fun ProfileReelTileCard(
                     )
 
                     if (isLockedTile) {
-                        val reelGridTransition = rememberInfiniteTransition(label = "reel_grid_lock_3d_${reel.id}")
-                        val reelGridTiltY by reelGridTransition.animateFloat(
-                            initialValue = -14f,
-                            targetValue = 14f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(2600, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                                repeatMode = RepeatMode.Reverse
-                            ),
-                            label = "reel_grid_tilt_y"
-                        )
-                        val reelGridFloatY by reelGridTransition.animateFloat(
-                            initialValue = -2.5f,
-                            targetValue = 2.5f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(1900, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                                repeatMode = RepeatMode.Reverse
-                            ),
-                            label = "reel_grid_float_y"
-                        )
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -3626,13 +3607,6 @@ private fun ProfileReelTileCard(
                                 Box(
                                     modifier = Modifier
                                         .size(38.dp)
-                                        .offset(y = reelGridFloatY.dp)
-                                        .then(
-                                            Modifier.graphicsLayer {
-                                                rotationY = reelGridTiltY
-                                                cameraDistance = 10f * density
-                                            }
-                                        )
                                         .clip(CircleShape)
                                         .background(
                                             androidx.compose.ui.graphics.Brush.linearGradient(

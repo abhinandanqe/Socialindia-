@@ -98,7 +98,7 @@ jobs:
           echo "Resolved v${VNAME} (versionCode=${VCODE})"
 
       - name: Run App Crash Audit & Unit Tests
-        run: gradle :app:testDebugUnitTest --tests "com.example.AppCrashAuditTest" --tests "com.example.SocialIndiaFlowsTest" --tests "com.example.ExampleUnitTest" --tests "com.example.InstagramFilterPipelineTest" --tests "com.example.MediaMultiUploadFixTest" --tests "com.example.payments.PaymentVerificationUnitTest" --tests "com.example.Real3DAIFilterEngineTest" --tests "com.example.V117FeaturesTest" --tests "com.example.V118FeaturesTest" --tests "com.example.V119FeaturesTest" --tests "com.example.V120FeaturesTest" --tests "com.example.SecurityAuditV121Test" --tests "com.example.V128DriveEffectsCallsTest" --tests "com.example.V129UploadAndUiFixTest" --stacktrace
+        run: gradle :app:testDebugUnitTest --tests "com.example.AppCrashAuditTest" --tests "com.example.SocialIndiaFlowsTest" --tests "com.example.ExampleUnitTest" --tests "com.example.InstagramFilterPipelineTest" --tests "com.example.MediaMultiUploadFixTest" --tests "com.example.payments.PaymentVerificationUnitTest" --tests "com.example.Real3DAIFilterEngineTest" --tests "com.example.V117FeaturesTest" --tests "com.example.V118FeaturesTest" --tests "com.example.V119FeaturesTest" --tests "com.example.V120FeaturesTest" --tests "com.example.SecurityAuditV121Test" --tests "com.example.V128DriveEffectsCallsTest" --tests "com.example.V129UploadAndUiFixTest" --tests "com.example.V130PerformanceAndRecoveryTest" --stacktrace
 
       - name: Build Debug APK
         run: gradle :app:assembleDebug --stacktrace
@@ -135,11 +135,11 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
-              f"• Social India v{vname} (Build {vcode}) Reliable Uploads, EditProfile & Smoothness Update\n"
-              "• Zero-Config Media Uploads: resilient multi-CDN upload fallback (Freeimage, Catbox, Qu.ax Range-206) alongside Drive Pool so every account can upload avatars, photos, thumbnails & reels seamlessly\n"
-              "• Edit Profile Fix: non-clipped gradient-ring avatar, bottom-right camera pill badge, initials fallback & inline save progress bar\n"
-              "• Quick Reels & Playback: filtered expired ephemeral hosts, smooth poster crossfade with zero black flash & instant Range streaming\n"
-              "• Flagship Parallax Motion: upgraded navigation push/pop scale-parallax transitions & animated Quick Reels indicator"
+              f"• Social India v{vname} (Build {vcode}) Low-RAM, GPU Reduction & Smoothness Update\n"
+              "• Adaptive RAM & Cache Governor: smart 12%–20% Coil heap budget & 150–320 MB ExoPlayer cache based on device RAM so 2GB–4GB phones run lag-free\n"
+              "• Lower GPU Load & Zero-Jank Scroll: replaced per-frame animated blurs & grid 3D infinite loops with lightweight downsampled crossfades and adaptive particle pacing\n"
+              "• Automatic Error Recovery: SafeIO SupervisorJob error isolation, automatic OOM cache trimming, and pooled player recovery to prevent freezes or crashes\n"
+              "• Multi-CDN Reliable Uploads + Quick Reels & EditProfile fixes preserved"
           )
 
           manifest = {

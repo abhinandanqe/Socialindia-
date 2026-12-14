@@ -120,28 +120,43 @@ object GlobalParticleEngine {
             val h = bmp.height
             if (w <= 0 || h <= 0) return
 
-            // Choose step between 2px and whatever keeps total samples <= budget
-            val rawArea = w.toLong() * h.toLong()
+            // Downsample before getPixels to avoid multi-megabyte temporary IntArray allocations on RAM-tight phones
+            val maxSampleSide = 180
+            val needsScale = w > maxSampleSide || h > maxSampleSide
+            val sampleBmp = if (needsScale) {
+                val scale = maxSampleSide.toFloat() / max(w, h).toFloat()
+                val sw = (w * scale).toInt().coerceAtLeast(16)
+                val sh = (h * scale).toInt().coerceAtLeast(16)
+                runCatching { Bitmap.createScaledBitmap(bmp, sw, sh, false) }.getOrNull() ?: bmp
+            } else {
+                bmp
+            }
+            val sw = sampleBmp.width
+            val sh = sampleBmp.height
+            val rawArea = sw.toLong() * sh.toLong()
             val step = max(2, sqrt(rawArea.toDouble() / budget.toDouble()).toInt()).coerceAtLeast(2)
-            val pixels = IntArray(w * h)
+            val pixels = IntArray(sw * sh)
             try {
-                bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+                sampleBmp.getPixels(pixels, 0, sw, 0, 0, sw, sh)
             } catch (_: Throwable) {
+                if (sampleBmp !== bmp) runCatching { sampleBmp.recycle() }
                 return emitFallbackBoxDust(boundsInRoot, density, baseDelay, fallbackArgb, budget, rng)
+            } finally {
+                if (sampleBmp !== bmp) runCatching { sampleBmp.recycle() }
             }
 
-            val scaleX = boundsInRoot.width / w.toFloat()
-            val scaleY = boundsInRoot.height / h.toFloat()
+            val scaleX = boundsInRoot.width / sw.toFloat()
+            val scaleY = boundsInRoot.height / sh.toFloat()
             var spawned = 0
 
             var y = 0
-            while (y < h && activeCount < MAX_PARTICLES && spawned < budget) {
+            while (y < sh && activeCount < MAX_PARTICLES && spawned < budget) {
                 var x = 0
-                while (x < w && activeCount < MAX_PARTICLES && spawned < budget) {
-                    val argb = pixels[y * w + x]
+                while (x < sw && activeCount < MAX_PARTICLES && spawned < budget) {
+                    val argb = pixels[y * sw + x]
                     val a = (argb ushr 24) and 0xFF
                     if (a >= 36) {
-                        val normX = (x.toFloat() / w.toFloat()).coerceIn(0f, 1f)
+                        val normX = (x.toFloat() / sw.toFloat()).coerceIn(0f, 1f)
                         val idx = activeCount++
                         px[idx] = boundsInRoot.left + x * scaleX + (rng.nextFloat() - 0.5f) * density
                         py[idx] = boundsInRoot.top + y * scaleY + (rng.nextFloat() - 0.5f) * density

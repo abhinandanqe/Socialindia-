@@ -39,15 +39,30 @@ object RepositoryManager {
     @Volatile
     private var anonymousCleanupTriggered = false
 
+    private val safeIoHandler = kotlinx.coroutines.CoroutineExceptionHandler { _, throwable ->
+        android.util.Log.w("RepositoryManager", "Recovered background IO error: ${throwable.message}")
+    }
+
+    val safeIoScope: CoroutineScope = CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + Dispatchers.IO + safeIoHandler
+    )
+
+    fun launchSafeIO(block: suspend CoroutineScope.() -> Unit) =
+        safeIoScope.launch {
+            try {
+                block()
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                android.util.Log.w("RepositoryManager", "SafeIO caught recoverable error: ${t.message}")
+            }
+        }
+
     fun triggerAnonymousCleanupOnce() {
         if (anonymousCleanupTriggered || !isRealUserLoggedIn() || !::postRepository.isInitialized) return
         anonymousCleanupTriggered = true
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                postRepository.cleanupAnonymousUploads()
-            } catch (_: Exception) {
-                anonymousCleanupTriggered = false
-            }
+        launchSafeIO {
+            postRepository.cleanupAnonymousUploads()
         }
     }
 

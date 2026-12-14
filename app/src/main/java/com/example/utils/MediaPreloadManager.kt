@@ -66,7 +66,7 @@ object MediaPreloadManager {
         if (fallbackCache == null) {
             try {
                 val cacheDir = File(appCtx.cacheDir, "media_preload_cache")
-                val evictor = LeastRecentlyUsedCacheEvictor(PRELOAD_CACHE_SIZE_BYTES)
+                val evictor = LeastRecentlyUsedCacheEvictor(DevicePerformanceManager.videoDiskCacheBytes(appCtx).coerceAtMost(120L * 1024L * 1024L))
                 val dbProvider = StandaloneDatabaseProvider(appCtx)
                 fallbackCache = SimpleCache(cacheDir, evictor, dbProvider)
             } catch (e: Exception) {
@@ -97,10 +97,7 @@ object MediaPreloadManager {
     fun createCacheDataSourceFactory(context: Context): CacheDataSource.Factory? {
         val appCtx = context.applicationContext
         val cache = getSharedCache(appCtx) ?: return null
-        val upstreamHttp = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(15_000)
+        val upstreamHttp = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(VideoCacheManager.getSharedDriveOkHttpClient())
             .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
         val upstreamDefault = DefaultDataSource.Factory(appCtx, upstreamHttp)
         return CacheDataSource.Factory()
@@ -241,14 +238,20 @@ object MediaPreloadManager {
     /**
      * Prefetches the first ~512KB–1MB of up to [maxCount] (default 3) upcoming Reels.
      */
-    fun preloadNextReels(context: Context, urls: List<String>, maxCount: Int = 3) {
+    fun preloadNextReels(context: Context, urls: List<String>, maxCount: Int = 2) {
         if (urls.isEmpty()) return
         val appCtx = context.applicationContext
+        val adaptiveMax = minOf(maxCount.coerceAtLeast(1), DevicePerformanceManager.maxPrefetchVideos(appCtx))
         urls.asSequence()
             .map { MediaResolver.resolveVideoUrl(it) }
-            .filter { it.isNotBlank() && !MediaResolver.isImage(it) && !MediaResolver.isDummyOrSampleUrl(it) }
+            .filter {
+                it.isNotBlank() &&
+                    !MediaResolver.isImage(it) &&
+                    !MediaResolver.isDummyOrSampleUrl(it) &&
+                    !MediaResolver.isEphemeralDeadHost(it)
+            }
             .distinct()
-            .take(maxCount.coerceIn(1, 3))
+            .take(adaptiveMax)
             .forEach { resolvedUrl ->
                 preloadVideoHead(appCtx, resolvedUrl)
             }
@@ -287,7 +290,7 @@ object MediaPreloadManager {
                         .size(targetW, targetH)
                         .precision(Precision.INEXACT)
                         .allowRgb565(true)
-                        .allowHardware(true)
+                        .allowHardware(DevicePerformanceManager.getTier(appCtx) != DevicePerformanceManager.Tier.LOW)
                         .diskCachePolicy(CachePolicy.ENABLED)
                         .memoryCachePolicy(CachePolicy.ENABLED)
                         .build()

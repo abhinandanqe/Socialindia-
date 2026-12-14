@@ -192,6 +192,7 @@ object SharedRainbowDustBuffer {
 fun rememberRainbowDustClock(isVisible: Boolean): Float {
     val context = LocalContext.current
     val reduceMotion = remember(context) { GlobalParticleEngine.isReduceMotionEnabled(context) }
+    val minFrameGapNanos = remember(context) { com.example.utils.DevicePerformanceManager.effectFrameMinIntervalNanos(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
     var isResumed by remember { mutableStateOf(true) }
 
@@ -209,9 +210,11 @@ fun rememberRainbowDustClock(isVisible: Boolean): Float {
         var lastNanos = 0L
         while (isVisible && isResumed) {
             withFrameNanos { now ->
-                val dt = if (lastNanos == 0L) 0.016f else (now - lastNanos) / 1_000_000_000f
-                lastNanos = now
-                SharedRainbowDustBuffer.advance(dt)
+                if (lastNanos == 0L || (now - lastNanos) >= minFrameGapNanos) {
+                    val dt = if (lastNanos == 0L) 0.016f else (now - lastNanos) / 1_000_000_000f
+                    lastNanos = now
+                    SharedRainbowDustBuffer.advance(dt)
+                }
             }
         }
     }
@@ -232,6 +235,8 @@ fun RainbowDustPlaceholder(
     seedOffset: Int = 0,
     content: (@Composable BoxScope.() -> Unit)? = null
 ) {
+    val ctx = LocalContext.current
+    val gpuScale = remember(ctx) { com.example.utils.DevicePerformanceManager.particleBudgetScale(ctx) }
     val baseFill = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
     val starPath = remember { Path() }
     val config = LocalConfiguration.current
@@ -256,13 +261,13 @@ fun RainbowDustPlaceholder(
             }
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            // Adaptive speck count: full 400-800 inside media placeholders, compact count inside tiny pills
             val areaDp = (size.width / density) * (size.height / density)
-            val effectiveCount = when {
+            val baseCount = when {
                 areaDp < 2500f -> speckCount.coerceIn(28, 90)
-                areaDp < 18000f -> speckCount.coerceIn(160, 420)
-                else -> speckCount.coerceIn(400, 800)
+                areaDp < 18000f -> speckCount.coerceIn(140, 360)
+                else -> speckCount.coerceIn(320, 680)
             }
+            val effectiveCount = (baseCount * gpuScale).toInt().coerceAtLeast(24)
             SharedRainbowDustBuffer.drawSpecks(
                 drawScope = this,
                 startIdx = seedOffset,
@@ -378,6 +383,8 @@ fun TelegramSpoilerParticlesOverlay(
     }
 
     var localTime by remember { mutableFloatStateOf(0f) }
+    val minFrameGapNanos = remember(context) { com.example.utils.DevicePerformanceManager.effectFrameMinIntervalNanos(context) }
+    val gpuScale = remember(context) { com.example.utils.DevicePerformanceManager.particleBudgetScale(context) }
     val shouldAnimate = isOnScreen && isResumed && fadeAlpha > 0.02f && !reduceMotion
 
     LaunchedEffect(shouldAnimate) {
@@ -385,9 +392,11 @@ fun TelegramSpoilerParticlesOverlay(
         var lastNanos = 0L
         while (shouldAnimate) {
             withFrameNanos { now ->
-                val dt = if (lastNanos == 0L) 0.016f else (now - lastNanos) / 1_000_000_000f
-                lastNanos = now
-                localTime += dt.coerceIn(0.001f, 0.05f)
+                if (lastNanos == 0L || (now - lastNanos) >= minFrameGapNanos) {
+                    val dt = if (lastNanos == 0L) 0.016f else (now - lastNanos) / 1_000_000_000f
+                    lastNanos = now
+                    localTime += dt.coerceIn(0.001f, 0.05f)
+                }
             }
         }
     }
@@ -431,9 +440,9 @@ fun TelegramSpoilerParticlesOverlay(
             if (w <= 1f || h <= 1f || fadeAlpha <= 0.01f) return@Canvas
             val t = localTime
             val total = specks.x.size
-            // Scale density cleanly inside compact grid tiles while full-size cards draw all ~1,500
             val areaDp = (w / density) * (h / density)
-            val drawCount = if (areaDp < 24000f) 420 else total
+            val rawCount = if (areaDp < 24000f) 420 else total
+            val drawCount = (rawCount * gpuScale).toInt().coerceIn(120, total)
             for (i in 0 until drawCount) {
                 val px = (((specks.x[i] + t * specks.vx[i]) % 1f) + 1f) % 1f * w
                 val py = (((specks.y[i] + t * specks.vy[i]) % 1f) + 1f) % 1f * h

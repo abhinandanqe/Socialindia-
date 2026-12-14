@@ -314,7 +314,7 @@ object VideoCacheManager {
                     } catch (_: Exception) {}
                 }
                 val cacheDir = File(context.cacheDir, "video_cache_v4")
-                val evictor = LeastRecentlyUsedCacheEvictor(CACHE_SIZE)
+                val evictor = LeastRecentlyUsedCacheEvictor(DevicePerformanceManager.videoDiskCacheBytes(context))
                 val databaseProvider = StandaloneDatabaseProvider(context)
                 simpleCache = SimpleCache(cacheDir, evictor, databaseProvider)
             } catch (e: Exception) {
@@ -395,14 +395,7 @@ object VideoCacheManager {
         }
     }
 
-    fun isLowRam(context: Context): Boolean {
-        return try {
-            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager ?: return false
-            am.isLowRamDevice
-        } catch (e: Exception) {
-            false
-        }
-    }
+    fun isLowRam(context: Context): Boolean = DevicePerformanceManager.isConstrained(context)
 
     fun isCached(url: String): Boolean {
         val cache = simpleCache ?: return false
@@ -421,13 +414,14 @@ object VideoCacheManager {
         activePrefetches.clear()
     }
 
-    // Pre-fetch next 2 Reels/Feed videos in parallel background coroutines for instant swipe playback
+    // Pre-fetch next Reels/Feed videos adaptively based on device RAM tier
     fun prefetchNextVideos(context: Context, urls: List<String>, maxCount: Int = 2) {
+        val adaptiveMax = minOf(maxCount.coerceAtLeast(1), DevicePerformanceManager.maxPrefetchVideos(context))
         val validUrls = urls
             .map { MediaResolver.resolveVideoUrl(it) }
-            .filter { it.isNotBlank() && !MediaResolver.isImage(it) }
+            .filter { it.isNotBlank() && !MediaResolver.isImage(it) && !MediaResolver.isEphemeralDeadHost(it) }
             .distinct()
-            .take(maxCount.coerceAtMost(2))
+            .take(adaptiveMax)
         validUrls.forEach { url ->
             prefetchVideo(context, url)
         }
@@ -436,7 +430,7 @@ object VideoCacheManager {
     // Pre-fetch next video streams adaptively in the background
     fun prefetchVideo(context: Context, url: String) {
         val resolvedUrl = MediaResolver.resolveVideoUrl(url)
-        if (resolvedUrl.isEmpty()) return
+        if (resolvedUrl.isEmpty() || MediaResolver.isEphemeralDeadHost(resolvedUrl)) return
         
         // Skip pre-fetching if it's already an image or local asset
         if (resolvedUrl.contains("type=image") || resolvedUrl.contains("/image/") || resolvedUrl.endsWith(".jpg") || resolvedUrl.endsWith(".jpeg") || resolvedUrl.endsWith(".png") || resolvedUrl.endsWith(".webp")) {
@@ -455,15 +449,14 @@ object VideoCacheManager {
         val lowRam = isLowRam(context)
         val liteMode = NetworkMonitor.effectiveLiteMode.value
         
-        // Fast prefetch chunk size (2MB on WiFi, 1MB on standard mobile data, 384KB in Lite Mode / Low RAM)
+        // Adaptive prefetch chunk size to cut RAM & data drain on constrained devices
         val chunkSize: Long = when {
-            liteMode || lowRam -> 384 * 1024L
-            wifi -> 2048 * 1024L
-            else -> 1024 * 1024L
+            liteMode || lowRam -> 256 * 1024L
+            wifi -> 1536 * 1024L
+            else -> 768 * 1024L
         }
 
-        // Keep up to 2 concurrent prefetch jobs active for next-2 videos pre-caching
-        val maxConcurrent = 2
+        val maxConcurrent = DevicePerformanceManager.maxPrefetchVideos(context)
         if (activePrefetches.size >= maxConcurrent) {
             val oldestKey = activePrefetches.keys().toList().firstOrNull()
             if (oldestKey != null) {

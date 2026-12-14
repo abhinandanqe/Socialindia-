@@ -140,6 +140,23 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
   override fun onPause() {
     super.onPause()
     com.example.security.FaceLockManager.onAppPaused()
+    try {
+      com.example.utils.VideoCacheManager.cancelPrefetches()
+      com.example.utils.MediaPreloadManager.cancelPrefetches()
+    } catch (_: Throwable) {}
+  }
+
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE ||
+        level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+    ) {
+      com.example.utils.DevicePerformanceManager.trimCachesSafely(
+        this,
+        aggressive = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+          level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+      )
+    }
   }
 
   override fun onNewIntent(intent: android.content.Intent) {

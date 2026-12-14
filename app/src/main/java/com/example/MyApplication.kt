@@ -31,6 +31,12 @@ class MyApplication : Application(), ImageLoaderFactory {
             android.util.Log.e("MyApplication", "Safe guard caught uncaught exception on thread: ${thread.name}", throwable)
             val isMainThread = android.os.Looper.getMainLooper().thread == thread
             val msg = throwable.message ?: ""
+            val isOom = throwable is OutOfMemoryError || msg.contains("OutOfMemory", ignoreCase = true)
+            if (isOom) {
+                try {
+                    com.example.utils.DevicePerformanceManager.trimCachesSafely(this, aggressive = true)
+                } catch (_: Throwable) {}
+            }
             val isRecoverable = msg.contains("Codec", ignoreCase = true) ||
                     msg.contains("Media", ignoreCase = true) ||
                     msg.contains("Zego", ignoreCase = true) ||
@@ -38,6 +44,7 @@ class MyApplication : Application(), ImageLoaderFactory {
                     msg.contains("OpenGL", ignoreCase = true) ||
                     msg.contains("IndexOutOfBounds", ignoreCase = true) ||
                     msg.contains("NullPointerException", ignoreCase = true) ||
+                    msg.contains("AudioTrack", ignoreCase = true) ||
                     throwable is IllegalStateException ||
                     throwable.stackTrace.any { 
                         it.className.contains("media", ignoreCase = true) || 
@@ -46,8 +53,8 @@ class MyApplication : Application(), ImageLoaderFactory {
                         it.className.contains("compose", ignoreCase = true)
                     }
 
-            if (!isMainThread && isRecoverable) {
-                // Ignore recoverable background thread exceptions so app remains stable
+            if (!isMainThread && (isRecoverable || isOom)) {
+                // Ignore recoverable background thread exceptions & clear caches on OOM so app remains stable
                 return@setDefaultUncaughtExceptionHandler
             }
             if (!com.example.crash.CrashHandler.launchCrashScreen(this, thread, throwable)) {
@@ -121,12 +128,12 @@ class MyApplication : Application(), ImageLoaderFactory {
     }
 
     override fun newImageLoader(): ImageLoader {
-        val isLowRam = com.example.utils.VideoCacheManager.isLowRam(this)
+        val perfTier = com.example.utils.DevicePerformanceManager.getTier(this)
         val coilClient = com.example.utils.VideoCacheManager.getSharedDriveOkHttpClient()
             .newBuilder()
             .connectTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-            .connectionPool(okhttp3.ConnectionPool(8, 5, java.util.concurrent.TimeUnit.MINUTES))
+            .connectionPool(okhttp3.ConnectionPool(5, 3, java.util.concurrent.TimeUnit.MINUTES))
             .build()
         return ImageLoader.Builder(this)
             .okHttpClient(coilClient)
@@ -169,44 +176,41 @@ class MyApplication : Application(), ImageLoaderFactory {
             }
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(if (isLowRam) 0.18 else 0.28) // Adaptive heap guard for 2GB/3GB/4GB RAM phones
+                    .maxSizePercent(com.example.utils.DevicePerformanceManager.coilMemoryCachePercent(this))
                     .strongReferencesEnabled(true)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("coil_image_cache"))
-                    .maxSizeBytes(350L * 1024 * 1024) // Fast 350MB disk cache
+                    .maxSizeBytes(com.example.utils.DevicePerformanceManager.coilDiskCacheBytes(this))
                     .build()
             }
-            .bitmapFactoryMaxParallelism(if (isLowRam) 2 else 4)
-            .crossfade(200)
+            .bitmapFactoryMaxParallelism(com.example.utils.DevicePerformanceManager.coilMaxParallelism(this))
+            .crossfade(180)
             .allowRgb565(true) // Safely uses RGB_565 only for opaque images (halves RAM & speeds GPU upload)
-            .allowHardware(true) // Full GPU hardware acceleration for bitmaps
+            .allowHardware(perfTier != com.example.utils.DevicePerformanceManager.Tier.LOW)
             .respectCacheHeaders(false) // Aggressively cache social media avatars & post media
             .build()
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
-            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
-        ) {
-            try {
-                coil.Coil.imageLoader(this).memoryCache?.clear()
-                com.example.utils.ExoPlayerUtils.evictIdlePooledPlayers()
-                com.example.utils.MediaPreloadManager.cancelPrefetches()
-            } catch (_: Exception) {}
+        when {
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> {
+                com.example.utils.DevicePerformanceManager.trimCachesSafely(this, aggressive = true)
+            }
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE ||
+                level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+                com.example.utils.DevicePerformanceManager.trimCachesSafely(this, aggressive = false)
+            }
         }
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
-        try {
-            coil.Coil.imageLoader(this).memoryCache?.clear()
-            com.example.utils.ExoPlayerUtils.evictIdlePooledPlayers()
-            com.example.utils.MediaPreloadManager.cancelPrefetches()
-        } catch (_: Exception) {}
+        com.example.utils.DevicePerformanceManager.trimCachesSafely(this, aggressive = true)
     }
 }
 

@@ -204,8 +204,8 @@ fun VideoFeedScreen(
                 .take(2)
                 .map { it.videoUrl }
             if (nextUrls.isNotEmpty()) {
-                com.example.utils.VideoCacheManager.prefetchNextVideos(context, nextUrls, maxCount = 3)
-                com.example.utils.MediaPreloadManager.preloadNextReels(context, nextUrls, maxCount = 3)
+                val maxPrefetch = com.example.utils.DevicePerformanceManager.maxPrefetchVideos(context)
+                com.example.utils.VideoCacheManager.prefetchNextVideos(context, nextUrls, maxCount = maxPrefetch)
             }
         }
     }
@@ -329,8 +329,8 @@ fun VideoFeedScreen(
                     .take(2)
                     .map { it.videoUrl }
                 if (nextUrls.isNotEmpty()) {
-                    com.example.utils.VideoCacheManager.prefetchNextVideos(context, nextUrls, maxCount = 3)
-                    com.example.utils.MediaPreloadManager.preloadNextReels(context, nextUrls, maxCount = 3)
+                    val maxPrefetch = com.example.utils.DevicePerformanceManager.maxPrefetchVideos(context)
+                    com.example.utils.VideoCacheManager.prefetchNextVideos(context, nextUrls, maxCount = maxPrefetch)
                 }
                 
                 if (pagerState.currentPage >= videos.size - 3) {

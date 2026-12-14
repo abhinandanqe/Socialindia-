@@ -225,15 +225,15 @@ object ExoPlayerUtils {
             .setConstantBitrateSeekingAlwaysEnabled(false)
         val mediaSourceFactory = DefaultMediaSourceFactory(smartDataSourceFactory, extractorsFactory)
 
-        val lowRamDevice = VideoCacheManager.isLowRam(context) || NetworkMonitor.effectiveLiteMode.value
+        val constrained = DevicePerformanceManager.isConstrained(context)
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                if (lowRamDevice) 2000 else 3000, // minBufferMs (lightweight RAM footprint)
-                if (lowRamDevice) 6000 else 10000, // maxBufferMs
-                250,   // bufferForPlaybackMs (instant 250ms start)
-                500    // bufferForPlaybackAfterRebufferMs
+                DevicePerformanceManager.exoMinBufferMs(context),
+                DevicePerformanceManager.exoMaxBufferMs(context),
+                if (constrained) 220 else 250,
+                if (constrained) 450 else 500
             )
-            .setTargetBufferBytes(if (lowRamDevice) 2 * 1024 * 1024 else 4 * 1024 * 1024)
+            .setTargetBufferBytes(DevicePerformanceManager.exoTargetBufferBytes(context))
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
@@ -249,7 +249,7 @@ object ExoPlayerUtils {
                     .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
                     .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
                     .clearVideoSizeConstraints()
-                    .setMaxVideoBitrate(if (lowRamDevice) 2_500_000 else Int.MAX_VALUE)
+                    .setMaxVideoBitrate(if (constrained) 2_200_000 else Int.MAX_VALUE)
                     .build()
             }
             
@@ -369,6 +369,12 @@ object ExoPlayerUtils {
                 safeRelease(p)
             }
         }
+    }
+
+    fun trimTransientPosterCaches() {
+        if (localFastMediaMap.size > 10) localFastMediaMap.clear()
+        if (extractedPosterMap.size > 20) extractedPosterMap.clear()
+        if (failedPosterUrls.size > 80) failedPosterUrls.clear()
     }
 
     fun applyLiteModeConstraints(player: ExoPlayer) {
