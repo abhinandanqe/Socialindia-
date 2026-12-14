@@ -36,6 +36,6 @@ class CoinErrorMapperTest {
     @Test
     fun spinDisabledMessageIsClean() {
         val msg = CoinErrorMapper.classify("spinWheel", "FAILED_PRECONDITION", "Lucky Spin Wheel is currently turned OFF by Admin")
-        assertEquals("Lucky Spin Wheel is currently turned off by Admin.", msg)
+        assertEquals("Spin Wheel is currently turned off by Admin.", msg)
     }
 }

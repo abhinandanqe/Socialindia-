@@ -109,7 +109,10 @@ object StoryRingStateEvaluator {
  */
 object StoryRingIndexManager {
     private const val TAG = "StoryRingIndexManager"
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val safeHandler = kotlinx.coroutines.CoroutineExceptionHandler { _, t ->
+        Log.w(TAG, "Recovered StoryRingIndexManager error: ${t.message}")
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + safeHandler)
 
     private val _indexMap = MutableStateFlow<Map<String, StoryIndexEntry>>(emptyMap())
     val indexMap: StateFlow<Map<String, StoryIndexEntry>> = _indexMap.asStateFlow()
@@ -137,13 +140,14 @@ object StoryRingIndexManager {
     private var blockedReg: ListenerRegistration? = null
 
     fun ensureStarted(viewerId: String = RepositoryManager.getCurrentUserId()) {
+        if (!RepositoryManager.isInitialized()) return
         val cleanViewer = viewerId.trim()
         if (startedForViewerId == cleanViewer && indexReg != null) return
         startedForViewerId = cleanViewer
 
-        indexReg?.remove()
-        seenReg?.remove()
-        blockedReg?.remove()
+        runCatching { indexReg?.remove() }
+        runCatching { seenReg?.remove() }
+        runCatching { blockedReg?.remove() }
 
         val db = try {
             FirebaseFirestore.getInstance()
@@ -152,61 +156,73 @@ object StoryRingIndexManager {
         }
 
         val now = System.currentTimeMillis()
-        indexReg = db.collection("storyIndex")
-            .whereGreaterThan("latestStoryAt", now - StoryRingStateEvaluator.STORY_TTL_MS)
-            .addSnapshotListener { snap, err ->
-                if (err != null || snap == null) {
-                    if (err != null) Log.w(TAG, "storyIndex listener error: ${err.message}")
-                    return@addSnapshotListener
-                }
-                val parsed = LinkedHashMap<String, StoryIndexEntry>()
-                for (doc in snap.documents) {
-                    val ownerId = doc.getString("ownerId")?.ifBlank { doc.id } ?: doc.id
-                    val latest = doc.getLong("latestStoryAt") ?: 0L
-                    val count = (doc.getLong("activeCount") ?: 0L).toInt()
-                    val cfOnly = doc.getBoolean("closeFriendsOnly") ?: false
-                    val cf = (doc.get("closeFriends") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
-                    val hidden = (doc.get("hiddenFrom") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
-                    val isPriv = doc.getBoolean("isPrivate") ?: false
-                    if (StoryRingStateEvaluator.isActiveStoryTime(latest, count)) {
-                        parsed[ownerId] = StoryIndexEntry(
-                            ownerId = ownerId,
-                            latestStoryAt = latest,
-                            activeCount = count,
-                            closeFriendsOnly = cfOnly,
-                            closeFriends = cf,
-                            hiddenFrom = hidden,
-                            isPrivate = isPriv
-                        )
+        indexReg = try {
+            db.collection("storyIndex")
+                .whereGreaterThan("latestStoryAt", now - StoryRingStateEvaluator.STORY_TTL_MS)
+                .addSnapshotListener { snap, err ->
+                    if (err != null || snap == null) {
+                        if (err != null) Log.w(TAG, "storyIndex listener error: ${err.message}")
+                        return@addSnapshotListener
                     }
-                }
-                for ((k, v) in trayStoriesFallback) {
-                    if (!parsed.containsKey(k) && StoryRingStateEvaluator.isActiveStoryTime(v.latestStoryAt, v.activeCount)) {
-                        parsed[k] = v
+                    val parsed = LinkedHashMap<String, StoryIndexEntry>()
+                    for (doc in snap.documents) {
+                        val ownerId = doc.getString("ownerId")?.ifBlank { doc.id } ?: doc.id
+                        val latest = doc.getLong("latestStoryAt") ?: 0L
+                        val count = (doc.getLong("activeCount") ?: 0L).toInt()
+                        val cfOnly = doc.getBoolean("closeFriendsOnly") ?: false
+                        val cf = (doc.get("closeFriends") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                        val hidden = (doc.get("hiddenFrom") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                        val isPriv = doc.getBoolean("isPrivate") ?: false
+                        if (StoryRingStateEvaluator.isActiveStoryTime(latest, count)) {
+                            parsed[ownerId] = StoryIndexEntry(
+                                ownerId = ownerId,
+                                latestStoryAt = latest,
+                                activeCount = count,
+                                closeFriendsOnly = cfOnly,
+                                closeFriends = cf,
+                                hiddenFrom = hidden,
+                                isPrivate = isPriv
+                            )
+                        }
                     }
+                    for ((k, v) in trayStoriesFallback) {
+                        if (!parsed.containsKey(k) && StoryRingStateEvaluator.isActiveStoryTime(v.latestStoryAt, v.activeCount)) {
+                            parsed[k] = v
+                        }
+                    }
+                    _indexMap.value = parsed
                 }
-                _indexMap.value = parsed
-            }
+        } catch (_: Throwable) {
+            null
+        }
 
         if (cleanViewer.isNotBlank()) {
-            seenReg = db.collection("storySeen").document(cleanViewer)
-                .addSnapshotListener { snap, err ->
-                    if (err != null) return@addSnapshotListener
-                    val raw = snap?.get("seenAt") as? Map<*, *> ?: emptyMap<Any?, Any?>()
-                    val next = LinkedHashMap<String, Long>(raw.size)
-                    for ((k, v) in raw) {
-                        val key = k?.toString() ?: continue
-                        val ts = (v as? Number)?.toLong() ?: continue
-                        next[key] = ts
+            seenReg = try {
+                db.collection("storySeen").document(cleanViewer)
+                    .addSnapshotListener { snap, err ->
+                        if (err != null) return@addSnapshotListener
+                        val raw = snap?.get("seenAt") as? Map<*, *> ?: emptyMap<Any?, Any?>()
+                        val next = LinkedHashMap<String, Long>(raw.size)
+                        for ((k, v) in raw) {
+                            val key = k?.toString() ?: continue
+                            val ts = (v as? Number)?.toLong() ?: continue
+                            next[key] = ts
+                        }
+                        _seenMap.value = next
                     }
-                    _seenMap.value = next
-                }
+            } catch (_: Throwable) {
+                null
+            }
 
-            blockedReg = db.collection("users").document(cleanViewer).collection("blockedUsers")
-                .addSnapshotListener { snap, err ->
-                    if (err != null || snap == null) return@addSnapshotListener
-                    _blockedOwners.value = snap.documents.map { it.id }.toSet()
-                }
+            blockedReg = try {
+                db.collection("users").document(cleanViewer).collection("blockedUsers")
+                    .addSnapshotListener { snap, err ->
+                        if (err != null || snap == null) return@addSnapshotListener
+                        _blockedOwners.value = snap.documents.map { it.id }.toSet()
+                    }
+            } catch (_: Throwable) {
+                null
+            }
         } else {
             _seenMap.value = emptyMap()
             _blockedOwners.value = emptySet()

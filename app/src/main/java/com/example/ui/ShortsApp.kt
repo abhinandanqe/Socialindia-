@@ -2500,7 +2500,8 @@ fun BottomNavigationBar(
                                     size = 27.dp,
                                     avatarUrl = userAvatarUrl,
                                     username = RepositoryManager.currentUsername,
-                                    enableStoryTap = false
+                                    enableStoryTap = false,
+                                    contentDescription = "Profile Picture"
                                 )
                             } else {
                                 Icon(

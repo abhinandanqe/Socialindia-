@@ -1914,7 +1914,8 @@ fun HomeVideoPostItem(
                     avatarUrl = avatarModel,
                     username = effectiveUsername,
                     displayName = video.user.displayName,
-                    onOpenProfile = onProfileClick
+                    onOpenProfile = onProfileClick,
+                    contentDescription = "Avatar"
                 )
                 androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.width(10.dp))
                 androidx.compose.foundation.layout.Column(

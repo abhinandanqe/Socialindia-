@@ -30,7 +30,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +44,8 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -63,10 +64,13 @@ import com.example.repository.StoryRingStateEvaluator
 import com.example.ui.motion.rememberReducedMotionEnabled
 import com.example.utils.MediaResolver
 import com.example.utils.bounceClick
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
@@ -78,7 +82,8 @@ import kotlin.math.cos
  * when off-screen or backgrounded.
  */
 object StoryRingSharedClock {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val clockExceptionHandler = CoroutineExceptionHandler { _, _ -> }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + clockExceptionHandler)
 
     var unseenRotationDeg by mutableFloatStateOf(0f)
         private set
@@ -112,14 +117,13 @@ object StoryRingSharedClock {
         if (shouldRun && tickJob?.isActive != true) {
             tickJob = scope.launch {
                 val startNs = System.nanoTime()
-                while (activeSubscribers > 0 && isResumed) {
-                    withFrameNanos { frameNs ->
-                        val elapsedMs = (frameNs - startNs) / 1_000_000.0
-                        unseenRotationDeg = ((elapsedMs % 4000.0) / 4000.0 * 360.0).toFloat()
-                        uploadRotationDeg = ((elapsedMs % 1000.0) / 1000.0 * 360.0).toFloat()
-                        val phase = ((elapsedMs % 2000.0) / 2000.0) * 2.0 * PI
-                        breathScale = (1.02 - 0.02 * cos(phase)).toFloat()
-                    }
+                while (isActive && activeSubscribers > 0 && isResumed) {
+                    val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
+                    unseenRotationDeg = ((elapsedMs % 4000.0) / 4000.0 * 360.0).toFloat()
+                    uploadRotationDeg = ((elapsedMs % 1000.0) / 1000.0 * 360.0).toFloat()
+                    val phase = ((elapsedMs % 2000.0) / 2000.0) * 2.0 * PI
+                    breathScale = (1.02 - 0.02 * cos(phase)).toFloat()
+                    delay(16L)
                 }
             }
         } else if (!shouldRun) {
@@ -159,6 +163,7 @@ fun StoryAvatar(
     onOpenProfile: (() -> Unit)? = null,
     onOpenStory: ((ownerId: String) -> Unit)? = null,
     onAddStory: (() -> Unit)? = null,
+    contentDescription: String? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -320,8 +325,14 @@ fun StoryAvatar(
         UnseenGradientColors
     }
 
+    val resolvedContentDesc = contentDescription?.takeIf { it.isNotBlank() }
+        ?: if (effectiveName.isNotBlank()) effectiveName else "Avatar"
+
     val baseModifier = modifier
         .size(size)
+        .semantics {
+            this.contentDescription = resolvedContentDesc
+        }
         .onGloballyPositioned { coords ->
             avatarBounds = coords.boundsInWindow()
         }
@@ -431,7 +442,7 @@ fun StoryAvatar(
                 }
                 SubcomposeAsyncImage(
                     model = request,
-                    contentDescription = if (effectiveName.isNotBlank()) effectiveName else "Profile avatar",
+                    contentDescription = resolvedContentDesc,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                     loading = { InitialsAvatarFill(initials = initials, gradient = avatarColors, size = innerAvatarSize) },
