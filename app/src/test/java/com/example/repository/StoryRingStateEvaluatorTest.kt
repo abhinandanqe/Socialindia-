@@ -54,9 +54,9 @@ class StoryRingStateEvaluatorTest {
     @Test
     fun firstUnseenIndexPicksEarliestAfterLastSeen() {
         val stories = listOf(
-            StoryUiModel(id = "s1", timestamp = 100L),
-            StoryUiModel(id = "s2", timestamp = 200L),
-            StoryUiModel(id = "s3", timestamp = 300L)
+            StoryUiModel(id = "s1", username = "u", avatarUrl = "", imageUrl = "", textOverlay = "", timestamp = 100L),
+            StoryUiModel(id = "s2", username = "u", avatarUrl = "", imageUrl = "", textOverlay = "", timestamp = 200L),
+            StoryUiModel(id = "s3", username = "u", avatarUrl = "", imageUrl = "", textOverlay = "", timestamp = 300L)
         )
         assertEquals(1, StoryRingStateEvaluator.firstUnseenStoryIndex(stories, 150L))
         assertEquals(0, StoryRingStateEvaluator.firstUnseenStoryIndex(stories, 500L))
