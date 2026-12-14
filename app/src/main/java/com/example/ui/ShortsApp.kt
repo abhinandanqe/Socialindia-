@@ -38,6 +38,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.*
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.camera.view.LifecycleCameraController
@@ -834,48 +836,55 @@ fun ShortsApp() {
                         if (reducedMotion) {
                             fadeIn(animationSpec = tween(1))
                         } else if (isTopTab(targetState.destination.route) && isTopTab(initialState.destination.route)) {
-                            fadeIn(animationSpec = com.example.ui.motion.SocialMotion.floatSpec(com.example.ui.motion.SocialMotion.DurationTabFade))
+                            fadeIn(animationSpec = tween(150, easing = FastOutSlowInEasing)) +
+                                scaleIn(initialScale = 0.985f, animationSpec = tween(160, easing = FastOutSlowInEasing))
                         } else {
                             slideIntoContainer(
                                 AnimatedContentTransitionScope.SlideDirection.Start,
-                                animationSpec = com.example.ui.motion.SocialMotion.screenSlideSpec()
-                            ) + fadeIn(animationSpec = com.example.ui.motion.SocialMotion.floatSpec(com.example.ui.motion.SocialMotion.DurationFast))
+                                animationSpec = tween(300, easing = com.example.ui.motion.SocialMotion.EasingStandard)
+                            ) + fadeIn(animationSpec = tween(200, easing = FastOutSlowInEasing)) +
+                                scaleIn(initialScale = 0.96f, animationSpec = tween(280, easing = FastOutSlowInEasing))
                         }
                     },
                     exitTransition = {
                         if (reducedMotion) {
                             fadeOut(animationSpec = tween(1))
                         } else if (isTopTab(targetState.destination.route) && isTopTab(initialState.destination.route)) {
-                            fadeOut(animationSpec = com.example.ui.motion.SocialMotion.floatSpec(com.example.ui.motion.SocialMotion.DurationTabFade))
+                            fadeOut(animationSpec = tween(110))
                         } else {
                             slideOutOfContainer(
                                 AnimatedContentTransitionScope.SlideDirection.Start,
-                                animationSpec = com.example.ui.motion.SocialMotion.screenSlideSpec()
-                            ) + fadeOut(animationSpec = com.example.ui.motion.SocialMotion.floatSpec(com.example.ui.motion.SocialMotion.DurationFast))
+                                animationSpec = tween(300, easing = com.example.ui.motion.SocialMotion.EasingStandard),
+                                targetOffset = { -it / 4 }
+                            ) + fadeOut(animationSpec = tween(220)) +
+                                scaleOut(targetScale = 0.96f, animationSpec = tween(280))
                         }
                     },
                     popEnterTransition = {
                         if (reducedMotion) {
                             fadeIn(animationSpec = tween(1))
                         } else if (isTopTab(targetState.destination.route) && isTopTab(initialState.destination.route)) {
-                            fadeIn(animationSpec = com.example.ui.motion.SocialMotion.floatSpec(com.example.ui.motion.SocialMotion.DurationTabFade))
+                            fadeIn(animationSpec = tween(150, easing = FastOutSlowInEasing)) +
+                                scaleIn(initialScale = 0.985f, animationSpec = tween(160, easing = FastOutSlowInEasing))
                         } else {
                             slideIntoContainer(
                                 AnimatedContentTransitionScope.SlideDirection.End,
-                                animationSpec = com.example.ui.motion.SocialMotion.screenSlideSpec()
-                            ) + fadeIn(animationSpec = com.example.ui.motion.SocialMotion.floatSpec(com.example.ui.motion.SocialMotion.DurationFast))
+                                animationSpec = tween(300, easing = com.example.ui.motion.SocialMotion.EasingStandard),
+                                initialOffset = { -it / 4 }
+                            ) + fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
+                                scaleIn(initialScale = 0.96f, animationSpec = tween(280, easing = FastOutSlowInEasing))
                         }
                     },
                     popExitTransition = {
                         if (reducedMotion) {
                             fadeOut(animationSpec = tween(1))
                         } else if (isTopTab(targetState.destination.route) && isTopTab(initialState.destination.route)) {
-                            fadeOut(animationSpec = com.example.ui.motion.SocialMotion.floatSpec(com.example.ui.motion.SocialMotion.DurationTabFade))
+                            fadeOut(animationSpec = tween(110))
                         } else {
                             slideOutOfContainer(
                                 AnimatedContentTransitionScope.SlideDirection.End,
-                                animationSpec = com.example.ui.motion.SocialMotion.screenSlideSpec()
-                            ) + fadeOut(animationSpec = com.example.ui.motion.SocialMotion.floatSpec(com.example.ui.motion.SocialMotion.DurationFast))
+                                animationSpec = tween(290, easing = com.example.ui.motion.SocialMotion.EasingStandard)
+                            ) + fadeOut(animationSpec = tween(200))
                         }
                     }
                 ) {

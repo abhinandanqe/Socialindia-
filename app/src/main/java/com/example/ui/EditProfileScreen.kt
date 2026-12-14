@@ -6,6 +6,15 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,7 +32,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.repository.AuthRepository
+import com.example.utils.bounceClick
 import com.example.viewmodel.ProfileViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -170,6 +182,18 @@ fun EditProfileScreen(
 
     var photoUri by remember { mutableStateOf<Uri?>(null) }
     var isSaving by remember { mutableStateOf(false) }
+    var entranceVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entranceVisible = true }
+    val avatarEnterScale by animateFloatAsState(
+        targetValue = if (entranceVisible) 1f else 0.86f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
+        label = "edit_avatar_scale"
+    )
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (entranceVisible) 1f else 0f,
+        animationSpec = tween(durationMillis = 240),
+        label = "edit_content_alpha"
+    )
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -181,14 +205,15 @@ fun EditProfileScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Edit Profile", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onBackground)
-                    }
-                },
-                actions = {
+            Column(modifier = Modifier.background(MaterialTheme.colorScheme.background)) {
+                TopAppBar(
+                    title = { Text("Edit Profile", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold) },
+                    navigationIcon = {
+                        IconButton(onClick = onBack, modifier = Modifier.bounceClick(pressedScale = 0.90f)) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onBackground)
+                        }
+                    },
+                    actions = {
                     val canSave = !isSaving && hasLoadedProfile && !isCheckingUsername && isUsernameAvailable && !isUsernameError
                     IconButton(
                         enabled = canSave,
@@ -280,8 +305,10 @@ fun EditProfileScreen(
                         )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
-            )
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+                )
+                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
+            }
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
@@ -289,16 +316,50 @@ fun EditProfileScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
+                .imePadding()
+                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .graphicsLayer { alpha = contentAlpha },
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Profile Picture Section
+            AnimatedVisibility(visible = isSaving) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFF0095F6).copy(alpha = 0.12f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = Color(0xFF0095F6)
+                        )
+                        Text(
+                            text = if (photoUri != null) "Uploading profile photo & saving..." else "Saving profile changes...",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF0095F6)
+                        )
+                    }
+                }
+            }
+
+            // Profile Picture Section with Instagram-grade gradient ring + non-clipped badge
             Box(
                 modifier = Modifier
-                    .size(120.dp)
-                    .clip(CircleShape)
-                    .background(Color.DarkGray)
+                    .size(106.dp)
+                    .graphicsLayer {
+                        scaleX = avatarEnterScale
+                        scaleY = avatarEnterScale
+                    }
+                    .bounceClick(pressedScale = 0.92f)
                     .clickable {
                         photoPickerLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -306,57 +367,121 @@ fun EditProfileScreen(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                if (photoUri != null) {
-                    AsyncImage(
-                        model = photoUri,
-                        contentDescription = "Profile Picture",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else if (avatarUrl?.isNotEmpty() == true) {
-                    AsyncImage(
-                        model = avatarUrl,
-                        contentDescription = "Profile Picture",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Icon(Icons.Default.Person, contentDescription = "Default Avatar", modifier = Modifier.size(64.dp), tint = Color.Gray)
-                }
-                
-                // Camera Icon Overlay
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.3f)),
+                        .size(104.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.sweepGradient(
+                                listOf(Color(0xFFFEDA75), Color(0xFFFA7E1E), Color(0xFFD62976), Color(0xFF962FBF), Color(0xFF4F5BD5), Color(0xFFFEDA75))
+                            )
+                        )
+                        .padding(2.5.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.CameraAlt, contentDescription = "Change Photo", tint = Color.White)
+                    val hasValidAvatarUrl = !avatarUrl.isNullOrBlank() &&
+                        !com.example.utils.MediaResolver.isEphemeralDeadHost(avatarUrl)
+                    if (photoUri != null) {
+                        AsyncImage(
+                            model = photoUri,
+                            contentDescription = "Profile Picture",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape)
+                        )
+                    } else if (hasValidAvatarUrl) {
+                        AsyncImage(
+                            model = com.example.utils.MediaResolver.resolveImageUrl(avatarUrl).ifBlank { avatarUrl },
+                            contentDescription = "Profile Picture",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape)
+                        )
+                    } else {
+                        val initials = remember(name, username) {
+                            val src = name.ifBlank { username }.trim()
+                            src.split(" ")
+                                .filter { it.isNotBlank() }
+                                .take(2)
+                                .joinToString("") { it.first().uppercaseChar().toString() }
+                                .ifBlank { "SI" }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(Color(0xFF6366F1), Color(0xFFEC4899))
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = initials,
+                                color = Color.White,
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                // Clean bottom-right camera pill badge (keeps full avatar face clearly visible)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF0095F6))
+                        .border(2.dp, MaterialTheme.colorScheme.background, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.CameraAlt,
+                        contentDescription = "Change Photo",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
             }
-            
-            Spacer(modifier = Modifier.height(16.dp))
-            
+
+            Spacer(modifier = Modifier.height(10.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Edit Picture", color = Color(0xFF1DA1F2), fontWeight = FontWeight.Bold, fontSize = 16.sp,
-                    modifier = Modifier.clickable {
-                        photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }
+                Text(
+                    "Edit Picture",
+                    color = Color(0xFF0095F6),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    modifier = Modifier
+                        .bounceClick(pressedScale = 0.94f)
+                        .clickable {
+                            photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
                 )
-                Text("   •   ", color = Color.Gray)
+                Text("  •  ", color = Color.Gray)
                 Text(
                     "Choose Avatar",
                     color = Color(0xFFFF4081),
                     fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    modifier = Modifier.clickable { showAvatarPicker = true }
+                    fontSize = 15.sp,
+                    modifier = Modifier
+                        .bounceClick(pressedScale = 0.94f)
+                        .clickable { showAvatarPicker = true }
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             // Form Fields enclosed in a Card/Surface for a cleaner look
             Surface(
@@ -452,7 +577,7 @@ fun EditProfileScreen(
                             focusedBorderColor = Color(0xFF9C27B0),
                             unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
                         ),
-                        modifier = Modifier.fillMaxWidth().height(120.dp),
+                        modifier = Modifier.fillMaxWidth().height(96.dp),
                         maxLines = 4
                     )
                     Text(

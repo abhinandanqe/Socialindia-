@@ -125,9 +125,15 @@ object VideoCacheManager {
                 throw java.io.IOException("Empty media URL")
             }
 
-            val activeReq = if (sanitizedUrl != rawUrl) {
+            val needsQuAxReferer = sanitizedUrl.contains("qu.ax/", ignoreCase = true)
+            val activeReq = if (sanitizedUrl != rawUrl || needsQuAxReferer) {
                 originalReq.newBuilder()
                     .url(sanitizedUrl)
+                    .apply {
+                        if (needsQuAxReferer && originalReq.header("Referer").isNullOrBlank()) {
+                            header("Referer", "https://qu.ax/")
+                        }
+                    }
                     .build()
             } else {
                 originalReq

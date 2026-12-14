@@ -538,7 +538,7 @@ object ExoPlayerUtils {
 
         val resolvedUrl = getFastLocalVideoUri(rawVideoUrl)
             ?: MediaResolver.resolveVideoUrl(rawVideoUrl).ifBlank { rawVideoUrl }
-        if (resolvedUrl.isBlank() || MediaResolver.isImage(resolvedUrl)) return null
+        if (resolvedUrl.isBlank() || MediaResolver.isImage(resolvedUrl) || MediaResolver.isEphemeralDeadHost(resolvedUrl)) return null
 
         val appCtx = context.applicationContext
         val cachedHit = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -582,10 +582,12 @@ object ExoPlayerUtils {
                                         retriever.setDataSource(candidate.removePrefix("file://"))
                                     }
                                     else -> {
-                                        val headers = if (!bearer.isNullOrBlank() && candidate.contains("googleapis.com/drive")) {
-                                            mapOf("Authorization" to "Bearer $bearer")
-                                        } else {
-                                            emptyMap()
+                                        val headers = when {
+                                            !bearer.isNullOrBlank() && candidate.contains("googleapis.com/drive") ->
+                                                mapOf("Authorization" to "Bearer $bearer")
+                                            candidate.contains("qu.ax/", ignoreCase = true) ->
+                                                mapOf("Referer" to "https://qu.ax/")
+                                            else -> emptyMap()
                                         }
                                         retriever.setDataSource(candidate, headers)
                                     }

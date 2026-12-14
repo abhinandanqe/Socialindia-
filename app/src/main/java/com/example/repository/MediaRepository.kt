@@ -196,39 +196,49 @@ class MediaRepository(private val context: Context) {
         // =========================================================================
         // TIER 3: Firebase Cloud Storage (Permanent, Range-capable, CORS/Rules backed)
         // =========================================================================
-        val storageCandidates = listOfNotNull(
-            runCatching { FirebaseStorage.getInstance() }.getOrNull(),
-            runCatching { FirebaseStorage.getInstance("gs://socialindia-2cdf0.firebasestorage.app") }.getOrNull()
-        ).distinctBy { it.reference.bucket }
+        if (System.currentTimeMillis() >= firebaseBucketMissingUntilMs) {
+            val storageCandidates = listOfNotNull(
+                runCatching { FirebaseStorage.getInstance() }.getOrNull(),
+                runCatching { FirebaseStorage.getInstance("gs://socialindia-2cdf0.firebasestorage.app") }.getOrNull()
+            ).distinctBy { it.reference.bucket }
 
-        for (storage in storageCandidates) {
-            for (attempt in 1..2) {
-                try {
-                    onProgress(42)
-                    val fileName = "${UUID.randomUUID()}_${System.currentTimeMillis()}$ext"
-                    val mediaRef = storage.reference.child("media/$fileName")
-                    val metadata = StorageMetadata.Builder()
-                        .setContentType(uploadMime)
-                        .setCacheControl("public, max-age=31536000")
-                        .build()
+            var hitMissingBucket = false
+            for (storage in storageCandidates) {
+                for (attempt in 1..2) {
+                    try {
+                        onProgress(42)
+                        val fileName = "${UUID.randomUUID()}_${System.currentTimeMillis()}$ext"
+                        val mediaRef = storage.reference.child("media/$fileName")
+                        val metadata = StorageMetadata.Builder()
+                            .setContentType(uploadMime)
+                            .setCacheControl("public, max-age=31536000")
+                            .build()
 
-                    val uploadTask = mediaRef.putFile(Uri.fromFile(activeUploadFile), metadata)
-                    uploadTask.addOnProgressListener { snap ->
-                        val total = snap.totalByteCount.coerceAtLeast(1L)
-                        val pct = 42 + ((snap.bytesTransferred * 53) / total).toInt().coerceIn(0, 53)
-                        onProgress(pct)
+                        val uploadTask = mediaRef.putFile(Uri.fromFile(activeUploadFile), metadata)
+                        uploadTask.addOnProgressListener { snap ->
+                            val total = snap.totalByteCount.coerceAtLeast(1L)
+                            val pct = 42 + ((snap.bytesTransferred * 53) / total).toInt().coerceIn(0, 53)
+                            onProgress(pct)
+                        }
+                        uploadTask.await()
+                        val downloadUrl = mediaRef.downloadUrl.await().toString()
+                        cleanupAndValidate(downloadUrl, verifyBytes = !isVideo)?.let { valid ->
+                            com.example.utils.AdminDriveStoragePoolManager.recordMediaUploadInPool(fileSizeBytes)
+                            Log.d("MediaRepository", "Uploaded to Firebase Storage (${storage.reference.bucket}): ${valid.url}")
+                            return@withContext valid
+                        }
+                    } catch (e: Exception) {
+                        val msg = e.message.orEmpty()
+                        Log.w("MediaRepository", "Firebase Storage upload attempt $attempt failed (${storage.reference.bucket}): $msg")
+                        if (msg.contains("404") || msg.contains("does not exist", ignoreCase = true) || msg.contains("Not Found", ignoreCase = true)) {
+                            hitMissingBucket = true
+                            firebaseBucketMissingUntilMs = System.currentTimeMillis() + 10L * 60L * 1000L
+                            break
+                        }
+                        if (attempt == 1) kotlinx.coroutines.delay(400L)
                     }
-                    uploadTask.await()
-                    val downloadUrl = mediaRef.downloadUrl.await().toString()
-                    cleanupAndValidate(downloadUrl, verifyBytes = !isVideo)?.let { valid ->
-                        com.example.utils.AdminDriveStoragePoolManager.recordMediaUploadInPool(fileSizeBytes)
-                        Log.d("MediaRepository", "Uploaded to Firebase Storage (${storage.reference.bucket}): ${valid.url}")
-                        return@withContext valid
-                    }
-                } catch (e: Exception) {
-                    Log.w("MediaRepository", "Firebase Storage upload attempt $attempt failed (${storage.reference.bucket}): ${e.message}")
-                    if (attempt == 1) kotlinx.coroutines.delay(500L)
                 }
+                if (hitMissingBucket) break
             }
         }
 
@@ -260,9 +270,152 @@ class MediaRepository(private val context: Context) {
             Log.w("MediaRepository", "User Google Drive upload skipped: ${e.message}")
         }
 
-        // Ephemeral hosts (tmpfiles.org / uguu.se) removed so expired 404/HTML links are never written to Firebase.
+        // =========================================================================
+        // TIER 5: Zero-Config Permanent & Multi-Month Public CDN Fallbacks
+        // Ensures avatars, photos, posters & videos ALWAYS upload for every account
+        // even when Firebase Storage / Cloud Functions Drive Sessions are not provisioned.
+        // =========================================================================
+        fun uploadToFreeimage(fileToUpload: File, mime: okhttp3.MediaType?): UploadedMediaResult? {
+            if (!isImage || fileToUpload.length() > 32L * 1024L * 1024L) return null
+            return try {
+                val requestBody = MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart("key", "6d207e02198a847aa98d0a2a901485a5")
+                    .addFormDataPart("action", "upload")
+                    .addFormDataPart("format", "json")
+                    .addFormDataPart("source", fileToUpload.name, fileToUpload.asRequestBody(mime))
+                    .build()
+                val req = Request.Builder()
+                    .url("https://freeimage.host/api/1/upload")
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36")
+                    .post(requestBody)
+                    .build()
+                httpClient.newBuilder()
+                    .connectTimeout(15, TimeUnit.SECONDS)
+                    .writeTimeout(30, TimeUnit.SECONDS)
+                    .readTimeout(20, TimeUnit.SECONDS)
+                    .build()
+                    .newCall(req)
+                    .execute()
+                    .use { resp ->
+                        val body = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful || body.isBlank()) return null
+                        val directUrl = parseFreeimageResponseUrl(body)
+                        cleanupAndValidate(directUrl, verifyBytes = true)
+                    }
+            } catch (e: Exception) {
+                Log.w("MediaRepository", "Freeimage CDN upload failed: ${e.message}")
+                null
+            }
+        }
+
+        fun uploadToCatbox(fileToUpload: File, mime: okhttp3.MediaType?): UploadedMediaResult? {
+            if (fileToUpload.length() > 200L * 1024L * 1024L) return null
+            return try {
+                val requestBody = MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart("reqtype", "fileupload")
+                    .addFormDataPart("fileToUpload", fileToUpload.name, fileToUpload.asRequestBody(mime))
+                    .build()
+                val req = Request.Builder()
+                    .url("https://catbox.moe/user/api.php")
+                    .header("User-Agent", "SocialIndia/2.0")
+                    .post(requestBody)
+                    .build()
+                httpClient.newBuilder()
+                    .connectTimeout(12, TimeUnit.SECONDS)
+                    .writeTimeout(if (isVideo) 90L else 25L, TimeUnit.SECONDS)
+                    .readTimeout(25, TimeUnit.SECONDS)
+                    .build()
+                    .newCall(req)
+                    .execute()
+                    .use { resp ->
+                        val url = resp.body?.string()?.trim()
+                        if (resp.isSuccessful) {
+                            cleanupAndValidate(url, verifyBytes = true)
+                        } else null
+                    }
+            } catch (e: Exception) {
+                Log.w("MediaRepository", "Catbox CDN upload failed: ${e.message}")
+                null
+            }
+        }
+
+        fun uploadToQuAx(fileToUpload: File, targetExt: String, mime: okhttp3.MediaType?): UploadedMediaResult? {
+            if (fileToUpload.length() > 256L * 1024L * 1024L) return null
+            return try {
+                val safeName = if (fileToUpload.name.endsWith(targetExt, ignoreCase = true)) fileToUpload.name else "media_${System.currentTimeMillis()}$targetExt"
+                val requestBody = MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart("files[]", safeName, fileToUpload.asRequestBody(mime))
+                    .build()
+                val req = Request.Builder()
+                    .url("https://qu.ax/upload.php")
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36")
+                    .post(requestBody)
+                    .build()
+                httpClient.newBuilder()
+                    .connectTimeout(15, TimeUnit.SECONDS)
+                    .writeTimeout(if (isVideo) 120L else 30L, TimeUnit.SECONDS)
+                    .readTimeout(30, TimeUnit.SECONDS)
+                    .build()
+                    .newCall(req)
+                    .execute()
+                    .use { resp ->
+                        val body = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful || body.isBlank()) return null
+                        val directUrl = parseQuAxResponseUrl(body, targetExt) ?: return null
+                        cleanupAndValidate(directUrl, verifyBytes = true)
+                    }
+            } catch (e: Exception) {
+                Log.w("MediaRepository", "Qu.ax CDN upload failed: ${e.message}")
+                null
+            }
+        }
+
+        // 5a. Images / Avatars / Thumbnails -> Freeimage permanent CDN first, then Catbox, then Qu.ax
+        if (isImage) {
+            onProgress(68)
+            uploadToFreeimage(activeUploadFile, mediaType)?.let { valid ->
+                Log.d("MediaRepository", "Uploaded image to Freeimage CDN: ${valid.url}")
+                return@withContext valid
+            }
+        }
+
+        // 5b. Catbox permanent CDN (works for both images & videos up to 200 MB)
+        onProgress(76)
+        uploadToCatbox(activeUploadFile, mediaType)?.let { valid ->
+            Log.d("MediaRepository", "Uploaded to Catbox CDN: ${valid.url}")
+            return@withContext valid
+        }
+
+        // If WebP failed on Catbox / Freeimage, try JPEG fallback once
+        if (isImage && !isGif && ext.equals(".webp", ignoreCase = true)) {
+            val jpgFallback = compressImageToJpeg(activeUploadFile, context.cacheDir)
+            if (jpgFallback != null && jpgFallback.exists() && jpgFallback.length() > 0L) {
+                val jpgMime = "image/jpeg".toMediaTypeOrNull()
+                val jpgRes = uploadToFreeimage(jpgFallback, jpgMime)
+                    ?: uploadToCatbox(jpgFallback, jpgMime)
+                    ?: uploadToQuAx(jpgFallback, ".jpg", jpgMime)
+                try { jpgFallback.delete() } catch (_: Exception) {}
+                if (jpgRes != null) {
+                    try { activeUploadFile.delete() } catch (_: Exception) {}
+                    Log.d("MediaRepository", "Uploaded JPEG fallback to CDN: ${jpgRes.url}")
+                    return@withContext jpgRes
+                }
+            }
+        }
+
+        // 5c. Qu.ax direct streaming CDN (30-day multi-month retention, Range 206 MP4/WebP/MP3 verified)
+        onProgress(86)
+        uploadToQuAx(activeUploadFile, ext, mediaType)?.let { valid ->
+            Log.d("MediaRepository", "Uploaded to Qu.ax streaming CDN: ${valid.url}")
+            return@withContext valid
+        }
+
+        // Ephemeral 1-hour hosts (tmpfiles.org / uguu.se) remain disabled so links never turn black after 1 hour.
         try { activeUploadFile.delete() } catch (_: Exception) {}
-        Log.e("MediaRepository", "All durable Drive/Storage upload tiers failed. Returning null so caller retries.")
+        Log.e("MediaRepository", "All upload tiers failed. Returning null so caller retries.")
         return@withContext null
     }
 
@@ -286,14 +439,16 @@ class MediaRepository(private val context: Context) {
 
     private fun verifyRemoteMediaReachable(url: String, expectImage: Boolean): Boolean {
         return try {
-            val req = Request.Builder()
+            val reqBuilder = Request.Builder()
                 .url(url)
                 .header("Range", "bytes=0-511")
-                .header("User-Agent", "SocialIndia/2.0")
-                .get()
-                .build()
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36")
+            if (url.contains("qu.ax/", ignoreCase = true)) {
+                reqBuilder.header("Referer", "https://qu.ax/")
+            }
+            val req = reqBuilder.get().build()
             httpClient.newBuilder()
-                .readTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(12, TimeUnit.SECONDS)
                 .build()
                 .newCall(req)
                 .execute()
@@ -315,7 +470,37 @@ class MediaRepository(private val context: Context) {
     }
 
     companion object {
+        @Volatile
+        private var firebaseBucketMissingUntilMs: Long = 0L
         private val compressSeq = java.util.concurrent.atomic.AtomicInteger(0)
+
+        internal fun parseFreeimageResponseUrl(body: String): String {
+            return try {
+                if (body.isBlank()) return ""
+                val json = JSONObject(body)
+                json.optJSONObject("image")?.optString("url").orEmpty().trim()
+            } catch (_: Exception) {
+                ""
+            }
+        }
+
+        internal fun parseQuAxResponseUrl(body: String, targetExt: String): String? {
+            return try {
+                if (body.isBlank()) return null
+                val json = JSONObject(body)
+                val filesArr = json.optJSONArray("files") ?: return null
+                if (filesArr.length() == 0) return null
+                val fileObj = filesArr.optJSONObject(0) ?: return null
+                val rawName = fileObj.optString("file_name").trim()
+                val pageUrl = fileObj.optString("url").trim()
+                val fileCode = rawName.ifBlank { pageUrl.substringAfterLast("/").trim() }
+                if (fileCode.isBlank()) return null
+                val cleanExt = if (targetExt.startsWith(".")) targetExt else ".$targetExt"
+                "https://qu.ax/x/$fileCode$cleanExt"
+            } catch (_: Exception) {
+                null
+            }
+        }
 
         fun compressImageToJpeg(
             sourceFile: File,

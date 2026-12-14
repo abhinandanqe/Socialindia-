@@ -17,9 +17,18 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.alpha
+import androidx.media3.common.PlaybackException
+
 @OptIn(UnstableApi::class)
 @Composable
-fun MiniAutoPlayer(videoUrl: String, modifier: Modifier = Modifier) {
+fun MiniAutoPlayer(
+    videoUrl: String,
+    modifier: Modifier = Modifier,
+    onPlaybackError: (() -> Unit)? = null
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val isImage = com.example.utils.MediaResolver.isImage(videoUrl)
@@ -34,7 +43,10 @@ fun MiniAutoPlayer(videoUrl: String, modifier: Modifier = Modifier) {
         return
     }
 
-    val exoPlayer = remember {
+    var firstFrameRendered by remember(videoUrl) { mutableStateOf(false) }
+    var hasPlaybackError by remember(videoUrl) { mutableStateOf(false) }
+
+    val exoPlayer = remember(videoUrl) {
         com.example.utils.ExoPlayerUtils.createExoPlayer(context).apply {
             repeatMode = Player.REPEAT_MODE_ALL
             volume = 0f
@@ -45,7 +57,17 @@ fun MiniAutoPlayer(videoUrl: String, modifier: Modifier = Modifier) {
         }
     }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                firstFrameRendered = true
+            }
+            override fun onPlayerError(error: PlaybackException) {
+                hasPlaybackError = true
+                onPlaybackError?.invoke()
+            }
+        }
+        exoPlayer.addListener(listener)
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> exoPlayer.playWhenReady = true
@@ -55,10 +77,19 @@ fun MiniAutoPlayer(videoUrl: String, modifier: Modifier = Modifier) {
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            exoPlayer.removeListener(listener)
             lifecycleOwner.lifecycle.removeObserver(observer)
             com.example.utils.ExoPlayerUtils.safeRelease(exoPlayer)
         }
     }
+
+    if (hasPlaybackError) return
+
+    val surfaceAlpha by animateFloatAsState(
+        targetValue = if (firstFrameRendered) 1f else 0f,
+        animationSpec = tween(durationMillis = 200),
+        label = "mini_player_fade"
+    )
 
     AndroidView(
         factory = { ctx ->
@@ -73,6 +104,6 @@ fun MiniAutoPlayer(videoUrl: String, modifier: Modifier = Modifier) {
                 view.player = exoPlayer
             }
         },
-        modifier = modifier
+        modifier = modifier.alpha(surfaceAlpha)
     )
 }

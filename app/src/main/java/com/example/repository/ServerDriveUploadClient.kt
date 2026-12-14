@@ -19,6 +19,9 @@ import java.io.File
 object ServerDriveUploadClient {
     private const val TAG = "ServerDriveUploadClient"
 
+    @Volatile
+    private var serverUnavailableUntilMs: Long = 0L
+
     suspend fun uploadTo5TbAdminPool(
         file: File,
         fileName: String,
@@ -26,6 +29,8 @@ object ServerDriveUploadClient {
         onProgress: (Int) -> Unit = {}
     ): GoogleDriveManager.UploadedDriveMeta? = withContext(Dispatchers.IO) {
         if (!file.exists() || file.length() <= 0L) return@withContext null
+        val now = System.currentTimeMillis()
+        if (now < serverUnavailableUntilMs) return@withContext null
         try {
             val mintPayload = JSONObject().apply {
                 put("fileName", fileName)
@@ -34,7 +39,14 @@ object ServerDriveUploadClient {
             }
             val mintRes = ServerWalletClient.callFunction("mintDriveUploadSession", mintPayload)
             val mintJson = mintRes.getOrElse { err ->
-                Log.d(TAG, "mintDriveUploadSession unavailable/failed: ${err.message}")
+                val msg = err.message.orEmpty()
+                if (msg.contains("404") || msg.contains("Not Found", ignoreCase = true) ||
+                    msg.contains("UNAVAILABLE", ignoreCase = true) ||
+                    msg.contains("not configured", ignoreCase = true)
+                ) {
+                    serverUnavailableUntilMs = System.currentTimeMillis() + 5L * 60L * 1000L
+                }
+                Log.d(TAG, "mintDriveUploadSession unavailable/failed: $msg")
                 return@withContext null
             }
             val sessionUri = mintJson.optString("sessionUri")

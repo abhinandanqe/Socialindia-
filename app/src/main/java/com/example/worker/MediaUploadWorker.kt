@@ -184,7 +184,7 @@ class MediaUploadWorker(
                 }
                 val secureUrl = uploadedMeta?.url
                 if (!VideoTranscoder.isValidRemoteMediaUrl(secureUrl)) {
-                    throw IllegalStateException("Upload failed: public storage permission did not complete")
+                    throw IllegalStateException("Upload failed — check internet connection and tap Retry")
                 }
                 if (primaryMeta == null) primaryMeta = uploadedMeta
                 uploadedUrls.add(secureUrl!!)

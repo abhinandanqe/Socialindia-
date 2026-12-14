@@ -643,7 +643,14 @@ fun HomeFeedScreen(
                     item(key = "home_quick_reels_strip", contentType = "quick_reels_strip") {
                         val quickReels = remember(displayedVideos) {
                             displayedVideos
-                                .filter { !it.isMediaAnImage && it.videoUrl.isNotBlank() && !it.isExclusiveContent && !it.isPaidPost }
+                                .filter {
+                                    !it.isMediaAnImage &&
+                                        it.videoUrl.isNotBlank() &&
+                                        !it.isExclusiveContent &&
+                                        !it.isPaidPost &&
+                                        !com.example.utils.MediaResolver.isDummyOrSampleUrl(it.videoUrl) &&
+                                        !com.example.utils.MediaResolver.isEphemeralDeadHost(it.videoUrl)
+                                }
                                 .take(10)
                         }
                         if (quickReels.isNotEmpty()) {
@@ -703,6 +710,7 @@ fun HomeFeedScreen(
                                     Box(
                                         modifier = Modifier
                                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .bounceClick(pressedScale = 0.94f)
                                             .clickable { onNavigate("reels") }
                                             .padding(horizontal = 4.dp),
                                         contentAlignment = Alignment.CenterEnd
@@ -728,9 +736,38 @@ fun HomeFeedScreen(
                                             idx == activeQuickIdx &&
                                             selectedStoryGroup == null &&
                                             !showCreateStoryDialog
-                                        val posterUrl = remember(reel.id, reel.thumbnailUrl, reel.videoUrl) {
-                                            com.example.utils.MediaResolver.resolveVideoPosterUrl(reel.videoUrl, reel.thumbnailUrl)
+                                        val primaryPoster = remember(reel.id, reel.thumbnailUrl, reel.videoUrl) {
+                                            val candidate = com.example.utils.ExoPlayerUtils.peekExtractedPosterUri(reel.videoUrl)
+                                                ?: com.example.utils.MediaResolver.resolveVideoPosterUrl(reel.videoUrl, reel.thumbnailUrl)
+                                            if (com.example.utils.MediaResolver.isEphemeralDeadHost(candidate)) "" else candidate
                                         }
+                                        var posterFailed by remember(reel.id, primaryPoster) { mutableStateOf(false) }
+                                        var extractedPoster by remember(reel.id, reel.videoUrl) { mutableStateOf<String?>(null) }
+                                        var miniPlayerFailed by remember(reel.id, reel.videoUrl) { mutableStateOf(false) }
+
+                                        LaunchedEffect(reel.id, reel.videoUrl, primaryPoster, posterFailed) {
+                                            if ((primaryPoster.isBlank() || posterFailed) && extractedPoster.isNullOrBlank()) {
+                                                extractedPoster = com.example.utils.ExoPlayerUtils.getOrExtractRemoteVideoPoster(
+                                                    context = context,
+                                                    rawVideoUrl = reel.videoUrl
+                                                )
+                                            }
+                                        }
+
+                                        val posterUrl = remember(primaryPoster, posterFailed, extractedPoster, reel.user.avatarUrl) {
+                                            val active = if (posterFailed) "" else primaryPoster
+                                            active.ifBlank { extractedPoster.orEmpty() }
+                                                .ifBlank {
+                                                    reel.user.avatarUrl.takeIf {
+                                                        it.isNotBlank() && !com.example.utils.MediaResolver.isEphemeralDeadHost(it)
+                                                    }.orEmpty()
+                                                }
+                                        }
+                                        val cardScale by animateFloatAsState(
+                                            targetValue = if (isAutoplaying) 1.0f else 0.965f,
+                                            animationSpec = com.example.ui.motion.SocialMotion.springSnappy(),
+                                            label = "quick_reel_scale"
+                                        )
                                         val creatorName = reel.user.username.ifBlank { "Creator" }
                                         val creatorAvatar = reel.user.avatarUrl
                                         val isCreatorVerified = reel.user.isVerified ||
@@ -743,32 +780,78 @@ fun HomeFeedScreen(
                                                 onNavigate("reels")
                                             },
                                             shape = RoundedCornerShape(16.dp),
-                                            color = Color(0xFF121318),
+                                            color = Color(0xFF161925),
                                             border = androidx.compose.foundation.BorderStroke(
-                                                width = 1.dp,
-                                                color = if (isAutoplaying) Color(0xFFEE1D52).copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+                                                width = if (isAutoplaying) 1.6.dp else 1.dp,
+                                                brush = if (isAutoplaying) {
+                                                    Brush.linearGradient(
+                                                        listOf(Color(0xFFEE1D52), Color(0xFFFF9933), Color(0xFF8B5CF6))
+                                                    )
+                                                } else {
+                                                    Brush.linearGradient(
+                                                        listOf(
+                                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.24f),
+                                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.24f)
+                                                        )
+                                                    )
+                                                }
                                             ),
                                             modifier = Modifier
                                                 .width(138.dp)
                                                 .height(226.dp)
+                                                .graphicsLayer {
+                                                    scaleX = cardScale
+                                                    scaleY = cardScale
+                                                }
                                                 .bounceClick(enableHaptics = false)
                                                 .testTag("home_quick_reel_${reel.id}")
                                         ) {
-                                            Box(modifier = Modifier.fillMaxSize()) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(
+                                                        Brush.linearGradient(
+                                                            listOf(Color(0xFF281B42), Color(0xFF19223B), Color(0xFF10131D))
+                                                        )
+                                                    )
+                                            ) {
+                                                // Rich ambient fallback icon/initial so cards never appear dead black
+                                                Box(
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = creatorName.firstOrNull()?.uppercaseChar()?.toString() ?: "▶",
+                                                        color = Color.White.copy(alpha = 0.14f),
+                                                        fontSize = 46.sp,
+                                                        fontWeight = FontWeight.Black
+                                                    )
+                                                }
                                                 // Fast cached poster underneath to avoid black frame during buffer
                                                 if (posterUrl.isNotBlank()) {
                                                     AsyncImage(
-                                                        model = com.example.utils.ExoPlayerUtils.buildFastPosterRequest(context, posterUrl, 400, 680),
+                                                        model = com.example.utils.ExoPlayerUtils.buildFastPosterRequest(
+                                                            context = context,
+                                                            url = posterUrl,
+                                                            widthPx = 400,
+                                                            heightPx = 680,
+                                                            onError = {
+                                                                if (!posterFailed && posterUrl == primaryPoster && primaryPoster.isNotBlank()) {
+                                                                    posterFailed = true
+                                                                }
+                                                            }
+                                                        ),
                                                         contentDescription = reel.caption.take(40),
                                                         contentScale = ContentScale.Crop,
                                                         modifier = Modifier.fillMaxSize()
                                                     )
                                                 }
                                                 // Live muted autoplay on active visible card only (low RAM)
-                                                if (isAutoplaying) {
+                                                if (isAutoplaying && !miniPlayerFailed) {
                                                     MiniAutoPlayer(
                                                         videoUrl = reel.videoUrl,
-                                                        modifier = Modifier.fillMaxSize()
+                                                        modifier = Modifier.fillMaxSize(),
+                                                        onPlaybackError = { miniPlayerFailed = true }
                                                     )
                                                 }
                                                 // Soft top & bottom gradients for legible Quick ID
@@ -778,7 +861,7 @@ fun HomeFeedScreen(
                                                         .background(
                                                             Brush.verticalGradient(
                                                                 listOf(
-                                                                    Color.Black.copy(alpha = 0.28f),
+                                                                    Color.Black.copy(alpha = 0.24f),
                                                                     Color.Transparent,
                                                                     Color.Black.copy(alpha = 0.78f)
                                                                 )
@@ -790,17 +873,25 @@ fun HomeFeedScreen(
                                                     modifier = Modifier
                                                         .align(Alignment.TopEnd)
                                                         .padding(8.dp)
-                                                        .background(Color.Black.copy(alpha = 0.45f), CircleShape)
-                                                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                                                        .background(Color.Black.copy(alpha = 0.48f), CircleShape)
+                                                        .padding(horizontal = 7.dp, vertical = 4.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                 ) {
-                                                    Icon(
-                                                        imageVector = if (isAutoplaying) Icons.AutoMirrored.Filled.VolumeOff else Icons.Filled.PlayArrow,
-                                                        contentDescription = null,
-                                                        tint = Color.White,
-                                                        modifier = Modifier.size(12.dp)
-                                                    )
+                                                    if (isAutoplaying && !miniPlayerFailed) {
+                                                        com.example.ui.motion.AnimatedEqualizerBars(
+                                                            isPlaying = true,
+                                                            tint = Color(0xFFFF4D6D),
+                                                            size = 11.dp
+                                                        )
+                                                    } else {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.PlayArrow,
+                                                            contentDescription = null,
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(12.dp)
+                                                        )
+                                                    }
                                                 }
                                                 // Bottom Creator Quick ID + Badge + Caption snippet
                                                 Column(
