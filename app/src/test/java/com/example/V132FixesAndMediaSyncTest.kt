@@ -1,7 +1,9 @@
 package com.example
 
 import com.example.api.MusicClient
-import com.example.model.SocialRepository
+import com.example.model.RepostFlowHelper
+import com.example.model.RepostTapAction
+import com.example.model.SavedRepostRecord
 import com.example.repository.AppSoundConfig
 import com.example.repository.AppSoundConfigRepository
 import com.example.utils.GlobalFeedAudioState
@@ -16,38 +18,38 @@ class V132FixesAndMediaSyncTest {
     @Test
     fun repostTapFlowDecidesStrictDbCreateRemoveSequence() {
         val expectedPool = listOf("🔥", "😍", "😂", "👏", "❤️", "😮", "🎉", "💯")
-        assertEquals(expectedPool, SocialRepository.RepostFlowHelper.QUICK_REPOST_EMOJIS)
+        assertEquals(expectedPool, RepostFlowHelper.QUICK_REPOST_EMOJIS)
 
         // 1. Not reposted -> tap creates right away with random emoji
-        val notReposted = SocialRepository.SavedRepostRecord(isReposted = false, note = "")
+        val notReposted = SavedRepostRecord(isReposted = false, note = "")
         assertEquals(
-            SocialRepository.RepostTapAction.CREATE_WITH_RANDOM_EMOJI,
-            SocialRepository.RepostFlowHelper.decideRepostTapAction(notReposted)
+            RepostTapAction.CREATE_WITH_RANDOM_EMOJI,
+            RepostFlowHelper.decideRepostTapAction(notReposted)
         )
-        val picked1 = SocialRepository.RepostFlowHelper.pickRandomRepostEmoji()
+        val picked1 = RepostFlowHelper.pickRandomRepostEmoji()
         assertTrue(expectedPool.contains(picked1))
 
         // 2. Already reposted -> tap ONLY removes immediately (never opens picker)
-        val repostedWithRandom = SocialRepository.SavedRepostRecord(isReposted = true, note = picked1)
+        val repostedWithRandom = SavedRepostRecord(isReposted = true, note = picked1)
         assertEquals(
-            SocialRepository.RepostTapAction.REMOVE_ONLY,
-            SocialRepository.RepostFlowHelper.decideRepostTapAction(repostedWithRandom)
+            RepostTapAction.REMOVE_ONLY,
+            RepostFlowHelper.decideRepostTapAction(repostedWithRandom)
         )
 
         // 3. Tap again after undo -> creates new repost again
-        val afterUndo = SocialRepository.SavedRepostRecord(isReposted = false, note = "")
+        val afterUndo = SavedRepostRecord(isReposted = false, note = "")
         assertEquals(
-            SocialRepository.RepostTapAction.CREATE_WITH_RANDOM_EMOJI,
-            SocialRepository.RepostFlowHelper.decideRepostTapAction(afterUndo)
+            RepostTapAction.CREATE_WITH_RANDOM_EMOJI,
+            RepostFlowHelper.decideRepostTapAction(afterUndo)
         )
-        val picked2 = SocialRepository.RepostFlowHelper.pickRandomRepostEmoji()
+        val picked2 = RepostFlowHelper.pickRandomRepostEmoji()
         assertTrue(expectedPool.contains(picked2))
 
         // 4. Picker dismissed -> random emoji stays saved; next tap removes
-        val afterDismiss = SocialRepository.SavedRepostRecord(isReposted = true, note = picked2)
+        val afterDismiss = SavedRepostRecord(isReposted = true, note = picked2)
         assertEquals(
-            SocialRepository.RepostTapAction.REMOVE_ONLY,
-            SocialRepository.RepostFlowHelper.decideRepostTapAction(afterDismiss)
+            RepostTapAction.REMOVE_ONLY,
+            RepostFlowHelper.decideRepostTapAction(afterDismiss)
         )
     }
 

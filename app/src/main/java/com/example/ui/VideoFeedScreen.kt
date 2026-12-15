@@ -3577,8 +3577,8 @@ fun VideoOverlay(
                         scope.launch {
                             try {
                                 val savedRecord = RepositoryManager.socialRepository.getSavedRepostRecord(video.id, currentUserId)
-                                val action = com.example.model.SocialRepository.RepostFlowHelper.decideRepostTapAction(savedRecord)
-                                if (action == com.example.model.SocialRepository.RepostTapAction.REMOVE_ONLY) {
+                                val action = com.example.model.RepostFlowHelper.decideRepostTapAction(savedRecord)
+                                if (action == com.example.model.RepostTapAction.REMOVE_ONLY) {
                                     val removed = RepositoryManager.socialRepository.undoRepost(video.id, currentUserId)
                                     if (removed) {
                                         showRepostThoughtOverlay = false
@@ -3591,7 +3591,7 @@ fun VideoOverlay(
                                         video.repostThought = null
                                     }
                                 } else {
-                                    val randomEmoji = com.example.model.SocialRepository.RepostFlowHelper.pickRandomRepostEmoji()
+                                    val randomEmoji = com.example.model.RepostFlowHelper.pickRandomRepostEmoji()
                                     val saved = RepositoryManager.socialRepository.repostContent(
                                         contentId = video.id,
                                         ownerUid = video.userId,

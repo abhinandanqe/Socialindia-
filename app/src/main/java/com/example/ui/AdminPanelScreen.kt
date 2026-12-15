@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.*
@@ -3510,7 +3511,7 @@ fun AdminAppSoundsTab() {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(
-                            imageVector = androidx.compose.material.icons.Icons.Default.Notifications,
+                            imageVector = Icons.Default.Notifications,
                             contentDescription = null,
                             tint = if (hasCustom) Color(0xFF00E676) else Color(0xFF00E5FF)
                         )

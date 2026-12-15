@@ -12,6 +12,30 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
 
+enum class RepostTapAction {
+    CREATE_WITH_RANDOM_EMOJI,
+    REMOVE_ONLY
+}
+
+data class SavedRepostRecord(
+    val isReposted: Boolean,
+    val note: String = ""
+)
+
+object RepostFlowHelper {
+    val QUICK_REPOST_EMOJIS: List<String> = listOf("🔥", "😍", "😂", "👏", "❤️", "😮", "🎉", "💯")
+
+    fun pickRandomRepostEmoji(): String = QUICK_REPOST_EMOJIS.random()
+
+    fun decideRepostTapAction(record: SavedRepostRecord): RepostTapAction {
+        return if (record.isReposted) {
+            RepostTapAction.REMOVE_ONLY
+        } else {
+            RepostTapAction.CREATE_WITH_RANDOM_EMOJI
+        }
+    }
+}
+
 class SocialRepository(context: Context) {
 
     suspend fun sendLiveGift(liveId: String, senderId: String, receiverId: String, giftId: String, giftName: String, coins: Int) {
@@ -2507,32 +2531,6 @@ class SocialRepository(context: Context) {
         } catch (e: Exception) {
             Log.e("SocialRepository", "Error getting trending sounds", e)
             return@withContext emptyList()
-        }
-    }
-
-    companion object {
-        enum class RepostTapAction {
-            CREATE_WITH_RANDOM_EMOJI,
-            REMOVE_ONLY
-        }
-
-        data class SavedRepostRecord(
-            val isReposted: Boolean,
-            val note: String = ""
-        )
-
-        object RepostFlowHelper {
-            val QUICK_REPOST_EMOJIS: List<String> = listOf("🔥", "😍", "😂", "👏", "❤️", "😮", "🎉", "💯")
-
-            fun pickRandomRepostEmoji(): String = QUICK_REPOST_EMOJIS.random()
-
-            fun decideRepostTapAction(record: SavedRepostRecord): RepostTapAction {
-                return if (record.isReposted) {
-                    RepostTapAction.REMOVE_ONLY
-                } else {
-                    RepostTapAction.CREATE_WITH_RANDOM_EMOJI
-                }
-            }
         }
     }
 

@@ -691,7 +691,7 @@ fun RepostNoteOverlay(
     val scope = rememberCoroutineScope()
     val reducedMotion = rememberReducedMotionEnabled()
     var noteText by remember(initialNote) { mutableStateOf(initialNote) }
-    val quickEmojis = remember { com.example.model.SocialRepository.RepostFlowHelper.QUICK_REPOST_EMOJIS }
+    val quickEmojis = remember { com.example.model.RepostFlowHelper.QUICK_REPOST_EMOJIS }
     val rawNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val safeBottomInset = if (rawNavBottom > 0.dp) rawNavBottom else 20.dp
 
