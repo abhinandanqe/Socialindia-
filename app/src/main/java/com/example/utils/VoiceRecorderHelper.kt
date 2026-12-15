@@ -55,6 +55,10 @@ class VoiceRecorderHelper(private val context: Context) {
             recorder = rec
             _isRecording.value = true
             _recordingDurationSeconds.value = 0
+            try {
+                GlobalMediaSessionManager.pauseAllFeedPlayback()
+                GlobalMediaSessionManager.requestAndroidAudioFocus(context)
+            } catch (_: Exception) {}
 
             recordingJob = scope.launch {
                 val startMs = System.currentTimeMillis()
@@ -101,6 +105,10 @@ class VoiceRecorderHelper(private val context: Context) {
             Log.e("VoiceRecorderHelper", "Error stopping recorder", e)
             recorder = null
             null
+        } finally {
+            try {
+                GlobalMediaSessionManager.abandonAndroidAudioFocus(context)
+            } catch (_: Exception) {}
         }
     }
 
@@ -118,6 +126,9 @@ class VoiceRecorderHelper(private val context: Context) {
             // ignore
         }
         recorder = null
+        try {
+            GlobalMediaSessionManager.abandonAndroidAudioFocus(context)
+        } catch (_: Exception) {}
         currentFile?.delete()
         currentFile = null
         _recordingDurationSeconds.value = 0

@@ -2157,19 +2157,46 @@ fun HomeVideoPostItem(
             com.example.utils.SoundManager.playClickSound()
         }
 
-        androidx.compose.runtime.LaunchedEffect(isSoundEnabled, hasMusic, isImage) {
-            val mix = com.example.api.MusicClient.computeDualAudioMix(
-                isMuted = !isSoundEnabled,
-                hasSelectedMusic = hasMusic && !isImage
+        androidx.compose.runtime.LaunchedEffect(isSoundEnabled, hasMusic, isImage, exoPlayer, musicOverlayPlayer, playerState, effectiveIsPlaying) {
+            com.example.utils.ExoPlayerUtils.syncPlayerAudio(
+                context = context,
+                player = exoPlayer,
+                musicOverlayPlayer = musicOverlayPlayer,
+                isSoundEnabled = isSoundEnabled,
+                hasSelectedMusic = hasMusic,
+                isImagePost = isImage,
+                shouldPlayNow = effectiveIsPlaying && !isManuallyPaused
             )
-            if (exoPlayer != null) {
-                exoPlayer?.volume = if (isImage) {
-                    if (isSoundEnabled) 1f else 0f
-                } else {
-                    mix.videoVolume
+        }
+
+        val homeMediaRecoveryGen by com.example.utils.GlobalFeedAudioState.mediaRecoveryGeneration.collectAsStateWithLifecycle()
+        LaunchedEffect(homeMediaRecoveryGen) {
+            if (homeMediaRecoveryGen > 0 && effectiveIsPlaying && !isExclusiveLocked && !isImage && (isPlayerError || !hasRenderedFirstFrame)) {
+                isPlayerError = false
+                isAutoRetrying = false
+                autoRetryCount = 0
+                retryAttempt++
+            }
+        }
+
+        // 8-second playback stall watchdog (3x backoff retries) so Drive/network stalls never hang forever
+        LaunchedEffect(effectiveIsPlaying, exoPlayer, playerState, isManuallyPaused, isPlayerError, isExclusiveLocked, isImage) {
+            val activePlayer = exoPlayer
+            if (!isImage && activePlayer != null && effectiveIsPlaying && !isExclusiveLocked && !isManuallyPaused && !isPlayerError && playerState != androidx.media3.common.Player.STATE_READY) {
+                kotlinx.coroutines.delay(8_000L)
+                if (exoPlayer === activePlayer && playerState != androidx.media3.common.Player.STATE_READY && !isManuallyPaused && !isPlayerError) {
+                    android.util.Log.w("HomeFeedScreen", "Video stalled >8s url=$activeMediaUrl (attempt ${autoRetryCount + 1}/3)")
+                    com.example.utils.MediaResolver.clearDeadUrl(activeMediaUrl)
+                    com.example.utils.VideoCacheManager.evictFromCache(context, activeMediaUrl)
+                    if (autoRetryCount < 3) {
+                        autoRetryCount++
+                        isAutoRetrying = true
+                    } else {
+                        isAutoRetrying = false
+                        isPlayerError = true
+                    }
                 }
             }
-            musicOverlayPlayer?.volume = mix.musicVolume
         }
 
         LaunchedEffect(showSoundToast) {
@@ -2223,6 +2250,21 @@ fun HomeVideoPostItem(
         var isResolvingVault by remember(video.id) { mutableStateOf(false) }
         var showExclusiveUnlockSheet by remember(video.id) { mutableStateOf(false) }
         var showExclusiveReportDialog by remember(video.id) { mutableStateOf(false) }
+        var isRealTimeReposted by remember(video.id, video.isReposted) { mutableStateOf(video.isReposted) }
+        var realTimeRepostsCount by remember(video.id, video.repostsCount) { mutableIntStateOf(video.repostsCount) }
+        var localRepostNote by remember(video.id) { mutableStateOf(video.repostThought.orEmpty()) }
+        var showPostRepostOverlay by remember(video.id) { mutableStateOf(false) }
+        var isRepostWriteInFlight by remember(video.id) { mutableStateOf(false) }
+
+        LaunchedEffect(video.id, effectiveHomeViewerUid) {
+            if (effectiveHomeViewerUid.isNotEmpty() && !isRepostWriteInFlight) {
+                val savedRec = RepositoryManager.socialRepository.getSavedRepostRecord(video.id, effectiveHomeViewerUid)
+                isRealTimeReposted = savedRec.isReposted
+                video.isReposted = savedRec.isReposted
+                localRepostNote = if (savedRec.isReposted) savedRec.note else ""
+                video.repostThought = localRepostNote.ifBlank { null }
+            }
+        }
 
         val needsVaultLookup = isExclusivePaidPost && isUnlockedExclusive && (
             video.hasVaultMedia || video.videoUrl.isBlank() || (!isImage && com.example.utils.MediaResolver.isImage(video.videoUrl))
@@ -2390,6 +2432,15 @@ fun HomeVideoPostItem(
                                         if (state == androidx.media3.common.Player.STATE_READY) {
                                             isPlayerError = false
                                             isAutoRetrying = false
+                                            com.example.utils.ExoPlayerUtils.syncPlayerAudio(
+                                                context = context,
+                                                player = this@apply,
+                                                musicOverlayPlayer = musicOverlayPlayer,
+                                                isSoundEnabled = com.example.utils.GlobalFeedAudioState.isSoundOn(),
+                                                hasSelectedMusic = hasMusic,
+                                                isImagePost = isImage,
+                                                shouldPlayNow = effectiveIsPlaying && !isManuallyPaused
+                                            )
                                             if (isImage) {
                                                 hasRenderedFirstFrame = true
                                                 autoRetryCount = 0
@@ -2511,18 +2562,17 @@ fun HomeVideoPostItem(
                     exoPlayer?.pause()
                     musicOverlayPlayer?.pause()
                 } else if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && effectiveIsPlaying && !isManuallyPaused && com.example.utils.GlobalMediaSessionManager.isHomeFeedPlaybackAllowed.value) {
-                    val resumeMix = com.example.api.MusicClient.computeDualAudioMix(
-                        isMuted = !com.example.utils.GlobalFeedAudioState.isSoundOn(),
-                        hasSelectedMusic = hasMusic && !isImage
-                    )
                     exoPlayer?.play()
-                    exoPlayer?.volume = if (isImage) {
-                        if (com.example.utils.GlobalFeedAudioState.isSoundOn()) 1f else 0f
-                    } else {
-                        resumeMix.videoVolume
-                    }
                     musicOverlayPlayer?.play()
-                    musicOverlayPlayer?.volume = resumeMix.musicVolume
+                    com.example.utils.ExoPlayerUtils.syncPlayerAudio(
+                        context = context,
+                        player = exoPlayer,
+                        musicOverlayPlayer = musicOverlayPlayer,
+                        isSoundEnabled = com.example.utils.GlobalFeedAudioState.isSoundOn(),
+                        hasSelectedMusic = hasMusic,
+                        isImagePost = isImage,
+                        shouldPlayNow = true
+                    )
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
@@ -2844,14 +2894,41 @@ fun HomeVideoPostItem(
                         var urlIndex by remember(rawSingleImg) { mutableIntStateOf(0) }
                         var isSingleImgFailed by remember(rawSingleImg) { mutableStateOf(false) }
                         var isSingleImgLoading by remember(rawSingleImg) { mutableStateOf(true) }
+                        var singleImgRetryKey by remember(rawSingleImg) { mutableIntStateOf(0) }
                         val currentImgUrl = fallbackUrls.getOrElse(urlIndex) { rawSingleImg }
-                        val singleImgReq = remember(currentImgUrl) {
+                        LaunchedEffect(homeMediaRecoveryGen) {
+                            if (homeMediaRecoveryGen > 0 && isSingleImgFailed) {
+                                isSingleImgFailed = false
+                                isSingleImgLoading = true
+                                urlIndex = 0
+                                singleImgRetryKey++
+                            }
+                        }
+                        LaunchedEffect(isSingleImgLoading, urlIndex, singleImgRetryKey) {
+                            if (isSingleImgLoading && !isSingleImgFailed) {
+                                kotlinx.coroutines.delay(9_500L)
+                                if (isSingleImgLoading && !isSingleImgFailed) {
+                                    android.util.Log.w("HomeFeedScreen", "Photo load timeout (>9.5s) url=$currentImgUrl")
+                                    if (urlIndex + 1 < fallbackUrls.size) {
+                                        urlIndex++
+                                    } else if (singleImgRetryKey < 2) {
+                                        urlIndex = 0
+                                        singleImgRetryKey++
+                                    } else {
+                                        isSingleImgLoading = false
+                                        isSingleImgFailed = true
+                                    }
+                                }
+                            }
+                        }
+                        val singleImgReq = remember(currentImgUrl, singleImgRetryKey) {
                             com.example.utils.ExoPlayerUtils.buildFastPosterRequest(
                                 context = context,
                                 url = currentImgUrl,
                                 widthPx = 900,
                                 heightPx = 1125,
                                 onError = {
+                                    android.util.Log.w("HomeFeedScreen", "Photo load error url=$currentImgUrl")
                                     if (urlIndex + 1 < fallbackUrls.size) {
                                         urlIndex++
                                     } else {
@@ -3438,6 +3515,23 @@ fun HomeVideoPostItem(
                 }
             }
 
+            // Small profile-photo Repost bubble for current user's repost on this post
+            RepostBubbleAvatarBadge(
+                visible = isRealTimeReposted && effectiveHomeViewerUid.isNotEmpty() && !isExclusiveLocked,
+                userId = effectiveHomeViewerUid,
+                userAvatarUrl = liveUserForHome?.avatarUrl ?: RepositoryManager.currentUserAvatar,
+                username = liveUserForHome?.username?.ifBlank { RepositoryManager.currentUsername } ?: RepositoryManager.currentUsername,
+                thoughtNote = localRepostNote,
+                onClick = {
+                    if (isRealTimeReposted && !isRepostWriteInFlight) {
+                        showPostRepostOverlay = true
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 12.dp, bottom = 12.dp)
+            )
+
             // --- CREATOR GOLD BADGE & UNLOCKED EXCLUSIVE INDICATOR ---
             if (isExclusivePaidPost && isUnlockedExclusive) {
                 ExclusiveGoldBadge(
@@ -3659,8 +3753,6 @@ fun HomeVideoPostItem(
             )
         }
         
-        var isRealTimeReposted by remember(video.id, video.isReposted) { mutableStateOf(video.isReposted) }
-        var realTimeRepostsCount by remember(video.id, video.repostsCount) { mutableIntStateOf(video.repostsCount) }
         val homeReducedMotion = com.example.ui.motion.rememberReducedMotionEnabled()
         val actionIconColor = androidx.compose.material3.MaterialTheme.colorScheme.onBackground
         var showPostGiftSheet by remember(video.id) { mutableStateOf(false) }
@@ -3739,68 +3831,68 @@ fun HomeVideoPostItem(
                     }
                 }
 
-                // 3. 1:1 Instagram Repost (360-deg rotation + bounce + vibrant green #00E676 + slide-fade count)
+                // 3. 1:1 Instagram Repost (DB-driven toggle: create+random emoji+picker OR remove immediately on second tap)
                 InstagramRepostButton(
                     isReposted = isRealTimeReposted,
                     repostCount = realTimeRepostsCount,
+                    enabled = !isRepostWriteInFlight,
                     inactiveTint = actionIconColor,
                     activeTint = Color(0xFF00E676),
                     iconSize = 24.dp,
                     formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
                     onClick = {
                         com.example.utils.SoundManager.playClickSound()
+                        if (effectiveHomeViewerUid.isEmpty()) {
+                            android.widget.Toast.makeText(context, "Please login first to repost", android.widget.Toast.LENGTH_SHORT).show()
+                            return@InstagramRepostButton
+                        }
                         if (isExclusivePaidPost && !isUnlockedExclusive) {
                             android.widget.Toast.makeText(context, "Unlock this exclusive content first to repost", android.widget.Toast.LENGTH_SHORT).show()
                             showExclusiveUnlockSheet = true
                             return@InstagramRepostButton
                         }
-                        if (!isRealTimeReposted) {
-                            isRealTimeReposted = true
-                            realTimeRepostsCount += 1
-                            video.isReposted = true
-                            video.repostsCount = realTimeRepostsCount
-                            onShowRepostToast?.invoke {
-                                isRealTimeReposted = false
-                                realTimeRepostsCount = (realTimeRepostsCount - 1).coerceAtLeast(0)
-                                video.isReposted = false
-                                video.repostsCount = realTimeRepostsCount
-                                val uidToRemove = RepositoryManager.getCurrentUserId()
-                                if (uidToRemove.isNotEmpty()) {
-                                    coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                        try {
-                                            val postRef = RepositoryManager.firestore.collection("posts").document(video.id)
-                                            RepositoryManager.firestore.runTransaction { transaction ->
-                                                val snap = transaction.get(postRef)
-                                                if (snap.exists()) {
-                                                    val users = (snap.get("repostedByUserIds") as? List<*>)
-                                                        ?.filterIsInstance<String>()
-                                                        ?.toMutableList() ?: mutableListOf()
-                                                    users.remove(uidToRemove)
-                                                    transaction.update(postRef, "repostedByUserIds", users)
-                                                    transaction.update(postRef, "repostsCount", users.size)
-                                                }
-                                            }.await()
-                                        } catch (_: Exception) {}
+                        if (!isRepostWriteInFlight) {
+                            isRepostWriteInFlight = true
+                            coroutineScope.launch {
+                                try {
+                                    val savedRecord = RepositoryManager.socialRepository.getSavedRepostRecord(video.id, effectiveHomeViewerUid)
+                                    val action = com.example.model.SocialRepository.RepostFlowHelper.decideRepostTapAction(savedRecord)
+                                    if (action == com.example.model.SocialRepository.RepostTapAction.REMOVE_ONLY) {
+                                        val removed = RepositoryManager.socialRepository.undoRepost(video.id, effectiveHomeViewerUid)
+                                        if (removed) {
+                                            showPostRepostOverlay = false
+                                            isRealTimeReposted = false
+                                            localRepostNote = ""
+                                            realTimeRepostsCount = (realTimeRepostsCount - 1).coerceAtLeast(0)
+                                            video.isReposted = false
+                                            video.repostsCount = realTimeRepostsCount
+                                            video.repostThought = null
+                                        }
+                                    } else {
+                                        val randomEmoji = com.example.model.SocialRepository.RepostFlowHelper.pickRandomRepostEmoji()
+                                        val saved = RepositoryManager.socialRepository.repostContent(
+                                            contentId = video.id,
+                                            ownerUid = video.userId,
+                                            contentType = if (isImage) "post" else "reel",
+                                            note = randomEmoji,
+                                            currentUserId = effectiveHomeViewerUid,
+                                            currentUsername = liveUserForHome?.username?.ifBlank { RepositoryManager.currentUsername } ?: RepositoryManager.currentUsername,
+                                            currentUserAvatar = liveUserForHome?.avatarUrl ?: RepositoryManager.currentUserAvatar
+                                        )
+                                        if (saved) {
+                                            isRealTimeReposted = true
+                                            localRepostNote = randomEmoji
+                                            realTimeRepostsCount += 1
+                                            video.isReposted = true
+                                            video.repostsCount = realTimeRepostsCount
+                                            video.repostThought = randomEmoji
+                                            showPostRepostOverlay = true
+                                        }
                                     }
+                                } finally {
+                                    isRepostWriteInFlight = false
                                 }
                             }
-                            coroutineScope.launch {
-                                RepositoryManager.socialRepository.repostContent(
-                                    contentId = video.id,
-                                    ownerUid = video.userId,
-                                    contentType = "post",
-                                    note = "",
-                                    currentUserId = RepositoryManager.currentUserId,
-                                    currentUsername = RepositoryManager.currentUsername,
-                                    currentUserAvatar = RepositoryManager.currentUserAvatar
-                                )
-                            }
-                        } else {
-                            isRealTimeReposted = false
-                            realTimeRepostsCount = (realTimeRepostsCount - 1).coerceAtLeast(0)
-                            video.isReposted = false
-                            video.repostsCount = realTimeRepostsCount
-                            onRepostClick()
                         }
                     }
                 )
@@ -3855,6 +3947,67 @@ fun HomeVideoPostItem(
                     event = ev,
                     onFinished = { postGiftBurst = null },
                     modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+
+        if (showPostRepostOverlay && isRealTimeReposted) {
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { showPostRepostOverlay = false },
+                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                RepostNoteOverlay(
+                    userId = effectiveHomeViewerUid,
+                    userAvatarUrl = liveUserForHome?.avatarUrl ?: RepositoryManager.currentUserAvatar,
+                    username = liveUserForHome?.username?.ifBlank { RepositoryManager.currentUsername } ?: RepositoryManager.currentUsername,
+                    initialNote = localRepostNote,
+                    onDismiss = { showPostRepostOverlay = false },
+                    onEmojiPicked = { chosenNote ->
+                        localRepostNote = chosenNote
+                        video.repostThought = chosenNote
+                        coroutineScope.launch {
+                            RepositoryManager.socialRepository.updateRepostNote(video.id, effectiveHomeViewerUid, chosenNote)
+                        }
+                    },
+                    onSaveNote = { updatedNote ->
+                        val finalNote = updatedNote.ifBlank { localRepostNote }
+                        localRepostNote = finalNote
+                        video.repostThought = finalNote.ifBlank { null }
+                        showPostRepostOverlay = false
+                        if (!isRepostWriteInFlight) {
+                            isRepostWriteInFlight = true
+                            coroutineScope.launch {
+                                try {
+                                    RepositoryManager.socialRepository.updateRepostNote(video.id, effectiveHomeViewerUid, finalNote)
+                                } finally {
+                                    isRepostWriteInFlight = false
+                                }
+                            }
+                        }
+                    },
+                    onDeleteRepost = {
+                        if (effectiveHomeViewerUid.isNotEmpty() && !isRepostWriteInFlight) {
+                            isRepostWriteInFlight = true
+                            coroutineScope.launch {
+                                try {
+                                    val removed = RepositoryManager.socialRepository.undoRepost(video.id, effectiveHomeViewerUid)
+                                    if (removed) {
+                                        showPostRepostOverlay = false
+                                        isRealTimeReposted = false
+                                        localRepostNote = ""
+                                        realTimeRepostsCount = (realTimeRepostsCount - 1).coerceAtLeast(0)
+                                        video.isReposted = false
+                                        video.repostsCount = realTimeRepostsCount
+                                        video.repostThought = null
+                                    }
+                                } finally {
+                                    isRepostWriteInFlight = false
+                                }
+                            }
+                        } else {
+                            showPostRepostOverlay = false
+                        }
+                    }
                 )
             }
         }

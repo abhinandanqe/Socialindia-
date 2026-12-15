@@ -52,6 +52,11 @@ object SocialIndiaNotificationSoundManager {
      * Returns the Uri for the original Social India notification sound resource.
      */
     fun getNotificationSoundUri(context: Context): Uri {
+        val customUri = com.example.repository.AppSoundConfigRepository.getConfiguredSoundUriOrNull(
+            context,
+            com.example.repository.AppSoundConfigRepository.SLOT_MAIN_NOTIFICATION
+        )
+        if (customUri != null) return customUri
         return Uri.Builder()
             .scheme(ContentResolver.SCHEME_ANDROID_RESOURCE)
             .authority(context.packageName)
@@ -60,27 +65,35 @@ object SocialIndiaNotificationSoundManager {
     }
 
     /**
-     * Plays the signature Social India chime in-app (e.g. on foreground notification).
+     * Plays the signature Social India chime in-app (or Admin-uploaded Main Notification sound).
      */
     fun playInAppNotificationSound(context: Context) {
         if (!isSoundEnabled(context)) return
 
-        try {
-            val mp = MediaPlayer.create(context, R.raw.social_india_notification)
-            mp?.apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                        .build()
-                )
-                setOnCompletionListener { player ->
-                    player.release()
+        com.example.repository.AppSoundConfigRepository.playConfiguredSound(
+            context = context,
+            slot = com.example.repository.AppSoundConfigRepository.SLOT_MAIN_NOTIFICATION,
+            volume = 0.9f,
+            usage = AudioAttributes.USAGE_NOTIFICATION,
+            looping = false
+        ) {
+            try {
+                val mp = MediaPlayer.create(context, R.raw.social_india_notification)
+                mp?.apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                            .build()
+                    )
+                    setOnCompletionListener { player ->
+                        player.release()
+                    }
+                    start()
                 }
-                start()
+            } catch (e: Exception) {
+                Log.e(TAG, "Error playing notification sound: ${e.message}")
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error playing notification sound: ${e.message}")
         }
 
         if (isVibrateEnabled(context)) {

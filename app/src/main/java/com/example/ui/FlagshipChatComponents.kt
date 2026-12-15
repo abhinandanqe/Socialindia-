@@ -474,7 +474,7 @@ fun FlagshipChatWindow(
     var disappearingMediaMode by remember { mutableStateOf("Keep in Chat") } // "View Once", "Allow Replay", "Keep in Chat"
     var isSpoilerModeActive by remember { mutableStateOf(false) }
 
-    val totalCount = messages.size + localPendingUploads.size + failedUploads.size
+    val totalCount = messages.size + localPendingUploads.size + failedUploads.size + (if (isOtherUserTyping) 1 else 0)
     LaunchedEffect(totalCount) {
         if (totalCount > 0) {
             listState.animateScrollToItem(totalCount - 1)
@@ -1194,6 +1194,16 @@ fun FlagshipChatWindow(
                     }
                 )
             }
+
+            // Real Instagram-style animated incoming typing bubble inside the message stream
+            if (isOtherUserTyping) {
+                item(key = "instagram_typing_indicator") {
+                    InstagramTypingBubbleRow(
+                        otherUser = resolvedOtherUser,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
+                    )
+                }
+            }
         }
 
         // Replying Preview Banner
@@ -1353,36 +1363,6 @@ fun FlagshipChatWindow(
                 }
             }
         } else {
-            AnimatedVisibility(
-                visible = isOtherUserTyping,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "${otherUser.username} is typing...",
-                                fontSize = 12.sp,
-                                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
             AnimatedVisibility(visible = isSpoilerModeActive) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -3264,6 +3244,86 @@ fun RichSocialLinkPreviewCard(
                 Text(titleText, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(subText, color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("Open in Social India ↗", color = Color(0xFF00E5FF), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/**
+ * Instagram-style inline incoming typing bubble with 28dp peer avatar and
+ * 3 smoothly staggered bouncing wave dots inside a rounded grey pill.
+ */
+@Composable
+fun InstagramTypingBubbleRow(
+    otherUser: User,
+    modifier: Modifier = Modifier
+) {
+    val reducedMotion = com.example.ui.motion.rememberReducedMotionEnabled()
+    val transition = rememberInfiniteTransition(label = "ig_typing_wave")
+    val isDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val bubbleBg = if (isDark) Color(0xFF262626) else Color(0xFFEFEFF1)
+    val dotBaseColor = if (isDark) Color(0xFFD1D5DB) else Color(0xFF6B7280)
+
+    val dotOffsets = (0..2).map { index ->
+        if (reducedMotion) {
+            remember { mutableFloatStateOf(0f) }
+        } else {
+            transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 720, delayMillis = index * 140, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "typing_dot_$index"
+            )
+        }
+    }
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.Start
+    ) {
+        ChatUserAvatar(
+            userId = otherUser.id,
+            avatarUrl = otherUser.avatarUrl,
+            username = otherUser.username,
+            displayName = otherUser.displayName,
+            size = 28.dp,
+            enableStoryTap = false
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Surface(
+            shape = RoundedCornerShape(
+                topStart = 18.dp,
+                topEnd = 18.dp,
+                bottomEnd = 18.dp,
+                bottomStart = 6.dp
+            ),
+            color = bubbleBg
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                dotOffsets.forEach { phase ->
+                    val v = phase.value
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .graphicsLayer {
+                                translationY = -5f * v
+                                val s = 0.85f + (0.3f * v)
+                                scaleX = s
+                                scaleY = s
+                                alpha = 0.45f + (0.55f * v)
+                            }
+                            .clip(CircleShape)
+                            .background(dotBaseColor)
+                    )
+                }
             }
         }
     }

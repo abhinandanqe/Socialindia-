@@ -71,7 +71,16 @@ object ServerWalletClient {
                 .withTimeout(25L, TimeUnit.SECONDS)
 
             val dataMap = CoinErrorMapper.jsonObjectToMap(payload)
-            val result = callable.call(dataMap).await()
+            val result = try {
+                callable.call(dataMap).await()
+            } catch (firstErr: FirebaseFunctionsException) {
+                if (firstErr.code == FirebaseFunctionsException.Code.UNAUTHENTICATED) {
+                    currentUser.getIdToken(true).await()
+                    callable.call(dataMap).await()
+                } else {
+                    throw firstErr
+                }
+            }
             Result.success(CoinErrorMapper.mapToJsonObject(result.data))
         } catch (e: CancellationException) {
             throw e

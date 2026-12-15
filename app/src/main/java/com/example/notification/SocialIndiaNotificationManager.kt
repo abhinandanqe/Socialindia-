@@ -536,9 +536,12 @@ object SocialIndiaNotificationManager {
                         isVideoTarget = isVideoTarget
                     )
 
-                    builder.setContentTitle(title)
-                        .setContentText(body)
-                        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                    val customTitle = com.example.repository.AppSoundConfigRepository.formatMainNotificationTitle(title)
+                    val customBody = com.example.repository.AppSoundConfigRepository.formatMainNotificationBody(body)
+
+                    builder.setContentTitle(customTitle)
+                        .setContentText(customBody)
+                        .setStyle(NotificationCompat.BigTextStyle().bigText(customBody))
                         .setCategory(NotificationCompat.CATEGORY_SOCIAL)
                         .setPriority(if (channelId == CHANNEL_LIVE_V2 || channelId == CHANNEL_SECURITY_V2) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
 
@@ -584,10 +587,17 @@ object SocialIndiaNotificationManager {
                 val notificationManager = NotificationManagerCompat.from(context)
                 notificationManager.notify(requestCode, builder.build())
 
+                // Play custom real-time Main Notification Sound if Admin configured one
+                if (SocialIndiaNotificationPreferences.getSoundMode(context) != "silent" &&
+                    com.example.repository.AppSoundConfigRepository.configFlow.value.mainNotificationSoundUrl.isNotBlank()
+                ) {
+                    SocialIndiaNotificationSoundManager.playInAppNotificationSound(context)
+                }
+
                 val summaryBuilder = NotificationCompat.Builder(context, channelId)
                     .setSmallIcon(R.drawable.ic_notification)
                     .setColor(0xFFEE1D52.toInt())
-                    .setContentTitle("Social India Activity")
+                    .setContentTitle(com.example.repository.AppSoundConfigRepository.formatMainNotificationTitle("Social India Activity"))
                     .setContentText("Likes, comments, follows & messages")
                     .setGroup("SOCIAL_INDIA_ACTIVITY")
                     .setGroupSummary(true)

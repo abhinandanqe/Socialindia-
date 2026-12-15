@@ -508,13 +508,37 @@ fun CreatorGiftBottomSheet(
                     isSending = true
                     val giftToSend = selectedGift
                     scope.launch {
+                        var resolvedCreatorId = creatorId.trim()
+                        if (resolvedCreatorId.isEmpty() && contentId.isNotBlank()) {
+                            resolvedCreatorId = try {
+                                RepositoryManager.firestore.collection("posts").document(contentId)
+                                    .get().await().getString("userId").orEmpty().trim()
+                            } catch (_: Exception) { "" }
+                        }
+                        if (resolvedCreatorId.isEmpty() && creatorUsername.isNotBlank()) {
+                            resolvedCreatorId = try {
+                                RepositoryManager.firestore.collection("users")
+                                    .whereEqualTo("username", creatorUsername.trim())
+                                    .limit(1).get().await().documents.firstOrNull()?.id.orEmpty().trim()
+                            } catch (_: Exception) { "" }
+                        }
+                        if (resolvedCreatorId.isEmpty() || resolvedCreatorId == currentUid) {
+                            isSending = false
+                            Toast.makeText(
+                                context,
+                                if (resolvedCreatorId == currentUid) "You cannot gift your own content"
+                                else "Creator account unavailable right now",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            return@launch
+                        }
                         val senderName = currentUser?.username?.ifBlank { RepositoryManager.currentUsername } ?: "Fan"
                         val senderAvatar = currentUser?.avatarUrl?.ifBlank { RepositoryManager.currentUserAvatar } ?: ""
                         val res = giftRepo.sendContentGift(
                             senderId = currentUid,
                             senderUsername = senderName,
                             senderAvatar = senderAvatar,
-                            creatorId = creatorId,
+                            creatorId = resolvedCreatorId,
                             contentId = contentId,
                             contentType = contentType,
                             gift = giftToSend

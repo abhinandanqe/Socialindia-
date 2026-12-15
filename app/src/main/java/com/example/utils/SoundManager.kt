@@ -15,6 +15,7 @@ object SoundManager {
     private var appContext: Context? = null
     private var audioManager: AudioManager? = null
     private var ringtone: Ringtone? = null
+    private var customRingtonePlayer: android.media.MediaPlayer? = null
 
     fun init(context: Context) {
         try {
@@ -34,9 +35,19 @@ object SoundManager {
     fun playMessageSendSound(context: Context) {
         try {
             val ctx = appContext ?: context.applicationContext
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            val r = RingtoneManager.getRingtone(ctx, uri)
-            r?.play()
+            com.example.repository.AppSoundConfigRepository.playConfiguredSound(
+                context = ctx,
+                slot = com.example.repository.AppSoundConfigRepository.SLOT_MESSENGER_SEND,
+                volume = 0.65f,
+                usage = AudioAttributes.USAGE_ASSISTANCE_SONIFICATION,
+                looping = false
+            ) {
+                try {
+                    val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                    val r = RingtoneManager.getRingtone(ctx, uri)
+                    r?.play()
+                } catch (_: Throwable) {}
+            }
         } catch (_: Throwable) {}
     }
 
@@ -158,16 +169,31 @@ object SoundManager {
         try {
             stopRingtone()
             val ctx = appContext ?: context.applicationContext
-            val uri = if (isOutgoing) {
-                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            val slot = if (isOutgoing) {
+                com.example.repository.AppSoundConfigRepository.SLOT_CALL_OUTGOING
             } else {
-                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                com.example.repository.AppSoundConfigRepository.SLOT_CALL_INCOMING
             }
-            ringtone = RingtoneManager.getRingtone(ctx, uri)
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-                ringtone?.isLooping = true
+            customRingtonePlayer = com.example.repository.AppSoundConfigRepository.playConfiguredSound(
+                context = ctx,
+                slot = slot,
+                volume = if (isOutgoing) 0.75f else 0.95f,
+                usage = AudioAttributes.USAGE_NOTIFICATION_RINGTONE,
+                looping = true
+            ) {
+                try {
+                    val uri = if (isOutgoing) {
+                        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                    } else {
+                        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                    }
+                    ringtone = RingtoneManager.getRingtone(ctx, uri)
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                        ringtone?.isLooping = true
+                    }
+                    ringtone?.play()
+                } catch (_: Throwable) {}
             }
-            ringtone?.play()
             if (!isOutgoing) {
                 startIncomingVibration(ctx)
             }
@@ -195,6 +221,11 @@ object SoundManager {
 
     fun stopRingtone() {
         try {
+            customRingtonePlayer?.let { mp ->
+                runCatching { if (mp.isPlaying) mp.stop() }
+                runCatching { mp.release() }
+            }
+            customRingtonePlayer = null
             ringtone?.stop()
             ringtone = null
             appContext?.let { ctx ->

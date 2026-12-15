@@ -42,13 +42,15 @@ import com.example.utils.ExoPlayerUtils
 import com.example.utils.bounceClick
 import com.example.ui.components.StoryRingSharedClock
 
-private val StoryInstagramGradient = Brush.linearGradient(
+private val StoryInstagramGradient = Brush.sweepGradient(
     colors = listOf(
-        Color(0xFFF09433),
-        Color(0xFFE6683C),
-        Color(0xFFDC2743),
-        Color(0xFFCC2366),
-        Color(0xFFBC1888)
+        Color(0xFF00F5FF),
+        Color(0xFF38BDF8),
+        Color(0xFFFFE600),
+        Color(0xFFFF2E93),
+        Color(0xFFA855F7),
+        Color(0xFF00E676),
+        Color(0xFF00F5FF)
     )
 )
 private val StoryCloseFriendsGradient = Brush.linearGradient(
@@ -65,12 +67,13 @@ private val StoryEmptyRingBrush = Brush.linearGradient(
 )
 private val StoryUploadSweepBrush = Brush.sweepGradient(
     listOf(
-        Color(0xFFF09433),
-        Color(0xFFE6683C),
-        Color(0xFFDC2743),
-        Color(0xFFCC2366),
-        Color(0xFFBC1888),
-        Color(0xFFF09433)
+        Color(0xFF00F5FF),
+        Color(0xFF38BDF8),
+        Color(0xFFFFE600),
+        Color(0xFFFF2E93),
+        Color(0xFFA855F7),
+        Color(0xFF00E676),
+        Color(0xFF00F5FF)
     )
 )
 

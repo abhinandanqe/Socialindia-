@@ -371,6 +371,44 @@ object ExoPlayerUtils {
         }
     }
 
+    fun clearFailedPosters() {
+        failedPosterUrls.clear()
+    }
+
+    fun syncPlayerAudio(
+        context: Context,
+        player: ExoPlayer?,
+        musicOverlayPlayer: ExoPlayer?,
+        isSoundEnabled: Boolean,
+        hasSelectedMusic: Boolean,
+        isImagePost: Boolean,
+        shouldPlayNow: Boolean
+    ) {
+        val mix = com.example.api.MusicClient.computeDualAudioMix(
+            isMuted = !isSoundEnabled,
+            hasSelectedMusic = hasSelectedMusic && !isImagePost
+        )
+        player?.let { p ->
+            p.volume = if (isImagePost) {
+                if (isSoundEnabled) 1f else 0f
+            } else {
+                mix.videoVolume
+            }
+            if (isSoundEnabled && shouldPlayNow) {
+                try {
+                    val params = p.trackSelectionParameters
+                    if (params.disabledTrackTypes.contains(C.TRACK_TYPE_AUDIO)) {
+                        p.trackSelectionParameters = params.buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                            .build()
+                    }
+                } catch (_: Throwable) {}
+                GlobalMediaSessionManager.requestAndroidAudioFocus(context)
+            }
+        }
+        musicOverlayPlayer?.volume = mix.musicVolume
+    }
+
     fun trimTransientPosterCaches() {
         if (localFastMediaMap.size > 10) localFastMediaMap.clear()
         if (extractedPosterMap.size > 20) extractedPosterMap.clear()

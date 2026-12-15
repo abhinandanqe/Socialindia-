@@ -161,11 +161,11 @@ function readBalancesFromSnaps(userSnap, walletSnap) {
 }
 
 /**
- * Atomic, idempotent balance updater inside a Firestore transaction.
- * Strictly enforces `transactionId` uniqueness via `idempotency_keys/{transactionId}`
- * and writes immutable audit logs to `wallet_audit_logs/{transactionId}` and `wallet_transactions/{transactionId}`.
+ * Phase 1 (reads + validation only): prepares an atomic, idempotent balance update
+ * inside a Firestore transaction. Executes ZERO writes so multi-user transactions
+ * can prepare all participants before calling `commitAtomicWalletMutation`.
  */
-async function executeAtomicWalletMutation({
+async function prepareAtomicWalletMutation({
   db,
   txn,
   uid,
@@ -185,6 +185,8 @@ async function executeAtomicWalletMutation({
   extraUserUpdates = {},
   extraWalletUpdates = {},
   nowMs = Date.now(),
+  prefetchedUserSnap = null,
+  prefetchedWalletSnap = null,
 }) {
   const cleanTxnId = assertCleanId(transactionId, "transactionId");
   const idempRef = db.collection("idempotency_keys").doc(cleanTxnId);
@@ -199,8 +201,8 @@ async function executeAtomicWalletMutation({
 
   const userRef = db.collection("users").doc(uid);
   const walletRef = db.collection("wallets").doc(uid);
-  const userSnap = await txn.get(userRef);
-  const walletSnap = await txn.get(walletRef);
+  const userSnap = prefetchedUserSnap || (await txn.get(userRef));
+  const walletSnap = prefetchedWalletSnap || (await txn.get(walletRef));
 
   const cur = readBalancesFromSnaps(userSnap, walletSnap);
   if (requireUnlocked && cur.walletLocked) {
@@ -249,7 +251,84 @@ async function executeAtomicWalletMutation({
     ...extraWalletUpdates,
   };
 
-  if (userSnap.exists) {
+  const idempRecord = {
+    transactionId: cleanTxnId,
+    userId: uid,
+    type,
+    deltaInr,
+    deltaCoins,
+    beforeInr: cur.availableInr,
+    afterInr: nextInr,
+    beforeCoins: cur.coins,
+    afterCoins: nextCoins,
+    afterPending: nextPending,
+    createdAt: nowMs,
+  };
+
+  return {
+    deduplicated: false,
+    cleanTxnId,
+    idempRef,
+    userRef,
+    walletRef,
+    userExists: userSnap.exists,
+    userUpdates,
+    walletUpdates,
+    idempRecord,
+    uid,
+    type,
+    direction,
+    description,
+    actorUid: actorUid || uid,
+    counterpartyId,
+    contentId,
+    purchaseId,
+    deltaInr,
+    deltaCoins,
+    deltaPending,
+    cur,
+    nextInr,
+    nextCoins,
+    nextPending,
+    nowMs,
+  };
+}
+
+/**
+ * Phase 2 (writes only): commits a prepared wallet mutation inside the same Firestore transaction.
+ */
+function commitAtomicWalletMutation({ db, txn, prepared }) {
+  if (!prepared || prepared.deduplicated) {
+    return prepared;
+  }
+  const {
+    cleanTxnId,
+    idempRef,
+    userRef,
+    walletRef,
+    userExists,
+    userUpdates,
+    walletUpdates,
+    idempRecord,
+    uid,
+    type,
+    direction,
+    description,
+    actorUid,
+    counterpartyId,
+    contentId,
+    purchaseId,
+    deltaInr,
+    deltaCoins,
+    deltaPending,
+    cur,
+    nextInr,
+    nextCoins,
+    nextPending,
+    nowMs,
+  } = prepared;
+
+  if (userExists) {
     txn.update(userRef, userUpdates);
   } else {
     txn.set(userRef, { uid, id: uid, ...userUpdates }, { merge: true });
@@ -276,7 +355,7 @@ async function executeAtomicWalletMutation({
     afterCoins: nextCoins,
     status: "Completed",
     description,
-    actorUid: actorUid || uid,
+    actorUid,
     timestamp: nowMs,
   });
 
@@ -284,7 +363,7 @@ async function executeAtomicWalletMutation({
     auditId: cleanTxnId,
     transactionId: cleanTxnId,
     targetUid: uid,
-    actorUid: actorUid || uid,
+    actorUid,
     type,
     direction,
     deltaInr,
@@ -300,25 +379,22 @@ async function executeAtomicWalletMutation({
     timestamp: nowMs,
   });
 
-  const idempRecord = {
-    transactionId: cleanTxnId,
-    userId: uid,
-    type,
-    deltaInr,
-    deltaCoins,
-    beforeInr: cur.availableInr,
-    afterInr: nextInr,
-    beforeCoins: cur.coins,
-    afterCoins: nextCoins,
-    afterPending: nextPending,
-    createdAt: nowMs,
-  };
   txn.set(idempRef, idempRecord);
 
   return {
     deduplicated: false,
     ...idempRecord,
   };
+}
+
+/**
+ * Atomic, idempotent balance updater inside a Firestore transaction.
+ * Strictly enforces `transactionId` uniqueness via `idempotency_keys/{transactionId}`
+ * and writes immutable audit logs to `wallet_audit_logs/{transactionId}` and `wallet_transactions/{transactionId}`.
+ */
+async function executeAtomicWalletMutation(params) {
+  const prepared = await prepareAtomicWalletMutation(params);
+  return commitAtomicWalletMutation({ db: params.db, txn: params.txn, prepared });
 }
 
 function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntFn = crypto.randomInt }) {
@@ -753,7 +829,8 @@ function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntF
       const debitCoins = Math.min(senderBal.coins, coins);
       const debitInr = coins - debitCoins;
 
-      const debitMutation = await executeAtomicWalletMutation({
+      // Execute ALL Firestore reads before ANY writes (required by Firestore transactions)
+      const preparedDebit = await prepareAtomicWalletMutation({
         db,
         txn,
         uid: senderId,
@@ -767,10 +844,12 @@ function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntF
         deltaCoins: -debitCoins,
         deltaInr: -debitInr,
         requireUnlocked: true,
+        prefetchedUserSnap: senderSnap,
+        prefetchedWalletSnap: senderWalletSnap,
         nowMs: now,
       });
 
-      await executeAtomicWalletMutation({
+      const preparedCredit = await prepareAtomicWalletMutation({
         db,
         txn,
         uid: receiverId,
@@ -786,6 +865,9 @@ function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntF
         deltaEarnings: netCreatorInr,
         nowMs: now,
       });
+
+      const debitMutation = commitAtomicWalletMutation({ db, txn, prepared: preparedDebit });
+      commitAtomicWalletMutation({ db, txn, prepared: preparedCredit });
 
       txn.set(db.collection("gifts").doc(txnId), {
         id: txnId,
@@ -875,7 +957,8 @@ function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntF
       const prevRefs = Number(refUserSnap.exists ? refUserSnap.data()?.totalReferrals || 0 : 0);
       const prevRefEarned = Number(refUserSnap.exists ? refUserSnap.data()?.referralCoinsEarned || 0 : 0);
 
-      await executeAtomicWalletMutation({
+      // Prepare both mutations before any writes inside transaction
+      const preparedReferee = await prepareAtomicWalletMutation({
         db,
         txn,
         uid,
@@ -890,10 +973,11 @@ function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntF
           referredByCode: code,
           referredByUserId: referrerId,
         },
+        prefetchedUserSnap: meSnap,
         nowMs: now,
       });
 
-      await executeAtomicWalletMutation({
+      const preparedReferrer = await prepareAtomicWalletMutation({
         db,
         txn,
         uid: referrerId,
@@ -908,8 +992,12 @@ function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntF
           totalReferrals: prevRefs + 1,
           referralCoinsEarned: prevRefEarned + referrerReward,
         },
+        prefetchedUserSnap: refUserSnap,
         nowMs: now,
       });
+
+      commitAtomicWalletMutation({ db, txn, prepared: preparedReferee });
+      commitAtomicWalletMutation({ db, txn, prepared: preparedReferrer });
 
       txn.set(claimRef, {
         referrerId,

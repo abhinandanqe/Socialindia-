@@ -134,11 +134,13 @@ object StoryRingSharedClock {
 }
 
 private val UnseenGradientColors = listOf(
-    Color(0xFFFCAF45),
-    Color(0xFFFF7A00),
-    Color(0xFFE1306C),
-    Color(0xFF9C27B0),
-    Color(0xFFFCAF45)
+    Color(0xFF00F5FF),
+    Color(0xFF38BDF8),
+    Color(0xFFFFE600),
+    Color(0xFFFF2E93),
+    Color(0xFFA855F7),
+    Color(0xFF00E676),
+    Color(0xFF00F5FF)
 )
 
 private val CloseFriendsGradientColors = listOf(
@@ -407,6 +409,19 @@ fun StoryAvatar(
                             alpha = unseenAlpha,
                             style = Stroke(width = strokePx)
                         )
+                        // Electric lightning spark arc orbiting the active story ring
+                        if (!reducedMotion) {
+                            drawArc(
+                                color = Color.White.copy(alpha = 0.9f * unseenAlpha),
+                                startAngle = -14f,
+                                sweepAngle = 28f,
+                                useCenter = false,
+                                style = Stroke(
+                                    width = strokePx * 1.15f,
+                                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                                )
+                            )
+                        }
                     }
                 }
                 if (seenGreyAlpha > 0.01f) {

@@ -62,8 +62,14 @@ object NetworkMonitor {
                 request,
                 object : ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: Network) {
+                        val wasOffline = !_isOnline.value
                         _isOnline.value = true
                         updateNetworkQuality(connectivityManager)
+                        MediaResolver.clearAllDeadUrls()
+                        ExoPlayerUtils.clearFailedPosters()
+                        if (wasOffline) {
+                            GlobalFeedAudioState.notifyMediaRecovery()
+                        }
                     }
 
                     override fun onLost(network: Network) {

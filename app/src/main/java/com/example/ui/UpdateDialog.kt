@@ -3,7 +3,15 @@ package com.example.ui
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
@@ -25,13 +34,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -172,20 +185,20 @@ fun UpdateDialog(
         )
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(20.dp),
             color = Color.White,
             contentColor = Color(0xFF111111),
             tonalElevation = 8.dp,
             shadowElevation = 16.dp,
             border = BorderStroke(1.dp, Color(0xFFE5E7EB)),
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
+                .widthIn(max = 316.dp)
+                .fillMaxWidth(0.88f)
                 .testTag("social_india_update_dialog")
         ) {
             Column(
                 modifier = Modifier
-                    .padding(22.dp)
+                    .padding(16.dp)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -207,9 +220,9 @@ fun UpdateDialog(
                                 else -> "OFFICIAL UPDATE"
                             },
                             color = if (updateInfo.mandatory) Color(0xFFFF3366) else Color(0xFF0095F6),
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
 
@@ -217,26 +230,26 @@ fun UpdateDialog(
                         IconButton(
                             onClick = onDismissRequest,
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(28.dp)
                                 .testTag("update_dialog_top_close")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Close",
                                 tint = Color(0xFF6B7280),
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 Box(
                     modifier = Modifier
-                        .size(74.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .border(1.5.dp, Color(0xFFE2E8F0), RoundedCornerShape(20.dp)),
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.5.dp, Color(0xFFE2E8F0), RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
@@ -247,41 +260,43 @@ fun UpdateDialog(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
                     text = "Social India Update",
-                    fontSize = 21.sp,
+                    fontSize = 17.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = Color(0xFF111111),
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
                     text = updateInfo.updateMessage.ifBlank {
-                        "A new version of Social India is ready. Update now for the best experience."
+                        "A new version of Social India is ready."
                     },
-                    fontSize = 13.5.sp,
+                    fontSize = 12.sp,
                     color = Color(0xFF4B5563),
                     textAlign = TextAlign.Center,
-                    lineHeight = 19.sp
+                    lineHeight = 16.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
 
-                // Persistent Admin-Uploaded Update Popup Banner Image (persists across all updates)
+                // Persistent Admin-Uploaded Update Popup Banner Image (compact)
                 if (updateInfo.popupBannerUrl.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     val resolvedBanner = remember(updateInfo.popupBannerUrl) {
                         MediaResolver.resolveImageUrl(updateInfo.popupBannerUrl)
                     }
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = Color(0xFFF1F5F9),
                         border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 110.dp, max = 200.dp)
+                            .heightIn(min = 82.dp, max = 124.dp)
                             .testTag("update_popup_admin_banner")
                     ) {
                         AsyncImage(
@@ -290,32 +305,32 @@ fun UpdateDialog(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 120.dp, max = 200.dp)
+                                .heightIn(min = 82.dp, max = 124.dp)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Version & Release Date Info Card
+                // Compact Version & Size Info Card
                 Surface(
                     color = Color(0xFFF8FAFC),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("New Version:", fontSize = 12.5.sp, color = Color(0xFF64748B), fontWeight = FontWeight.Medium)
+                            Text("Update:", fontSize = 11.5.sp, color = Color(0xFF64748B), fontWeight = FontWeight.Medium)
                             Text(
-                                text = "v${updateInfo.versionName} (Build ${updateInfo.versionCode})",
-                                fontSize = 12.5.sp,
+                                text = "v${updateInfo.versionName} (#${updateInfo.versionCode})",
+                                fontSize = 11.5.sp,
                                 color = Color(0xFF111111),
                                 fontWeight = FontWeight.Bold
                             )
@@ -324,23 +339,11 @@ fun UpdateDialog(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Installed Version:", fontSize = 12.5.sp, color = Color(0xFF64748B), fontWeight = FontWeight.Medium)
+                            Text("Current:", fontSize = 11.5.sp, color = Color(0xFF64748B), fontWeight = FontWeight.Medium)
                             Text(
-                                text = "v$installedVersionName (Build $installedVersionCode)",
-                                fontSize = 12.5.sp,
+                                text = "v$installedVersionName • ${updateInfo.releaseDate.ifBlank { AppUpdateManager.getCurrentDateString() }}",
+                                fontSize = 11.5.sp,
                                 color = Color(0xFF475569),
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Update Date:", fontSize = 12.5.sp, color = Color(0xFF64748B), fontWeight = FontWeight.Medium)
-                            Text(
-                                text = updateInfo.releaseDate.ifBlank { AppUpdateManager.getCurrentDateString() },
-                                fontSize = 12.5.sp,
-                                color = Color(0xFF111111),
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -349,10 +352,10 @@ fun UpdateDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Package Size:", fontSize = 12.5.sp, color = Color(0xFF64748B), fontWeight = FontWeight.Medium)
+                                Text("Size:", fontSize = 11.5.sp, color = Color(0xFF64748B), fontWeight = FontWeight.Medium)
                                 Text(
                                     text = "$totalMb MB",
-                                    fontSize = 12.5.sp,
+                                    fontSize = 11.5.sp,
                                     color = Color(0xFF111111),
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -361,86 +364,153 @@ fun UpdateDialog(
                     }
                 }
 
-                // What's New Section
-                Spacer(modifier = Modifier.height(12.dp))
+                // Compact What's New Section
+                Spacer(modifier = Modifier.height(8.dp))
                 Surface(
                     color = Color(0xFFF9FAFB),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, Color(0xFFE5E7EB)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
+                    Column(modifier = Modifier.padding(10.dp)) {
                         Text(
                             text = "What's New",
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = Color(0xFF111111)
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = updateInfo.notes.ifBlank {
-                                "• Faster video & Reels playback\n• Improved Google Drive media streaming\n• Bug fixes and stability improvements"
+                                "• Faster Reels & smooth playback\n• Bug fixes and stability improvements"
                             },
-                            fontSize = 12.5.sp,
+                            fontSize = 11.5.sp,
                             color = Color(0xFF374151),
-                            lineHeight = 18.sp
+                            lineHeight = 16.sp,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                // Data Safety Assurance
-                Spacer(modifier = Modifier.height(10.dp))
+                // Compact Data Safety Assurance
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xFFECFDF5))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Default.Security,
                         contentDescription = null,
                         tint = Color(0xFF059669),
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(14.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Your account, chats, posts, photos & videos stay 100% safe.",
-                        fontSize = 11.5.sp,
+                        text = "Your account, chats & media stay 100% safe.",
+                        fontSize = 11.sp,
                         color = Color(0xFF065F46),
                         fontWeight = FontWeight.Medium
                     )
                 }
 
-                // Download Progress / Status Indicator
+                // Electric Lightning Charging Progress Indicator
                 if (stage == ApkPopupStage.DOWNLOADING) {
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val lightningTransition = rememberInfiniteTransition(label = "apk_lightning_charge")
+                    val chargeSweep by lightningTransition.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(durationMillis = 850, easing = LinearEasing),
+                            repeatMode = RepeatMode.Restart
+                        ),
+                        label = "charge_sweep"
+                    )
+                    val boltPulse by lightningTransition.animateFloat(
+                        initialValue = 0.88f,
+                        targetValue = 1.24f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "bolt_pulse"
+                    )
+                    val fraction = (progressPercent / 100f).coerceIn(0.03f, 1f)
+                    val electricColors = listOf(
+                        Color(0xFF00F5FF),
+                        Color(0xFF38BDF8),
+                        Color(0xFFFFE600),
+                        Color(0xFFFF2E93),
+                        Color(0xFFA855F7),
+                        Color(0xFF00E676),
+                        Color(0xFF00F5FF)
+                    )
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        LinearProgressIndicator(
-                            progress = { (progressPercent / 100f).coerceIn(0f, 1f) },
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(4.dp)),
-                            color = Color(0xFFFF3366),
-                            trackColor = Color(0xFFE5E7EB)
-                        )
+                                .height(12.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xFF111827))
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val fillW = size.width * fraction
+                                val shiftX = size.width * (chargeSweep * 2f - 0.5f)
+                                drawRect(
+                                    brush = Brush.linearGradient(
+                                        colors = electricColors,
+                                        start = Offset(shiftX - size.width * 0.6f, 0f),
+                                        end = Offset(shiftX + size.width * 0.6f, size.height)
+                                    ),
+                                    size = androidx.compose.ui.geometry.Size(fillW, size.height)
+                                )
+                                // Crisp electric spark highlight at the charging tip
+                                if (fillW > 8f) {
+                                    drawCircle(
+                                        color = Color.White.copy(alpha = 0.92f),
+                                        radius = size.height * 0.42f,
+                                        center = Offset((fillW - size.height * 0.35f).coerceAtLeast(4f), size.height / 2f)
+                                    )
+                                }
+                            }
+                        }
                         Spacer(modifier = Modifier.height(6.dp))
                         val sizeProgressText = if (totalMb > 0.0) {
-                            "$downloadedMb MB / $totalMb MB ($progressPercent%)"
+                            "$downloadedMb / $totalMb MB ($progressPercent%)"
                         } else {
-                            "$downloadedMb MB downloaded ($progressPercent%)"
+                            "$downloadedMb MB ($progressPercent%)"
                         }
-                        Text(
-                            text = "Downloading APK... $sizeProgressText",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFFF3366)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Bolt,
+                                contentDescription = "Lightning Charging",
+                                tint = Color(0xFF00B8D4),
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .graphicsLayer {
+                                        scaleX = boltPulse
+                                        scaleY = boltPulse
+                                    }
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Fast Charging APK... $sizeProgressText",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF0F172A)
+                            )
+                        }
                     }
                 } else if (stage == ApkPopupStage.READY_TO_INSTALL) {
                     Spacer(modifier = Modifier.height(14.dp))
@@ -498,12 +568,12 @@ fun UpdateDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 // Action Buttons: DOWNLOAD UPDATE (or RETRY / INSTALL) and CLOSE
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (!updateInfo.mandatory) {
@@ -511,16 +581,16 @@ fun UpdateDialog(
                             onClick = onDismissRequest,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .height(42.dp)
                                 .testTag("update_dialog_close_button"),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, Color(0xFFD1D5DB)),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF374151))
                         ) {
                             Text(
                                 text = "CLOSE",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
+                                fontSize = 12.sp
                             )
                         }
                     }
@@ -550,9 +620,9 @@ fun UpdateDialog(
                         enabled = stage != ApkPopupStage.DOWNLOADING,
                         modifier = Modifier
                             .weight(1.4f)
-                            .height(48.dp)
+                            .height(42.dp)
                             .testTag("update_dialog_download_button"),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Color(0xFFFF3366),
                             contentColor = Color.White

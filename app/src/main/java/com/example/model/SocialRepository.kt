@@ -2510,6 +2510,98 @@ class SocialRepository(context: Context) {
         }
     }
 
+    enum class RepostTapAction {
+        CREATE_WITH_RANDOM_EMOJI,
+        REMOVE_ONLY
+    }
+
+    data class SavedRepostRecord(
+        val isReposted: Boolean,
+        val note: String = ""
+    )
+
+    object RepostFlowHelper {
+        val QUICK_REPOST_EMOJIS: List<String> = listOf("🔥", "😍", "😂", "👏", "❤️", "😮", "🎉", "💯")
+
+        fun pickRandomRepostEmoji(): String = QUICK_REPOST_EMOJIS.random()
+
+        fun decideRepostTapAction(record: SavedRepostRecord): RepostTapAction {
+            return if (record.isReposted) {
+                RepostTapAction.REMOVE_ONLY
+            } else {
+                RepostTapAction.CREATE_WITH_RANDOM_EMOJI
+            }
+        }
+    }
+
+    suspend fun getSavedRepostRecord(
+        contentId: String,
+        currentUserId: String
+    ): SavedRepostRecord = withContext(Dispatchers.IO) {
+        if (contentId.isBlank() || currentUserId.isBlank()) {
+            return@withContext SavedRepostRecord(isReposted = false, note = "")
+        }
+        try {
+            val repostId = "${contentId}_${currentUserId}"
+            val repostSnap = firestore.collection("reposts").document(repostId).get().await()
+            if (repostSnap.exists()) {
+                return@withContext SavedRepostRecord(
+                    isReposted = true,
+                    note = repostSnap.getString("note").orEmpty()
+                )
+            }
+            val postSnap = firestore.collection("posts").document(contentId).get().await()
+            if (postSnap.exists()) {
+                val users = (postSnap.get("repostedByUserIds") as? List<*>)?.filterIsInstance<String>().orEmpty()
+                if (users.contains(currentUserId)) {
+                    @Suppress("UNCHECKED_CAST")
+                    val thoughts = postSnap.get("repostThoughts") as? Map<String, String>
+                    return@withContext SavedRepostRecord(
+                        isReposted = true,
+                        note = thoughts?.get(currentUserId).orEmpty()
+                    )
+                }
+            }
+            SavedRepostRecord(isReposted = false, note = "")
+        } catch (e: Exception) {
+            Log.e("SocialRepository", "Error checking saved repost state", e)
+            SavedRepostRecord(isReposted = false, note = "")
+        }
+    }
+
+    suspend fun updateRepostNote(
+        contentId: String,
+        currentUserId: String,
+        note: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (contentId.isBlank() || currentUserId.isBlank()) return@withContext false
+        try {
+            val repostId = "${contentId}_${currentUserId}"
+            val cleanNote = note.trim().take(60)
+            val repostRef = firestore.collection("reposts").document(repostId)
+            val repostSnap = repostRef.get().await()
+            if (repostSnap.exists()) {
+                repostRef.update("note", cleanNote).await()
+            }
+            val postRef = firestore.collection("posts").document(contentId)
+            val postSnap = postRef.get().await()
+            if (postSnap.exists()) {
+                @Suppress("UNCHECKED_CAST")
+                val thoughts = (postSnap.get("repostThoughts") as? Map<String, String>)?.toMutableMap() ?: mutableMapOf()
+                if (cleanNote.isNotEmpty()) {
+                    thoughts[currentUserId] = cleanNote
+                } else {
+                    thoughts.remove(currentUserId)
+                }
+                postRef.update("repostThoughts", thoughts).await()
+            }
+            true
+        } catch (e: Exception) {
+            Log.e("SocialRepository", "Error updating repost note", e)
+            false
+        }
+    }
+
     suspend fun repostContent(
         contentId: String,
         ownerUid: String,

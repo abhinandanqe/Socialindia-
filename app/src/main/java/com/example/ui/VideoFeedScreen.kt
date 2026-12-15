@@ -1217,12 +1217,15 @@ fun VideoPlayerItem(
 
     val toggleSound: () -> Unit = {
         val newSoundState = com.example.utils.GlobalFeedAudioState.toggleSound()
-        val mix = com.example.api.MusicClient.computeDualAudioMix(
-            isMuted = !newSoundState,
-            hasSelectedMusic = hasReelMusic
+        com.example.utils.ExoPlayerUtils.syncPlayerAudio(
+            context = context,
+            player = exoPlayer,
+            musicOverlayPlayer = audioPlayer,
+            isSoundEnabled = newSoundState && isVisible,
+            hasSelectedMusic = hasReelMusic,
+            isImagePost = isImage,
+            shouldPlayNow = isVisible && !isManuallyPaused
         )
-        exoPlayer?.volume = mix.videoVolume
-        audioPlayer?.volume = mix.musicVolume
         if (newSoundState && !isManuallyPaused) {
             if (audioPlayer?.isPlaying == false) audioPlayer?.play()
         }
@@ -1313,6 +1316,38 @@ fun VideoPlayerItem(
     var reelRetryAttempt by remember(video.id, effectiveReelMediaUrl) { mutableIntStateOf(0) }
     var reelAutoRetryCount by remember(video.id, effectiveReelMediaUrl) { mutableIntStateOf(0) }
     var isReelAutoRetrying by remember(video.id, effectiveReelMediaUrl) { mutableStateOf(false) }
+
+    val reelMediaRecoveryGen by com.example.utils.GlobalFeedAudioState.mediaRecoveryGeneration.collectAsStateWithLifecycle()
+    LaunchedEffect(reelMediaRecoveryGen) {
+        if (reelMediaRecoveryGen > 0 && isVisible && !isExclusiveReelLocked && !isImage && (isPlayerErrorFallback || !hasRenderedFirstFrame)) {
+            com.example.utils.ExoPlayerUtils.releaseToPool(exoPlayer)
+            exoPlayer = null
+            isPlayerErrorFallback = false
+            isReelAutoRetrying = false
+            reelAutoRetryCount = 0
+            reelRetryAttempt++
+        }
+    }
+
+    // 8-second Reel stall watchdog (3x backoff retries)
+    LaunchedEffect(isVisible, exoPlayer, exoPlayerState, isManuallyPaused, isPlayerErrorFallback, isExclusiveReelLocked, isImage) {
+        val activePlayer = exoPlayer
+        if (!isImage && activePlayer != null && isVisible && !isExclusiveReelLocked && !isManuallyPaused && !isPlayerErrorFallback && exoPlayerState != androidx.media3.common.Player.STATE_READY) {
+            kotlinx.coroutines.delay(8_000L)
+            if (exoPlayer === activePlayer && exoPlayerState != androidx.media3.common.Player.STATE_READY && !isManuallyPaused && !isPlayerErrorFallback) {
+                android.util.Log.w("VideoFeedScreen", "Reel stalled >8s url=$effectiveReelMediaUrl (attempt ${reelAutoRetryCount + 1}/3)")
+                com.example.utils.MediaResolver.clearDeadUrl(effectiveReelMediaUrl)
+                com.example.utils.VideoCacheManager.evictFromCache(context, effectiveReelMediaUrl)
+                if (reelAutoRetryCount < 3) {
+                    reelAutoRetryCount++
+                    isReelAutoRetrying = true
+                } else {
+                    isReelAutoRetrying = false
+                    isPlayerErrorFallback = true
+                }
+            }
+        }
+    }
 
     LaunchedEffect(effectiveReelMediaUrl, isExclusiveReelLocked) {
         if (isExclusiveReelLocked || effectiveReelMediaUrl.isNotBlank()) {
@@ -1419,6 +1454,15 @@ fun VideoPlayerItem(
                                     if (state == androidx.media3.common.Player.STATE_READY) {
                                         isPlayerErrorFallback = false
                                         isReelAutoRetrying = false
+                                        com.example.utils.ExoPlayerUtils.syncPlayerAudio(
+                                            context = context,
+                                            player = this@apply,
+                                            musicOverlayPlayer = audioPlayer,
+                                            isSoundEnabled = com.example.utils.GlobalFeedAudioState.isSoundOn() && isVisible,
+                                            hasSelectedMusic = hasReelMusic,
+                                            isImagePost = isImage,
+                                            shouldPlayNow = isVisible && !isManuallyPaused
+                                        )
                                         if (isImage) {
                                             hasRenderedFirstFrame = true
                                             reelAutoRetryCount = 0
@@ -1431,7 +1475,7 @@ fun VideoPlayerItem(
                                     }
                                 }
                                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                                    android.util.Log.w("ExoPlayer", "Silent handle player error: ${error.errorCodeName} - ${error.message}")
+                                    android.util.Log.w("VideoFeedScreen", "ExoPlayer error [${error.errorCodeName}] url=$playUrl msg=${error.message}")
                                     com.example.utils.VideoCacheManager.evictFromCache(context, playUrl)
                                     if (fallbackUrlIndex + 1 < candidateUrls.size) {
                                         fallbackUrlIndex++
@@ -1536,28 +1580,21 @@ fun VideoPlayerItem(
         }
     }
 
-    LaunchedEffect(isVisible, isManuallyPaused, isMuted, exoPlayer, audioPlayer, hasReelMusic) {
-        val syncMix = com.example.api.MusicClient.computeDualAudioMix(
-            isMuted = !isVisible || isMuted,
-            hasSelectedMusic = hasReelMusic
+    LaunchedEffect(isVisible, isManuallyPaused, isMuted, exoPlayer, audioPlayer, hasReelMusic, exoPlayerState) {
+        com.example.utils.ExoPlayerUtils.syncPlayerAudio(
+            context = context,
+            player = exoPlayer,
+            musicOverlayPlayer = audioPlayer,
+            isSoundEnabled = !isMuted && isVisible,
+            hasSelectedMusic = hasReelMusic,
+            isImagePost = isImage,
+            shouldPlayNow = isVisible && !isManuallyPaused
         )
         exoPlayer?.let { player ->
-            if (isVisible) {
-                player.volume = if (isImage) 0f else syncMix.videoVolume
-                player.playWhenReady = !isManuallyPaused
-            } else {
-                player.volume = 0f
-                player.playWhenReady = false
-            }
+            player.playWhenReady = isVisible && !isManuallyPaused
         }
         audioPlayer?.let { player ->
-            if (isVisible) {
-                player.volume = syncMix.musicVolume
-                player.playWhenReady = !isManuallyPaused
-            } else {
-                player.volume = 0f
-                player.playWhenReady = false
-            }
+            player.playWhenReady = isVisible && !isManuallyPaused
         }
     }
     
@@ -1612,6 +1649,15 @@ fun VideoPlayerItem(
                     if (isVisible && !isManuallyPaused && com.example.utils.GlobalMediaSessionManager.isReelsPlaybackAllowed.value) {
                         exoPlayer?.play()
                         audioPlayer?.play()
+                        com.example.utils.ExoPlayerUtils.syncPlayerAudio(
+                            context = context,
+                            player = exoPlayer,
+                            musicOverlayPlayer = audioPlayer,
+                            isSoundEnabled = com.example.utils.GlobalFeedAudioState.isSoundOn(),
+                            hasSelectedMusic = hasReelMusic,
+                            isImagePost = isImage,
+                            shouldPlayNow = true
+                        )
                     }
                 }
                 else -> {}
@@ -3118,13 +3164,14 @@ fun VideoOverlay(
     var reelGiftBurst by remember(video.id) { mutableStateOf<ContentGiftBurstEvent?>(null) }
     var isReelRepostedLocal by remember(video.id, video.isReposted) { mutableStateOf(video.isReposted) }
     var localRepostNote by remember(video.id) { mutableStateOf(video.repostThought.orEmpty()) }
+    var isRepostWriteInFlight by remember(video.id) { mutableStateOf(false) }
     var showReelRepostPill by remember(video.id) { mutableStateOf(false) }
     var showRepostThoughtOverlay by remember(video.id) { mutableStateOf(false) }
     val currentUserRealtime by com.example.model.RepositoryManager.currentUserState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(video.id, isVisible) {
+    LaunchedEffect(video.id, isVisible, currentUserId) {
         if (!isVisible) return@LaunchedEffect
-        kotlinx.coroutines.delay(350)
+        kotlinx.coroutines.delay(250)
         try {
             val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
             val doc = db.collection("posts").document(video.id).get().await()
@@ -3136,11 +3183,12 @@ fun VideoOverlay(
                     realTimeRepostsCount = fbPost.repostsCount
                     realTimeSharesCount = fbPost.sharesCount
                     realTimeSavesCount = fbPost.savesCount
-                    if (currentUserId.isNotEmpty() && fbPost.repostedByUserIds.contains(currentUserId)) {
-                        isReelRepostedLocal = true
-                        video.isReposted = true
-                        val savedNote = fbPost.repostThoughts[currentUserId].orEmpty()
-                        if (savedNote.isNotBlank()) localRepostNote = savedNote
+                    if (currentUserId.isNotEmpty() && !isRepostWriteInFlight) {
+                        val savedRec = RepositoryManager.socialRepository.getSavedRepostRecord(video.id, currentUserId)
+                        isReelRepostedLocal = savedRec.isReposted
+                        video.isReposted = savedRec.isReposted
+                        localRepostNote = if (savedRec.isReposted) savedRec.note else ""
+                        video.repostThought = localRepostNote.ifBlank { null }
                     }
                 }
             }
@@ -3197,7 +3245,11 @@ fun VideoOverlay(
                     userAvatarUrl = currentUserRealtime?.avatarUrl ?: com.example.model.RepositoryManager.currentUserAvatar,
                     username = com.example.model.RepositoryManager.currentUsername,
                     thoughtNote = localRepostNote,
-                    onClick = { showRepostThoughtOverlay = true },
+                    onClick = {
+                        if (isReelRepostedLocal && !isRepostWriteInFlight) {
+                            showRepostThoughtOverlay = true
+                        }
+                    },
                     modifier = Modifier.padding(bottom = 2.dp)
                 )
                 if (!video.reposterUsername.isNullOrBlank()) {
@@ -3488,6 +3540,7 @@ fun VideoOverlay(
                 commentsCount = realTimeCommentsCount,
                 isReposted = isReelRepostedLocal,
                 repostsCount = realTimeRepostsCount.coerceAtLeast(video.repostsCount),
+                isRepostBusy = isRepostWriteInFlight,
                 sharesCount = realTimeSharesCount.coerceAtLeast(video.sharesCount),
                 isSaved = isSaved,
                 savesCount = realTimeSavesCount,
@@ -3514,27 +3567,55 @@ fun VideoOverlay(
                 },
                 onRepostClick = {
                     com.example.utils.SoundManager.playClickSound()
-                    if (isExclusiveLocked) {
+                    if (!isRealUser || currentUserId.isEmpty()) {
+                        Toast.makeText(context, "Please login first to repost videos!", Toast.LENGTH_SHORT).show()
+                    } else if (isExclusiveLocked) {
                         Toast.makeText(context, "Unlock this exclusive reel first to repost", Toast.LENGTH_SHORT).show()
                         onUnlockExclusiveClick()
-                    } else if (!isReelRepostedLocal) {
-                        isReelRepostedLocal = true
-                        realTimeRepostsCount += 1
-                        video.isReposted = true
-                        showReelRepostPill = true
+                    } else if (!isRepostWriteInFlight) {
+                        isRepostWriteInFlight = true
                         scope.launch {
-                            RepositoryManager.socialRepository.repostContent(
-                                contentId = video.id,
-                                ownerUid = video.userId,
-                                contentType = "reel",
-                                note = localRepostNote,
-                                currentUserId = currentUserId,
-                                currentUsername = RepositoryManager.currentUsername,
-                                currentUserAvatar = currentUserRealtime?.avatarUrl ?: RepositoryManager.currentUserAvatar
-                            )
+                            try {
+                                val savedRecord = RepositoryManager.socialRepository.getSavedRepostRecord(video.id, currentUserId)
+                                val action = com.example.model.SocialRepository.RepostFlowHelper.decideRepostTapAction(savedRecord)
+                                if (action == com.example.model.SocialRepository.RepostTapAction.REMOVE_ONLY) {
+                                    val removed = RepositoryManager.socialRepository.undoRepost(video.id, currentUserId)
+                                    if (removed) {
+                                        showRepostThoughtOverlay = false
+                                        showReelRepostPill = false
+                                        isReelRepostedLocal = false
+                                        localRepostNote = ""
+                                        realTimeRepostsCount = (realTimeRepostsCount - 1).coerceAtLeast(0)
+                                        video.isReposted = false
+                                        video.repostsCount = realTimeRepostsCount
+                                        video.repostThought = null
+                                    }
+                                } else {
+                                    val randomEmoji = com.example.model.SocialRepository.RepostFlowHelper.pickRandomRepostEmoji()
+                                    val saved = RepositoryManager.socialRepository.repostContent(
+                                        contentId = video.id,
+                                        ownerUid = video.userId,
+                                        contentType = "reel",
+                                        note = randomEmoji,
+                                        currentUserId = currentUserId,
+                                        currentUsername = RepositoryManager.currentUsername,
+                                        currentUserAvatar = currentUserRealtime?.avatarUrl ?: RepositoryManager.currentUserAvatar
+                                    )
+                                    if (saved) {
+                                        isReelRepostedLocal = true
+                                        localRepostNote = randomEmoji
+                                        realTimeRepostsCount += 1
+                                        video.isReposted = true
+                                        video.repostsCount = realTimeRepostsCount
+                                        video.repostThought = randomEmoji
+                                        showReelRepostPill = false
+                                        showRepostThoughtOverlay = true
+                                    }
+                                }
+                            } finally {
+                                isRepostWriteInFlight = false
+                            }
                         }
-                    } else {
-                        showRepostThoughtOverlay = true
                     }
                 },
                 onShareClick = {
@@ -3598,44 +3679,58 @@ fun VideoOverlay(
         }
 
         // Screenshot 11: In-Reel Repost Thought Overlay (Add thought / emoji / Save / Delete)
-        if (showRepostThoughtOverlay) {
+        if (showRepostThoughtOverlay && isReelRepostedLocal) {
             RepostNoteOverlay(
                 userId = currentUserId,
                 userAvatarUrl = currentUserRealtime?.avatarUrl ?: com.example.model.RepositoryManager.currentUserAvatar,
                 username = com.example.model.RepositoryManager.currentUsername,
                 initialNote = localRepostNote,
                 onDismiss = { showRepostThoughtOverlay = false },
-                onSaveNote = { updatedNote ->
-                    localRepostNote = updatedNote
-                    isReelRepostedLocal = true
-                    video.isReposted = true
-                    video.repostThought = updatedNote
-                    showRepostThoughtOverlay = false
+                onEmojiPicked = { chosenNote ->
+                    localRepostNote = chosenNote
+                    video.repostThought = chosenNote
                     scope.launch {
-                        RepositoryManager.socialRepository.repostContent(
-                            contentId = video.id,
-                            ownerUid = video.userId,
-                            contentType = "reel",
-                            note = updatedNote,
-                            currentUserId = currentUserId,
-                            currentUsername = RepositoryManager.currentUsername,
-                            currentUserAvatar = currentUserRealtime?.avatarUrl ?: RepositoryManager.currentUserAvatar
-                        )
+                        RepositoryManager.socialRepository.updateRepostNote(video.id, currentUserId, chosenNote)
+                    }
+                },
+                onSaveNote = { updatedNote ->
+                    val finalNote = updatedNote.ifBlank { localRepostNote }
+                    localRepostNote = finalNote
+                    video.repostThought = finalNote.ifBlank { null }
+                    showRepostThoughtOverlay = false
+                    if (!isRepostWriteInFlight) {
+                        isRepostWriteInFlight = true
+                        scope.launch {
+                            try {
+                                RepositoryManager.socialRepository.updateRepostNote(video.id, currentUserId, finalNote)
+                            } finally {
+                                isRepostWriteInFlight = false
+                            }
+                        }
                     }
                 },
                 onDeleteRepost = {
-                    showRepostThoughtOverlay = false
-                    showReelRepostPill = false
-                    isReelRepostedLocal = false
-                    localRepostNote = ""
-                    realTimeRepostsCount = (realTimeRepostsCount - 1).coerceAtLeast(0)
-                    video.isReposted = false
-                    video.repostsCount = realTimeRepostsCount
-                    video.repostThought = null
-                    if (currentUserId.isNotEmpty()) {
+                    if (currentUserId.isNotEmpty() && !isRepostWriteInFlight) {
+                        isRepostWriteInFlight = true
                         scope.launch {
-                            RepositoryManager.socialRepository.undoRepost(video.id, currentUserId)
+                            try {
+                                val removed = RepositoryManager.socialRepository.undoRepost(video.id, currentUserId)
+                                if (removed) {
+                                    showRepostThoughtOverlay = false
+                                    showReelRepostPill = false
+                                    isReelRepostedLocal = false
+                                    localRepostNote = ""
+                                    realTimeRepostsCount = (realTimeRepostsCount - 1).coerceAtLeast(0)
+                                    video.isReposted = false
+                                    video.repostsCount = realTimeRepostsCount
+                                    video.repostThought = null
+                                }
+                            } finally {
+                                isRepostWriteInFlight = false
+                            }
                         }
+                    } else {
+                        showRepostThoughtOverlay = false
                     }
                 }
             )
@@ -5974,7 +6069,8 @@ fun ReelActionRail(
     onShareClick: () -> Unit,
     onSaveClick: () -> Unit,
     onMoreClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isRepostBusy: Boolean = false
 ) {
     Column(
         modifier = modifier,
@@ -6038,6 +6134,7 @@ fun ReelActionRail(
         InstagramRepostButton(
             isReposted = isReposted,
             repostCount = repostsCount,
+            enabled = !isRepostBusy,
             iconSize = 27.dp,
             inactiveTint = Color.White,
             activeTint = Color(0xFF00E676),

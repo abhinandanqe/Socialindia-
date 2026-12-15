@@ -3,7 +3,8 @@ package com.example.utils
 import android.net.Uri
 
 object MediaResolver {
-    private val knownDeadUrls = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    const val DEAD_URL_TTL_MS = 30_000L
+    private val deadUrlsWithExpiry = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     const val FALLBACK_AUDIO_URL = "https://cdn.pixabay.com/audio/2022/10/18/audio_31c2730e64.mp3"
 
@@ -29,27 +30,34 @@ object MediaResolver {
         return DUMMY_VIDEO_PATTERNS.any { lower.contains(it) }
     }
 
-    fun markDeadUrl(url: String?) {
+    fun markDeadUrl(url: String?, nowMs: Long = System.currentTimeMillis()) {
         if (!url.isNullOrBlank()) {
-            knownDeadUrls.add(url.trim())
+            deadUrlsWithExpiry[url.trim()] = nowMs + DEAD_URL_TTL_MS
         }
     }
 
     fun clearDeadUrl(url: String?) {
         if (!url.isNullOrBlank()) {
             val trimmed = url.trim()
-            knownDeadUrls.remove(trimmed)
-            knownDeadUrls.remove(stripExtParam(trimmed))
+            deadUrlsWithExpiry.remove(trimmed)
+            deadUrlsWithExpiry.remove(stripExtParam(trimmed))
         }
     }
 
     fun clearAllDeadUrls() {
-        knownDeadUrls.clear()
+        deadUrlsWithExpiry.clear()
     }
 
-    fun isDeadUrl(url: String?): Boolean {
+    fun isDeadUrl(url: String?, nowMs: Long = System.currentTimeMillis()): Boolean {
         if (url.isNullOrBlank()) return true
-        return knownDeadUrls.contains(url.trim())
+        val key = url.trim()
+        val expiresAt = deadUrlsWithExpiry[key] ?: return false
+        return if (nowMs >= expiresAt) {
+            deadUrlsWithExpiry.remove(key)
+            false
+        } else {
+            true
+        }
     }
 
     fun stripExtParam(url: String): String {

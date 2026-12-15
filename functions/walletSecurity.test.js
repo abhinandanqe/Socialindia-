@@ -67,10 +67,22 @@ function createMockDb(seed = {}) {
       };
     },
     async runTransaction(fn) {
+      let hasWritten = false;
       const txn = {
-        get: (ref) => ref.get(),
-        set: (ref, data, opts) => ref.set(data, opts),
-        update: (ref, data) => ref.update(data),
+        get: (ref) => {
+          if (hasWritten) {
+            throw new Error("Firestore transactions require all reads to be executed before all writes.");
+          }
+          return ref.get();
+        },
+        set: (ref, data, opts) => {
+          hasWritten = true;
+          return ref.set(data, opts);
+        },
+        update: (ref, data) => {
+          hasWritten = true;
+          return ref.update(data);
+        },
       };
       return await fn(txn);
     },

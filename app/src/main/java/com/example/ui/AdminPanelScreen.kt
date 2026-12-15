@@ -192,7 +192,7 @@ service cloud.firestore {
         val isLoading by adminViewModel.isLoading.collectAsStateWithLifecycle()
         
         var currentTab by remember { mutableStateOf(0) }
-        val tabs = listOf("Users", "User Storage", "Monetization", "Withdrawals", "Deposits & UTR", "Gifts", "Bank Manager", "Creator Payouts", "Settings", "ZEGO Cloud", "Stickers", "Moderation & KYC", "App Updates", "Referrals", "Exclusive Content", "Live Polls")
+        val tabs = listOf("Users", "User Storage", "Monetization", "Withdrawals", "Deposits & UTR", "Gifts", "Bank Manager", "Creator Payouts", "Settings", "ZEGO Cloud", "Stickers", "Moderation & KYC", "App Updates", "Referrals", "Exclusive Content", "Live Polls", "App Sounds")
         var withdrawals by remember { mutableStateOf<List<WithdrawalRequest>>(emptyList()) }
         var deposits by remember { mutableStateOf<List<DepositRequest>>(emptyList()) }
         var adminUpiQrUrl by remember { mutableStateOf(com.example.utils.UpiPaymentManager.getCustomQrUrl()) }
@@ -1246,6 +1246,8 @@ service cloud.firestore {
                         AdminExclusiveContentTab()
                     } else if (currentTab == 15) {
                         AdminLivePollsTab()
+                    } else if (currentTab == 16) {
+                        AdminAppSoundsTab()
                     }
                 }
             }
@@ -3252,6 +3254,343 @@ fun AdminLivePollsTab() {
                                 color = Color.LightGray,
                                 fontSize = 12.sp
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class SoundSlotMeta(
+    val slotKey: String,
+    val title: String,
+    val subtitle: String
+)
+
+@Composable
+fun AdminAppSoundsTab() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val config by com.example.repository.AppSoundConfigRepository.configFlow.collectAsStateWithLifecycle()
+
+    var titleInput by remember(config.mainNotificationTitle) { mutableStateOf(config.mainNotificationTitle) }
+    var prefixInput by remember(config.mainNotificationBodyPrefix) { mutableStateOf(config.mainNotificationBodyPrefix) }
+    var activeUploadSlot by remember { mutableStateOf<String?>(null) }
+    var uploadingSlot by remember { mutableStateOf<String?>(null) }
+    var previewSlot by remember { mutableStateOf<String?>(null) }
+    var previewPlayer by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
+    var isSavingMeta by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            previewPlayer?.let {
+                runCatching { if (it.isPlaying) it.stop() }
+                runCatching { it.release() }
+            }
+            previewPlayer = null
+        }
+    }
+
+    val slots = remember {
+        listOf(
+            SoundSlotMeta(
+                com.example.repository.AppSoundConfigRepository.SLOT_MAIN_NOTIFICATION,
+                "Main App Notification Sound",
+                "Plays for likes, comments, follows & activity alerts"
+            ),
+            SoundSlotMeta(
+                com.example.repository.AppSoundConfigRepository.SLOT_MESSENGER_RECEIVE,
+                "Messenger Receive Sound",
+                "Plays when a friend sends an incoming chat message"
+            ),
+            SoundSlotMeta(
+                com.example.repository.AppSoundConfigRepository.SLOT_MESSENGER_SEND,
+                "Messenger Send Sound",
+                "Plays when you send a chat message"
+            ),
+            SoundSlotMeta(
+                com.example.repository.AppSoundConfigRepository.SLOT_CALL_INCOMING,
+                "Calling Incoming Ringtone",
+                "Loops when someone calls a user (voice or video)"
+            ),
+            SoundSlotMeta(
+                com.example.repository.AppSoundConfigRepository.SLOT_CALL_OUTGOING,
+                "Calling Outgoing Ringback",
+                "Loops while placing an outgoing voice/video call"
+            )
+        )
+    }
+
+    val audioPickerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { pickedUri ->
+        val slot = activeUploadSlot
+        activeUploadSlot = null
+        if (pickedUri != null && !slot.isNullOrBlank()) {
+            uploadingSlot = slot
+            scope.launch(Dispatchers.IO) {
+                try {
+                    val mime = context.contentResolver.getType(pickedUri)?.takeIf { it.startsWith("audio/") } ?: "audio/mpeg"
+                    var displayName = "Custom_${slot}.mp3"
+                    runCatching {
+                        context.contentResolver.query(pickedUri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                            if (c.moveToFirst()) {
+                                val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                                if (idx >= 0) displayName = c.getString(idx) ?: displayName
+                            }
+                        }
+                    }
+
+                    var uploadedUrl: String? = null
+                    try {
+                        uploadedUrl = com.example.utils.GoogleDriveManager.uploadUriWithMeta(context, pickedUri, mime)?.mediaUrl
+                    } catch (_: Throwable) {}
+
+                    if (uploadedUrl.isNullOrBlank()) {
+                        val poolTok = com.example.utils.AdminDriveStoragePoolManager.getNextUploadToken()
+                        if (!poolTok.isNullOrBlank() && !poolTok.startsWith("pool_linked_")) {
+                            val tmp = java.io.File(context.cacheDir, "adm_snd_${System.currentTimeMillis()}.audio")
+                            context.contentResolver.openInputStream(pickedUri)?.use { inp ->
+                                java.io.FileOutputStream(tmp).use { out -> inp.copyTo(out) }
+                            }
+                            if (tmp.exists() && tmp.length() > 0L) {
+                                val folderId = com.example.utils.GoogleDrivePermissionRepairManager.ensureSharedAppMediaFolder(poolTok)
+                                uploadedUrl = com.example.utils.GoogleDriveManager.uploadLocalFileResumableWithToken(
+                                    file = tmp,
+                                    fileName = "SocialIndia_Sound_${slot}_${System.currentTimeMillis()}.mp3",
+                                    mimeType = mime,
+                                    token = poolTok,
+                                    folderId = folderId
+                                )?.mediaUrl
+                            }
+                            runCatching { tmp.delete() }
+                        }
+                    }
+
+                    if (uploadedUrl.isNullOrBlank()) {
+                        kotlinx.coroutines.withContext(Dispatchers.Main) {
+                            uploadingSlot = null
+                            android.widget.Toast.makeText(context, "Sign in with Google Drive first to upload sound files", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                        return@launch
+                    }
+
+                    val updated = when (slot) {
+                        com.example.repository.AppSoundConfigRepository.SLOT_MAIN_NOTIFICATION ->
+                            config.copy(mainNotificationSoundUrl = uploadedUrl, mainNotificationSoundName = displayName)
+                        com.example.repository.AppSoundConfigRepository.SLOT_MESSENGER_RECEIVE ->
+                            config.copy(messengerReceiveSoundUrl = uploadedUrl, messengerReceiveSoundName = displayName)
+                        com.example.repository.AppSoundConfigRepository.SLOT_MESSENGER_SEND ->
+                            config.copy(messengerSendSoundUrl = uploadedUrl, messengerSendSoundName = displayName)
+                        com.example.repository.AppSoundConfigRepository.SLOT_CALL_INCOMING ->
+                            config.copy(callIncomingSoundUrl = uploadedUrl, callIncomingSoundName = displayName)
+                        com.example.repository.AppSoundConfigRepository.SLOT_CALL_OUTGOING ->
+                            config.copy(callOutgoingSoundUrl = uploadedUrl, callOutgoingSoundName = displayName)
+                        else -> config
+                    }
+                    val res = com.example.repository.AppSoundConfigRepository.saveSoundConfig(updated)
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        uploadingSlot = null
+                        if (res.isSuccess) {
+                            android.widget.Toast.makeText(context, "Sound updated live across all devices!", android.widget.Toast.LENGTH_SHORT).show()
+                        } else {
+                            android.widget.Toast.makeText(context, "Failed to save sound config: ${res.exceptionOrNull()?.message}", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                } catch (e: Exception) {
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        uploadingSlot = null
+                        android.widget.Toast.makeText(context, "Audio upload error: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFF1A1D29),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Main App Notification Banner & Label",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                    Text(
+                        text = "Customize the live main notification title or prefix shown on users' devices.",
+                        color = Color.White.copy(alpha = 0.68f),
+                        fontSize = 12.sp
+                    )
+                    OutlinedTextField(
+                        value = titleInput,
+                        onValueChange = { titleInput = it.take(60) },
+                        label = { Text("Main Notification Title Override (optional)") },
+                        placeholder = { Text("Default: Social India Activity") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = prefixInput,
+                        onValueChange = { prefixInput = it.take(40) },
+                        label = { Text("Notification Body Prefix (optional)") },
+                        placeholder = { Text("e.g. [Social India]") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        enabled = !isSavingMeta,
+                        onClick = {
+                            isSavingMeta = true
+                            scope.launch {
+                                val res = com.example.repository.AppSoundConfigRepository.saveSoundConfig(
+                                    config.copy(
+                                        mainNotificationTitle = titleInput.trim(),
+                                        mainNotificationBodyPrefix = prefixInput.trim()
+                                    )
+                                )
+                                isSavingMeta = false
+                                android.widget.Toast.makeText(
+                                    context,
+                                    if (res.isSuccess) "Main notification settings updated live!" else "Failed to save settings",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEE1D52)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (isSavingMeta) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                        } else {
+                            Text("Save Notification Text Live", fontWeight = FontWeight.Bold, color = Color.White)
+                        }
+                    }
+                }
+            }
+        }
+
+        items(slots, key = { it.slotKey }) { meta ->
+            val currentUrl = com.example.repository.AppSoundConfigRepository.getUrlForSlot(config, meta.slotKey)
+            val currentName = when (meta.slotKey) {
+                com.example.repository.AppSoundConfigRepository.SLOT_MAIN_NOTIFICATION -> config.mainNotificationSoundName
+                com.example.repository.AppSoundConfigRepository.SLOT_MESSENGER_RECEIVE -> config.messengerReceiveSoundName
+                com.example.repository.AppSoundConfigRepository.SLOT_MESSENGER_SEND -> config.messengerSendSoundName
+                com.example.repository.AppSoundConfigRepository.SLOT_CALL_INCOMING -> config.callIncomingSoundName
+                com.example.repository.AppSoundConfigRepository.SLOT_CALL_OUTGOING -> config.callOutgoingSoundName
+                else -> ""
+            }
+            val hasCustom = currentUrl.isNotBlank()
+            val isUploadingThis = uploadingSlot == meta.slotKey
+            val isPreviewingThis = previewSlot == meta.slotKey
+
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFF1A1B24),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (hasCustom) Color(0xFF00E676).copy(alpha = 0.5f) else Color.White.copy(alpha = 0.12f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.Default.MusicNote,
+                            contentDescription = null,
+                            tint = if (hasCustom) Color(0xFF00E676) else Color(0xFF00E5FF)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(meta.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(meta.subtitle, color = Color.White.copy(alpha = 0.65f), fontSize = 11.5.sp)
+                        }
+                    }
+                    Text(
+                        text = if (hasCustom) "Custom Live: ${currentName.ifBlank { "Uploaded Audio" }}" else "Active: Default Built-in Sound",
+                        color = if (hasCustom) Color(0xFF00E676) else Color(0xFF9CA3AF),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = uploadingSlot == null,
+                            onClick = {
+                                activeUploadSlot = meta.slotKey
+                                audioPickerLauncher.launch("audio/*")
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (isUploadingThis) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                            } else {
+                                Text("Upload Sound", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (hasCustom) {
+                            OutlinedButton(
+                                onClick = {
+                                    previewPlayer?.let {
+                                        runCatching { if (it.isPlaying) it.stop() }
+                                        runCatching { it.release() }
+                                    }
+                                    previewPlayer = null
+                                    if (isPreviewingThis) {
+                                        previewSlot = null
+                                    } else {
+                                        previewSlot = meta.slotKey
+                                        previewPlayer = com.example.repository.AppSoundConfigRepository.playConfiguredSound(
+                                            context = context,
+                                            slot = meta.slotKey,
+                                            volume = 0.9f,
+                                            looping = false
+                                        ) {
+                                            previewSlot = null
+                                            android.widget.Toast.makeText(context, "Caching audio preview...", android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(if (isPreviewingThis) "Stop" else "Test", color = Color.White, fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        val cleared = when (meta.slotKey) {
+                                            com.example.repository.AppSoundConfigRepository.SLOT_MAIN_NOTIFICATION ->
+                                                config.copy(mainNotificationSoundUrl = "", mainNotificationSoundName = "")
+                                            com.example.repository.AppSoundConfigRepository.SLOT_MESSENGER_RECEIVE ->
+                                                config.copy(messengerReceiveSoundUrl = "", messengerReceiveSoundName = "")
+                                            com.example.repository.AppSoundConfigRepository.SLOT_MESSENGER_SEND ->
+                                                config.copy(messengerSendSoundUrl = "", messengerSendSoundName = "")
+                                            com.example.repository.AppSoundConfigRepository.SLOT_CALL_INCOMING ->
+                                                config.copy(callIncomingSoundUrl = "", callIncomingSoundName = "")
+                                            com.example.repository.AppSoundConfigRepository.SLOT_CALL_OUTGOING ->
+                                                config.copy(callOutgoingSoundUrl = "", callOutgoingSoundName = "")
+                                            else -> config
+                                        }
+                                        com.example.repository.AppSoundConfigRepository.saveSoundConfig(cleared)
+                                        android.widget.Toast.makeText(context, "Reset to default sound", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Reset", color = Color(0xFFFF6B6B), fontSize = 12.sp)
+                            }
                         }
                     }
                 }

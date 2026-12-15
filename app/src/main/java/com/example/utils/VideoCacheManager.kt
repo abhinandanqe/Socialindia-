@@ -156,10 +156,33 @@ object VideoCacheManager {
                     return@addInterceptor response
                 }
 
-                // If this is a Google Drive file and the request failed (e.g. 400/403/404) or returned an HTML virus-scan warning page,
-                // cascade through confirmed download / view and OAuth Drive API streaming fallbacks.
+                android.util.Log.w(
+                    "VideoCacheManager",
+                    "Media fetch failed [HTTP ${response.code}${if (isHtmlResponse) ", HTML" else ""}] url=$sanitizedUrl"
+                )
+
+                // Retry transient 401/403 (refresh token) or 429 (rate-limit backoff) for non-Drive URLs too
+                if (driveFileId.isNullOrEmpty() && (response.code == 429 || response.code == 503)) {
+                    for (attempt in 1..2) {
+                        response.close()
+                        try { Thread.sleep(350L * attempt) } catch (_: InterruptedException) {}
+                        response = chain.proceed(activeReq)
+                        if (response.isSuccessful || response.code == 206) {
+                            return@addInterceptor response
+                        }
+                        android.util.Log.w(
+                            "VideoCacheManager",
+                            "Retry #$attempt HTTP ${response.code} url=$sanitizedUrl"
+                        )
+                    }
+                }
+
+                // If this is a Google Drive file and the request failed (e.g. 401/403/404/429) or returned an HTML virus-scan warning page,
+                // cascade through confirmed download / view and OAuth Drive API streaming fallbacks (with fresh token on 401/403).
                 if (!driveFileId.isNullOrEmpty()) {
-                    GoogleDrivePermissionRepairManager.repairPermissionAsync(driveFileId)
+                    if (NetworkMonitor.isOnline.value) {
+                        GoogleDrivePermissionRepairManager.repairPermissionAsync(driveFileId)
+                    }
                     val candidates = mutableListOf<okhttp3.Request>()
 
                     if (isImageReq) {
@@ -184,7 +207,13 @@ object VideoCacheManager {
                         }
                     }
 
-                    val bearerToken = GoogleDrivePermissionRepairManager.getValidBearerToken()
+                    val initialBearerToken = GoogleDrivePermissionRepairManager.getValidBearerToken()
+                    val bearerToken = if ((response.code == 401 || response.code == 403 || initialBearerToken.isNullOrBlank()) && NetworkMonitor.isOnline.value) {
+                        GoogleDrivePermissionRepairManager.invalidateAndRefreshBearerTokenBlocking(initialBearerToken)
+                            ?: initialBearerToken
+                    } else {
+                        initialBearerToken
+                    }
                     if (!bearerToken.isNullOrBlank() && !bearerToken.startsWith("1//")) {
                         candidates.add(
                             originalReq.newBuilder()
@@ -206,6 +235,7 @@ object VideoCacheManager {
                         }
                     }
 
+                    var backoffStep = 0
                     for (candidateReq in candidates) {
                         try {
                             response.close()
@@ -214,9 +244,31 @@ object VideoCacheManager {
                                 candidateResp.close()
                                 candidateResp = chain.proceed(candidateReq.newBuilder().removeHeader("Range").build())
                             }
+                            // Auto-refresh OAuth token if Drive API returned 401/403 or back off briefly on 429
+                            if ((candidateResp.code == 401 || candidateResp.code == 403) &&
+                                candidateReq.url.host.contains("googleapis.com", ignoreCase = true)
+                            ) {
+                                android.util.Log.w("VideoCacheManager", "Drive API HTTP ${candidateResp.code} for ${candidateReq.url}; refreshing token")
+                                val refreshed = GoogleDrivePermissionRepairManager.invalidateAndRefreshBearerTokenBlocking(
+                                    candidateReq.header("Authorization")?.removePrefix("Bearer ")?.trim()
+                                )
+                                if (!refreshed.isNullOrBlank()) {
+                                    candidateResp.close()
+                                    candidateResp = chain.proceed(
+                                        candidateReq.newBuilder().header("Authorization", "Bearer $refreshed").build()
+                                    )
+                                }
+                            } else if (candidateResp.code == 429) {
+                                backoffStep++
+                                android.util.Log.w("VideoCacheManager", "Drive HTTP 429 rate-limited for ${candidateReq.url}; backing off")
+                                try { Thread.sleep((350L * backoffStep).coerceAtMost(1400L)) } catch (_: InterruptedException) {}
+                            }
                             val candidateIsHtml = candidateResp.header("Content-Type")?.contains("text/html", ignoreCase = true) == true
                             if ((candidateResp.isSuccessful || candidateResp.code == 206) && !candidateIsHtml) {
                                 return@addInterceptor candidateResp
+                            }
+                            if (!candidateIsHtml) {
+                                android.util.Log.w("VideoCacheManager", "Fallback candidate HTTP ${candidateResp.code} url=${candidateReq.url}")
                             }
                             if (candidateIsHtml && !isImageReq) {
                                 val htmlBody = try { candidateResp.peekBody(65536).string() } catch (_: Exception) { "" }

@@ -79,6 +79,7 @@ class MyApplication : Application(), ImageLoaderFactory {
         
         try {
             com.example.model.RepositoryManager.init(this)
+            com.example.repository.AppSoundConfigRepository.startListening(this)
             com.example.notification.SocialIndiaNotificationManager.setupNotificationChannels(this)
         } catch (e: Exception) {
             android.util.Log.e("MyApplication", "Core init error", e)

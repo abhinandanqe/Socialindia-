@@ -83,26 +83,34 @@ object MessengerSoundManager {
     }
 
     /**
-     * Plays the subtle outgoing sent sound immediately upon verified server confirmation.
+     * Plays the outgoing sent sound (Admin-configured custom sound or subtle click fallback).
      */
     fun playMessageSentSound(context: Context) {
         if (isGlobalMute(context) || !isMessageSoundsEnabled(context)) return
 
-        try {
-            val mp = MediaPlayer.create(context.applicationContext, R.raw.click_sound)
-            mp?.apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                        .build()
-                )
-                setVolume(0.45f, 0.45f) // Subtle outgoing click
-                setOnCompletionListener { it.release() }
-                start()
+        com.example.repository.AppSoundConfigRepository.playConfiguredSound(
+            context = context,
+            slot = com.example.repository.AppSoundConfigRepository.SLOT_MESSENGER_SEND,
+            volume = 0.65f,
+            usage = AudioAttributes.USAGE_ASSISTANCE_SONIFICATION,
+            looping = false
+        ) {
+            try {
+                val mp = MediaPlayer.create(context.applicationContext, R.raw.click_sound)
+                mp?.apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .build()
+                    )
+                    setVolume(0.45f, 0.45f) // Subtle outgoing click
+                    setOnCompletionListener { it.release() }
+                    start()
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Sent sound playback: ${e.message}")
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Sent sound playback: ${e.message}")
         }
     }
 
@@ -130,23 +138,32 @@ object MessengerSoundManager {
         if (isChatMuted(context, senderId)) return false
         if (!isMessageSoundsEnabled(context)) return false
 
-        // Play incoming chime
-        try {
-            val mp = MediaPlayer.create(context.applicationContext, R.raw.social_india_notification)
-            mp?.apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .setUsage(if (isCurrentlyInChat) AudioAttributes.USAGE_ASSISTANCE_SONIFICATION else AudioAttributes.USAGE_NOTIFICATION)
-                        .build()
-                )
-                val vol = if (isCurrentlyInChat) 0.6f else 0.85f
-                setVolume(vol, vol)
-                setOnCompletionListener { it.release() }
-                start()
+        // Play incoming chime (Admin-configured Messenger Receive sound or default notification chime fallback)
+        val usage = if (isCurrentlyInChat) AudioAttributes.USAGE_ASSISTANCE_SONIFICATION else AudioAttributes.USAGE_NOTIFICATION
+        val vol = if (isCurrentlyInChat) 0.65f else 0.85f
+        com.example.repository.AppSoundConfigRepository.playConfiguredSound(
+            context = context,
+            slot = com.example.repository.AppSoundConfigRepository.SLOT_MESSENGER_RECEIVE,
+            volume = vol,
+            usage = usage,
+            looping = false
+        ) {
+            try {
+                val mp = MediaPlayer.create(context.applicationContext, R.raw.social_india_notification)
+                mp?.apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .setUsage(usage)
+                            .build()
+                    )
+                    setVolume(vol, vol)
+                    setOnCompletionListener { it.release() }
+                    start()
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Incoming sound playback: ${e.message}")
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Incoming sound playback: ${e.message}")
         }
 
         // Haptic feedback if enabled

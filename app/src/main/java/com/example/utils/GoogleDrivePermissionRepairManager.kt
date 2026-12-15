@@ -39,13 +39,23 @@ object GoogleDrivePermissionRepairManager {
     private val repairedFileIds = ConcurrentHashMap.newKeySet<String>()
     private val inFlightRepairs = ConcurrentHashMap.newKeySet<String>()
     private val cachedBearerTokens = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private val tokenAcquiredAtMs = ConcurrentHashMap<String, Long>()
     private val sharedFolderIdsByTokenHash = ConcurrentHashMap<String, String>()
     const val SHARED_APP_FOLDER_NAME = "SocialIndia_App_Media"
+    private const val TOKEN_FRESH_TTL_MS = 45L * 60L * 1000L // Refresh OAuth token before 60m expiry
 
     fun cacheBearerToken(token: String?) {
-        if (!token.isNullOrBlank() && !token.startsWith("pool_linked_") && !token.startsWith("1//") && !cachedBearerTokens.contains(token)) {
-            cachedBearerTokens.add(0, token)
+        if (!token.isNullOrBlank() && !token.startsWith("pool_linked_") && !token.startsWith("1//")) {
+            tokenAcquiredAtMs[token] = System.currentTimeMillis()
+            if (!cachedBearerTokens.contains(token)) {
+                cachedBearerTokens.add(0, token)
+            }
         }
+    }
+
+    private fun isTokenFresh(token: String): Boolean {
+        val acquired = tokenAcquiredAtMs[token] ?: return true
+        return (System.currentTimeMillis() - acquired) < TOKEN_FRESH_TTL_MS
     }
 
     @Volatile
@@ -53,6 +63,7 @@ object GoogleDrivePermissionRepairManager {
 
     fun warmBearerTokensAsync() {
         if (isWarmingTokens) return
+        if (!NetworkMonitor.isOnline.value) return
         isWarmingTokens = true
         CoroutineScope(Dispatchers.IO).launch {
             try {
@@ -87,10 +98,54 @@ object GoogleDrivePermissionRepairManager {
     }
 
     fun getValidBearerToken(): String? {
-        val existing = cachedBearerTokens.firstOrNull { it.isNotBlank() && !it.startsWith("pool_linked_") && !it.startsWith("1//") }
+        val existing = cachedBearerTokens.firstOrNull {
+            it.isNotBlank() && !it.startsWith("pool_linked_") && !it.startsWith("1//") && isTokenFresh(it)
+        }
         if (existing != null) return existing
-        warmBearerTokensAsync()
+        if (NetworkMonitor.isOnline.value) {
+            warmBearerTokensAsync()
+        }
         return null
+    }
+
+    /**
+     * Synchronously invalidates an expired/rejected Google Drive OAuth token (401/403/429)
+     * and acquires a fresh token before retrying media requests.
+     */
+    fun invalidateAndRefreshBearerTokenBlocking(failedToken: String? = null): String? {
+        if (!failedToken.isNullOrBlank()) {
+            cachedBearerTokens.remove(failedToken)
+            tokenAcquiredAtMs.remove(failedToken)
+            try {
+                val context: Context? = try { myAppInstance } catch (_: Exception) { null }
+                if (context != null) {
+                    GoogleAuthUtil.clearToken(context, failedToken)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "clearToken failed: ${e.message}")
+            }
+        }
+        if (!NetworkMonitor.isOnline.value) return null
+        return try {
+            val context: Context? = try { myAppInstance } catch (_: Exception) { null }
+            if (context != null) {
+                val googleAccount = GoogleSignIn.getLastSignedInAccount(context)
+                val driveScope = Scope("https://www.googleapis.com/auth/drive.file")
+                if (googleAccount != null && GoogleSignIn.hasPermissions(googleAccount, driveScope)) {
+                    googleAccount.account?.let { acc ->
+                        val fresh = GoogleAuthUtil.getToken(context, acc, "oauth2:https://www.googleapis.com/auth/drive.file")
+                        if (fresh.isNotBlank()) {
+                            cacheBearerToken(fresh)
+                            return fresh
+                        }
+                    }
+                }
+            }
+            cachedBearerTokens.firstOrNull { it.isNotBlank() && !it.startsWith("pool_linked_") && !it.startsWith("1//") }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to refresh Drive OAuth token: ${e.message}")
+            null
+        }
     }
 
     /**

@@ -116,6 +116,7 @@ fun InstagramRepostButton(
     repostCount: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     iconSize: Dp = 25.dp,
     inactiveTint: Color = Color.White,
     activeTint: Color = Color(0xFF00E676),
@@ -132,41 +133,45 @@ fun InstagramRepostButton(
     val tintColor = if (isReposted) activeTint else inactiveTint
 
     val triggerBounceAndRotate = {
-        try {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        } catch (_: Throwable) {}
-        if (!reducedMotion) {
-            scope.launch {
-                launch {
-                    scaleAnim.snapTo(SocialMotion.PressScale)
-                    scaleAnim.animateTo(
-                        targetValue = 1.24f,
-                        animationSpec = SocialMotion.floatSpec(SocialMotion.DurationQuick)
-                    )
-                    scaleAnim.animateTo(
-                        targetValue = 1.0f,
-                        animationSpec = SocialMotion.springPop()
-                    )
-                }
-                launch {
-                    rotationAnim.snapTo(0f)
-                    rotationAnim.animateTo(
-                        targetValue = 180f,
-                        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
-                    )
-                    rotationAnim.snapTo(0f)
+        if (enabled) {
+            try {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            } catch (_: Throwable) {}
+            if (!reducedMotion) {
+                scope.launch {
+                    launch {
+                        scaleAnim.snapTo(SocialMotion.PressScale)
+                        scaleAnim.animateTo(
+                            targetValue = 1.24f,
+                            animationSpec = SocialMotion.floatSpec(SocialMotion.DurationQuick)
+                        )
+                        scaleAnim.animateTo(
+                            targetValue = 1.0f,
+                            animationSpec = SocialMotion.springPop()
+                        )
+                    }
+                    launch {
+                        rotationAnim.snapTo(0f)
+                        rotationAnim.animateTo(
+                            targetValue = 180f,
+                            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                        )
+                        rotationAnim.snapTo(0f)
+                    }
                 }
             }
+            onClick()
         }
-        onClick()
     }
 
     if (isVerticalLayout) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = modifier
+                .graphicsLayer { alpha = if (enabled) 1f else 0.55f }
                 .bounceClick(enableHaptics = false)
                 .clickable(
+                    enabled = enabled,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) { triggerBounceAndRotate() }
@@ -197,8 +202,10 @@ fun InstagramRepostButton(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = modifier
+                .graphicsLayer { alpha = if (enabled) 1f else 0.55f }
                 .bounceClick(enableHaptics = false)
                 .clickable(
+                    enabled = enabled,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) { triggerBounceAndRotate() }
@@ -678,12 +685,13 @@ fun RepostNoteOverlay(
     initialNote: String,
     onDismiss: () -> Unit,
     onSaveNote: (String) -> Unit,
-    onDeleteRepost: () -> Unit
+    onDeleteRepost: () -> Unit,
+    onEmojiPicked: ((String) -> Unit)? = null
 ) {
     val scope = rememberCoroutineScope()
     val reducedMotion = rememberReducedMotionEnabled()
     var noteText by remember(initialNote) { mutableStateOf(initialNote) }
-    val quickEmojis = listOf("❤️", "🥺", "😭", "😂", "🥰", "💔", "😔")
+    val quickEmojis = remember { com.example.model.RepostFlowHelper.QUICK_REPOST_EMOJIS }
     val rawNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val safeBottomInset = if (rawNavBottom > 0.dp) rawNavBottom else 20.dp
 
@@ -845,11 +853,12 @@ fun RepostNoteOverlay(
                                         popScale.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium))
                                     }
                                 }
-                                if (noteText.isBlank() || quickEmojis.contains(noteText)) {
+                                if (noteText.isBlank() || quickEmojis.contains(noteText.trim())) {
                                     noteText = emoji
                                 } else if (noteText.length + emoji.length <= 60) {
                                     noteText += emoji
                                 }
+                                onEmojiPicked?.invoke(noteText.trim())
                             }
                     )
                 }

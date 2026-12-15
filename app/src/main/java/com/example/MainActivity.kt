@@ -131,14 +131,24 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
       }
     }
   }
+  private var pausedOnceForMediaRecovery = false
+
   override fun onResume() {
     super.onResume()
     val uid = com.example.model.RepositoryManager.getCurrentUserId()
     com.example.security.FaceLockManager.onAppResumed(this, uid)
+    com.example.utils.MediaResolver.clearAllDeadUrls()
+    com.example.utils.ExoPlayerUtils.clearFailedPosters()
+    if (pausedOnceForMediaRecovery) {
+      pausedOnceForMediaRecovery = false
+      com.example.utils.NetworkMonitor.recheck(this)
+      com.example.utils.GlobalFeedAudioState.notifyMediaRecovery()
+    }
   }
 
   override fun onPause() {
     super.onPause()
+    pausedOnceForMediaRecovery = true
     com.example.security.FaceLockManager.onAppPaused()
     try {
       com.example.utils.VideoCacheManager.cancelPrefetches()

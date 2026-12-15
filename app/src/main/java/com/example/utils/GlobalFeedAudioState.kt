@@ -19,6 +19,14 @@ object GlobalFeedAudioState {
     private val _currentPlayingVideoId = MutableStateFlow<String?>(null)
     val currentPlayingVideoId: StateFlow<String?> = _currentPlayingVideoId.asStateFlow()
 
+    // Incremented whenever connectivity returns or app resumes to auto-reload failed photos/videos
+    private val _mediaRecoveryGeneration = MutableStateFlow(0)
+    val mediaRecoveryGeneration: StateFlow<Int> = _mediaRecoveryGeneration.asStateFlow()
+
+    fun notifyMediaRecovery() {
+        _mediaRecoveryGeneration.value = _mediaRecoveryGeneration.value + 1
+    }
+
     fun isSoundOn(): Boolean = _isSoundEnabled.value
 
     fun isMuted(): Boolean = !_isSoundEnabled.value
