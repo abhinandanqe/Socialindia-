@@ -169,7 +169,20 @@ object GlobalMediaSessionManager {
         }
     }
 
-    private fun requestAndroidAudioFocus(context: Context?) {
+    fun pauseAllFeedPlayback() {
+        synchronized(pauseCallbacks) {
+            val callbacksSnapshot = pauseCallbacks.toList()
+            for (cb in callbacksSnapshot) {
+                try {
+                    cb.invoke()
+                } catch (e: Throwable) {
+                    Log.e(TAG, "Error executing pause callback", e)
+                }
+            }
+        }
+    }
+
+    fun requestAndroidAudioFocus(context: Context?) {
         try {
             if (context == null) return
             if (audioManager == null) {
@@ -206,7 +219,7 @@ object GlobalMediaSessionManager {
         }
     }
 
-    private fun abandonAndroidAudioFocus(context: Context?) {
+    fun abandonAndroidAudioFocus(context: Context?) {
         try {
             val am = audioManager ?: context?.applicationContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             if (am != null && isAudioFocusHeld) {

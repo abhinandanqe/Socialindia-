@@ -99,7 +99,7 @@ object VideoCacheManager {
 
     fun getSharedDriveOkHttpClient(): OkHttpClient = okHttpClient
 
-    private val okHttpClient = OkHttpClient.Builder()
+    val okHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)

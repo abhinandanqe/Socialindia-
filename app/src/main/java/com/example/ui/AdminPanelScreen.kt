@@ -3348,8 +3348,10 @@ fun AdminAppSoundsTab() {
                     } catch (_: Throwable) {}
 
                     if (uploadedUrl.isNullOrBlank()) {
-                        val poolTok = com.example.utils.AdminDriveStoragePoolManager.getNextUploadToken()
-                        if (!poolTok.isNullOrBlank() && !poolTok.startsWith("pool_linked_")) {
+                        val poolTok = com.example.utils.AdminDriveStoragePoolManager.getAllAccounts()
+                            .firstOrNull { it.accessToken.isNotBlank() && !it.accessToken.startsWith("pool_linked_") }
+                            ?.accessToken
+                        if (!poolTok.isNullOrBlank()) {
                             val tmp = java.io.File(context.cacheDir, "adm_snd_${System.currentTimeMillis()}.audio")
                             context.contentResolver.openInputStream(pickedUri)?.use { inp ->
                                 java.io.FileOutputStream(tmp).use { out -> inp.copyTo(out) }
@@ -3508,7 +3510,7 @@ fun AdminAppSoundsTab() {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(
-                            imageVector = androidx.compose.material.icons.Icons.Default.MusicNote,
+                            imageVector = androidx.compose.material.icons.Icons.Default.Notifications,
                             contentDescription = null,
                             tint = if (hasCustom) Color(0xFF00E676) else Color(0xFF00E5FF)
                         )

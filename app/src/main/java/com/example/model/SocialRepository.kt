@@ -2510,26 +2510,28 @@ class SocialRepository(context: Context) {
         }
     }
 
-    enum class RepostTapAction {
-        CREATE_WITH_RANDOM_EMOJI,
-        REMOVE_ONLY
-    }
+    companion object {
+        enum class RepostTapAction {
+            CREATE_WITH_RANDOM_EMOJI,
+            REMOVE_ONLY
+        }
 
-    data class SavedRepostRecord(
-        val isReposted: Boolean,
-        val note: String = ""
-    )
+        data class SavedRepostRecord(
+            val isReposted: Boolean,
+            val note: String = ""
+        )
 
-    object RepostFlowHelper {
-        val QUICK_REPOST_EMOJIS: List<String> = listOf("🔥", "😍", "😂", "👏", "❤️", "😮", "🎉", "💯")
+        object RepostFlowHelper {
+            val QUICK_REPOST_EMOJIS: List<String> = listOf("🔥", "😍", "😂", "👏", "❤️", "😮", "🎉", "💯")
 
-        fun pickRandomRepostEmoji(): String = QUICK_REPOST_EMOJIS.random()
+            fun pickRandomRepostEmoji(): String = QUICK_REPOST_EMOJIS.random()
 
-        fun decideRepostTapAction(record: SavedRepostRecord): RepostTapAction {
-            return if (record.isReposted) {
-                RepostTapAction.REMOVE_ONLY
-            } else {
-                RepostTapAction.CREATE_WITH_RANDOM_EMOJI
+            fun decideRepostTapAction(record: SavedRepostRecord): RepostTapAction {
+                return if (record.isReposted) {
+                    RepostTapAction.REMOVE_ONLY
+                } else {
+                    RepostTapAction.CREATE_WITH_RANDOM_EMOJI
+                }
             }
         }
     }

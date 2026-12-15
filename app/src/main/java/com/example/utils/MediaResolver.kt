@@ -80,7 +80,7 @@ object MediaResolver {
             cleaned.contains("audio_03d6a97ee4") -> "https://cdn.pixabay.com/audio/2022/10/18/audio_31c2730e64.mp3"
             cleaned.contains("audio_fc8cb949bc") -> "https://cdn.pixabay.com/audio/2022/08/02/audio_884fe92c21.mp3"
             cleaned.contains("audio_c8c8a73467") -> "https://cdn.pixabay.com/audio/2022/05/27/audio_1808fbf07a.mp3"
-            knownDeadUrls.contains(cleaned) && isAudioUrl(cleaned) -> FALLBACK_AUDIO_URL
+            isDeadUrl(cleaned) && isAudioUrl(cleaned) -> FALLBACK_AUDIO_URL
             else -> cleaned
         }
     }
@@ -88,7 +88,7 @@ object MediaResolver {
     fun resolveVideoUrl(url: String?): String {
         if (url.isNullOrEmpty() || isDummyOrSampleUrl(url)) return ""
         val cleanInput = stripExtParam(url)
-        if (knownDeadUrls.contains(cleanInput) && !isAudioUrl(cleanInput)) return ""
+        if (isDeadUrl(cleanInput) && !isAudioUrl(cleanInput)) return ""
         val resolved = sanitizeKnownBrokenUrl(cleanInput)
         if (resolved.isEmpty()) return ""
 

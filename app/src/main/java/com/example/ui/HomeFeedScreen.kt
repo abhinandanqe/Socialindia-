@@ -2169,36 +2169,6 @@ fun HomeVideoPostItem(
             )
         }
 
-        val homeMediaRecoveryGen by com.example.utils.GlobalFeedAudioState.mediaRecoveryGeneration.collectAsStateWithLifecycle()
-        LaunchedEffect(homeMediaRecoveryGen) {
-            if (homeMediaRecoveryGen > 0 && effectiveIsPlaying && !isExclusiveLocked && !isImage && (isPlayerError || !hasRenderedFirstFrame)) {
-                isPlayerError = false
-                isAutoRetrying = false
-                autoRetryCount = 0
-                retryAttempt++
-            }
-        }
-
-        // 8-second playback stall watchdog (3x backoff retries) so Drive/network stalls never hang forever
-        LaunchedEffect(effectiveIsPlaying, exoPlayer, playerState, isManuallyPaused, isPlayerError, isExclusiveLocked, isImage) {
-            val activePlayer = exoPlayer
-            if (!isImage && activePlayer != null && effectiveIsPlaying && !isExclusiveLocked && !isManuallyPaused && !isPlayerError && playerState != androidx.media3.common.Player.STATE_READY) {
-                kotlinx.coroutines.delay(8_000L)
-                if (exoPlayer === activePlayer && playerState != androidx.media3.common.Player.STATE_READY && !isManuallyPaused && !isPlayerError) {
-                    android.util.Log.w("HomeFeedScreen", "Video stalled >8s url=$activeMediaUrl (attempt ${autoRetryCount + 1}/3)")
-                    com.example.utils.MediaResolver.clearDeadUrl(activeMediaUrl)
-                    com.example.utils.VideoCacheManager.evictFromCache(context, activeMediaUrl)
-                    if (autoRetryCount < 3) {
-                        autoRetryCount++
-                        isAutoRetrying = true
-                    } else {
-                        isAutoRetrying = false
-                        isPlayerError = true
-                    }
-                }
-            }
-        }
-
         LaunchedEffect(showSoundToast) {
             if (showSoundToast) {
                 kotlinx.coroutines.delay(1000)
@@ -2309,6 +2279,36 @@ fun HomeVideoPostItem(
                 isPlayerError = false
                 isAutoRetrying = false
                 autoRetryCount = 0
+            }
+        }
+
+        val homeMediaRecoveryGen by com.example.utils.GlobalFeedAudioState.mediaRecoveryGeneration.collectAsStateWithLifecycle()
+        LaunchedEffect(homeMediaRecoveryGen) {
+            if (homeMediaRecoveryGen > 0 && effectiveIsPlaying && !isExclusiveLocked && !isImage && (isPlayerError || !hasRenderedFirstFrame)) {
+                isPlayerError = false
+                isAutoRetrying = false
+                autoRetryCount = 0
+                retryAttempt++
+            }
+        }
+
+        // 8-second playback stall watchdog (3x backoff retries) so Drive/network stalls never hang forever
+        LaunchedEffect(effectiveIsPlaying, exoPlayer, playerState, isManuallyPaused, isPlayerError, isExclusiveLocked, isImage) {
+            val activePlayer = exoPlayer
+            if (!isImage && activePlayer != null && effectiveIsPlaying && !isExclusiveLocked && !isManuallyPaused && !isPlayerError && playerState != androidx.media3.common.Player.STATE_READY) {
+                kotlinx.coroutines.delay(8_000L)
+                if (exoPlayer === activePlayer && playerState != androidx.media3.common.Player.STATE_READY && !isManuallyPaused && !isPlayerError) {
+                    android.util.Log.w("HomeFeedScreen", "Video stalled >8s url=$activeMediaUrl (attempt ${autoRetryCount + 1}/3)")
+                    com.example.utils.MediaResolver.clearDeadUrl(activeMediaUrl)
+                    com.example.utils.VideoCacheManager.evictFromCache(context, activeMediaUrl)
+                    if (autoRetryCount < 3) {
+                        autoRetryCount++
+                        isAutoRetrying = true
+                    } else {
+                        isAutoRetrying = false
+                        isPlayerError = true
+                    }
+                }
             }
         }
 
