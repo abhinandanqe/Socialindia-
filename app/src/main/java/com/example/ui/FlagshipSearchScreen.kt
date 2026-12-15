@@ -63,7 +63,7 @@ fun FlagshipSearchScreen(
     BackHandler { onBack() }
 
     var searchQuery by remember { mutableStateOf("") }
-    val incomingSearchQuery by GlobalState.pendingSearchQuery.collectAsStateWithLifecycle()
+    val incomingSearchQuery by GlobalState.pendingSearchQuery.collectAsState()
     LaunchedEffect(incomingSearchQuery) {
         val q = incomingSearchQuery.trim()
         if (q.isNotBlank()) {
@@ -290,7 +290,7 @@ fun FlagshipSearchScreen(
                     (topViewedVideos + RepositoryManager.getCachedFeedVideos())
                         .distinctBy { it.id }
                         .filter { v ->
-                            val hay = "${v.description} ${v.caption} ${v.hashtags.joinToString(" ")}".lowercase()
+                            val hay = "${v.description} ${v.caption}".lowercase()
                             hay.contains("#$tagNoHash") || hay.contains(tagNoHash)
                         }
                 } else emptyList()

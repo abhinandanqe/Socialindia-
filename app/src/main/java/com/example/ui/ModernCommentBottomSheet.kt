@@ -384,7 +384,7 @@ private fun ModernCommentSheetContent(
     var showEmojiPicker by remember { mutableStateOf(false) }
     var showCreatePollDialog by remember { mutableStateOf(false) }
     var showCommentTipSheet by remember { mutableStateOf(false) }
-    var commentTipBurst by remember { mutableStateOf<GiftSentEvent?>(null) }
+    var commentTipBurst by remember { mutableStateOf<ContentGiftBurstEvent?>(null) }
     var activePollQuestion by remember(videoId) { mutableStateOf("") }
     var activePollOpt0 by remember(videoId) { mutableStateOf("") }
     var activePollOpt1 by remember(videoId) { mutableStateOf("") }
