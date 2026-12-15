@@ -1387,7 +1387,7 @@ fun FlagshipChatWindow(
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = Color(0xFF2B2006),
-                    border = BorderStroke(1.dp, Color(0xFFFFD700).copy(alpha = 0.7f)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFFD700).copy(alpha = 0.7f)),
                     modifier = Modifier
                         .padding(horizontal = 12.dp, vertical = 4.dp)
                         .clickable { isSpoilerModeActive = false }
