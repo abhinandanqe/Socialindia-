@@ -51,6 +51,7 @@ import com.example.ui.editor.findEditorFont
 import com.example.utils.ExoPlayerUtils
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import java.util.Locale
 
 /**
