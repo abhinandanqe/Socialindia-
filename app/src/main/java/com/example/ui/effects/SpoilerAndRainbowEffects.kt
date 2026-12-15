@@ -47,9 +47,11 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Default Telegram spoiler visual palette: "gold" (shiny gold stars/glitter), "telegram" (white/silver) or "rainbow".
+ * Default Telegram spoiler visual palette: "telegram" (white/silver) or "rainbow".
+ * Messenger & shiny-gold spoiler overlays use [GOLD_SPOILER_PALETTE].
  */
-const val SPOILER_PALETTE = "gold"
+const val SPOILER_PALETTE = "telegram"
+const val GOLD_SPOILER_PALETTE = "gold"
 
 val GOLD_SPARKLE_COLORS = arrayOf(
     Color(0xFFFFD700),

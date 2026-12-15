@@ -2,7 +2,7 @@ package com.example
 
 import com.example.ui.ChatUpgradeCatalog
 import com.example.ui.effects.GOLD_SPARKLE_COLORS
-import com.example.ui.effects.SPOILER_PALETTE
+import com.example.ui.effects.GOLD_SPOILER_PALETTE
 import com.example.ui.extractQrProfileHandleOrId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,8 +12,8 @@ import org.junit.Test
 class V131MasterUiAndSecurityTest {
 
     @Test
-    fun spoilerPaletteDefaultsToGoldWithBrightSparkleShades() {
-        assertEquals("gold", SPOILER_PALETTE)
+    fun spoilerPaletteSupportsShinyGoldWithBrightSparkleShades() {
+        assertEquals("gold", GOLD_SPOILER_PALETTE)
         assertTrue(GOLD_SPARKLE_COLORS.size >= 4)
     }
 

@@ -369,11 +369,11 @@ fun ExclusiveLockedOverlay(
             )
         }
 
-        // Telegram-style Spoiler Scrim (35% dark) + ~1,500 twinkling drifting specks
+        // Gold-sparkle Telegram-style Spoiler Scrim + ~1,500 twinkling drifting gold stars/specks
         com.example.ui.effects.TelegramSpoilerParticlesOverlay(
             modifier = Modifier.fillMaxSize(),
             fadeAlpha = spoilerBlurAlpha,
-            paletteMode = com.example.ui.effects.SPOILER_PALETTE
+            paletteMode = com.example.ui.effects.GOLD_SPOILER_PALETTE
         )
 
         // Subtle top-left content tag
