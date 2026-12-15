@@ -559,17 +559,41 @@ fun WalletScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text(
-                            "Unified Social Wallet",
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            fontSize = 18.sp
-                        )
-                        Text(
-                            "Cash & Coins Multi-Balance",
-                            color = Color(0xFF94A3B8),
-                            fontSize = 11.sp
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Balance & Coins",
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                fontSize = 19.sp
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0xFFFE2C55).copy(alpha = 0.22f)
+                            ) {
+                                Text(
+                                    text = "LIVE",
+                                    color = Color(0xFFFE2C55),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.VerifiedUser,
+                                contentDescription = null,
+                                tint = Color(0xFF25F4EE),
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                "Server-Protected Ledger • Creator Rewards",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 11.sp
+                            )
+                        }
                     }
                 },
                 navigationIcon = {
@@ -618,10 +642,10 @@ fun WalletScreen(
                         )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0F172A))
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0E0F14))
             )
         },
-        containerColor = Color(0xFF0F172A)
+        containerColor = Color(0xFF0E0F14)
     ) { padding ->
         if (isLoading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -681,48 +705,48 @@ fun WalletScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Cash Wallet (INR)
+                        // Cash Wallet (INR) — TikTok Creator Rewards Card
                         Card(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
-                            border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF22C55E).copy(alpha = 0.6f))
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF17181F)),
+                            border = androidx.compose.foundation.BorderStroke(1.2.dp, Color(0xFF25F4EE).copy(alpha = 0.45f))
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         Icons.Default.AccountBalanceWallet,
                                         contentDescription = null,
-                                        tint = Color(0xFF22C55E),
-                                        modifier = Modifier.size(20.dp)
+                                        tint = Color(0xFF25F4EE),
+                                        modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Cash Wallet", color = Color(0xFF94A3B8), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                    Text("Creator Rewards", color = Color(0xFF9CA3AF), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                                 }
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
                                     text = "₹${String.format(Locale.US, "%.2f", inrBalance)}",
                                     color = Color.White,
                                     fontSize = 24.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.ExtraBold
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Text("Real Balance in INR", color = Color(0xFF4ADE80), fontSize = 10.sp)
+                                Text("Withdrawable INR • Encrypted", color = Color(0xFF25F4EE), fontSize = 10.sp)
                             }
                         }
 
-                        // SocialIndia 3D Animated Coins Wallet (Always visible)
+                        // TikTok-style Gold Coins Card
                         Card(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
-                            border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFFFFD700).copy(alpha = 0.7f))
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF17181F)),
+                            border = androidx.compose.foundation.BorderStroke(1.2.dp, Color(0xFFFFD700).copy(alpha = 0.6f))
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     com.example.ui.components.SocialIndia3DCoin(size = 18.dp)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("SocialIndia 3D Coins", color = Color(0xFFFFD700), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                    Text("Coins Balance", color = Color(0xFFFFD700), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                 }
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {

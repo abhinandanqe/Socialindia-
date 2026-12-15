@@ -521,22 +521,27 @@ fun ModernShareBottomSheet(
                                     }
                                     .padding(vertical = 4.dp, horizontal = 4.dp)
                             ) {
-                                Box(modifier = Modifier.size(72.dp)) {
-                                    AsyncImage(
-                                        model = user.avatarUrl.ifBlank {
-                                            "https://ui-avatars.com/api/?name=${user.username}&background=random"
-                                        },
-                                        contentDescription = user.username,
-                                        contentScale = ContentScale.Crop,
+                                Box(modifier = Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+                                    Box(
                                         modifier = Modifier
-                                            .fillMaxSize()
+                                            .size(70.dp)
                                             .clip(CircleShape)
                                             .border(
-                                                width = if (isSelected) 2.5.dp else 1.dp,
-                                                color = if (isSelected) Color(0xFF4A5DF9) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                                                width = if (isSelected) 2.5.dp else 0.dp,
+                                                color = if (isSelected) Color(0xFF4A5DF9) else Color.Transparent,
                                                 shape = CircleShape
-                                            )
-                                    )
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        com.example.ui.components.StoryAvatar(
+                                            userId = user.id,
+                                            size = 64.dp,
+                                            avatarUrl = user.avatarUrl,
+                                            username = user.username,
+                                            displayName = user.displayName,
+                                            enableStoryTap = false
+                                        )
+                                    }
                                     if (isSelected) {
                                         Box(
                                             modifier = Modifier
@@ -715,24 +720,10 @@ fun ModernShareBottomSheet(
                     item {
                         QuickActionCircularButton(
                             icon = Icons.Default.Share,
-                            label = "Share",
-                            brush = Brush.linearGradient(listOf(Color(0xFF2B2D31), Color(0xFF2B2D31))),
+                            label = "System Share",
+                            brush = Brush.linearGradient(listOf(Color(0xFF0095F6), Color(0xFF4A5DF9))),
                             onClick = {
-                                try {
-                                    val link = payload.canonicalUrl.ifBlank { "https://socialindia-2cdf0.web.app/?post=${payload.contentId}" }
-                                    val textToShare = buildString {
-                                        if (payload.caption.isNotBlank()) append("${payload.caption}\n\n")
-                                        append("Check this out on Social India: $link")
-                                    }
-                                    val sendIntent = Intent().apply {
-                                        action = Intent.ACTION_SEND
-                                        putExtra(Intent.EXTRA_TEXT, textToShare)
-                                        type = "text/plain"
-                                    }
-                                    context.startActivity(Intent.createChooser(sendIntent, "Share via"))
-                                } catch (_: Exception) {
-                                    Toast.makeText(context, "No app available to share", Toast.LENGTH_SHORT).show()
-                                }
+                                com.example.manager.SocialIndiaShareManager.shareToSystem(context, payload)
                                 recordShareCount(payload.contentId)
                                 onDismiss()
                             }

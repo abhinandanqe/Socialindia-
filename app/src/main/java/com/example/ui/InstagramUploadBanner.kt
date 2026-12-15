@@ -1,416 +1,367 @@
 package com.example.ui
 
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.model.GlobalUploadManager
 import com.example.model.UploadStatus
+import kotlin.math.roundToInt
 
 @Composable
 fun InstagramUploadBanner(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val config = LocalConfiguration.current
+    val maxDragLeftPx = with(density) { (config.screenWidthDp - 84).coerceAtLeast(100).dp.toPx() }
+    val maxDragDownPx = with(density) { (config.screenHeightDp - 180).coerceAtLeast(160).dp.toPx() }
+
     val uploadState by GlobalUploadManager.currentUpload.collectAsStateWithLifecycle()
-    val isPostingStory by com.example.ui.GlobalState.isPostingStory.collectAsStateWithLifecycle()
+    val isPostingStory by GlobalState.isPostingStory.collectAsStateWithLifecycle()
+
+    var dragX by remember { mutableFloatStateOf(0f) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    var isExpanded by remember { mutableStateOf(false) }
 
     AnimatedVisibility(
         visible = uploadState != null || isPostingStory,
-        enter = expandVertically(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)) + fadeIn(animationSpec = tween(300)),
-        exit = shrinkVertically(animationSpec = tween(400)) + fadeOut(animationSpec = tween(300)),
+        enter = scaleIn(
+            initialScale = 0.65f,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
+        ) + fadeIn(animationSpec = tween(220)),
+        exit = scaleOut(targetScale = 0.65f, animationSpec = tween(200)) + fadeOut(animationSpec = tween(200)),
         modifier = modifier
     ) {
         val upload = uploadState
         if (upload == null && !isPostingStory) return@AnimatedVisibility
 
         val animatedProgress by animateFloatAsState(
-            targetValue = upload?.progress ?: 0.5f,
-            animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
-            label = "upload_progress"
+            targetValue = upload?.progress ?: 0.52f,
+            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+            label = "upload_orb_progress"
         )
 
-        val infiniteTransition = rememberInfiniteTransition(label = "charging_upload")
-        val shimmerAlpha by infiniteTransition.animateFloat(
-            initialValue = 0.65f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(700, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "shimmer"
-        )
-        val chargeWavePhase by infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(950, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "charge_wave"
-        )
+        val infiniteTransition = rememberInfiniteTransition(label = "charging_upload_orb")
         val ringSpinDeg by infiniteTransition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(1400, easing = LinearEasing),
+                animation = tween(1200, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
-            label = "charging_ring"
+            label = "charging_orb_spin"
         )
 
         val displayThumbnail = upload?.thumbnailUri
-        val displayCaption = if (isPostingStory) "Uploading Story..." else (upload?.caption?.takeIf { it.isNotBlank() } ?: "Publishing")
-        val isVideoDisplay = upload?.isVideo == true || isPostingStory
-        val displayStatusText = if (isPostingStory) "Supercharging story..." else upload?.statusText ?: ""
+        val displayCaption = if (isPostingStory) "Uploading Story" else (upload?.caption?.takeIf { it.isNotBlank() } ?: "Publishing")
+        val displayStatusText = if (isPostingStory) "Posting to Story..." else upload?.statusText ?: ""
         val isSuccess = upload?.status == UploadStatus.SUCCESS
         val isError = upload?.status == UploadStatus.ERROR
-        val animatedProgressToUse = (if (isPostingStory) 0.5f else animatedProgress).coerceIn(0f, 1f)
+        val animatedProgressToUse = (if (isPostingStory) 0.52f else animatedProgress).coerceIn(0f, 1f)
         val isActivelyUploading = !isSuccess && !isError
 
-        Box(
+        Column(
+            horizontalAlignment = Alignment.End,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp)
-                .shadow(10.dp, RoundedCornerShape(16.dp))
-                .clip(RoundedCornerShape(16.dp))
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFF191D21),
-                            Color(0xFF111518)
-                        )
-                    )
-                )
-                .border(
-                    1.dp,
-                    when {
-                        isSuccess -> Color(0xFF00E676).copy(alpha = 0.55f)
-                        isError -> Color(0xFFFF5252).copy(alpha = 0.55f)
-                        else -> Color(0xFF00E676).copy(alpha = 0.40f * shimmerAlpha)
-                    },
-                    RoundedCornerShape(16.dp)
-                )
-                .clickable {
-                    if (isError || isSuccess) {
-                        GlobalUploadManager.dismissUpload()
+                .offset { IntOffset(dragX.roundToInt(), dragY.roundToInt()) }
+                .pointerInput(maxDragLeftPx, maxDragDownPx) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        dragX = (dragX + dragAmount.x).coerceIn(-maxDragLeftPx, 16f)
+                        dragY = (dragY + dragAmount.y).coerceIn(0f, maxDragDownPx)
                     }
                 }
-                .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                // Thumbnail preview with mobile charging energy ring
-                Box(
-                    modifier = Modifier.size(50.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isActivelyUploading) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            rotate(degrees = ringSpinDeg) {
-                                drawCircle(
-                                    brush = Brush.sweepGradient(
-                                        listOf(
-                                            Color(0xFF00E676),
-                                            Color(0xFF00E5FF),
-                                            Color.Transparent,
-                                            Color(0xFF00E676)
-                                        )
-                                    ),
-                                    radius = size.minDimension / 2f - 1.5.dp.toPx(),
-                                    style = Stroke(width = 2.5.dp.toPx())
-                                )
-                            }
+            // Movable Circular 64dp Floating Upload Orb with Mobile Charging Sweep Ring
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .shadow(12.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(Color(0xFF13161C))
+                    .clickable {
+                        if (isSuccess || isError) {
+                            isExpanded = !isExpanded
+                        } else {
+                            isExpanded = !isExpanded
                         }
                     }
+                    .testTag("upload_floating_orb"),
+                contentAlignment = Alignment.Center
+            ) {
+                if (displayThumbnail != null && displayThumbnail.toString().isNotBlank()) {
+                    AsyncImage(
+                        model = displayThumbnail,
+                        contentDescription = "Upload Thumbnail",
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(CircleShape),
+                        contentScale = ContentScale.Crop
+                    )
                     Box(
                         modifier = Modifier
-                            .size(42.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(Color(0xFF232830)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (displayThumbnail != null && displayThumbnail.toString().isNotBlank()) {
-                            AsyncImage(
-                                model = displayThumbnail,
-                                contentDescription = "Upload Thumbnail",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Bolt,
-                                contentDescription = null,
-                                tint = Color(0xFF00E676),
-                                modifier = Modifier.size(22.dp)
+                            .size(50.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f))
+                    )
+                }
+
+                // Circular progress track + spinning mobile-charging arc
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val strokeW = 3.5.dp.toPx()
+                    val inset = strokeW / 2f + 1.dp.toPx()
+                    val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+                    drawArc(
+                        color = Color.White.copy(alpha = 0.14f),
+                        startAngle = 0f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = Stroke(width = strokeW)
+                    )
+                    when {
+                        isSuccess -> {
+                            drawArc(
+                                color = Color(0xFF00E676),
+                                startAngle = -90f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = Stroke(width = strokeW, cap = StrokeCap.Round)
                             )
                         }
-                        if (isVideoDisplay) {
-                            Box(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .background(Color.Black.copy(alpha = 0.55f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(12.dp)
+                        isError -> {
+                            drawArc(
+                                color = Color(0xFFFF5252),
+                                startAngle = -90f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                            )
+                        }
+                        else -> {
+                            drawArc(
+                                brush = Brush.sweepGradient(
+                                    listOf(
+                                        Color(0xFF00E676),
+                                        Color(0xFF00E5FF),
+                                        Color(0xFF00C853),
+                                        Color(0xFF00E676)
+                                    )
+                                ),
+                                startAngle = -90f,
+                                sweepAngle = (animatedProgressToUse * 360f).coerceAtLeast(16f),
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                            )
+                            rotate(degrees = ringSpinDeg) {
+                                drawArc(
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    startAngle = -90f,
+                                    sweepAngle = 42f,
+                                    useCenter = false,
+                                    topLeft = Offset(inset, inset),
+                                    size = arcSize,
+                                    style = Stroke(width = strokeW, cap = StrokeCap.Round)
                                 )
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.width(12.dp))
+                // Centered Icon / % readout inside circle
+                when {
+                    isSuccess -> {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = "Uploaded",
+                            tint = Color(0xFF00E676),
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                    isError -> {
+                        Icon(
+                            imageVector = Icons.Default.ErrorOutline,
+                            contentDescription = "Upload Error",
+                            tint = Color(0xFFFF5252),
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    else -> {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = if (upload?.isVideo == true) Icons.Default.PlayArrow else Icons.Default.Bolt,
+                                contentDescription = "Uploading",
+                                tint = Color(0xFF00E676),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "${(animatedProgressToUse * 100).toInt()}%",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                }
+            }
 
-                // Details & Progress Column
-                Column(
-                    modifier = Modifier.weight(1f)
+            // Expandable mini status popover (appears on tap without hogging screen)
+            AnimatedVisibility(visible = isExpanded || isError) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF151820).copy(alpha = 0.96f),
+                    shadowElevation = 10.dp,
+                    modifier = Modifier
+                        .padding(top = 6.dp)
+                        .widthIn(min = 170.dp, max = 240.dp)
+                        .border(
+                            1.dp,
+                            when {
+                                isError -> Color(0xFFFF5252).copy(alpha = 0.55f)
+                                isSuccess -> Color(0xFF00E676).copy(alpha = 0.55f)
+                                else -> Color.White.copy(alpha = 0.14f)
+                            },
+                            RoundedCornerShape(16.dp)
+                        )
                 ) {
                     Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = displayCaption,
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        // Status pill / percentage
-                        when {
-                            isSuccess == true -> {
-                                val checkScale by animateFloatAsState(
-                                    targetValue = 1.0f,
-                                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-                                    label = "upload_success_scale"
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = displayCaption,
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (displayStatusText.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = displayStatusText,
+                                    color = if (isError) Color(0xFFFF8A80) else Color(0xFFA7F3D0),
+                                    fontSize = 10.5.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.scale(checkScale)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = "Completed",
-                                        tint = Color(0xFF00E676),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = if ((upload?.itemCount ?: 1) > 1) "Posted ${upload?.itemCount}!" else "Posted!",
-                                        color = Color(0xFF00E676),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                            isError == true -> {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.ErrorOutline,
-                                        contentDescription = "Error",
-                                        tint = Color(0xFFFF5252),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "Failed",
-                                        color = Color(0xFFFF5252),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                            else -> {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.Bolt,
-                                        contentDescription = "Uploading",
-                                        tint = Color(0xFF00E676).copy(alpha = shimmerAlpha),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = "${(animatedProgressToUse * 100).toInt()}%",
-                                        color = Color(0xFF00E676),
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                }
                             }
                         }
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = displayStatusText,
-                        color = when {
-                            isSuccess == true -> Color(0xFFB9F6CA)
-                            isError == true -> Color(0xFFFF8A80)
-                            else -> Color(0xFFAAAAAA)
-                        },
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    // Mobile-charging liquid energy battery progress bar
-                    if (!isSuccess && !isError) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Canvas(
+                        if (isError && upload?.canRetry == true) {
+                            IconButton(
+                                onClick = { GlobalUploadManager.retryLastUpload(context) },
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(10.dp)
+                                    .size(34.dp)
+                                    .testTag("upload_retry_button")
                             ) {
-                                val cornerPx = size.height / 2f
-                                drawRoundRect(
-                                    color = Color(0xFF232C28),
-                                    cornerRadius = CornerRadius(cornerPx, cornerPx)
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "Retry upload",
+                                    tint = Color(0xFF00E676),
+                                    modifier = Modifier.size(18.dp)
                                 )
-                                val fillW = (size.width * animatedProgressToUse.coerceAtLeast(0.06f)).coerceAtMost(size.width)
-                                if (fillW > 0f) {
-                                    drawRoundRect(
-                                        brush = Brush.horizontalGradient(
-                                            colors = listOf(
-                                                Color(0xFF00C853),
-                                                Color(0xFF00E676),
-                                                Color(0xFF00E5FF)
-                                            ),
-                                            endX = fillW
-                                        ),
-                                        size = Size(fillW, size.height),
-                                        cornerRadius = CornerRadius(cornerPx, cornerPx)
-                                    )
-                                    // Moving smartphone charge energy surge + sparks along filled liquid
-                                    val pulseX = fillW * chargeWavePhase
-                                    val pulseWidth = (fillW * 0.28f).coerceAtLeast(8.dp.toPx())
-                                    val clampedStart = (pulseX - pulseWidth / 2f).coerceIn(0f, (fillW - 2f).coerceAtLeast(0f))
-                                    val clampedW = (fillW - clampedStart).coerceAtMost(pulseWidth)
-                                    if (clampedW > 1f) {
-                                        drawRoundRect(
-                                            brush = Brush.horizontalGradient(
-                                                colors = listOf(
-                                                    Color.Transparent,
-                                                    Color.White.copy(alpha = 0.65f),
-                                                    Color.Transparent
-                                                ),
-                                                startX = clampedStart,
-                                                endX = clampedStart + clampedW
-                                            ),
-                                            topLeft = Offset(clampedStart, 0f),
-                                            size = Size(clampedW, size.height),
-                                            cornerRadius = CornerRadius(cornerPx, cornerPx)
-                                        )
-                                    }
-                                    // Three flowing charging orb droplets rushing into the charge tip
-                                    for (orbIdx in 0..2) {
-                                        val p = (chargeWavePhase + orbIdx * 0.33f) % 1f
-                                        val orbX = (fillW * p).coerceIn(4f, (fillW - 4f).coerceAtLeast(4f))
-                                        val orbY = size.height * (0.35f + 0.3f * ((orbIdx + 1) % 2))
-                                        drawCircle(
-                                            color = Color.White.copy(alpha = (1f - p) * 0.85f),
-                                            radius = 1.6.dp.toPx(),
-                                            center = Offset(orbX, orbY)
-                                        )
-                                    }
-                                }
                             }
-                            // Tiny battery cap on the right edge (classic mobile charging capsule silhouette)
-                            Box(
+                        }
+                        if (!isActivelyUploading) {
+                            IconButton(
+                                onClick = {
+                                    isExpanded = false
+                                    GlobalUploadManager.dismissUpload()
+                                },
                                 modifier = Modifier
-                                    .padding(start = 2.dp)
-                                    .width(3.dp)
-                                    .height(5.dp)
-                                    .clip(RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp))
-                                    .background(Color(0xFF00E676).copy(alpha = if (animatedProgressToUse > 0.96f) 1f else 0.4f))
-                            )
+                                    .size(32.dp)
+                                    .testTag("upload_dismiss_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Dismiss",
+                                    tint = Color.Gray,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                // Retry and Dismiss controls for error state
-                if (isError) {
-                    if (upload?.canRetry == true) {
-                        IconButton(
-                            onClick = { GlobalUploadManager.retryLastUpload(context) },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("upload_retry_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "Retry upload",
-                                tint = Color(0xFF00E676),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = { GlobalUploadManager.dismissUpload() },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("upload_dismiss_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Dismiss",
-                            tint = Color.Gray,
-                            modifier = Modifier.size(18.dp)
-                        )
                     }
                 }
             }

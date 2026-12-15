@@ -186,32 +186,45 @@ fun FacebookCreatorMonetizationView(
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color(0xFF1877F2),
-                            modifier = Modifier.size(32.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.linearGradient(
+                                        listOf(Color(0xFFFE2C55), Color(0xFF25F4EE))
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.MonetizationOn,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Default.MonetizationOn,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(19.dp)
+                            )
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                "Creator Studio & Monetization",
-                                fontWeight = FontWeight.Bold,
+                                "Creator Rewards Studio",
+                                fontWeight = FontWeight.ExtraBold,
                                 fontSize = 16.sp
                             )
-                            Text(
-                                "Official Social India Creator Hub",
-                                fontSize = 11.sp,
-                                color = Color.Gray
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.VerifiedUser,
+                                    contentDescription = "Server Secured",
+                                    tint = Color(0xFF00C853),
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    "Server-Protected Payouts & Insights",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 },
@@ -221,12 +234,25 @@ fun FacebookCreatorMonetizationView(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onNavigateToWallet) {
-                        Icon(
-                            Icons.Default.AccountBalanceWallet,
-                            contentDescription = "Payouts",
-                            tint = Color(0xFF1877F2)
-                        )
+                    Surface(
+                        onClick = onNavigateToWallet,
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFFFE2C55).copy(alpha = 0.14f),
+                        modifier = Modifier.padding(end = 8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.AccountBalanceWallet,
+                                contentDescription = "Wallet",
+                                tint = Color(0xFFFE2C55),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Wallet", color = Color(0xFFFE2C55), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(

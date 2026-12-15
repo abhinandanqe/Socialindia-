@@ -1142,6 +1142,13 @@ fun HomeFeedScreen(
                                         onNavigate("profile/${android.net.Uri.encode(uid)}")
                                     }
                                 },
+                                onHashtagClick = { rawTag ->
+                                    val clean = rawTag.trim()
+                                    if (clean.isNotEmpty()) {
+                                        GlobalState.pendingSearchQuery.value = clean
+                                        onNavigate("search")
+                                    }
+                                },
                                 onReelsClick = {
                                     com.example.viewmodel.VideoViewModel.selectedVideoIdToPlay = video.id
                                     onNavigate("reels")
@@ -1746,6 +1753,14 @@ fun HomeFeedScreen(
             onProfileClick = { userId ->
                 selectedVideoForComments = null
                 if (userId.isNotBlank()) onNavigate("profile/${android.net.Uri.encode(userId.trim())}")
+            },
+            onHashtagClick = { rawTag ->
+                val clean = rawTag.trim()
+                selectedVideoForComments = null
+                if (clean.isNotEmpty()) {
+                    GlobalState.pendingSearchQuery.value = clean
+                    onNavigate("search")
+                }
             }
         )
     }
@@ -1844,6 +1859,7 @@ fun HomeVideoPostItem(
     onOptionsClick: () -> Unit,
     onProfileClick: () -> Unit,
     onMentionClick: (String) -> Unit = {},
+    onHashtagClick: (String) -> Unit = {},
     onReelsClick: () -> Unit,
     onAudioClick: (String, String, String, String) -> Unit = { _, _, _, _ -> }
 ) {
@@ -3780,6 +3796,10 @@ fun HomeVideoPostItem(
                                 )
                             }
                         } else {
+                            isRealTimeReposted = false
+                            realTimeRepostsCount = (realTimeRepostsCount - 1).coerceAtLeast(0)
+                            video.isReposted = false
+                            video.repostsCount = realTimeRepostsCount
                             onRepostClick()
                         }
                     }
@@ -3910,6 +3930,14 @@ fun HomeVideoPostItem(
                         }
                         return@ClickableText
                     }
+                    captionAnnotated.getStringAnnotations("HASHTAG", start = offset, end = offset).firstOrNull()?.let { annotation ->
+                        val rawTag = annotation.item.trim()
+                        if (rawTag.isNotEmpty()) {
+                            com.example.utils.SoundManager.playClickSound()
+                            onHashtagClick(rawTag)
+                        }
+                        return@ClickableText
+                    }
                 }
             )
 
@@ -3962,6 +3990,110 @@ fun HomeVideoPostItem(
                     .clickable { onCommentClick() }
                     .padding(horizontal = 12.dp, vertical = 3.dp)
             )
+        }
+
+        // TikTok-style Quick Comment Inline Bar (comment directly from Home without entering sheet)
+        var quickCommentText by androidx.compose.runtime.remember(video.id) { androidx.compose.runtime.mutableStateOf("") }
+        var isSendingQuickComment by androidx.compose.runtime.remember(video.id) { androidx.compose.runtime.mutableStateOf(false) }
+        val sendQuickComment: (String) -> Unit = { rawText ->
+            val cleanText = rawText.trim()
+            if (cleanText.isNotBlank() && !isSendingQuickComment) {
+                if (currentUid.isBlank()) {
+                    android.widget.Toast.makeText(context, "Please login to comment", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    isSendingQuickComment = true
+                    quickCommentText = ""
+                    com.example.utils.SoundManager.playClickSound()
+                    coroutineScope.launch {
+                        RepositoryManager.socialRepository.addComment(
+                            videoId = video.id,
+                            userId = currentUid,
+                            content = cleanText
+                        )
+                        isSendingQuickComment = false
+                        android.widget.Toast.makeText(context, "Comment posted", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+        androidx.compose.foundation.layout.Row(
+            modifier = androidx.compose.ui.Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)
+        ) {
+            listOf("❤️", "🔥", "👏", "😂").forEach { quickEmo ->
+                androidx.compose.material3.Surface(
+                    shape = CircleShape,
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = androidx.compose.ui.Modifier
+                        .size(28.dp)
+                        .bounceClick(pressedScale = 0.88f)
+                        .clickable { sendQuickComment(quickEmo) }
+                ) {
+                    androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                        androidx.compose.material3.Text(text = quickEmo, fontSize = 13.sp)
+                    }
+                }
+            }
+            androidx.compose.material3.Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                modifier = androidx.compose.ui.Modifier
+                    .weight(1f)
+                    .height(34.dp)
+            ) {
+                androidx.compose.foundation.layout.Row(
+                    modifier = androidx.compose.ui.Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    androidx.compose.foundation.layout.Box(
+                        modifier = androidx.compose.ui.Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (quickCommentText.isEmpty()) {
+                            androidx.compose.material3.Text(
+                                text = "Add a quick comment...",
+                                fontSize = 12.5.sp,
+                                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                        }
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = quickCommentText,
+                            onValueChange = { quickCommentText = it },
+                            singleLine = true,
+                            textStyle = androidx.compose.ui.text.TextStyle(
+                                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+                                fontSize = 12.5.sp
+                            ),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(0xFF0095F6)),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Send
+                            ),
+                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                                onSend = { sendQuickComment(quickCommentText) }
+                            ),
+                            modifier = androidx.compose.ui.Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (quickCommentText.isNotBlank()) {
+                        androidx.compose.material3.Text(
+                            text = "Post",
+                            color = Color(0xFF0095F6),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = androidx.compose.ui.Modifier
+                                .clickable { sendQuickComment(quickCommentText) }
+                                .padding(start = 6.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }

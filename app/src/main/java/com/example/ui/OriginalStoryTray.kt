@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import com.example.utils.ExoPlayerUtils
 import com.example.utils.bounceClick
+import com.example.ui.components.StoryRingSharedClock
 
 private val StoryInstagramGradient = Brush.linearGradient(
     colors = listOf(
@@ -179,6 +180,22 @@ fun OriginalStoryTray(
         }
     }
 
+    val isMyStoriesAllSeenGlobal = hasStory && myStories.all { it.viewers.contains(currentUserId) || seenStoryUserIds.contains(currentUserId) }
+    val hasAnyUnseenFriendStory = displayOtherStories.any { st ->
+        val list = storiesByUser[st.userId].orEmpty()
+        val seen = (currentUserId.isNotEmpty() && list.isNotEmpty() && list.all { it.viewers.contains(currentUserId) }) || seenStoryUserIds.contains(st.userId)
+        st.isLive || st.isExclusiveContent || !seen
+    }
+    val hasActiveAnimatedRing = isPostingStory || myIsLive || (hasStory && !isMyStoriesAllSeenGlobal) || hasAnyUnseenFriendStory
+    androidx.compose.runtime.DisposableEffect(hasActiveAnimatedRing) {
+        if (hasActiveAnimatedRing) {
+            StoryRingSharedClock.acquire()
+            onDispose { StoryRingSharedClock.release() }
+        } else {
+            onDispose { }
+        }
+    }
+
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
@@ -202,6 +219,13 @@ fun OriginalStoryTray(
                         }
                         .bounceClick()
                 ) {
+                    val shouldAnimateMyRing = isPostingStory || myIsLive || (hasStory && !isMyStoriesAllSeen)
+                    val myRingRotation = if (isPostingStory) {
+                        StoryRingSharedClock.uploadRotationDeg
+                    } else if (shouldAnimateMyRing) {
+                        StoryRingSharedClock.unseenRotationDeg
+                    } else 0f
+                    val myRingBreath = if (shouldAnimateMyRing) StoryRingSharedClock.breathScale else 1f
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -218,23 +242,39 @@ fun OriginalStoryTray(
                                 } else {
                                     onCreateStoryClick()
                                 }
-                            }
-                            .background(MaterialTheme.colorScheme.background, CircleShape)
-                            .border(
-                                width = if (isPostingStory) 2.8.dp else 2.2.dp,
-                                brush = when {
-                                    isPostingStory -> StoryUploadSweepBrush
-                                    myIsLive -> StoryLiveGradient
-                                    hasStory && myLatestStory?.isCloseFriendsOnly == true -> StoryCloseFriendsGradient
-                                    isMyStoriesAllSeen -> StorySeenMutedBrush
-                                    myLatestStory?.isExclusiveContent == true -> ExclusiveGoldBrush
-                                    hasStory -> StoryInstagramGradient
-                                    else -> StoryEmptyRingBrush
-                                },
-                                shape = CircleShape
-                            )
-                            .padding(4.2.dp)
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
+                        // Outer animated gradient ring (ONLY animates when user actually has an active story / live / upload)
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .graphicsLayer {
+                                    rotationZ = myRingRotation
+                                    scaleX = myRingBreath
+                                    scaleY = myRingBreath
+                                }
+                                .border(
+                                    width = if (isPostingStory) 2.8.dp else 2.2.dp,
+                                    brush = when {
+                                        isPostingStory -> StoryUploadSweepBrush
+                                        myIsLive -> StoryLiveGradient
+                                        hasStory && myLatestStory?.isCloseFriendsOnly == true -> StoryCloseFriendsGradient
+                                        isMyStoriesAllSeen -> StorySeenMutedBrush
+                                        myLatestStory?.isExclusiveContent == true -> ExclusiveGoldBrush
+                                        hasStory -> StoryInstagramGradient
+                                        else -> StoryEmptyRingBrush
+                                    },
+                                    shape = CircleShape
+                                )
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(4.2.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.background, CircleShape)
+                        ) {
                         val currentUserRealtime by com.example.model.RepositoryManager.currentUserState.collectAsStateWithLifecycle()
                         val effectiveAvatar = if (currentUserRealtime?.avatarUrl?.isNotEmpty() == true) currentUserRealtime?.avatarUrl ?: userAvatar else userAvatar
                         val resolvedAvatarCandidates = remember(effectiveAvatar) {
@@ -284,6 +324,7 @@ fun OriginalStoryTray(
                                     modifier = Modifier.size(30.dp)
                                 )
                             }
+                        }
                         }
                     }
 
@@ -380,6 +421,9 @@ fun OriginalStoryTray(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.width(76.dp)
             ) {
+                val shouldAnimateFriendRing = story.isLive || hasExclusiveStory || !isSeenByCurrentUser
+                val friendRingRotation = if (shouldAnimateFriendRing) StoryRingSharedClock.unseenRotationDeg else 0f
+                val friendRingBreath = if (shouldAnimateFriendRing) StoryRingSharedClock.breathScale else 1f
                 Box(
                     modifier = Modifier
                         .size(72.dp)
@@ -399,21 +443,36 @@ fun OriginalStoryTray(
                                 val startIdx = combinedList.indexOfFirst { it.userId == story.userId }.coerceAtLeast(0)
                                 onStoryClick(combinedList, startIdx)
                             }
-                        }
-                        .background(MaterialTheme.colorScheme.background, CircleShape)
-                        .border(
-                            width = if (isSeenByCurrentUser && !story.isLive && !hasExclusiveStory) 1.6.dp else 2.6.dp,
-                            brush = when {
-                                story.isLive -> StoryLiveGradient
-                                hasExclusiveStory -> ExclusiveGoldBrush
-                                isSeenByCurrentUser -> StorySeenMutedBrush
-                                story.isCloseFriendsOnly -> StoryCloseFriendsGradient
-                                else -> StoryInstagramGradient
-                            },
-                            shape = CircleShape
-                        )
-                        .padding(4.2.dp)
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .graphicsLayer {
+                                rotationZ = friendRingRotation
+                                scaleX = friendRingBreath
+                                scaleY = friendRingBreath
+                            }
+                            .border(
+                                width = if (isSeenByCurrentUser && !story.isLive && !hasExclusiveStory) 1.6.dp else 2.6.dp,
+                                brush = when {
+                                    story.isLive -> StoryLiveGradient
+                                    hasExclusiveStory -> ExclusiveGoldBrush
+                                    isSeenByCurrentUser -> StorySeenMutedBrush
+                                    story.isCloseFriendsOnly -> StoryCloseFriendsGradient
+                                    else -> StoryInstagramGradient
+                                },
+                                shape = CircleShape
+                            )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(4.2.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.background, CircleShape)
+                    ) {
                     val resolvedFriendAvatarCandidates = remember(story.avatarUrl) {
                         com.example.utils.MediaResolver.getFallbackImageUrls(story.avatarUrl)
                     }
@@ -461,6 +520,7 @@ fun OriginalStoryTray(
                                 fontSize = 20.sp
                             )
                         }
+                    }
                     }
 
                     if (hasExclusiveStory && !story.isLive) {

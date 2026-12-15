@@ -112,9 +112,51 @@ fun TemplateBrowserScreen(
     }
 
     var handledInitialId by remember(initialTemplateId) { mutableStateOf(false) }
+    var templateShowcaseReels by remember {
+        mutableStateOf(
+            com.example.model.RepositoryManager.getCachedFeedVideos()
+                .filter { !it.isMediaAnImage && it.videoUrl.isNotBlank() }
+                .take(12)
+        )
+    }
+    var activeReelPreview by remember { mutableStateOf<com.example.model.Video?>(null) }
 
     LaunchedEffect(Unit) {
         loadData()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val snap = com.example.model.RepositoryManager.firestore.collection("posts")
+                    .orderBy("timestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                    .limit(30)
+                    .get()
+                    .await()
+                val fetchedReels = snap.documents.mapNotNull { doc ->
+                    val rawUrl = doc.getString("videoUrl") ?: doc.getString("mediaUrl") ?: ""
+                    val mediaType = doc.getString("mediaType") ?: ""
+                    if (rawUrl.isBlank() || mediaType == "image" || com.example.utils.MediaResolver.isImage(rawUrl)) {
+                        return@mapNotNull null
+                    }
+                    val thumb = doc.getString("thumbnailUrl") ?: doc.getString("posterUrl") ?: ""
+                    val uid = doc.getString("userId") ?: ""
+                    val uname = doc.getString("username") ?: "Creator"
+                    com.example.model.Video(
+                        id = doc.id,
+                        userId = uid,
+                        user = com.example.model.User(id = uid, username = uname, avatarUrl = doc.getString("userAvatar") ?: ""),
+                        videoUrl = rawUrl,
+                        thumbnailUrl = thumb.ifBlank { rawUrl },
+                        description = doc.getString("caption") ?: doc.getString("description") ?: "",
+                        viewsCount = (doc.getLong("viewsCount") ?: 0L).toInt(),
+                        mediaType = "video"
+                    )
+                }.take(12)
+                if (fetchedReels.isNotEmpty()) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        templateShowcaseReels = fetchedReels
+                    }
+                }
+            } catch (_: Exception) {}
+        }
     }
 
     LaunchedEffect(initialTemplateId, allTemplates) {
@@ -428,6 +470,73 @@ fun TemplateBrowserScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
+                    // Template Showcase Reels (videos edited/published in app)
+                    if (templateShowcaseReels.isNotEmpty() && selectedTab == "Recommended" && searchQuery.isBlank()) {
+                        item(span = { GridItemSpan(2) }) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Default.MovieCreation, contentDescription = null, tint = Color(0xFF00E5FF), modifier = Modifier.size(16.dp))
+                                    Text("Reels Made in App Templates", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                }
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    items(templateShowcaseReels, key = { "tpl_reel_${it.id}" }) { reel ->
+                                        val poster = remember(reel.id, reel.videoUrl, reel.thumbnailUrl) {
+                                            com.example.utils.MediaResolver.resolveVideoPosterUrl(reel.videoUrl, reel.thumbnailUrl)
+                                                .ifBlank { reel.thumbnailUrl }
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .width(106.dp)
+                                                .height(164.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(Color(0xFF191928))
+                                                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
+                                                .clickable { activeReelPreview = reel }
+                                        ) {
+                                            AsyncImage(
+                                                model = com.example.utils.ExoPlayerUtils.buildFastPosterRequest(context, poster, 240, 360),
+                                                contentDescription = reel.description,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.Center)
+                                                    .size(34.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.Black.copy(alpha = 0.55f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(Icons.Default.PlayArrow, contentDescription = "Play Reel", tint = Color.White, modifier = Modifier.size(20.dp))
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = Color.Black.copy(alpha = 0.6f),
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomStart)
+                                                    .padding(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "@${reel.user.username.ifBlank { "reel" }}",
+                                                    color = Color.White,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
+                            }
+                        }
+                    }
+
                     // Recently Used Horizontal Strip
                     if (recentlyUsedTemplates.isNotEmpty() && selectedTab == "Recommended" && searchQuery.isBlank()) {
                         item(span = { GridItemSpan(2) }) {
@@ -575,6 +684,98 @@ fun TemplateBrowserScreen(
                 showBrandKitSheet = false
             }
         )
+    }
+
+    // Playable Video Reel Preview Dialog from Template Showcase
+    activeReelPreview?.let { previewReel ->
+        val playableUrl = remember(previewReel.videoUrl) {
+            com.example.utils.MediaResolver.resolveVideoUrl(previewReel.videoUrl).ifBlank { previewReel.videoUrl }
+        }
+        val showcasePlayer = remember(playableUrl) {
+            com.example.utils.ExoPlayerUtils.createExoPlayer(context, isMusic = false).apply {
+                setMediaItem(MediaItem.fromUri(Uri.parse(playableUrl)))
+                repeatMode = Player.REPEAT_MODE_ALL
+                prepare()
+                play()
+            }
+        }
+        DisposableEffect(showcasePlayer) {
+            onDispose { ExoPlayerUtils.safeRelease(showcasePlayer) }
+        }
+        Dialog(
+            onDismissRequest = { activeReelPreview = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .fillMaxHeight(0.8f),
+                shape = RoundedCornerShape(24.dp),
+                color = Color(0xFF0E0F16)
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    androidx.compose.ui.viewinterop.AndroidView(
+                        factory = { ctx ->
+                            com.example.utils.ExoPlayerUtils.createTexturePlayerView(ctx).apply {
+                                player = showcasePlayer
+                                useController = false
+                                resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(shape = RoundedCornerShape(12.dp), color = Color.Black.copy(alpha = 0.6f)) {
+                            Text(
+                                text = "Reel by @${previewReel.user.username.ifBlank { "creator" }}",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { activeReelPreview = null },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.6f))
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                val fallbackTpl = allTemplates.firstOrNull { it.type == "reel" } ?: allTemplates.firstOrNull()
+                                activeReelPreview = null
+                                if (fallbackTpl != null) {
+                                    slotFillerTemplate = fallbackTpl
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEE1D52)),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f).height(46.dp)
+                        ) {
+                            Text("Create Reel with Template", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Publish Creator Template Modal

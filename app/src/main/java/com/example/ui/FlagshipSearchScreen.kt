@@ -63,6 +63,14 @@ fun FlagshipSearchScreen(
     BackHandler { onBack() }
 
     var searchQuery by remember { mutableStateOf("") }
+    val incomingSearchQuery by GlobalState.pendingSearchQuery.collectAsStateWithLifecycle()
+    LaunchedEffect(incomingSearchQuery) {
+        val q = incomingSearchQuery.trim()
+        if (q.isNotBlank()) {
+            searchQuery = q
+            GlobalState.pendingSearchQuery.value = ""
+        }
+    }
     var searchResults by remember { mutableStateOf<List<User>>(emptyList()) }
     var videoResults by remember { mutableStateOf<List<Video>>(emptyList()) }
     var topViewedVideos by remember {
@@ -275,10 +283,69 @@ fun FlagshipSearchScreen(
                 val currentUid = RepositoryManager.getCurrentUserId()
                 val aiRanked = com.example.ai.SocialIndiaAIManager.searchService.searchAndRank(queryClean, currentUid)
 
-                searchResults = if (aiRanked.users.isNotEmpty()) aiRanked.users else {
+                // Also match hashtag / keyword posts, reels, and the creators who used that hashtag
+                val normalizedTag = queryClean.trim().lowercase()
+                val tagNoHash = normalizedTag.removePrefix("#")
+                val localHashtagVideos = if (tagNoHash.isNotEmpty()) {
+                    (topViewedVideos + RepositoryManager.getCachedFeedVideos())
+                        .distinctBy { it.id }
+                        .filter { v ->
+                            val hay = "${v.description} ${v.caption} ${v.hashtags.joinToString(" ")}".lowercase()
+                            hay.contains("#$tagNoHash") || hay.contains(tagNoHash)
+                        }
+                } else emptyList()
+
+                val remoteHashtagVideos = if (normalizedTag.startsWith("#") && tagNoHash.isNotEmpty()) {
+                    try {
+                        val snap = RepositoryManager.firestore.collection("posts")
+                            .orderBy("timestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                            .limit(80)
+                            .get()
+                            .await()
+                        snap.documents.mapNotNull { doc ->
+                            val cap = doc.getString("caption") ?: doc.getString("description") ?: ""
+                            val tags = (doc.get("hashtags") as? List<*>)?.filterIsInstance<String>().orEmpty()
+                            val matchesTag = cap.contains("#$tagNoHash", ignoreCase = true) ||
+                                tags.any { it.removePrefix("#").equals(tagNoHash, ignoreCase = true) }
+                            if (!matchesTag) return@mapNotNull null
+                            val rawUrl = doc.getString("mediaUrl") ?: doc.getString("videoUrl") ?: ""
+                            val thumbUrl = doc.getString("thumbnailUrl") ?: doc.getString("posterUrl") ?: ""
+                            if (rawUrl.isEmpty() && thumbUrl.isEmpty()) return@mapNotNull null
+                            val docUid = doc.getString("userId") ?: ""
+                            val docUname = doc.getString("username") ?: "Creator"
+                            val docUavatar = doc.getString("userAvatar") ?: doc.getString("avatarUrl") ?: ""
+                            Video(
+                                id = doc.id,
+                                userId = docUid,
+                                user = User(id = docUid, username = docUname, avatarUrl = docUavatar),
+                                videoUrl = rawUrl,
+                                thumbnailUrl = thumbUrl.ifEmpty { rawUrl },
+                                description = cap,
+                                caption = cap,
+                                likesCount = (doc.getLong("likesCount") ?: 0L).toInt(),
+                                commentsCount = (doc.getLong("commentsCount") ?: 0L).toInt(),
+                                viewsCount = (doc.getLong("viewsCount") ?: 0L).toInt(),
+                                mediaType = doc.getString("mediaType") ?: if (com.example.utils.MediaResolver.isImage(rawUrl)) "image" else "video"
+                            )
+                        }
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                } else emptyList()
+
+                val mergedVideos = (aiRanked.videos + remoteHashtagVideos + localHashtagVideos)
+                    .distinctBy { it.id }
+                    .sortedByDescending { it.viewsCount }
+
+                val tagCreators = mergedVideos
+                    .map { it.user }
+                    .filter { it.id.isNotBlank() && it.username.isNotBlank() }
+                    .distinctBy { it.id }
+
+                val baseUsers = if (aiRanked.users.isNotEmpty()) aiRanked.users else {
                     val userSnapshot = RepositoryManager.firestore.collection("users")
-                        .whereGreaterThanOrEqualTo("username", queryClean)
-                        .whereLessThanOrEqualTo("username", queryClean + "\uf8ff")
+                        .whereGreaterThanOrEqualTo("username", queryClean.removePrefix("#"))
+                        .whereLessThanOrEqualTo("username", queryClean.removePrefix("#") + "\uf8ff")
                         .limit(20)
                         .get()
                         .await()
@@ -301,8 +368,10 @@ fun FlagshipSearchScreen(
                     }
                 }
 
-                // Strictly sort video results by views count (jyada bheed wale video top par)
-                videoResults = aiRanked.videos.sortedByDescending { it.viewsCount }
+                searchResults = (baseUsers + tagCreators).distinctBy { it.id }
+
+                // Strictly sort video/post results by views count
+                videoResults = mergedVideos
                 soundResults = aiRanked.sounds
                 aiAnswerText = aiRanked.aiAnswer
 

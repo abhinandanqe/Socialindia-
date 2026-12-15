@@ -191,16 +191,16 @@ fun LiveAvatar(
                 scaleX = s
                 scaleY = s
             }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null
-            ) {
-                if (isActuallyLive && onLiveClick != null) {
-                    onLiveClick()
-                } else {
-                    onClick()
-                }
-            }
+            .then(
+                if (isActuallyLive) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null
+                    ) {
+                        if (onLiveClick != null) onLiveClick() else onClick()
+                    }
+                } else Modifier
+            )
     ) {
         // Outer Animated Ring (Visible ONLY when live) or Story Ring
         if ((isActuallyLive || hasStory) && showRing) {

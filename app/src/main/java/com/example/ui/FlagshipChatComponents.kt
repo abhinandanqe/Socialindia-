@@ -472,6 +472,7 @@ fun FlagshipChatWindow(
     }
 
     var disappearingMediaMode by remember { mutableStateOf("Keep in Chat") } // "View Once", "Allow Replay", "Keep in Chat"
+    var isSpoilerModeActive by remember { mutableStateOf(false) }
 
     val totalCount = messages.size + localPendingUploads.size + failedUploads.size
     LaunchedEffect(totalCount) {
@@ -1382,6 +1383,38 @@ fun FlagshipChatWindow(
                 }
             }
 
+            AnimatedVisibility(visible = isSpoilerModeActive) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF2B2006),
+                    border = BorderStroke(1.dp, Color(0xFFFFD700).copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .clickable { isSpoilerModeActive = false }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("✨", fontSize = 13.sp)
+                        Text(
+                            text = "Gold Star Spoiler active — messages stay blurred until tapped",
+                            color = Color(0xFFFFE55C),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Turn off spoiler",
+                            tint = Color(0xFFFFD700),
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+            }
+
             // 1:1 Instagram DM Bottom Pill Composer (Image 9: Blue Camera Circle | Message... | Mic | Gallery | Sticker | +)
             Surface(
                 shape = RoundedCornerShape(28.dp),
@@ -1469,14 +1502,23 @@ fun FlagshipChatWindow(
                     if (messageText.isNotBlank()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
-                                onClick = { showGiftBoxWrapDialog = true },
-                                modifier = Modifier.size(34.dp)
+                                onClick = { isSpoilerModeActive = !isSpoilerModeActive },
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isSpoilerModeActive) Color(0xFFFFD700).copy(alpha = 0.25f) else Color.Transparent)
                             ) {
-                                Text("🎁", fontSize = 18.sp)
+                                Text("✨", fontSize = 15.sp)
+                            }
+                            IconButton(
+                                onClick = { showGiftBoxWrapDialog = true },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Text("🎁", fontSize = 17.sp)
                             }
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
-                                color = Color(0xFF4A5DF9),
+                                color = if (isSpoilerModeActive) Color(0xFFD49B00) else Color(0xFF4A5DF9),
                                 modifier = Modifier
                                     .padding(end = 2.dp)
                                     .clickable {
@@ -1485,7 +1527,8 @@ fun FlagshipChatWindow(
                                             val rep = replyingToMessage
                                             replyingToMessage = null
                                             messageText = ""
-                                            val outbound = if (isVanishModeActive) "[VANISH] $text" else text
+                                            val withVanish = if (isVanishModeActive) "[VANISH] $text" else text
+                                            val outbound = if (isSpoilerModeActive) "[SPOILER] $withVanish" else withVanish
                                             onSendMessage(
                                                 outbound,
                                                 null,
@@ -1631,6 +1674,19 @@ fun FlagshipChatWindow(
                                 )
                             }
                         }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isSpoilerModeActive) Color(0xFFFFD700) else MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.clickable { isSpoilerModeActive = !isSpoilerModeActive }
+                    ) {
+                        Text(
+                            text = "✨ Gold Blur",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isSpoilerModeActive) Color(0xFF1F1604) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
                     }
                 }
 
@@ -1781,7 +1837,8 @@ fun FlagshipChatWindow(
         val dispatchUpload: (Uri, String) -> Unit = { finalUri, caption ->
             val rep = replyingToMessage
             replyingToMessage = null
-            val finalCaption = if (disappearingMediaMode != "Keep in Chat") "[$disappearingMediaMode] $caption".trim() else caption
+            val withMode = if (disappearingMediaMode != "Keep in Chat") "[$disappearingMediaMode] $caption".trim() else caption
+            val finalCaption = if (isSpoilerModeActive && !withMode.contains("[SPOILER]")) "[SPOILER] $withMode".trim() else withMode
             val pending = PendingUpload(
                 id = "pending_${UUID.randomUUID().toString().take(8)}",
                 uri = finalUri,
@@ -1852,6 +1909,8 @@ fun FlagshipMessageBubble(
     var editedText by remember(message.message) { mutableStateOf(message.message) }
     var swipeOffsetX by remember { mutableFloatStateOf(0f) }
     var revealFilteredMessage by remember(message.id) { mutableStateOf(false) }
+    val isSpoilerMsg = remember(message.message) { message.message.contains("[SPOILER]") }
+    var isSpoilerRevealed by remember(message.id) { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
@@ -2394,11 +2453,20 @@ fun FlagshipMessageBubble(
                                     )
                                 }
                             } else if (message.mediaType == "image" && !message.mediaUrl.isNullOrEmpty()) {
-                                Box(
+                                com.example.ui.effects.GoldSpoilerRevealerBox(
+                                    isSpoiler = isSpoilerMsg,
+                                    isRevealed = isSpoilerRevealed,
+                                    onReveal = { isSpoilerRevealed = true },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 160.dp, max = 280.dp)
-                                        .clickable { onPhotoClick(message.mediaUrl) }
+                                        .clickable {
+                                            if (isSpoilerMsg && !isSpoilerRevealed) {
+                                                isSpoilerRevealed = true
+                                            } else {
+                                                onPhotoClick(message.mediaUrl)
+                                            }
+                                        }
                                 ) {
                                     SubcomposeAsyncImage(
                                         model = message.mediaUrl,
@@ -2440,12 +2508,20 @@ fun FlagshipMessageBubble(
 
                             // CASE 2: VIDEO MESSAGE (Regular uploaded video)
                             if (!isEphemeralSnap && message.mediaType == "video" && !message.mediaUrl.isNullOrEmpty()) {
-                                Box(
+                                com.example.ui.effects.GoldSpoilerRevealerBox(
+                                    isSpoiler = isSpoilerMsg,
+                                    isRevealed = isSpoilerRevealed,
+                                    onReveal = { isSpoilerRevealed = true },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 160.dp, max = 260.dp)
-                                        .clickable { onVideoClick(message.mediaUrl) },
-                                    contentAlignment = Alignment.Center
+                                        .clickable {
+                                            if (isSpoilerMsg && !isSpoilerRevealed) {
+                                                isSpoilerRevealed = true
+                                            } else {
+                                                onVideoClick(message.mediaUrl)
+                                            }
+                                        }
                                 ) {
                                     AsyncImage(
                                         model = message.thumbnailUrl ?: message.mediaUrl,
@@ -2458,6 +2534,7 @@ fun FlagshipMessageBubble(
 
                                     Box(
                                         modifier = Modifier
+                                            .align(Alignment.Center)
                                             .size(52.dp)
                                             .clip(CircleShape)
                                             .background(Color.Black.copy(alpha = 0.65f)),
@@ -2559,12 +2636,19 @@ fun FlagshipMessageBubble(
                             }
 
                             if (showText) {
-                                Text(
-                                    text = cleanDisplayText,
-                                    color = if (isMine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 15.sp,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                                )
+                                com.example.ui.effects.GoldSpoilerRevealerBox(
+                                    isSpoiler = isSpoilerMsg && message.mediaType == null,
+                                    isRevealed = isSpoilerRevealed,
+                                    isTextContent = true,
+                                    onReveal = { isSpoilerRevealed = true }
+                                ) {
+                                    Text(
+                                        text = cleanDisplayText,
+                                        color = if (isMine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 15.sp,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    )
+                                }
                                 val matchedSocialUrl = remember(cleanDisplayText) {
                                     Regex("""https?://(?:socialindia-2cdf0\.web\.app|socialindia\.app|upload\.app/socialindia)[^\s]*|socialindia://[^\s]+""")
                                         .find(cleanDisplayText)?.value

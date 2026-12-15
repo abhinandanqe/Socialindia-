@@ -126,7 +126,8 @@ fun VideoFeedScreen(
     onNavigateToProfile: (String) -> Unit = {},
     onNavigateToMusic: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     onNavigateToMonetization: () -> Unit = {},
-    onNavigateToTemplates: () -> Unit = {}
+    onNavigateToTemplates: () -> Unit = {},
+    onNavigateToHashtag: (String) -> Unit = {}
 ) {
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val videos by viewModel.videos.collectAsStateWithLifecycle()
@@ -587,7 +588,7 @@ fun VideoFeedScreen(
             val screenWidthDp = config.screenWidthDp.dp
             val screenHeightDp = config.screenHeightDp.dp
             val cardSpringSpec = androidx.compose.animation.core.spring<androidx.compose.ui.unit.Dp>(
-                dampingRatio = 0.85f,
+                dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
                 stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
             )
             val pagerWidth by androidx.compose.animation.core.animateDpAsState(
@@ -722,6 +723,7 @@ fun VideoFeedScreen(
                             
                             onCommentClick = { selectedVideoForComments = video },
                             onNavigateToWebView = onNavigateToWebView,
+                            onNavigateToHashtag = onNavigateToHashtag,
                             onNotInterested = {
                                 val cId = video.userId
                                 val vId = video.id
@@ -1106,6 +1108,11 @@ fun VideoFeedScreen(
                 selectedVideoForComments = null
                 if (userId.isNotBlank()) onNavigateToProfile(android.net.Uri.encode(userId.trim()))
             },
+            onHashtagClick = { rawTag ->
+                val clean = rawTag.trim()
+                selectedVideoForComments = null
+                if (clean.isNotEmpty()) onNavigateToHashtag(if (clean.startsWith("#")) clean else "#$clean")
+            },
             onHeightFractionChange = { commentSheetHeightFrac = it }
         )
     }
@@ -1174,6 +1181,7 @@ fun VideoPlayerItem(
     onCommentClick: () -> Unit = {},
     onShowLikesList: () -> Unit = {},
     onNavigateToWebView: (String) -> Unit = {},
+    onNavigateToHashtag: (String) -> Unit = {},
     onNotInterested: () -> Unit = {},
     onHideAccount: () -> Unit = {},
     onDeleteVideo: () -> Unit = {},
@@ -3032,6 +3040,7 @@ fun VideoOverlay(
     onCommentClick: () -> Unit = {},
     onShowLikesList: () -> Unit = {},
     onNavigateToWebView: (String) -> Unit = {},
+    onNavigateToHashtag: (String) -> Unit = {},
     onNotInterested: () -> Unit = {},
     onHideAccount: () -> Unit = {},
     onDeleteVideo: () -> Unit = {},
@@ -3440,7 +3449,8 @@ fun VideoOverlay(
                                 }
                                 val hashtag = annotatedString.getStringAnnotations("HASHTAG", start = offset, end = offset).firstOrNull()
                                 if (hashtag != null) {
-                                    onNavigateToWebView("https://socialindia.app/tag/${hashtag.item.removePrefix("#")}")
+                                    val tag = "#${hashtag.item.removePrefix("#")}"
+                                    onNavigateToHashtag(tag)
                                     return@ClickableText
                                 }
                                 val urlAnn = annotatedString.getStringAnnotations("URL", start = offset, end = offset).firstOrNull()

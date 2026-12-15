@@ -56,9 +56,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -208,6 +213,70 @@ fun InlineReelCommentSheet(
         scope.launch { heightFraction.snapTo(next) }
     }
 
+    fun settleSheetAfterDrag(velocityPxPerSec: Float) {
+        val frac = heightFraction.value
+        when {
+            velocityPxPerSec > 850f || frac < 0.42f -> closeWithSpring()
+            velocityPxPerSec < -700f || frac > 0.76f -> {
+                targetFraction = 0.92f
+                scope.launch {
+                    heightFraction.animateTo(
+                        0.92f,
+                        spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+                    )
+                }
+            }
+            else -> {
+                targetFraction = 0.62f
+                scope.launch {
+                    heightFraction.animateTo(
+                        0.62f,
+                        spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+                    )
+                }
+            }
+        }
+    }
+
+    // Allows dragging/pulling down from ANYWHERE inside the comments list when at top
+    val sheetNestedScroll = remember(screenHeightPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val dy = available.y
+                if (dy < 0f && heightFraction.value < 0.91f) {
+                    val deltaFrac = -dy / screenHeightPx
+                    val next = (heightFraction.value + deltaFrac).coerceIn(0f, 0.92f)
+                    scope.launch { heightFraction.snapTo(next) }
+                    return Offset(0f, dy)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                val dy = available.y
+                if (dy > 0f && source == NestedScrollSource.UserInput) {
+                    val deltaFrac = -dy / screenHeightPx
+                    val next = (heightFraction.value + deltaFrac).coerceIn(0f, 0.92f)
+                    scope.launch { heightFraction.snapTo(next) }
+                    return Offset(0f, dy)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (heightFraction.value < 0.58f && available.y > 400f) {
+                    closeWithSpring()
+                    return available
+                }
+                if (heightFraction.value > 0.65f && heightFraction.value < 0.91f) {
+                    settleSheetAfterDrag(available.y)
+                    return available
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.BottomCenter
@@ -221,6 +290,12 @@ fun InlineReelCommentSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight(currentFrac)
+                    .nestedScroll(sheetNestedScroll)
+                    .draggable(
+                        state = dragState,
+                        orientation = Orientation.Vertical,
+                        onDragStopped = { velocityPxPerSec -> settleSheetAfterDrag(velocityPxPerSec) }
+                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -236,34 +311,6 @@ fun InlineReelCommentSheet(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .draggable(
-                                state = dragState,
-                                orientation = Orientation.Vertical,
-                                onDragStopped = { velocityPxPerSec ->
-                                    val frac = heightFraction.value
-                                    when {
-                                        velocityPxPerSec > 900f || frac < 0.36f -> closeWithSpring()
-                                        velocityPxPerSec < -700f || frac > 0.76f -> {
-                                            targetFraction = 0.92f
-                                            scope.launch {
-                                                heightFraction.animateTo(
-                                                    0.92f,
-                                                    spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
-                                                )
-                                            }
-                                        }
-                                        else -> {
-                                            targetFraction = 0.62f
-                                            scope.launch {
-                                                heightFraction.animateTo(
-                                                    0.62f,
-                                                    spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            )
                             .padding(top = 8.dp, bottom = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -336,6 +383,8 @@ private fun ModernCommentSheetContent(
     var showGifPicker by remember { mutableStateOf(false) }
     var showEmojiPicker by remember { mutableStateOf(false) }
     var showCreatePollDialog by remember { mutableStateOf(false) }
+    var showCommentTipSheet by remember { mutableStateOf(false) }
+    var commentTipBurst by remember { mutableStateOf<GiftSentEvent?>(null) }
     var activePollQuestion by remember(videoId) { mutableStateOf("") }
     var activePollOpt0 by remember(videoId) { mutableStateOf("") }
     var activePollOpt1 by remember(videoId) { mutableStateOf("") }
@@ -1158,25 +1207,54 @@ private fun ModernCommentSheetContent(
                                     .padding(horizontal = 4.dp, vertical = 2.dp)
                             )
                         } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .border(1.5.dp, palette.primaryText, RoundedCornerShape(6.dp))
-                                    .bounceClick(pressedScale = 0.92f)
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) { showGifPicker = true },
-                                contentAlignment = Alignment.Center
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = "GIF",
-                                    color = palette.primaryText,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1
-                                )
+                                if (video.userId.isNotBlank() && video.userId != currentUserId) {
+                                    Box(
+                                        modifier = Modifier
+                                            .height(24.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color(0xFFFFD700).copy(alpha = 0.18f))
+                                            .border(1.dp, Color(0xFFFFB300), RoundedCornerShape(12.dp))
+                                            .bounceClick(pressedScale = 0.92f)
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) { showCommentTipSheet = true }
+                                            .padding(horizontal = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "🎁 Tip",
+                                            color = if (palette.isDark) Color(0xFFFFE55C) else Color(0xFFB45309),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .border(1.5.dp, palette.primaryText, RoundedCornerShape(6.dp))
+                                        .bounceClick(pressedScale = 0.92f)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) { showGifPicker = true },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "GIF",
+                                        color = palette.primaryText,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
@@ -1265,6 +1343,30 @@ private fun ModernCommentSheetContent(
                 TextButton(onClick = { showCreatePollDialog = false }) { Text("Cancel") }
             }
         )
+    }
+
+    if (showCommentTipSheet) {
+        CreatorGiftBottomSheet(
+            creatorId = video.userId,
+            creatorUsername = video.user.username.ifBlank { "Creator" },
+            contentId = videoId,
+            contentType = if (video.isMediaAnImage) "POST" else "REEL",
+            onDismiss = { showCommentTipSheet = false },
+            onGiftSent = { ev -> commentTipBurst = ev }
+        )
+    }
+
+    commentTipBurst?.let { ev ->
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { commentTipBurst = null },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            AnimatedGiftBurstOverlay(
+                event = ev,
+                onFinished = { commentTipBurst = null },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 
     if (showGifPicker) {

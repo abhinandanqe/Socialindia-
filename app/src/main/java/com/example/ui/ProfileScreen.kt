@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -1436,16 +1437,27 @@ fun ProfileScreen(
                             Spacer(modifier = Modifier.height(6.dp))
 
                             var showQrProfileDialog by remember { mutableStateOf(false) }
+                            var showQrScannerDialog by remember { mutableStateOf(false) }
                             var showCreatorInsightsExpanded by remember { mutableStateOf(false) }
 
                             // Professional Creator Dashboard Card (Reach, Impressions, Engagement, Real Monetization Status)
                             if (isCurrentUser) {
+                                val authMonProfileDoc by remember(targetProfileUid) {
+                                    com.example.repository.MonetizationRepository.getAuthoritativeMonetizationFlow(targetProfileUid)
+                                }.collectAsStateWithLifecycle(initialValue = null)
                                 val isProfileMonetized = profileUser?.isMonetized == true ||
                                     profileUser?.monetizationStatus.equals("ACTIVE", ignoreCase = true) ||
-                                    profileUser?.monetizationStatus.equals("APPROVED", ignoreCase = true)
-                                val isProfileMonPending = profileUser?.monetizationRequested == true ||
-                                    profileUser?.monetizationStatus.equals("PENDING", ignoreCase = true) ||
-                                    profileUser?.monetizationStatus.equals("Under Review", ignoreCase = true)
+                                    profileUser?.monetizationStatus.equals("APPROVED", ignoreCase = true) ||
+                                    authMonProfileDoc?.status.equals("ACTIVE", ignoreCase = true) ||
+                                    authMonProfileDoc?.status.equals("APPROVED", ignoreCase = true)
+                                val isProfileMonPending = !isProfileMonetized && (
+                                    profileUser?.monetizationRequested == true ||
+                                        profileUser?.monetizationStatus.equals("PENDING", ignoreCase = true) ||
+                                        profileUser?.monetizationStatus.equals("REQUESTED", ignoreCase = true) ||
+                                        profileUser?.monetizationStatus.equals("Under Review", ignoreCase = true) ||
+                                        authMonProfileDoc?.status.equals("PENDING", ignoreCase = true) ||
+                                        authMonProfileDoc?.status.equals("REQUESTED", ignoreCase = true)
+                                )
                                 val reqMonFollowers = profileMonetizationSettings.minFollowersForMonetization.coerceAtLeast(1)
                                 val currentFollowersVal = profileUser?.followerCount ?: 0
 
@@ -1593,23 +1605,24 @@ fun ProfileScreen(
                                 val liveCoins = profileUser?.coins ?: 0L
                                 if (isProfileMonetized) {
                                     val balanceLabel = buildString {
-                                        append("Creator Earnings • ₹${com.example.utils.NumberFormatUtils.formatCount(liveWallet)}")
+                                        append("Active Monetization ✓ • ₹${com.example.utils.NumberFormatUtils.formatCount(liveWallet)}")
                                         if (liveCoins > 0L) {
                                             append("  •  🪙 ${com.example.utils.NumberFormatUtils.formatCount(liveCoins.toInt())}")
                                         }
                                     }
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = RoundedCornerShape(14.dp),
                                         color = Color.Transparent,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 16.dp, vertical = 4.dp)
-                                            .clip(RoundedCornerShape(12.dp))
+                                            .clip(RoundedCornerShape(14.dp))
                                             .background(
                                                 androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                                    listOf(Color(0xFF0F766E), Color(0xFF1D4ED8), Color(0xFF7C3AED))
+                                                    listOf(Color(0xFF111827), Color(0xFF18181B), Color(0xFF1E1B4B))
                                                 )
                                             )
+                                            .border(1.dp, Color(0xFF00E676).copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                                             .testTag("profile_earn_money_banner")
                                             .clickable { onNavigate("wallet") }
                                     ) {
@@ -1620,9 +1633,9 @@ fun ProfileScreen(
                                         ) {
                                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                                 Icon(
-                                                    imageVector = Icons.Default.AccountBalanceWallet,
-                                                    contentDescription = "Creator Earnings",
-                                                    tint = Color(0xFFFFD700),
+                                                    imageVector = Icons.Default.VerifiedUser,
+                                                    contentDescription = "Active Monetization",
+                                                    tint = Color(0xFF00E676),
                                                     modifier = Modifier.size(20.dp)
                                                 )
                                                 Spacer(modifier = Modifier.width(8.dp))
@@ -1636,8 +1649,8 @@ fun ProfileScreen(
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                     Text(
-                                                        text = "Monetized Creator • Video RPM, Gifts & UPI Payouts",
-                                                        color = Color.White.copy(alpha = 0.85f),
+                                                        text = "Monetization Active • Gifts, RPM & Rewards Unlocked",
+                                                        color = Color(0xFFA7F3D0),
                                                         fontSize = 10.5.sp,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
@@ -1646,14 +1659,14 @@ fun ProfileScreen(
                                             }
                                             Surface(
                                                 shape = RoundedCornerShape(8.dp),
-                                                color = Color.White.copy(alpha = 0.22f)
+                                                color = Color(0xFFFE2C55)
                                             ) {
                                                 Text(
                                                     text = "Wallet →",
                                                     color = Color.White,
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.ExtraBold,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                                                 )
                                             }
                                         }
@@ -1776,6 +1789,17 @@ fun ProfileScreen(
                                             maxLines = 1,
                                             softWrap = false
                                         )
+                                    }
+                                    FilledTonalIconButton(
+                                        onClick = { showQrScannerDialog = true },
+                                        modifier = Modifier.size(36.dp).bounceClick(),
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                            containerColor = profileCardBg,
+                                            contentColor = profilePrimaryText
+                                        )
+                                    ) {
+                                        Icon(Icons.Default.QrCodeScanner, contentDescription = "Scan Profile QR", modifier = Modifier.size(18.dp))
                                     }
                                     FilledTonalIconButton(
                                         onClick = { showSuggestedPeople = !showSuggestedPeople },
@@ -2007,10 +2031,15 @@ fun ProfileScreen(
                                 }
                             }
 
-                            // Instagram-style QR Share Profile Dialog
+                            // Instagram-style QR Share Profile Dialog + Real Scannable ZXing QR Bitmap
                             if (showQrProfileDialog) {
                                 val qrUsername = profileUser?.username?.ifEmpty { "social_india" } ?: "social_india"
+                                val qrUserId = targetProfileUid.ifBlank { profileUser?.id.orEmpty() }
+                                val profileQrPayload = if (qrUserId.isNotBlank()) "socialindia://profile/$qrUserId" else "https://socialindia-2cdf0.web.app/?u=$qrUsername"
                                 val profileDeepLink = "https://socialindia-2cdf0.web.app/?u=$qrUsername"
+                                val qrBitmap = remember(profileQrPayload) {
+                                    generateScannableProfileQrBitmap(profileQrPayload, 512)
+                                }
                                 androidx.compose.ui.window.Dialog(onDismissRequest = { showQrProfileDialog = false }) {
                                     Card(
                                         shape = RoundedCornerShape(24.dp),
@@ -2018,19 +2047,19 @@ fun ProfileScreen(
                                         modifier = Modifier.fillMaxWidth().padding(12.dp)
                                     ) {
                                         Column(
-                                            modifier = Modifier.padding(24.dp),
+                                            modifier = Modifier.padding(22.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(200.dp)
+                                                    .size(210.dp)
                                                     .clip(RoundedCornerShape(20.dp))
                                                     .background(
                                                         androidx.compose.ui.graphics.Brush.linearGradient(
                                                             listOf(Color(0xFFF09433), Color(0xFFDC2743), Color(0xFFBC1888))
                                                         )
                                                     )
-                                                    .padding(14.dp),
+                                                    .padding(12.dp),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Surface(
@@ -2038,27 +2067,40 @@ fun ProfileScreen(
                                                     color = Color.White,
                                                     modifier = Modifier.fillMaxSize()
                                                 ) {
-                                                    Box(contentAlignment = Alignment.Center) {
-                                                        Icon(
-                                                            Icons.Default.QrCode2,
-                                                            contentDescription = "Profile QR Code",
-                                                            tint = Color(0xFFDC2743),
-                                                            modifier = Modifier.size(140.dp)
-                                                        )
+                                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(10.dp)) {
+                                                        if (qrBitmap != null) {
+                                                            androidx.compose.foundation.Image(
+                                                                bitmap = qrBitmap.asImageBitmap(),
+                                                                contentDescription = "Scannable Profile QR Code",
+                                                                modifier = Modifier.fillMaxSize()
+                                                            )
+                                                        } else {
+                                                            Icon(
+                                                                Icons.Default.QrCode2,
+                                                                contentDescription = "Profile QR Code",
+                                                                tint = Color(0xFFDC2743),
+                                                                modifier = Modifier.size(140.dp)
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
-                                            Spacer(modifier = Modifier.height(14.dp))
+                                            Spacer(modifier = Modifier.height(12.dp))
                                             Text(
                                                 text = "@${qrUsername.uppercase()}",
                                                 fontWeight = FontWeight.ExtraBold,
                                                 fontSize = 18.sp,
                                                 color = Color(0xFFDC2743)
                                             )
-                                            Spacer(modifier = Modifier.height(18.dp))
+                                            Text(
+                                                text = "Scan to open this profile instantly",
+                                                fontSize = 11.5.sp,
+                                                color = Color(0xFF6B7280)
+                                            )
+                                            Spacer(modifier = Modifier.height(16.dp))
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
                                                 OutlinedButton(
                                                     onClick = {
@@ -2067,11 +2109,25 @@ fun ProfileScreen(
                                                         Toast.makeText(context, "Profile link copied!", Toast.LENGTH_SHORT).show()
                                                     },
                                                     modifier = Modifier.weight(1f),
-                                                    shape = RoundedCornerShape(12.dp)
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)
                                                 ) {
-                                                    Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    Spacer(modifier = Modifier.width(6.dp))
-                                                    Text("Copy link", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                                    Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text("Copy", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        showQrProfileDialog = false
+                                                        showQrScannerDialog = true
+                                                    },
+                                                    modifier = Modifier.weight(1f),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)
+                                                ) {
+                                                    Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = Color(0xFFDC2743), modifier = Modifier.size(15.dp))
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text("Scan", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFDC2743))
                                                 }
                                                 Button(
                                                     onClick = {
@@ -2080,16 +2136,34 @@ fun ProfileScreen(
                                                     },
                                                     modifier = Modifier.weight(1f),
                                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0095F6)),
-                                                    shape = RoundedCornerShape(12.dp)
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)
                                                 ) {
-                                                    Icon(Icons.Default.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                                    Spacer(modifier = Modifier.width(6.dp))
-                                                    Text("Share", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                                    Icon(Icons.Default.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text("Share", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                                 }
                                             }
                                         }
                                     }
                                 }
+                            }
+
+                            if (showQrScannerDialog) {
+                                ProfileQrScannerDialog(
+                                    onDismiss = { showQrScannerDialog = false },
+                                    onQrDecoded = { rawPayload ->
+                                        showQrScannerDialog = false
+                                        scope.launch {
+                                            val resolvedUid = resolveProfileIdFromQrPayload(rawPayload)
+                                            if (!resolvedUid.isNullOrBlank()) {
+                                                onNavigate("profile/${android.net.Uri.encode(resolvedUid)}")
+                                            } else {
+                                                Toast.makeText(context, "Could not find profile for scanned QR", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    }
+                                )
                             }
 
                             if (isCurrentUser && (profileUser?.accountType == "BUSINESS" || profileUser?.isProfessionalAccount == true)) {
@@ -3962,5 +4036,269 @@ private fun ProfileScreenStat(
             color = labelColor,
             fontSize = 13.sp
         )
+    }
+}
+
+private fun generateScannableProfileQrBitmap(content: String, sizePx: Int = 512): android.graphics.Bitmap? {
+    return try {
+        val hints = mapOf(
+            com.google.zxing.EncodeHintType.MARGIN to 1
+        )
+        val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(
+            content,
+            com.google.zxing.BarcodeFormat.QR_CODE,
+            sizePx,
+            sizePx,
+            hints
+        )
+        val bmp = android.graphics.Bitmap.createBitmap(sizePx, sizePx, android.graphics.Bitmap.Config.ARGB_8888)
+        for (x in 0 until sizePx) {
+            for (y in 0 until sizePx) {
+                bmp.setPixel(
+                    x,
+                    y,
+                    if (matrix.get(x, y)) android.graphics.Color.rgb(220, 39, 67) else android.graphics.Color.WHITE
+                )
+            }
+        }
+        bmp
+    } catch (_: Exception) {
+        null
+    }
+}
+
+internal fun extractQrProfileHandleOrId(rawPayload: String): String {
+    val trimmed = rawPayload.trim()
+    if (trimmed.isBlank()) return ""
+    return when {
+        trimmed.startsWith("socialindia://profile/", ignoreCase = true) ->
+            trimmed.substringAfter("socialindia://profile/").substringBefore("?").substringBefore("/").trim()
+        trimmed.contains("?u=", ignoreCase = true) ->
+            trimmed.substringAfter("?u=").substringBefore("&").trim()
+        trimmed.contains("/profile/", ignoreCase = true) ->
+            trimmed.substringAfter("/profile/").substringBefore("?").substringBefore("/").trim()
+        else -> trimmed.removePrefix("@").trim()
+    }
+}
+
+private suspend fun resolveProfileIdFromQrPayload(rawPayload: String): String? {
+    val token = extractQrProfileHandleOrId(rawPayload)
+    if (token.isBlank()) return null
+    return try {
+        val db = com.example.model.RepositoryManager.firestore
+        val directDoc = db.collection("users").document(token).get().await()
+        if (directDoc.exists()) return directDoc.id
+        val byUsername = db.collection("users")
+            .whereEqualTo("username", token.lowercase())
+            .limit(1)
+            .get()
+            .await()
+            .documents
+            .firstOrNull()
+        byUsername?.id ?: token
+    } catch (_: Exception) {
+        token
+    }
+}
+
+@Composable
+private fun ProfileQrScannerDialog(
+    onDismiss: () -> Unit,
+    onQrDecoded: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var hasCameraPerm by remember {
+        mutableStateOf(
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.CAMERA
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val permLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted -> hasCameraPerm = granted }
+
+    LaunchedEffect(Unit) {
+        if (!hasCameraPerm) {
+            permLauncher.launch(android.Manifest.permission.CAMERA)
+        }
+    }
+
+    var hasHandledScan by remember { mutableStateOf(false) }
+    val galleryScannerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null && !hasHandledScan) {
+            try {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val bmp = android.graphics.BitmapFactory.decodeStream(stream)
+                    if (bmp != null) {
+                        val pixels = IntArray(bmp.width * bmp.height)
+                        bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+                        val source = com.google.zxing.RGBLuminanceSource(bmp.width, bmp.height, pixels)
+                        val binary = com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(source))
+                        val result = com.google.zxing.MultiFormatReader().decode(binary)
+                        if (!result.text.isNullOrBlank()) {
+                            hasHandledScan = true
+                            onQrDecoded(result.text)
+                            return@use
+                        }
+                    }
+                    Toast.makeText(context, "No valid QR code found in image", Toast.LENGTH_SHORT).show()
+                }
+            } catch (_: Exception) {
+                Toast.makeText(context, "Could not read QR from image", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val analyzerExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
+    DisposableEffect(Unit) {
+        onDispose { analyzerExecutor.shutdownNow() }
+    }
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+        ) {
+            if (hasCameraPerm) {
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { ctx ->
+                        val previewView = androidx.camera.view.PreviewView(ctx)
+                        val providerFuture = androidx.camera.lifecycle.ProcessCameraProvider.getInstance(ctx)
+                        providerFuture.addListener({
+                            try {
+                                val provider = providerFuture.get()
+                                val preview = androidx.camera.core.Preview.Builder().build().also {
+                                    it.surfaceProvider = previewView.surfaceProvider
+                                }
+                                val reader = com.google.zxing.MultiFormatReader()
+                                val analysis = androidx.camera.core.ImageAnalysis.Builder()
+                                    .setBackpressureStrategy(androidx.camera.core.ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                    .build()
+                                analysis.setAnalyzer(analyzerExecutor) { imageProxy ->
+                                    if (hasHandledScan) {
+                                        imageProxy.close()
+                                        return@setAnalyzer
+                                    }
+                                    try {
+                                        val plane = imageProxy.planes[0]
+                                        val buffer = plane.buffer
+                                        val bytes = ByteArray(buffer.remaining())
+                                        buffer.get(bytes)
+                                        val source = com.google.zxing.PlanarYUVLuminanceSource(
+                                            bytes,
+                                            imageProxy.width,
+                                            imageProxy.height,
+                                            0,
+                                            0,
+                                            imageProxy.width,
+                                            imageProxy.height,
+                                            false
+                                        )
+                                        val bitmap = com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(source))
+                                        val decoded = reader.decodeWithState(bitmap)
+                                        val payload = decoded?.text
+                                        if (!payload.isNullOrBlank() && !hasHandledScan) {
+                                            hasHandledScan = true
+                                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                                onQrDecoded(payload)
+                                            }
+                                        }
+                                    } catch (_: Exception) {
+                                        // Frame did not contain a readable QR code
+                                    } finally {
+                                        reader.reset()
+                                        imageProxy.close()
+                                    }
+                                }
+                                provider.unbindAll()
+                                provider.bindToLifecycle(
+                                    lifecycleOwner,
+                                    androidx.camera.core.CameraSelector.DEFAULT_BACK_CAMERA,
+                                    preview,
+                                    analysis
+                                )
+                            } catch (_: Exception) {}
+                        }, androidx.core.content.ContextCompat.getMainExecutor(ctx))
+                        previewView
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = Color.White, modifier = Modifier.size(56.dp))
+                    Spacer(Modifier.height(12.dp))
+                    Text("Camera permission required to scan QR codes", color = Color.White, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = { permLauncher.launch(android.Manifest.permission.CAMERA) }) {
+                        Text("Allow Camera")
+                    }
+                }
+            }
+
+            // Viewfinder reticle
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(240.dp)
+                    .border(2.5.dp, Color(0xFF25F4EE), RoundedCornerShape(22.dp))
+            )
+
+            // Top bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Close Scanner", tint = Color.White)
+                }
+                Text("Scan Profile QR", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Spacer(Modifier.size(40.dp))
+            }
+
+            // Bottom Gallery QR button
+            Button(
+                onClick = {
+                    galleryScannerLauncher.launch(
+                        androidx.activity.result.PickVisualMediaRequest(
+                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                        )
+                    )
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.16f)),
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 28.dp)
+            ) {
+                Icon(Icons.Default.PhotoLibrary, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Scan from Gallery", color = Color.White, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }

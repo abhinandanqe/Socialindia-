@@ -1,7 +1,11 @@
 package com.example.ui.effects
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -25,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -41,9 +47,17 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Default Telegram spoiler visual palette: "telegram" (white/silver) or "rainbow".
+ * Default Telegram spoiler visual palette: "gold" (shiny gold stars/glitter), "telegram" (white/silver) or "rainbow".
  */
-const val SPOILER_PALETTE = "telegram"
+const val SPOILER_PALETTE = "gold"
+
+val GOLD_SPARKLE_COLORS = arrayOf(
+    Color(0xFFFFD700),
+    Color(0xFFFFE55C),
+    Color(0xFFFFA800),
+    Color(0xFFFFF4B8),
+    Color(0xFFFFCA28)
+)
 
 /**
  * Shared buffer of up to 3,000 normalized rainbow dust specks shared across all visible loader placeholders.
@@ -161,7 +175,7 @@ object SharedRainbowDustBuffer {
         }
     }
 
-    private fun draw4PointStar(
+    internal fun draw4PointStar(
         drawScope: DrawScope,
         path: Path,
         cx: Float,
@@ -401,6 +415,8 @@ fun TelegramSpoilerParticlesOverlay(
         }
     }
 
+    val starPath = remember { Path() }
+
     // Pre-allocate ~1,500 deterministic speck seeds once per instance (typed arrays, zero per-frame allocations)
     val specks = remember {
         val count = 1500
@@ -412,19 +428,26 @@ fun TelegramSpoilerParticlesOverlay(
             val vy = FloatArray(count) { (rng.nextFloat() - 0.5f) * 0.045f }
             val phase = FloatArray(count) { rng.nextFloat() * 6.28f }
             val speed = FloatArray(count) { 2.0f + rng.nextFloat() * 3.5f }
-            val radiusDp = FloatArray(count) { 0.65f + rng.nextFloat() * 0.85f }
-            val baseAlpha = FloatArray(count) { 0.30f + rng.nextFloat() * 0.60f }
+            val radiusDp = FloatArray(count) { 0.65f + rng.nextFloat() * 0.95f }
+            val baseAlpha = FloatArray(count) { 0.32f + rng.nextFloat() * 0.62f }
             val silverShade = FloatArray(count) { 0.82f + rng.nextFloat() * 0.18f }
             val colorIdx = IntArray(count) { rng.nextInt(SharedRainbowDustBuffer.RAINBOW_COLORS.size) }
+            val goldIdx = IntArray(count) { rng.nextInt(GOLD_SPARKLE_COLORS.size) }
+            val isStar = BooleanArray(count) { rng.nextFloat() < 0.28f }
+            val flareSeed = FloatArray(count) { rng.nextFloat() }
         }
     }
 
     val useRainbow = paletteMode.equals("rainbow", ignoreCase = true)
+    val useGold = paletteMode.equals("gold", ignoreCase = true)
 
     Box(
         modifier = modifier
             .clipToBounds()
-            .background(Color.Black.copy(alpha = 0.35f * fadeAlpha))
+            .background(
+                if (useGold) Color(0xFF1F1604).copy(alpha = 0.58f * fadeAlpha)
+                else Color.Black.copy(alpha = 0.35f * fadeAlpha)
+            )
             .onGloballyPositioned { coords ->
                 runCatching {
                     val b = coords.boundsInWindow()
@@ -446,20 +469,106 @@ fun TelegramSpoilerParticlesOverlay(
             for (i in 0 until drawCount) {
                 val px = (((specks.x[i] + t * specks.vx[i]) % 1f) + 1f) % 1f * w
                 val py = (((specks.y[i] + t * specks.vy[i]) % 1f) + 1f) % 1f * h
-                val twinkle = 0.45f + 0.55f * sin(t * specks.speed[i] + specks.phase[i])
-                val a = (specks.baseAlpha[i] * twinkle * fadeAlpha).coerceIn(0f, 0.95f)
-                val color = if (useRainbow) {
-                    SharedRainbowDustBuffer.RAINBOW_COLORS[specks.colorIdx[i]].copy(alpha = a)
-                } else {
-                    val s = specks.silverShade[i]
-                    Color(red = s * 0.96f, green = s * 0.98f, blue = s, alpha = a)
+                val twinkle = 0.42f + 0.58f * sin(t * specks.speed[i] + specks.phase[i])
+                val a = (specks.baseAlpha[i] * twinkle * fadeAlpha).coerceIn(0f, 0.98f)
+                val isFlare = useGold && specks.flareSeed[i] > 0.85f && twinkle > 0.78f
+                val color = when {
+                    useRainbow -> SharedRainbowDustBuffer.RAINBOW_COLORS[specks.colorIdx[i]].copy(alpha = a)
+                    useGold && isFlare -> Color(0xFFFFFCE6).copy(alpha = a)
+                    useGold -> GOLD_SPARKLE_COLORS[specks.goldIdx[i]].copy(alpha = a)
+                    else -> {
+                        val s = specks.silverShade[i]
+                        Color(red = s * 0.96f, green = s * 0.98f, blue = s, alpha = a)
+                    }
                 }
-                drawCircle(
-                    color = color,
-                    radius = specks.radiusDp[i] * density,
-                    center = Offset(px, py)
-                )
+                val r = specks.radiusDp[i] * density
+                if (isFlare) {
+                    drawCircle(
+                        color = Color(0xFFFFD700).copy(alpha = (a * 0.35f).coerceIn(0f, 0.45f)),
+                        radius = r * 2.4f,
+                        center = Offset(px, py)
+                    )
+                }
+                if (useGold && specks.isStar[i]) {
+                    SharedRainbowDustBuffer.draw4PointStar(
+                        drawScope = this,
+                        path = starPath,
+                        cx = px,
+                        cy = py,
+                        outerR = r * 1.65f,
+                        color = color
+                    )
+                } else {
+                    drawCircle(
+                        color = color,
+                        radius = r,
+                        center = Offset(px, py)
+                    )
+                }
             }
+        }
+    }
+}
+
+/**
+ * Telegram-style shiny Gold Spoiler wrapper for chat text, photos, and videos.
+ * Hides content behind animated shimmering gold stars until tapped, blowing particles outward on reveal.
+ */
+@Composable
+fun GoldSpoilerRevealerBox(
+    isSpoiler: Boolean,
+    isRevealed: Boolean,
+    onReveal: () -> Unit,
+    modifier: Modifier = Modifier,
+    isTextContent: Boolean = false,
+    content: @Composable BoxScope.() -> Unit
+) {
+    if (!isSpoiler) {
+        Box(modifier = modifier, content = content)
+        return
+    }
+    val overlayAlpha by animateFloatAsState(
+        targetValue = if (isRevealed) 0f else 1f,
+        animationSpec = tween(durationMillis = 420),
+        label = "gold_spoiler_fade"
+    )
+    val burstScale by animateFloatAsState(
+        targetValue = if (isRevealed) 1.32f else 1f,
+        animationSpec = tween(durationMillis = 420),
+        label = "gold_spoiler_burst"
+    )
+    Box(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .then(
+                    if (!isRevealed && android.os.Build.VERSION.SDK_INT >= 31) {
+                        Modifier.blur(if (isTextContent) 10.dp else 18.dp)
+                    } else {
+                        Modifier
+                    }
+                )
+                .graphicsLayer {
+                    alpha = if (!isRevealed && isTextContent) 0.04f else 1f
+                },
+            content = content
+        )
+        if (overlayAlpha > 0.01f) {
+            TelegramSpoilerParticlesOverlay(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        scaleX = burstScale
+                        scaleY = burstScale
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        onReveal()
+                    },
+                fadeAlpha = overlayAlpha,
+                paletteMode = "gold"
+            )
         }
     }
 }

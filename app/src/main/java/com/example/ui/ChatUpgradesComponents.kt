@@ -154,6 +154,7 @@ object ChatUpgradeCatalog {
     fun stripSystemTags(text: String): String {
         return text
             .replace("[VANISH]", "")
+            .replace("[SPOILER]", "")
             .replace(Regex("\\[VOICE:[a-z_]+]"), "")
             .trim()
     }

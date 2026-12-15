@@ -98,7 +98,7 @@ jobs:
           echo "Resolved v${VNAME} (versionCode=${VCODE})"
 
       - name: Run App Crash Audit & Unit Tests
-        run: gradle :app:testDebugUnitTest --tests "com.example.AppCrashAuditTest" --tests "com.example.SocialIndiaFlowsTest" --tests "com.example.ExampleUnitTest" --tests "com.example.InstagramFilterPipelineTest" --tests "com.example.MediaMultiUploadFixTest" --tests "com.example.payments.PaymentVerificationUnitTest" --tests "com.example.Real3DAIFilterEngineTest" --tests "com.example.V117FeaturesTest" --tests "com.example.V118FeaturesTest" --tests "com.example.V119FeaturesTest" --tests "com.example.V120FeaturesTest" --tests "com.example.SecurityAuditV121Test" --tests "com.example.V128DriveEffectsCallsTest" --tests "com.example.V129UploadAndUiFixTest" --tests "com.example.V130PerformanceAndRecoveryTest" --tests "com.example.repository.CoinErrorMapperTest" --tests "com.example.repository.StoryRingStateEvaluatorTest" --tests "com.example.utils.AudioColorUtilsTest" --stacktrace
+        run: gradle :app:testDebugUnitTest --tests "com.example.AppCrashAuditTest" --tests "com.example.SocialIndiaFlowsTest" --tests "com.example.ExampleUnitTest" --tests "com.example.InstagramFilterPipelineTest" --tests "com.example.MediaMultiUploadFixTest" --tests "com.example.payments.PaymentVerificationUnitTest" --tests "com.example.Real3DAIFilterEngineTest" --tests "com.example.V117FeaturesTest" --tests "com.example.V118FeaturesTest" --tests "com.example.V119FeaturesTest" --tests "com.example.V120FeaturesTest" --tests "com.example.SecurityAuditV121Test" --tests "com.example.V128DriveEffectsCallsTest" --tests "com.example.V129UploadAndUiFixTest" --tests "com.example.V130PerformanceAndRecoveryTest" --tests "com.example.V131MasterUiAndSecurityTest" --tests "com.example.repository.CoinErrorMapperTest" --tests "com.example.repository.StoryRingStateEvaluatorTest" --tests "com.example.utils.AudioColorUtilsTest" --stacktrace
 
       - name: Build Debug APK
         run: gradle :app:assembleDebug --stacktrace
@@ -135,12 +135,12 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
-              f"• Social India v{vname} (Build {vcode}) Crash Fix, Full-Screen Chrome, Repost Bubble & Charging Uploader\n"
-              "• Zero Comment Crash: coerced spring-animated VideoFeed padding & fixed shrunken Reel progress bar placement\n"
-              "• Auto-Hide Bottom Nav: hides cleanly on Audio Details, Reels/Feed Comments & overlays with crisp Back navigation\n"
-              "• Instagram Repost Animation & Note Overlay: 180° spin + purple Repost badge, quick emoji bubble & Save/Delete\n"
-              "• Music Picker & Note Audio Trimmer: unique per-row equalizer highlight, safe gesture-bar clearance & 30s waveform trim\n"
-              "• Mobile Charging Upload Animation: flowing liquid battery energy bar, spinning charge ring & bolt percentage"
+              f"• Social India v{vname} (Build {vcode}) TikTok-Style Studio & Wallet, Gold Spoilers, QR Scanner & Smooth Performance\n"
+              "• TikTok-Style Creator Studio & Wallet + Clean White Brand Studio + Active Monetization Status\n"
+              "• Messenger Gold Star Spoiler Blur: send photo, video, and text messages with sparkling gold blur reveal\n"
+              "• Comments Coin Tipping + Smooth Pull-Anywhere Dismiss + TikTok Quick Comment Bar on Home Posts\n"
+              "• Search Autoplay Grid, Hashtag Search Page Routing, Template Video Reels & Live Profile QR Code + Scanner\n"
+              "• Movable Circular Charging Upload Orb & Instant Single-Tap Bottom Navigation"
           )
 
           manifest = {

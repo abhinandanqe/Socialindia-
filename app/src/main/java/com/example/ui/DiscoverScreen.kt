@@ -686,6 +686,44 @@ fun DiscoverScreen(
                     }
                 }
 
+                // Single lightweight recycled muted ExoPlayer for Discover/Search grid video autoplay
+                val exploreContext = LocalContext.current
+                val exploreAutoplayPlayer = remember {
+                    com.example.utils.ExoPlayerUtils.createExoPlayer(exploreContext, isMusic = false).apply {
+                        volume = 0f
+                        repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL
+                    }
+                }
+                DisposableEffect(exploreAutoplayPlayer) {
+                    onDispose {
+                        com.example.utils.ExoPlayerUtils.safeRelease(exploreAutoplayPlayer)
+                    }
+                }
+                val activeExploreVideoPost by remember(paginatedExplorePosts) {
+                    derivedStateOf {
+                        staggeredState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { info ->
+                            paginatedExplorePosts.getOrNull(info.index)?.takeIf { it.isVideo && it.mediaUrl.isNotBlank() }
+                        } ?: paginatedExplorePosts.firstOrNull { it.isVideo && it.mediaUrl.isNotBlank() }
+                    }
+                }
+                LaunchedEffect(activeExploreVideoPost?.id, activeExploreVideoPost?.mediaUrl) {
+                    val target = activeExploreVideoPost
+                    val resolved = target?.mediaUrl?.let { raw ->
+                        com.example.utils.MediaResolver.resolveVideoUrl(raw).ifBlank { raw }
+                    } ?: ""
+                    if (resolved.isNotBlank()) {
+                        try {
+                            exploreAutoplayPlayer.setMediaItem(androidx.media3.common.MediaItem.fromUri(android.net.Uri.parse(resolved)))
+                            exploreAutoplayPlayer.prepare()
+                            exploreAutoplayPlayer.playWhenReady = true
+                        } catch (_: Exception) {}
+                    } else {
+                        try {
+                            exploreAutoplayPlayer.pause()
+                        } catch (_: Exception) {}
+                    }
+                }
+
                 // Edge-to-Edge 3-Column Instagram Masonry/Grid mixing 1:1 square posts and vertical 2x2-height Reel tiles
                 val exploreNavBottomClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp
                 LazyVerticalStaggeredGrid(
@@ -705,6 +743,7 @@ fun DiscoverScreen(
                         ExplorePostItem(
                             post = post,
                             aspectRatio = cellAspectRatio,
+                            autoplayPlayer = if (post.id == activeExploreVideoPost?.id) exploreAutoplayPlayer else null,
                             onClick = { onNavigateToHome(post.id) }
                         )
                     }
@@ -718,6 +757,7 @@ fun DiscoverScreen(
 fun ExplorePostItem(
     post: ExplorePost,
     aspectRatio: Float = 0.75f,
+    autoplayPlayer: androidx.media3.exoplayer.ExoPlayer? = null,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -752,6 +792,26 @@ fun ExplorePostItem(
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop
         )
+
+        if (autoplayPlayer != null && post.isVideo) {
+            androidx.compose.ui.viewinterop.AndroidView(
+                factory = { ctx ->
+                    com.example.utils.ExoPlayerUtils.createTexturePlayerView(ctx).apply {
+                        player = autoplayPlayer
+                        useController = false
+                        resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    }
+                },
+                update = { view ->
+                    if (view.player != autoplayPlayer) {
+                        view.player = autoplayPlayer
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         if (tileFailed) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

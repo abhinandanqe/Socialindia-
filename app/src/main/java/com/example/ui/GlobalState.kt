@@ -11,6 +11,7 @@ object GlobalState {
     var openCommentsForVideoId = mutableStateOf<String?>(null)
     var targetStoryId = mutableStateOf<String?>(null)
     var pendingDeepLinkRoute = mutableStateOf<String?>(null)
+    val pendingSearchQuery = MutableStateFlow("")
     var preselectedMusic = mutableStateOf<String?>(null)
     var preselectedMusicUrl = mutableStateOf<String?>(null)
     var preselectedMusicTrack = mutableStateOf<com.example.api.ITunesTrack?>(null)

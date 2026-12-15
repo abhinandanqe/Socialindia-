@@ -103,22 +103,28 @@ fun BrandCollabsMarketplaceScreen(
     }
 
     val myAvailableCoins = (currentUser?.coins ?: 0L) + (currentUser?.walletBalance?.toLong() ?: 0L)
+    val palette = com.example.ui.components.rememberSocialSheetPalette()
+    val brandAccent = Color(0xFF0095F6)
+    val brandGoldText = if (palette.isDark) Color(0xFFFFD700) else Color(0xFFB45309)
+    val brandGoldBg = if (palette.isDark) Color(0xFF1F1908) else Color(0xFFFFF8E1)
+    val cardBorder = if (palette.isDark) Color.White.copy(alpha = 0.10f) else Color(0xFFE5E7EB)
+    val cardSurface = if (palette.isDark) Color(0xFF212226) else Color(0xFFFAFAFA)
 
     Scaffold(
-        containerColor = Color(0xFF07090F),
+        containerColor = palette.sheetContainer,
         topBar = {
             TopAppBar(
                 title = {
                     Column {
                         Text(
-                            text = "Brand Collabs Studio",
-                            color = Color.White,
-                            fontWeight = FontWeight.ExtraBold,
+                            text = "Brand Studio",
+                            color = palette.primaryText,
+                            fontWeight = FontWeight.Bold,
                             fontSize = 18.sp
                         )
                         Text(
-                            text = "Real-Time Marketplace • Escrow & Direct Deals",
-                            color = Color(0xFF34D399),
+                            text = "Creator Collaborations • Transparent Terms",
+                            color = palette.secondaryText,
                             fontSize = 11.sp
                         )
                     }
@@ -128,60 +134,54 @@ fun BrandCollabsMarketplaceScreen(
                         onClick = onBack,
                         modifier = Modifier.testTag("collabs_back_btn")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = palette.primaryText)
                     }
                 },
                 actions = {
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = Color(0xFF1F1908),
-                        border = BorderStroke(1.dp, Color(0xFFFFD700).copy(alpha = 0.55f)),
+                        color = brandGoldBg,
+                        border = BorderStroke(1.dp, brandGoldText.copy(alpha = 0.45f)),
                         modifier = Modifier.padding(end = 10.dp)
                     ) {
                         Text(
                             text = "🪙 $myAvailableCoins",
-                            color = Color(0xFFFFD700),
-                            fontWeight = FontWeight.ExtraBold,
+                            color = brandGoldText,
+                            fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                         )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF07090F))
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.sheetContainer)
             )
         }
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(listOf(Color(0xFF0A1416), Color(0xFF07090F), Color(0xFF0D0B18)))
-                )
+                .background(palette.sheetContainer)
                 .padding(padding)
                 .navigationBarsPadding()
         ) {
-            // Escrow Protection Hero Banner
+            // Clean Instagram-style Policy & Escrow Hero Banner (Play Store compliant)
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = Color.Transparent,
-                border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.45f)),
+                shape = RoundedCornerShape(14.dp),
+                color = cardSurface,
+                border = BorderStroke(1.dp, cardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .background(
-                        Brush.horizontalGradient(listOf(Color(0xFF0D2820), Color(0xFF14182B))),
-                        RoundedCornerShape(18.dp)
-                    )
             ) {
                 Row(
                     modifier = Modifier.padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Default.Security, contentDescription = "Escrow", tint = Color(0xFF34D399), modifier = Modifier.size(24.dp))
+                    Icon(Icons.Default.Security, contentDescription = "Verified Collabs", tint = brandAccent, modifier = Modifier.size(22.dp))
                     Text(
-                        text = "Escrow Protected & Direct Pitch: Lock coins safely OR send a Free Collab Inquiry to any creator instantly.",
-                        color = Color(0xFFD1FAE5),
+                        text = "Creator Marketplace: Send free collaboration briefs or manage approved campaigns under transparent terms.",
+                        color = palette.secondaryText,
                         fontSize = 11.5.sp,
                         lineHeight = 15.sp
                     )
@@ -203,20 +203,20 @@ fun BrandCollabsMarketplaceScreen(
                     val active = selectedTab == idx
                     Surface(
                         onClick = { selectedTab = idx },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (active) Color(0xFF10B981) else Color(0xFF161826),
-                        border = BorderStroke(1.dp, if (active) Color(0xFF34D399) else Color.White.copy(alpha = 0.08f)),
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (active) palette.chipSelectedFill else palette.chipUnselected,
+                        border = BorderStroke(1.dp, if (active) Color.Transparent else cardBorder),
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .height(40.dp)
                             .testTag("collabs_tab_$idx")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = title,
-                                color = if (active) Color.Black else Color.White,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 11.5.sp,
+                                color = if (active) palette.chipSelectedText else palette.primaryText,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
                                 maxLines = 1
                             )
                         }
@@ -230,10 +230,10 @@ fun BrandCollabsMarketplaceScreen(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search creators, niche, Reels...", color = Color(0xFF8A8AA6), fontSize = 13.sp) },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search", tint = Color(0xFF34D399)) },
+                        placeholder = { Text("Search creators, niche, Reels...", color = palette.secondaryText, fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search", tint = palette.secondaryText) },
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 4.dp)
@@ -248,12 +248,12 @@ fun BrandCollabsMarketplaceScreen(
                             FilterChip(
                                 selected = selected,
                                 onClick = { selectedFilter = chip },
-                                label = { Text(chip, fontSize = 11.5.sp, fontWeight = FontWeight.Bold) },
+                                label = { Text(chip, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = Color(0xFF10B981),
-                                    selectedLabelColor = Color.Black,
-                                    containerColor = Color(0xFF151726),
-                                    labelColor = Color.White
+                                    selectedContainerColor = palette.chipSelectedFill,
+                                    selectedLabelColor = palette.chipSelectedText,
+                                    containerColor = palette.chipUnselected,
+                                    labelColor = palette.primaryText
                                 )
                             )
                         }
@@ -262,10 +262,10 @@ fun BrandCollabsMarketplaceScreen(
                     if (filteredCreators.isEmpty()) {
                         Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                                Icon(Icons.Default.Storefront, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(48.dp))
+                                Icon(Icons.Default.Storefront, contentDescription = null, tint = brandAccent, modifier = Modifier.size(48.dp))
                                 Spacer(modifier = Modifier.height(8.dp))
-                                Text("No matching creators found", color = Color.White, fontWeight = FontWeight.Bold)
-                                Text("Try clearing filters or publish your own Rate Card!", color = Color(0xFF9A9AB2), fontSize = 12.sp)
+                                Text("No matching creators found", color = palette.primaryText, fontWeight = FontWeight.Bold)
+                                Text("Try clearing filters or publish your own Rate Card!", color = palette.secondaryText, fontSize = 12.sp)
                             }
                         }
                     } else {
@@ -276,11 +276,11 @@ fun BrandCollabsMarketplaceScreen(
                         ) {
                             items(filteredCreators, key = { it.userId }) { card ->
                                 Surface(
-                                    shape = RoundedCornerShape(22.dp),
-                                    color = Color(0xFF131524),
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = cardSurface,
                                     border = BorderStroke(
                                         1.dp,
-                                        if (card.isVerified) Color(0xFFFFD700).copy(alpha = 0.35f) else Color.White.copy(alpha = 0.08f)
+                                        if (card.isVerified) brandAccent.copy(alpha = 0.35f) else cardBorder
                                     )
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp)) {
@@ -288,18 +288,20 @@ fun BrandCollabsMarketplaceScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
-                                            CosmeticAvatarFrameRing(
-                                                frameId = if (card.isVerified) "frame_royal_gold" else "frame_cyber_neon",
-                                                avatarUrl = card.avatarUrl,
+                                            com.example.ui.components.StoryAvatar(
+                                                userId = card.userId,
                                                 size = 50.dp,
-                                                onClick = { onNavigateToProfile(card.userId) }
+                                                avatarUrl = card.avatarUrl,
+                                                username = card.username,
+                                                displayName = card.displayName,
+                                                onOpenProfile = { onNavigateToProfile(card.userId) }
                                             )
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     Text(
                                                         text = "@${card.username}",
-                                                        color = Color.White,
-                                                        fontWeight = FontWeight.ExtraBold,
+                                                        color = palette.primaryText,
+                                                        fontWeight = FontWeight.Bold,
                                                         fontSize = 15.sp,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
@@ -311,8 +313,8 @@ fun BrandCollabsMarketplaceScreen(
                                                 }
                                                 Text(
                                                     text = "${card.niche} • ${card.followersCount} followers • ${card.turnaroundDays}d delivery",
-                                                    color = Color(0xFF9DE6C5),
-                                                    fontSize = 11.sp,
+                                                    color = brandAccent,
+                                                    fontSize = 11.5.sp,
                                                     fontWeight = FontWeight.Medium
                                                 )
                                             }
@@ -321,7 +323,7 @@ fun BrandCollabsMarketplaceScreen(
                                         Spacer(modifier = Modifier.height(8.dp))
                                         Text(
                                             text = card.bioNote,
-                                            color = Color(0xFFD0D0E2),
+                                            color = palette.secondaryText,
                                             fontSize = 12.sp,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
@@ -346,26 +348,26 @@ fun BrandCollabsMarketplaceScreen(
                                                     bookingCreator = card
                                                 }
                                             },
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = RoundedCornerShape(12.dp),
                                             colors = ButtonDefaults.buttonColors(
-                                                containerColor = if (card.userId == currentUserId) Color(0xFF28283D) else Color(0xFF10B981)
+                                                containerColor = if (card.userId == currentUserId) palette.chipUnselected else brandAccent
                                             ),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(46.dp)
+                                                .height(44.dp)
                                                 .testTag("book_creator_${card.userId}")
                                         ) {
                                             Icon(
                                                 if (card.userId == currentUserId) Icons.Default.Campaign else Icons.Default.Handshake,
                                                 contentDescription = null,
-                                                tint = if (card.userId == currentUserId) Color.White else Color.Black,
+                                                tint = if (card.userId == currentUserId) palette.primaryText else Color.White,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = if (card.userId == currentUserId) "Edit My Rate Card" else "Book / Send Collab Deal",
-                                                color = if (card.userId == currentUserId) Color.White else Color.Black,
-                                                fontWeight = FontWeight.ExtraBold,
+                                                text = if (card.userId == currentUserId) "Edit My Rate Card" else "Send Collab Brief",
+                                                color = if (card.userId == currentUserId) palette.primaryText else Color.White,
+                                                fontWeight = FontWeight.Bold,
                                                 fontSize = 13.sp
                                             )
                                         }
@@ -384,9 +386,9 @@ fun BrandCollabsMarketplaceScreen(
                     ) {
                         item {
                             Surface(
-                                shape = RoundedCornerShape(22.dp),
-                                color = Color(0xFF141524),
-                                border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.28f))
+                                shape = RoundedCornerShape(18.dp),
+                                color = cardSurface,
+                                border = BorderStroke(1.dp, cardBorder)
                             ) {
                                 Column(
                                     modifier = Modifier.padding(16.dp),
@@ -398,8 +400,8 @@ fun BrandCollabsMarketplaceScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Column {
-                                            Text("Accept Brand Bookings", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                            Text("Live in Social India Brand Marketplace", color = Color(0xFF9A9AB2), fontSize = 11.sp)
+                                            Text("Accept Brand Bookings", color = palette.primaryText, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                            Text("Live in Social India Brand Studio", color = palette.secondaryText, fontSize = 11.sp)
                                         }
                                         Switch(checked = rateCardEnabled, onCheckedChange = { rateCardEnabled = it })
                                     }
@@ -496,10 +498,10 @@ fun BrandCollabsMarketplaceScreen(
                     if (myBookings.isEmpty()) {
                         Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                                Icon(Icons.Default.Handshake, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(48.dp))
+                                Icon(Icons.Default.Handshake, contentDescription = null, tint = brandAccent, modifier = Modifier.size(48.dp))
                                 Spacer(modifier = Modifier.height(8.dp))
-                                Text("No Collab Deals Yet", color = Color.White, fontWeight = FontWeight.Bold)
-                                Text("Book a creator shoutout or send a free collab inquiry!", color = Color(0xFF9A9AB2), fontSize = 12.sp)
+                                Text("No Collab Deals Yet", color = palette.primaryText, fontWeight = FontWeight.Bold)
+                                Text("Book a creator shoutout or send a free collab inquiry!", color = palette.secondaryText, fontSize = 12.sp)
                             }
                         }
                     } else {
@@ -587,14 +589,20 @@ fun BrandCollabsMarketplaceScreen(
 
 @Composable
 private fun RateChip(title: String, coins: Int, modifier: Modifier = Modifier) {
+    val palette = com.example.ui.components.rememberSocialSheetPalette()
     Column(
         modifier = modifier
-            .background(Color(0xFF1C1E33), RoundedCornerShape(12.dp))
+            .background(palette.chipUnselected, RoundedCornerShape(10.dp))
             .padding(vertical = 8.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(text = title, color = Color(0xFF9A9AB2), fontSize = 10.sp)
-        Text(text = "🪙 $coins", color = Color(0xFFFFD700), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+        Text(text = title, color = palette.secondaryText, fontSize = 10.sp)
+        Text(
+            text = "🪙 $coins",
+            color = if (palette.isDark) Color(0xFFFFD700) else Color(0xFFB45309),
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp
+        )
     }
 }
 
@@ -604,18 +612,19 @@ private fun CollabBookingCard(
     isCreator: Boolean,
     onUpdateStatus: (String) -> Unit
 ) {
+    val palette = com.example.ui.components.rememberSocialSheetPalette()
     val statusColor = when (booking.status) {
         "COMPLETED" -> Color(0xFF10B981)
         "DECLINED" -> Color(0xFFEF4444)
-        "DELIVERED" -> Color(0xFF38BDF8)
-        "ACCEPTED" -> Color(0xFFA78BFA)
-        "INQUIRY_SENT" -> Color(0xFF00F0FF)
-        else -> Color(0xFFFFD700)
+        "DELIVERED" -> Color(0xFF0095F6)
+        "ACCEPTED" -> Color(0xFF7C3AED)
+        "INQUIRY_SENT" -> Color(0xFF0284C7)
+        else -> Color(0xFFD97706)
     }
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = Color(0xFF141524),
-        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.45f))
+        shape = RoundedCornerShape(16.dp),
+        color = if (palette.isDark) Color(0xFF212226) else Color(0xFFFAFAFA),
+        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.35f))
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -625,18 +634,18 @@ private fun CollabBookingCard(
             ) {
                 Text(
                     text = if (isCreator) "Incoming from @${booking.brandUsername}" else "Booked @${booking.creatorUsername}",
-                    color = Color.White,
-                    fontWeight = FontWeight.ExtraBold,
+                    color = palette.primaryText,
+                    fontWeight = FontWeight.Bold,
                     fontSize = 14.sp
                 )
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = statusColor.copy(alpha = 0.18f)
+                    color = statusColor.copy(alpha = 0.14f)
                 ) {
                     Text(
                         text = booking.status.replace("_", " "),
                         color = statusColor,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
@@ -648,13 +657,13 @@ private fun CollabBookingCard(
                 } else {
                     "${booking.packageType.replace("_", " ")} • Direct Collab Proposal"
                 },
-                color = Color(0xFFFFD700),
-                fontWeight = FontWeight.Bold,
+                color = if (palette.isDark) Color(0xFFFFD700) else Color(0xFFB45309),
+                fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp
             )
             Text(
                 text = booking.brief,
-                color = Color(0xFFD0D0E2),
+                color = palette.secondaryText,
                 fontSize = 12.sp
             )
 
@@ -718,20 +727,25 @@ private fun BookShoutoutEscrowDialog(
     }
     val hasEnoughCoins = availableCoins >= selectedPrice
 
+    val palette = com.example.ui.components.rememberSocialSheetPalette()
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF151726),
-        titleContentColor = Color.White,
-        textContentColor = Color(0xFFD0D0E2),
+        containerColor = palette.sheetContainer,
+        titleContentColor = palette.primaryText,
+        textContentColor = palette.secondaryText,
         title = {
             Column {
-                Text("Collab with @${creator.username}", fontWeight = FontWeight.ExtraBold)
-                Text("Your Balance: 🪙 $availableCoins Coins", color = Color(0xFFFFD700), fontSize = 12.sp)
+                Text("Collab with @${creator.username}", fontWeight = FontWeight.Bold, color = palette.primaryText)
+                Text(
+                    "Your Balance: 🪙 $availableCoins Coins",
+                    color = if (palette.isDark) Color(0xFFFFD700) else Color(0xFFB45309),
+                    fontSize = 12.sp
+                )
             }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Select Package:", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
+                Text("Select Package:", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = palette.primaryText)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
                         Triple("STORY_SHOUTOUT", "24h Story Shoutout", creator.storyShoutoutCoins),
@@ -742,16 +756,16 @@ private fun BookShoutoutEscrowDialog(
                         Surface(
                             onClick = { selectedPkg = key },
                             shape = RoundedCornerShape(12.dp),
-                            color = if (active) Color(0xFF123026) else Color(0xFF1E2034),
-                            border = BorderStroke(1.dp, if (active) Color(0xFF10B981) else Color.White.copy(alpha = 0.08f))
+                            color = if (active) Color(0xFF0095F6).copy(alpha = 0.12f) else palette.fieldSurface,
+                            border = BorderStroke(1.dp, if (active) Color(0xFF0095F6) else palette.secondaryText.copy(alpha = 0.2f))
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                Text("🪙 $price", color = Color(0xFFFFD700), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                                Text(label, color = palette.primaryText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text("🪙 $price", color = if (palette.isDark) Color(0xFFFFD700) else Color(0xFFB45309), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             }
                         }
                     }
@@ -765,8 +779,8 @@ private fun BookShoutoutEscrowDialog(
                 )
                 if (!hasEnoughCoins) {
                     Text(
-                        text = "Tip: You can send a Free Collab Inquiry now and finalize coins later!",
-                        color = Color(0xFF00F0FF),
+                        text = "Tip: You can send a Free Collab Inquiry now and finalize details in Deals.",
+                        color = Color(0xFF0095F6),
                         fontSize = 11.sp
                     )
                 }
@@ -777,25 +791,25 @@ private fun BookShoutoutEscrowDialog(
                 if (!hasEnoughCoins) {
                     Button(
                         onClick = { onSendFreeInquiry(selectedPkg, brief) },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00F0FF))
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0095F6))
                     ) {
-                        Icon(Icons.Default.Send, contentDescription = null, tint = Color.Black, modifier = Modifier.size(15.dp))
+                        Icon(Icons.Default.Send, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Send Free Inquiry", color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                        Text("Send Free Inquiry", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 } else {
                     Button(
                         onClick = { onConfirmBooking(selectedPkg, brief, selectedPrice) },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981))
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0095F6))
                     ) {
-                        Text("Lock $selectedPrice 🪙 Escrow", color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                        Text("Send $selectedPrice 🪙 Escrow", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = Color(0xFFA0A0B8))
+                Text("Cancel", color = palette.secondaryText)
             }
         }
     )

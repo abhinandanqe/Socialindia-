@@ -784,6 +784,7 @@ fun MediaSendPreviewDialog(
     var showAllEffectsSheet by remember { mutableStateOf(false) }
     var showFilterTray by remember { mutableStateOf(!isVideo) }
     var isBakingFilter by remember { mutableStateOf(false) }
+    var isGoldSpoiler by remember { mutableStateOf(false) }
 
     val activePresetForColor = remember(selectedFilter, selected3DLens, use3DMode, isVideo) {
         if (isVideo) DM_PHOTO_FILTERS.first()
@@ -886,31 +887,51 @@ fun MediaSendPreviewDialog(
                     fontSize = 17.sp
                 )
 
-                if (!isVideo) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Surface(
-                        onClick = { showFilterTray = !showFilterTray },
+                        onClick = { isGoldSpoiler = !isGoldSpoiler },
                         shape = RoundedCornerShape(18.dp),
-                        color = if (selectedFilter.id != "normal" || showFilterTray) Color(0xFF0095F6).copy(alpha = 0.9f) else Color.Black.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+                        color = if (isGoldSpoiler) Color(0xFFFFD700).copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.55f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isGoldSpoiler) Color(0xFFFFF4B8) else Color.White.copy(alpha = 0.25f)
+                        )
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Text(
+                            text = if (isGoldSpoiler) "✨ Spoiler ON" else "✨ Spoiler",
+                            color = if (isGoldSpoiler) Color(0xFF1F1604) else Color(0xFFFFD700),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                    if (!isVideo) {
+                        Surface(
+                            onClick = { showFilterTray = !showFilterTray },
+                            shape = RoundedCornerShape(18.dp),
+                            color = if (selectedFilter.id != "normal" || showFilterTray) Color(0xFF0095F6).copy(alpha = 0.9f) else Color.Black.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
                         ) {
-                            Icon(Icons.Default.AutoFixHigh, contentDescription = "Photo Filters", tint = Color.White, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (use3DMode && selected3DLens.id != "none") "${selected3DLens.emoji} ${selected3DLens.name}"
-                                else if (selectedFilter.id == "normal") "Filters" else selectedFilter.name,
-                                color = Color.White,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.AutoFixHigh, contentDescription = "Photo Filters", tint = Color.White, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (use3DMode && selected3DLens.id != "none") "${selected3DLens.emoji} ${selected3DLens.name}"
+                                    else if (selectedFilter.id == "normal") "Filters" else selectedFilter.name,
+                                    color = Color.White,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
-                } else {
-                    Spacer(modifier = Modifier.size(40.dp))
                 }
             }
 
@@ -1046,7 +1067,12 @@ fun MediaSendPreviewDialog(
                     FloatingActionButton(
                         onClick = {
                             if (isBakingFilter) return@FloatingActionButton
-                            val trimmed = caption.trim()
+                            val baseTrimmed = caption.trim()
+                            val trimmed = if (isGoldSpoiler && !baseTrimmed.contains("[SPOILER]")) {
+                                "[SPOILER] $baseTrimmed".trim()
+                            } else {
+                                baseTrimmed
+                            }
                             val has3D = use3DMode && selected3DLens.id != "none"
                             val hasColor = !use3DMode && selectedFilter.id != "normal"
                             if (isVideo || (!has3D && !hasColor)) {

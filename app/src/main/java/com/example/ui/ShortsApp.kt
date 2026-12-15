@@ -842,8 +842,7 @@ fun ShortsApp() {
                         if (reducedMotion) {
                             fadeIn(animationSpec = tween(1))
                         } else if (isTopTab(targetState.destination.route) && isTopTab(initialState.destination.route)) {
-                            fadeIn(animationSpec = tween(150, easing = FastOutSlowInEasing)) +
-                                scaleIn(initialScale = 0.985f, animationSpec = tween(160, easing = FastOutSlowInEasing))
+                            fadeIn(animationSpec = tween(45, easing = LinearEasing))
                         } else {
                             slideIntoContainer(
                                 AnimatedContentTransitionScope.SlideDirection.Start,
@@ -856,7 +855,7 @@ fun ShortsApp() {
                         if (reducedMotion) {
                             fadeOut(animationSpec = tween(1))
                         } else if (isTopTab(targetState.destination.route) && isTopTab(initialState.destination.route)) {
-                            fadeOut(animationSpec = tween(110))
+                            fadeOut(animationSpec = tween(35))
                         } else {
                             slideOutOfContainer(
                                 AnimatedContentTransitionScope.SlideDirection.Start,
@@ -870,8 +869,7 @@ fun ShortsApp() {
                         if (reducedMotion) {
                             fadeIn(animationSpec = tween(1))
                         } else if (isTopTab(targetState.destination.route) && isTopTab(initialState.destination.route)) {
-                            fadeIn(animationSpec = tween(150, easing = FastOutSlowInEasing)) +
-                                scaleIn(initialScale = 0.985f, animationSpec = tween(160, easing = FastOutSlowInEasing))
+                            fadeIn(animationSpec = tween(45, easing = LinearEasing))
                         } else {
                             slideIntoContainer(
                                 AnimatedContentTransitionScope.SlideDirection.End,
@@ -885,7 +883,7 @@ fun ShortsApp() {
                         if (reducedMotion) {
                             fadeOut(animationSpec = tween(1))
                         } else if (isTopTab(targetState.destination.route) && isTopTab(initialState.destination.route)) {
-                            fadeOut(animationSpec = tween(110))
+                            fadeOut(animationSpec = tween(35))
                         } else {
                             slideOutOfContainer(
                                 AnimatedContentTransitionScope.SlideDirection.End,
@@ -1072,6 +1070,13 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                         },
                         onNavigateToTemplates = {
                             navController.safeNavigate("templates")
+                        },
+                        onNavigateToHashtag = { tag ->
+                            val clean = tag.trim()
+                            if (clean.isNotEmpty()) {
+                                GlobalState.pendingSearchQuery.value = clean
+                                navController.safeNavigate("search")
+                            }
                         }
                     )
                 }
@@ -1116,6 +1121,13 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                         },
                         onNavigateToTemplates = {
                             navController.safeNavigate("templates")
+                        },
+                        onNavigateToHashtag = { tag ->
+                            val clean = tag.trim()
+                            if (clean.isNotEmpty()) {
+                                GlobalState.pendingSearchQuery.value = clean
+                                navController.safeNavigate("search")
+                            }
                         }
                     )
                 }
@@ -1882,8 +1894,9 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
             
             InstagramUploadBanner(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
+                    .align(Alignment.TopEnd)
                     .statusBarsPadding()
+                    .padding(top = 8.dp, end = 12.dp)
             )
 
             androidx.compose.animation.AnimatedVisibility(
