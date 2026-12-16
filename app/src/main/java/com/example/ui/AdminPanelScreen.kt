@@ -3344,37 +3344,26 @@ fun AdminAppSoundsTab() {
                     }
 
                     var uploadedUrl: String? = null
+                    // 1. Unified upload pipeline: Server 5TB Drive Pool -> Admin Drive Pool (with token auto-refresh) -> Firebase Storage -> Local Google Drive
                     try {
-                        uploadedUrl = com.example.utils.GoogleDriveManager.uploadUriWithMeta(context, pickedUri, mime)?.mediaUrl
+                        uploadedUrl = com.example.model.RepositoryManager.mediaRepository.uploadMediaWithMeta(pickedUri)?.url
                     } catch (_: Throwable) {}
 
+                    // 2. Direct user Google Drive upload fallback
                     if (uploadedUrl.isNullOrBlank()) {
-                        val poolTok = com.example.utils.AdminDriveStoragePoolManager.getAllAccounts()
-                            .firstOrNull { it.accessToken.isNotBlank() && !it.accessToken.startsWith("pool_linked_") }
-                            ?.accessToken
-                        if (!poolTok.isNullOrBlank()) {
-                            val tmp = java.io.File(context.cacheDir, "adm_snd_${System.currentTimeMillis()}.audio")
-                            context.contentResolver.openInputStream(pickedUri)?.use { inp ->
-                                java.io.FileOutputStream(tmp).use { out -> inp.copyTo(out) }
-                            }
-                            if (tmp.exists() && tmp.length() > 0L) {
-                                val folderId = com.example.utils.GoogleDrivePermissionRepairManager.ensureSharedAppMediaFolder(poolTok)
-                                uploadedUrl = com.example.utils.GoogleDriveManager.uploadLocalFileResumableWithToken(
-                                    file = tmp,
-                                    fileName = "SocialIndia_Sound_${slot}_${System.currentTimeMillis()}.mp3",
-                                    mimeType = mime,
-                                    token = poolTok,
-                                    folderId = folderId
-                                )?.mediaUrl
-                            }
-                            runCatching { tmp.delete() }
-                        }
+                        try {
+                            uploadedUrl = com.example.utils.GoogleDriveManager.uploadUriWithMeta(context, pickedUri, mime)?.mediaUrl
+                        } catch (_: Throwable) {}
                     }
 
                     if (uploadedUrl.isNullOrBlank()) {
                         kotlinx.coroutines.withContext(Dispatchers.Main) {
                             uploadingSlot = null
-                            android.widget.Toast.makeText(context, "Sign in with Google Drive first to upload sound files", android.widget.Toast.LENGTH_LONG).show()
+                            android.widget.Toast.makeText(
+                                context,
+                                "Upload failed. Check internet or refresh Drive permission in User Storage tab.",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
                         }
                         return@launch
                     }

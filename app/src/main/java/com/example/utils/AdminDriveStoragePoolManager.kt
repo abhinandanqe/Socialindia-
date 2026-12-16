@@ -1,10 +1,12 @@
 package com.example.utils
 
+import android.accounts.Account
 import android.content.Context
 import android.net.Uri
 import android.util.Log
 import com.example.model.AdminDriveAccount
 import com.example.model.RepositoryManager
+import com.google.android.gms.auth.GoogleAuthUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -280,7 +282,7 @@ object AdminDriveStoragePoolManager {
                         continue
                     }
 
-                    val uploadedMeta = uploadFileToSpecificAccount(tempFile, targetAccount, mimeType, isVid, ext, onProgress)
+                    val uploadedMeta = uploadFileToSpecificAccount(context, tempFile, targetAccount, mimeType, isVid, ext, onProgress)
                     if (uploadedMeta != null) {
                         // Update stats
                         updateAccountStats(targetAccount.id, fileSize)
@@ -297,7 +299,48 @@ object AdminDriveStoragePoolManager {
         return@withContext null
     }
 
+    private suspend fun refreshDeviceAccountToken(
+        context: Context,
+        account: AdminDriveAccount,
+        staleToken: String?
+    ): String? = withContext(Dispatchers.IO) {
+        val email = account.email.trim()
+        if (email.isBlank()) return@withContext null
+        return@withContext try {
+            if (!staleToken.isNullOrBlank() && !staleToken.startsWith("pool_linked_")) {
+                runCatching { GoogleAuthUtil.clearToken(context, staleToken) }
+            }
+            val sysAcc = Account(email, "com.google")
+            val fresh = GoogleAuthUtil.getToken(
+                context,
+                sysAcc,
+                "oauth2:https://www.googleapis.com/auth/drive.file"
+            )
+            if (!fresh.isNullOrBlank()) {
+                GoogleDrivePermissionRepairManager.cacheBearerToken(fresh)
+                runCatching {
+                    RepositoryManager.firestore.collection(COLLECTION_ACCOUNTS)
+                        .document(account.id)
+                        .update(
+                            mapOf(
+                                "accessToken" to fresh,
+                                "refreshToken" to fresh
+                            )
+                        )
+                        .await()
+                }
+                fresh
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "Device token refresh skipped for $email: ${e.message}")
+            null
+        }
+    }
+
     private suspend fun uploadFileToSpecificAccount(
+        context: Context,
         tempFile: File,
         account: AdminDriveAccount,
         mimeType: String,
@@ -306,31 +349,55 @@ object AdminDriveStoragePoolManager {
         onProgress: (Int) -> Unit = {}
     ): GoogleDriveManager.UploadedDriveMeta? = withContext(Dispatchers.IO) {
         try {
-            val token = account.accessToken.ifEmpty { account.refreshToken }
-            if (token.isBlank() || token.startsWith("pool_linked_")) return@withContext null
-
+            val initialToken = account.accessToken.ifEmpty { account.refreshToken }
             val actualMime = when {
                 isVid && (mimeType == "application/octet-stream" || mimeType.isEmpty()) -> "video/mp4"
                 !isVid && (mimeType == "application/octet-stream" || mimeType.isEmpty()) -> "image/jpeg"
                 else -> mimeType
             }
-            val sharedFolderId = GoogleDrivePermissionRepairManager.ensureSharedAppMediaFolder(token, account.folderId)
-            if (!sharedFolderId.isNullOrBlank() && sharedFolderId != account.folderId) {
-                runCatching {
-                    RepositoryManager.firestore.collection(COLLECTION_ACCOUNTS)
-                        .document(account.id)
-                        .update("folderId", sharedFolderId)
-                        .await()
+
+            if (initialToken.isNotBlank() && !initialToken.startsWith("pool_linked_")) {
+                val sharedFolderId = GoogleDrivePermissionRepairManager.ensureSharedAppMediaFolder(initialToken, account.folderId)
+                if (!sharedFolderId.isNullOrBlank() && sharedFolderId != account.folderId) {
+                    runCatching {
+                        RepositoryManager.firestore.collection(COLLECTION_ACCOUNTS)
+                            .document(account.id)
+                            .update("folderId", sharedFolderId)
+                            .await()
+                    }
                 }
+                val firstTry = GoogleDriveManager.uploadLocalFileResumableWithToken(
+                    file = tempFile,
+                    fileName = "SocialIndia_${System.currentTimeMillis()}$ext",
+                    mimeType = actualMime,
+                    token = initialToken,
+                    folderId = sharedFolderId ?: account.folderId.takeIf { it.isNotBlank() },
+                    onProgress = onProgress
+                )
+                if (firstTry != null) return@withContext firstTry
             }
-            return@withContext GoogleDriveManager.uploadLocalFileResumableWithToken(
-                file = tempFile,
-                fileName = "SocialIndia_${System.currentTimeMillis()}$ext",
-                mimeType = actualMime,
-                token = token,
-                folderId = sharedFolderId ?: account.folderId.takeIf { it.isNotBlank() },
-                onProgress = onProgress
-            )
+
+            // Access token was missing, placeholder, or expired (401): auto-refresh on this device and retry!
+            val refreshedToken = refreshDeviceAccountToken(context, account, initialToken)
+            if (!refreshedToken.isNullOrBlank()) {
+                val sharedFolderId = GoogleDrivePermissionRepairManager.ensureSharedAppMediaFolder(refreshedToken, account.folderId)
+                if (!sharedFolderId.isNullOrBlank() && sharedFolderId != account.folderId) {
+                    runCatching {
+                        RepositoryManager.firestore.collection(COLLECTION_ACCOUNTS)
+                            .document(account.id)
+                            .update("folderId", sharedFolderId)
+                            .await()
+                    }
+                }
+                return@withContext GoogleDriveManager.uploadLocalFileResumableWithToken(
+                    file = tempFile,
+                    fileName = "SocialIndia_${System.currentTimeMillis()}$ext",
+                    mimeType = actualMime,
+                    token = refreshedToken,
+                    folderId = sharedFolderId ?: account.folderId.takeIf { it.isNotBlank() },
+                    onProgress = onProgress
+                )
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Exception uploading to account ${account.email}", e)
         }

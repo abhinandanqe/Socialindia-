@@ -50,6 +50,9 @@ fun AdminUserStorageTab() {
     var isConnectingGoogle by remember { mutableStateOf(false) }
 
     val driveScope = remember { Scope("https://www.googleapis.com/auth/drive.file") }
+    var pendingRecoveryEmail by remember { mutableStateOf<String?>(null) }
+    var pendingRecoveryDisplayName by remember { mutableStateOf<String?>(null) }
+    var pendingRecoveryRetryAction by remember { mutableStateOf<((String, String?, Boolean) -> Unit)?>(null) }
 
     fun refreshAccounts() {
         isLoading = true
@@ -62,9 +65,19 @@ fun AdminUserStorageTab() {
     val authRecoveryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { res ->
-        isConnectingGoogle = false
-        if (res.resultCode == android.app.Activity.RESULT_OK) {
-            refreshAccounts()
+        val emailToRetry = pendingRecoveryEmail
+        val nameToRetry = pendingRecoveryDisplayName
+        val retryAction = pendingRecoveryRetryAction
+        pendingRecoveryEmail = null
+        pendingRecoveryDisplayName = null
+        pendingRecoveryRetryAction = null
+        if (res.resultCode == android.app.Activity.RESULT_OK && !emailToRetry.isNullOrBlank() && retryAction != null) {
+            retryAction(emailToRetry, nameToRetry, true)
+        } else {
+            isConnectingGoogle = false
+            if (res.resultCode == android.app.Activity.RESULT_OK) {
+                refreshAccounts()
+            }
         }
     }
 
@@ -85,7 +98,12 @@ fun AdminUserStorageTab() {
             .ifEmpty { email }
     }
 
-    fun linkSelectedGoogleAccount(email: String, explicitDisplayName: String? = null, idTokenFallback: String? = null) {
+    fun linkSelectedGoogleAccount(
+        email: String,
+        explicitDisplayName: String? = null,
+        idTokenFallback: String? = null,
+        triedConsentFallback: Boolean = false
+    ) {
         val cleanEmail = email.trim()
         if (cleanEmail.isBlank()) return
         val existing = accounts.firstOrNull { it.email.trim().equals(cleanEmail, ignoreCase = true) }
@@ -96,30 +114,98 @@ fun AdminUserStorageTab() {
         coroutineScope.launch {
             isConnectingGoogle = true
             val accountObj = android.accounts.Account(cleanEmail, "com.google")
-            val token = try {
-                withContext(Dispatchers.IO) {
-                    GoogleAuthUtil.getToken(
-                        context,
-                        accountObj,
-                        "oauth2:https://www.googleapis.com/auth/drive.file"
+            var recoverableIntent: android.content.Intent? = null
+            var lastAuthError: String? = null
+
+            val scopesToTry = listOf(
+                "oauth2:https://www.googleapis.com/auth/drive.file",
+                "oauth2:https://www.googleapis.com/auth/drive"
+            )
+            var resolvedToken = ""
+            for (scopeStr in scopesToTry) {
+                try {
+                    val tok = withContext(Dispatchers.IO) {
+                        existing?.accessToken?.takeIf { it.isNotBlank() && !it.startsWith("pool_linked_") }?.let { stale ->
+                            runCatching { GoogleAuthUtil.clearToken(context, stale) }
+                        }
+                        GoogleAuthUtil.getToken(context, accountObj, scopeStr)
+                    }
+                    if (!tok.isNullOrBlank() && !tok.startsWith("pool_linked_")) {
+                        resolvedToken = tok
+                        break
+                    }
+                } catch (e: com.google.android.gms.auth.UserRecoverableAuthException) {
+                    if (recoverableIntent == null) recoverableIntent = e.intent
+                    lastAuthError = e.message
+                } catch (e: Throwable) {
+                    lastAuthError = e.message
+                }
+            }
+
+            // If Google Drive consent screen is needed, launch it and resume linking cleanly in authRecoveryLauncher!
+            if (resolvedToken.isBlank() && recoverableIntent != null && !triedConsentFallback) {
+                pendingRecoveryEmail = cleanEmail
+                pendingRecoveryDisplayName = displayName
+                pendingRecoveryRetryAction = { retryEmail, retryName, tried ->
+                    linkSelectedGoogleAccount(
+                        email = retryEmail,
+                        explicitDisplayName = retryName,
+                        idTokenFallback = idTokenFallback,
+                        triedConsentFallback = tried
                     )
                 }
-            } catch (e: com.google.android.gms.auth.UserRecoverableAuthException) {
                 withContext(Dispatchers.Main) {
                     try {
-                        e.intent?.let { authRecoveryLauncher.launch(it) }
-                    } catch (_: Throwable) {}
+                        authRecoveryLauncher.launch(recoverableIntent!!)
+                    } catch (_: Throwable) {
+                        isConnectingGoogle = false
+                        pendingRecoveryEmail = null
+                        Toast.makeText(context, "Could not open Google Drive permission dialog", Toast.LENGTH_SHORT).show()
+                    }
                 }
-                idTokenFallback?.takeIf { it.isNotBlank() && !it.startsWith("pool_linked_") } ?: ""
-            } catch (_: Throwable) {
-                idTokenFallback?.takeIf { it.isNotBlank() && !it.startsWith("pool_linked_") } ?: ""
+                return@launch
+            }
+
+            // If non-recoverable via AccountManager alone, try GoogleSignIn Drive consent once before giving up
+            if (resolvedToken.isBlank() && !triedConsentFallback) {
+                val gAccount = GoogleSignIn.getLastSignedInAccount(context)
+                if (gAccount != null && gAccount.email.equals(cleanEmail, ignoreCase = true) && !GoogleSignIn.hasPermissions(gAccount, driveScope)) {
+                    pendingRecoveryEmail = cleanEmail
+                    pendingRecoveryDisplayName = displayName
+                    pendingRecoveryRetryAction = { retryEmail, retryName, tried ->
+                        linkSelectedGoogleAccount(
+                            email = retryEmail,
+                            explicitDisplayName = retryName,
+                            idTokenFallback = idTokenFallback,
+                            triedConsentFallback = tried
+                        )
+                    }
+                    withContext(Dispatchers.Main) {
+                        try {
+                            val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                                .requestEmail()
+                                .requestScopes(driveScope)
+                                .build()
+                            authRecoveryLauncher.launch(GoogleSignIn.getClient(context, gso).signInIntent)
+                        } catch (_: Throwable) {
+                            isConnectingGoogle = false
+                            pendingRecoveryEmail = null
+                        }
+                    }
+                    return@launch
+                }
+            }
+
+            val token = resolvedToken.ifBlank {
+                idTokenFallback?.takeIf { it.isNotBlank() && !it.startsWith("pool_linked_") }.orEmpty()
             }
 
             if (token.isBlank() || token.startsWith("pool_linked_")) {
                 isConnectingGoogle = false
+                val detail = lastAuthError?.take(80)?.let { " ($it)" } ?: ""
                 Toast.makeText(
                     context,
-                    "Google Drive OAuth permission needed — approve Drive access or configure Server 5TB OAuth.",
+                    "Drive OAuth blocked by Google Play Services$detail. Use 'Server 5TB OAuth' for permanent token.",
                     Toast.LENGTH_LONG
                 ).show()
                 return@launch
@@ -516,6 +602,12 @@ fun AdminUserStorageTab() {
                         editingAccount = account
                         showAddDialog = true
                     },
+                    onRefreshToken = {
+                        linkSelectedGoogleAccount(
+                            email = account.email,
+                            explicitDisplayName = account.displayName
+                        )
+                    },
                     onDelete = {
                         coroutineScope.launch {
                             AdminDriveStoragePoolManager.removeAccount(account.id)
@@ -673,6 +765,7 @@ fun AdminDriveAccountCard(
     onToggleActive: () -> Unit,
     onToggleFull: () -> Unit,
     onEdit: () -> Unit,
+    onRefreshToken: () -> Unit = {},
     onDelete: () -> Unit
 ) {
     val fraction = if (account.totalStorageBytes > 0) {
@@ -801,6 +894,9 @@ fun AdminDriveAccountCard(
                 }
 
                 Row {
+                    IconButton(onClick = onRefreshToken) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh Drive Token", tint = Color(0xFF4285F4), modifier = Modifier.size(18.dp))
+                    }
                     IconButton(onClick = onEdit) {
                         Icon(Icons.Default.Edit, contentDescription = "Edit", modifier = Modifier.size(18.dp))
                     }
