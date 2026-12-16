@@ -1184,7 +1184,7 @@ fun AddEditDriveAccountDialog(
                         enabled = !isTestingOrConnecting && clientId.isNotBlank(),
                         onClick = {
                             isTestingOrConnecting = true
-                            statusText = null to ""
+                            statusText = null
                             scope.launch {
                                 val res = GoogleDriveOAuthHelper.authorizeViaBrowserLoopback(
                                     context = context,
