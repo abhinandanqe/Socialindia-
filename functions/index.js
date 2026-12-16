@@ -3066,7 +3066,59 @@ async function ensureDrivePublicPermissionWithRetry(fileId, accessToken, maxRetr
   return false;
 }
 
-async function ensureServerSharedFolder(db, accessToken, cachedFolderId) {
+async function refreshAccountOAuthToken(clientId, clientSecret, refreshToken) {
+  if (!clientId || !refreshToken || refreshToken.startsWith("ya29.") || refreshToken.startsWith("pool_linked_")) {
+    return null;
+  }
+  const params = new URLSearchParams({
+    client_id: clientId,
+    refresh_token: refreshToken,
+    grant_type: "refresh_token",
+  });
+  if (clientSecret) params.set("client_secret", clientSecret);
+
+  const tokenResp = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: params.toString(),
+  });
+  const tokenJson = await tokenResp.json();
+  if (tokenResp.ok && tokenJson.access_token) {
+    return {
+      accessToken: tokenJson.access_token,
+      expiresAtMs: Date.now() + Number(tokenJson.expires_in || 3600) * 1000,
+    };
+  }
+  return null;
+}
+
+async function resolvePoolAccountToken(db, accountId, accData, globalSecretData) {
+  const clientId = String(accData.clientId || globalSecretData?.clientId || "").trim();
+  const clientSecret = String(accData.clientSecret || globalSecretData?.clientSecret || "").trim();
+  const refreshToken = String(accData.refreshToken || "").trim();
+  const storedAccess = String(accData.accessToken || "").trim();
+  const tokenExpiry = Number(accData.tokenExpiry || 0);
+
+  if (storedAccess && !storedAccess.startsWith("pool_linked_") && (tokenExpiry === 0 || tokenExpiry > Date.now() + 90_000)) {
+    return storedAccess;
+  }
+
+  const refreshed = await refreshAccountOAuthToken(clientId, clientSecret, refreshToken);
+  if (refreshed?.accessToken) {
+    await db.collection("admin_drive_accounts").doc(accountId).set(
+      { accessToken: refreshed.accessToken, tokenExpiry: refreshed.expiresAtMs },
+      { merge: true }
+    );
+    return refreshed.accessToken;
+  }
+
+  if (storedAccess && !storedAccess.startsWith("pool_linked_")) {
+    return storedAccess;
+  }
+  return null;
+}
+
+async function ensureServerSharedFolder(db, accessToken, cachedFolderId, accountDocId = null) {
   if (cachedFolderId) {
     const check = await fetch(
       `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cachedFolderId)}?fields=id,trashed`,
@@ -3092,7 +3144,11 @@ async function ensureServerSharedFolder(db, accessToken, cachedFolderId) {
     const existingId = searchJson?.files?.[0]?.id;
     if (existingId) {
       await ensureDrivePublicPermissionWithRetry(existingId, accessToken, 3);
-      await db.collection("admin_secrets").doc("drive_pool_credentials").set({ folderId: existingId }, { merge: true });
+      if (accountDocId) {
+        await db.collection("admin_drive_accounts").doc(accountDocId).set({ folderId: existingId }, { merge: true });
+      } else {
+        await db.collection("admin_secrets").doc("drive_pool_credentials").set({ folderId: existingId }, { merge: true });
+      }
       return existingId;
     }
   }
@@ -3116,7 +3172,11 @@ async function ensureServerSharedFolder(db, accessToken, cachedFolderId) {
   if (!ok) {
     throw new functions.https.HttpsError("internal", "Could not mark shared Drive folder as public reader");
   }
-  await db.collection("admin_secrets").doc("drive_pool_credentials").set({ folderId: created.id }, { merge: true });
+  if (accountDocId) {
+    await db.collection("admin_drive_accounts").doc(accountDocId).set({ folderId: created.id }, { merge: true });
+  } else {
+    await db.collection("admin_secrets").doc("drive_pool_credentials").set({ folderId: created.id }, { merge: true });
+  }
   return created.id;
 }
 
@@ -3159,6 +3219,105 @@ exports.mintDriveUploadSession = functions.https.onCall(async (data, context) =>
   if (!Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > 1024 * 1024 * 1024) {
     throw new functions.https.HttpsError("invalid-argument", "Valid file size <= 1 GB required");
   }
+
+  const secretSnap = await db.collection("admin_secrets").doc("drive_pool_credentials").get();
+  const globalSecretData = secretSnap.exists ? (secretSnap.data() || {}) : {};
+
+  // Try Multi-Drive Admin Pool first (up to 100 active accounts, priority + LRU rotation + automatic full-rollover)
+  const poolSnap = await db.collection("admin_drive_accounts").limit(100).get();
+  const eligibleAccounts = poolSnap.docs
+    .map((doc) => ({ id: doc.id, ...(doc.data() || {}) }))
+    .filter((acc) => {
+      if (acc.isActive === false || acc.isFull === true) return false;
+      const total = Number(acc.totalStorageBytes || 15 * 1024 * 1024 * 1024);
+      const used = Number(acc.usedStorageBytes || 0);
+      const safeLimit = Math.max(1024 * 1024, total - 100 * 1024 * 1024);
+      return used + sizeBytes < safeLimit;
+    })
+    .sort((a, b) => {
+      const pDiff = Number(a.priorityOrder ?? 1) - Number(b.priorityOrder ?? 1);
+      if (pDiff !== 0) return pDiff;
+      return Number(a.lastUsedTimestamp ?? 0) - Number(b.lastUsedTimestamp ?? 0);
+    });
+
+  for (const acc of eligibleAccounts) {
+    try {
+      let accessToken = await resolvePoolAccountToken(db, acc.id, acc, globalSecretData);
+      if (!accessToken) continue;
+
+      let folderId = await ensureServerSharedFolder(db, accessToken, String(acc.folderId || "").trim(), acc.id);
+      let initResp = await fetch(
+        "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,mimeType,size&supportsAllDrives=true",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json; charset=UTF-8",
+            "X-Upload-Content-Type": mimeType,
+            "X-Upload-Content-Length": String(sizeBytes),
+          },
+          body: JSON.stringify({
+            name: fileName,
+            parents: [folderId],
+            appProperties: { uploaderUid: context.auth.uid },
+          }),
+        }
+      );
+
+      // If cached accessToken returned 401/403, force-refresh via refreshToken and retry once
+      if ((initResp.status === 401 || initResp.status === 403) && acc.refreshToken) {
+        const clientId = String(acc.clientId || globalSecretData.clientId || "").trim();
+        const clientSecret = String(acc.clientSecret || globalSecretData.clientSecret || "").trim();
+        const fresh = await refreshAccountOAuthToken(clientId, clientSecret, String(acc.refreshToken || "").trim());
+        if (fresh?.accessToken) {
+          accessToken = fresh.accessToken;
+          await db.collection("admin_drive_accounts").doc(acc.id).set(
+            { accessToken, tokenExpiry: fresh.expiresAtMs },
+            { merge: true }
+          );
+          folderId = await ensureServerSharedFolder(db, accessToken, String(acc.folderId || "").trim(), acc.id);
+          initResp = await fetch(
+            "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,mimeType,size&supportsAllDrives=true",
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${accessToken}`,
+                "Content-Type": "application/json; charset=UTF-8",
+                "X-Upload-Content-Type": mimeType,
+                "X-Upload-Content-Length": String(sizeBytes),
+              },
+              body: JSON.stringify({
+                name: fileName,
+                parents: [folderId],
+                appProperties: { uploaderUid: context.auth.uid },
+              }),
+            }
+          );
+        }
+      }
+
+      const sessionUri = initResp.headers.get("location") || "";
+      if (initResp.ok && sessionUri) {
+        const nextUsed = Number(acc.usedStorageBytes || 0) + sizeBytes;
+        const total = Number(acc.totalStorageBytes || 15 * 1024 * 1024 * 1024);
+        const safeLimit = Math.max(1024 * 1024, total - 100 * 1024 * 1024);
+        await db.collection("admin_drive_accounts").doc(acc.id).set(
+          {
+            lastUsedTimestamp: Date.now(),
+            usedStorageBytes: nextUsed,
+            uploadedFilesCount: admin.firestore.FieldValue.increment(1),
+            isFull: nextUsed >= safeLimit,
+          },
+          { merge: true }
+        );
+        return { sessionUri, folderId, accountId: acc.id };
+      }
+    } catch (_) {
+      // Roll over cleanly to next active Drive account
+    }
+  }
+
+  // Fallback to single primary Server 5 TB Drive credentials if configured
   const { accessToken, cachedFolderId } = await getServerDriveOAuthCredentials(db);
   const folderId = await ensureServerSharedFolder(db, accessToken, cachedFolderId);
 
@@ -3184,7 +3343,7 @@ exports.mintDriveUploadSession = functions.https.onCall(async (data, context) =>
     const errText = await initResp.text();
     throw new functions.https.HttpsError("internal", `Drive session init failed (${initResp.status}): ${errText.slice(0, 200)}`);
   }
-  return { sessionUri, folderId };
+  return { sessionUri, folderId, accountId: "" };
 });
 
 exports.finalizeDriveUploadPermission = functions.https.onCall(async (data, context) => {
@@ -3193,10 +3352,25 @@ exports.finalizeDriveUploadPermission = functions.https.onCall(async (data, cont
   }
   const db = admin.firestore();
   const fileId = String(data?.fileId || "").trim();
+  const accountId = String(data?.accountId || "").trim();
   if (!/^[a-zA-Z0-9_-]{15,80}$/.test(fileId)) {
     throw new functions.https.HttpsError("invalid-argument", "Invalid Drive fileId");
   }
-  const { accessToken } = await getServerDriveOAuthCredentials(db);
+
+  let accessToken = null;
+  if (accountId) {
+    const accSnap = await db.collection("admin_drive_accounts").doc(accountId).get();
+    if (accSnap.exists) {
+      const secretSnap = await db.collection("admin_secrets").doc("drive_pool_credentials").get();
+      const globalSecretData = secretSnap.exists ? (secretSnap.data() || {}) : {};
+      accessToken = await resolvePoolAccountToken(db, accountId, accSnap.data() || {}, globalSecretData);
+    }
+  }
+  if (!accessToken) {
+    const creds = await getServerDriveOAuthCredentials(db);
+    accessToken = creds.accessToken;
+  }
+
   const shared = await ensureDrivePublicPermissionWithRetry(fileId, accessToken, 3);
   if (!shared) {
     throw new functions.https.HttpsError("internal", "Could not make Drive file publicly readable after 3 retries");

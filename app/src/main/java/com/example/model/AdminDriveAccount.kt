@@ -4,7 +4,9 @@ data class AdminDriveAccount(
     val id: String = "",
     val email: String = "",
     val displayName: String = "",
-    val refreshToken: String = "", // OAuth refresh token or service key/bearer
+    val clientId: String = "",
+    val clientSecret: String = "",
+    val refreshToken: String = "", // OAuth refresh token (1//...) or bearer key
     val accessToken: String = "",
     val tokenExpiry: Long = 0L,
     val folderId: String = "",

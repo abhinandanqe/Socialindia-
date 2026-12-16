@@ -51,6 +51,7 @@ object ServerDriveUploadClient {
                 return@withContext null
             }
             val sessionUri = mintJson.optString("sessionUri")
+            val accountId = mintJson.optString("accountId")
             if (sessionUri.isBlank()) {
                 Log.w(TAG, "mintDriveUploadSession returned blank sessionUri")
                 return@withContext null
@@ -76,6 +77,7 @@ object ServerDriveUploadClient {
                 put("fileId", fileId)
                 put("mimeType", actualMime)
                 put("sizeBytes", sizeBytes)
+                if (accountId.isNotBlank()) put("accountId", accountId)
             }
             val finRes = ServerWalletClient.callFunction("finalizeDriveUploadPermission", finPayload)
             val finJson = finRes.getOrElse { err ->

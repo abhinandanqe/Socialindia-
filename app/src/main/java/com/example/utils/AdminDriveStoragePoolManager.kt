@@ -25,7 +25,29 @@ import java.util.concurrent.TimeUnit
 object AdminDriveStoragePoolManager {
     private const val TAG = "AdminDrivePool"
     private const val COLLECTION_ACCOUNTS = "admin_drive_accounts"
+    const val MAX_POOL_ACCOUNTS = 100
     private const val MAX_AUTO_STORAGE_BYTES = 14L * 1024 * 1024 * 1024 // 14 GB threshold (safe before 15GB hard limit)
+
+    fun selectCandidateAccounts(
+        accounts: List<AdminDriveAccount>,
+        fileSizeBytes: Long
+    ): List<AdminDriveAccount> {
+        return accounts
+            .filter { acc ->
+                val safeLimit = if (acc.totalStorageBytes > 0L) {
+                    (acc.totalStorageBytes - (100L * 1024L * 1024L)).coerceAtLeast(1024L * 1024L)
+                } else {
+                    MAX_AUTO_STORAGE_BYTES
+                }
+                acc.isActive && !acc.isFull && (acc.usedStorageBytes + fileSizeBytes < safeLimit)
+            }
+            .sortedWith(
+                compareBy<AdminDriveAccount>(
+                    { it.priorityOrder },
+                    { it.lastUsedTimestamp }
+                )
+            )
+    }
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(60, TimeUnit.SECONDS)
@@ -52,8 +74,11 @@ object AdminDriveStoragePoolManager {
                             id = (data["id"] as? String)?.ifBlank { doc.id } ?: doc.id,
                             email = (data["email"] as? String) ?: "",
                             displayName = (data["displayName"] as? String) ?: "",
+                            clientId = (data["clientId"] as? String) ?: "",
+                            clientSecret = (data["clientSecret"] as? String) ?: "",
                             accessToken = (data["accessToken"] as? String) ?: "",
                             refreshToken = (data["refreshToken"] as? String) ?: "",
+                            tokenExpiry = (data["tokenExpiry"] as? Number)?.toLong() ?: 0L,
                             folderId = (data["folderId"] as? String) ?: "",
                             totalStorageBytes = (data["totalStorageBytes"] as? Number)?.toLong() ?: (15L * 1024 * 1024 * 1024),
                             usedStorageBytes = (data["usedStorageBytes"] as? Number)?.toLong() ?: 0L,
@@ -61,7 +86,7 @@ object AdminDriveStoragePoolManager {
                             isActive = (data["isActive"] as? Boolean) ?: true,
                             isFull = (data["isFull"] as? Boolean) ?: false,
                             uploadedFilesCount = (data["uploadedFilesCount"] as? Number)?.toInt() ?: 0,
-                            lastUsedTimestamp = (data["lastUsedTimestamp"] as? Number)?.toLong() ?: System.currentTimeMillis()
+                            lastUsedTimestamp = (data["lastUsedTimestamp"] as? Number)?.toLong() ?: 0L
                         )
                     } catch (_: Exception) {
                         null
@@ -70,7 +95,7 @@ object AdminDriveStoragePoolManager {
             }
                 .filter { it.email.isNotBlank() }
                 .distinctBy { it.email.trim().lowercase() }
-                .sortedWith(compareBy({ !it.isActive }, { it.isFull }, { it.priorityOrder }))
+                .sortedWith(compareBy({ !it.isActive }, { it.isFull }, { it.priorityOrder }, { it.lastUsedTimestamp }))
         } catch (e: Exception) {
             Log.e(TAG, "Failed to load admin drive accounts", e)
             emptyList()
@@ -244,9 +269,10 @@ object AdminDriveStoragePoolManager {
         onProgress: (Int) -> Unit = {}
     ): GoogleDriveManager.UploadedDriveMeta? = withContext(Dispatchers.IO) {
         try {
-            val accounts = getAllAccounts().filter { it.isActive && !it.isFull }
-            if (accounts.isEmpty()) {
-                Log.d(TAG, "No active admin drive accounts configured.")
+            val allAccounts = getAllAccounts()
+            val candidateAccounts = selectCandidateAccounts(allAccounts, 0L)
+            if (candidateAccounts.isEmpty()) {
+                Log.d(TAG, "No active non-full admin drive accounts configured.")
                 return@withContext null
             }
 
@@ -269,8 +295,8 @@ object AdminDriveStoragePoolManager {
             val fileSize = tempFile.length()
 
             try {
-                // Try accounts in priority order until one succeeds
-                for (targetAccount in accounts) {
+                // Rotate across eligible accounts in priority + LRU order until one succeeds
+                for (targetAccount in candidateAccounts) {
                     val safeLimit = if (targetAccount.totalStorageBytes > 0) {
                         targetAccount.totalStorageBytes - (100L * 1024 * 1024)
                     } else {
@@ -284,7 +310,7 @@ object AdminDriveStoragePoolManager {
 
                     val uploadedMeta = uploadFileToSpecificAccount(context, tempFile, targetAccount, mimeType, isVid, ext, onProgress)
                     if (uploadedMeta != null) {
-                        // Update stats
+                        // Update stats & lastUsedTimestamp so next upload rotates cleanly
                         updateAccountStats(targetAccount.id, fileSize)
                         onProgress(100)
                         return@withContext uploadedMeta
@@ -304,6 +330,31 @@ object AdminDriveStoragePoolManager {
         account: AdminDriveAccount,
         staleToken: String?
     ): String? = withContext(Dispatchers.IO) {
+        // 1. Prefer OAuth2 Refresh Token exchange when Client ID + Refresh Token are configured (never fails due to Play Services!)
+        val defaultClient = GoogleDriveOAuthHelper.getDefaultOAuthAppClient(context)
+        val cid = account.clientId.ifBlank { defaultClient?.clientId.orEmpty() }
+        val csec = account.clientSecret.ifBlank { defaultClient?.clientSecret.orEmpty() }
+        val rtok = account.refreshToken.trim()
+        if (cid.isNotBlank() && rtok.isNotBlank() && !rtok.startsWith("ya29.") && !rtok.startsWith("pool_linked_")) {
+            val res = GoogleDriveOAuthHelper.refreshAccessToken(cid, csec, rtok)
+            if (res.success && res.accessToken.isNotBlank()) {
+                GoogleDrivePermissionRepairManager.cacheBearerToken(res.accessToken)
+                runCatching {
+                    RepositoryManager.firestore.collection(COLLECTION_ACCOUNTS)
+                        .document(account.id)
+                        .update(
+                            mapOf(
+                                "accessToken" to res.accessToken,
+                                "tokenExpiry" to res.expiresAtMs
+                            )
+                        )
+                        .await()
+                }
+                return@withContext res.accessToken
+            }
+        }
+
+        // 2. Fallback: Refresh via Android AccountManager / GoogleAuthUtil when account is signed in on this device
         val email = account.email.trim()
         if (email.isBlank()) return@withContext null
         return@withContext try {
@@ -324,7 +375,8 @@ object AdminDriveStoragePoolManager {
                         .update(
                             mapOf(
                                 "accessToken" to fresh,
-                                "refreshToken" to fresh
+                                "refreshToken" to fresh,
+                                "tokenExpiry" to (System.currentTimeMillis() + 50L * 60L * 1000L)
                             )
                         )
                         .await()
@@ -356,7 +408,8 @@ object AdminDriveStoragePoolManager {
                 else -> mimeType
             }
 
-            if (initialToken.isNotBlank() && !initialToken.startsWith("pool_linked_")) {
+            val isTokenKnownExpired = account.tokenExpiry > 0L && System.currentTimeMillis() >= (account.tokenExpiry - 60_000L)
+            if (!isTokenKnownExpired && initialToken.isNotBlank() && !initialToken.startsWith("pool_linked_")) {
                 val sharedFolderId = GoogleDrivePermissionRepairManager.ensureSharedAppMediaFolder(initialToken, account.folderId)
                 if (!sharedFolderId.isNullOrBlank() && sharedFolderId != account.folderId) {
                     runCatching {

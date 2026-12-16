@@ -2,7 +2,10 @@ package com.example
 
 import com.example.crash.CrashHandler
 import com.example.utils.DevicePerformanceManager
+import com.example.utils.GoogleDriveOAuthHelper
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,6 +65,29 @@ class V130PerformanceAndRecoveryTest {
         val info = CrashHandler.extractCrashInfo(Thread.currentThread(), wrapped)
         assertTrue(info.exceptionName.contains("IllegalStateException"))
         assertTrue(info.message.contains("Transient codec buffer glitch"))
+    }
+
+    @Test
+    fun googleDriveOAuthHelperParsesInstalledWebAndInvalidJsonCleanly() {
+        val installedJson = """
+            {"installed":{"client_id":"123-abc.apps.googleusercontent.com","project_id":"socialindia-2cdf0","client_secret":"GOCSPX-secret1"}}
+        """.trimIndent()
+        val parsedInstalled = GoogleDriveOAuthHelper.parseGoogleOAuthClientJson(installedJson)
+        assertNotNull(parsedInstalled)
+        assertEquals("123-abc.apps.googleusercontent.com", parsedInstalled?.clientId)
+        assertEquals("GOCSPX-secret1", parsedInstalled?.clientSecret)
+        assertEquals("socialindia-2cdf0", parsedInstalled?.projectId)
+
+        val webJson = """
+            {"web":{"client_id":"456-web.apps.googleusercontent.com","project_id":"p2","client_secret":"GOCSPX-secret2"}}
+        """.trimIndent()
+        val parsedWeb = GoogleDriveOAuthHelper.parseGoogleOAuthClientJson(webJson)
+        assertNotNull(parsedWeb)
+        assertEquals("456-web.apps.googleusercontent.com", parsedWeb?.clientId)
+        assertEquals("GOCSPX-secret2", parsedWeb?.clientSecret)
+
+        assertNull(GoogleDriveOAuthHelper.parseGoogleOAuthClientJson("not json at all"))
+        assertNull(GoogleDriveOAuthHelper.parseGoogleOAuthClientJson("{\"installed\":{\"client_id\":\"\"}}"))
     }
 }
 
