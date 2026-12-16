@@ -539,18 +539,22 @@ fun GoldSpoilerRevealerBox(
         animationSpec = tween(durationMillis = 420),
         label = "gold_spoiler_burst"
     )
+    val spoilerContext = LocalContext.current
+    val useHardwareBlur = remember(spoilerContext) {
+        com.example.utils.DevicePerformanceManager.supportsHardwareBlur(spoilerContext)
+    }
     Box(modifier = modifier) {
         Box(
             modifier = Modifier
                 .then(
-                    if (!isRevealed && android.os.Build.VERSION.SDK_INT >= 31) {
+                    if (!isRevealed && useHardwareBlur) {
                         Modifier.blur(if (isTextContent) 10.dp else 18.dp)
                     } else {
                         Modifier
                     }
                 )
                 .graphicsLayer {
-                    alpha = if (!isRevealed && isTextContent) 0.04f else 1f
+                    alpha = if (!isRevealed) (if (isTextContent) 0.04f else if (!useHardwareBlur) 0.25f else 1f) else 1f
                 },
             content = content
         )

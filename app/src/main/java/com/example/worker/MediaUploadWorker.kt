@@ -443,16 +443,34 @@ class MediaUploadWorker(
                 filterId != com.example.filters.InstagramFilterCatalog.ORIGINAL_ID && filterIntensity > 0.01f
             ) {
                 runCatching {
-                    val rawBmp = if (mediaUri.scheme == "file" && mediaUri.path != null) {
-                        BitmapFactory.decodeFile(mediaUri.path!!)
+                    val maxDim = if (com.example.utils.DevicePerformanceManager.isConstrained(applicationContext)) 1280 else 1920
+                    val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    if (mediaUri.scheme == "file" && mediaUri.path != null) {
+                        BitmapFactory.decodeFile(mediaUri.path!!, boundsOpts)
                     } else {
-                        applicationContext.contentResolver.openInputStream(mediaUri)?.use { BitmapFactory.decodeStream(it) }
+                        applicationContext.contentResolver.openInputStream(mediaUri)?.use {
+                            BitmapFactory.decodeStream(it, null, boundsOpts)
+                        }
+                    }
+                    var sampleSize = 1
+                    val bw = boundsOpts.outWidth
+                    val bh = boundsOpts.outHeight
+                    if (bw > 0 && bh > 0) {
+                        while ((bw / sampleSize) > maxDim * 2 || (bh / sampleSize) > maxDim * 2) {
+                            sampleSize *= 2
+                        }
+                    }
+                    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                    val rawBmp = if (mediaUri.scheme == "file" && mediaUri.path != null) {
+                        BitmapFactory.decodeFile(mediaUri.path!!, decodeOpts)
+                    } else {
+                        applicationContext.contentResolver.openInputStream(mediaUri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
                     }
                     if (rawBmp != null) {
                         val baked = com.example.filters.InstagramFilterPipeline.applyFilterToBitmap(rawBmp, filterId, filterIntensity)
                         rawBmp.recycle()
                         val outFile = File(applicationContext.cacheDir, "story_filtered_$storyId.jpg")
-                        FileOutputStream(outFile).use { baked.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                        FileOutputStream(outFile).use { baked.compress(Bitmap.CompressFormat.JPEG, 90, it) }
                         baked.recycle()
                         tempBakedFile = outFile
                         uploadSourceUri = Uri.fromFile(outFile)

@@ -82,6 +82,24 @@ object GoogleDriveOAuthHelper {
         }
     }
 
+    private fun generatePkceVerifier(): String {
+        val bytes = ByteArray(32)
+        java.security.SecureRandom().nextBytes(bytes)
+        return android.util.Base64.encodeToString(
+            bytes,
+            android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP
+        )
+    }
+
+    private fun computePkceChallenge(verifier: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(verifier.toByteArray(Charsets.US_ASCII))
+        return android.util.Base64.encodeToString(
+            digest,
+            android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP
+        )
+    }
+
     fun saveDefaultOAuthAppClient(context: Context, clientId: String, clientSecret: String) {
         if (clientId.isBlank()) return
         runCatching {
@@ -155,7 +173,8 @@ object GoogleDriveOAuthHelper {
         clientId: String,
         clientSecret: String,
         authCode: String,
-        redirectUri: String
+        redirectUri: String,
+        codeVerifier: String = ""
     ): DriveTokenResult = withContext(Dispatchers.IO) {
         try {
             val formBuilder = FormBody.Builder()
@@ -165,6 +184,9 @@ object GoogleDriveOAuthHelper {
                 .add("grant_type", "authorization_code")
             if (clientSecret.isNotBlank()) {
                 formBuilder.add("client_secret", clientSecret.trim())
+            }
+            if (codeVerifier.isNotBlank()) {
+                formBuilder.add("code_verifier", codeVerifier.trim())
             }
             val req = Request.Builder()
                 .url("https://oauth2.googleapis.com/token")
@@ -302,6 +324,15 @@ object GoogleDriveOAuthHelper {
         if (cid.isBlank()) {
             return@withContext DriveConnectionTestResult(false, message = "OAuth Client ID is required")
         }
+        if (csec.isBlank()) {
+            return@withContext DriveConnectionTestResult(
+                false,
+                message = "Client Secret required for Browser OAuth. Create a 'Desktop app' OAuth Client in Google Cloud Console (Android client JSON does not support 127.0.0.1 Browser OAuth)."
+            )
+        }
+
+        val pkceVerifier = generatePkceVerifier()
+        val pkceChallenge = computePkceChallenge(pkceVerifier)
 
         var server: ServerSocket? = null
         try {
@@ -319,6 +350,8 @@ object GoogleDriveOAuthHelper {
                 "&redirect_uri=${URLEncoder.encode(redirectUri, "UTF-8")}" +
                 "&response_type=code" +
                 "&scope=$scopeEnc" +
+                "&code_challenge=${URLEncoder.encode(pkceChallenge, "UTF-8")}" +
+                "&code_challenge_method=S256" +
                 "&access_type=offline" +
                 "&prompt=consent%20select_account"
 
@@ -365,7 +398,7 @@ object GoogleDriveOAuthHelper {
             }
             val code = authCode ?: return@withContext DriveConnectionTestResult(false, message = "Timed out waiting for browser Google login")
 
-            val tokRes = exchangeAuthCode(cid, csec, code, redirectUri)
+            val tokRes = exchangeAuthCode(cid, csec, code, redirectUri, pkceVerifier)
             if (!tokRes.success || tokRes.accessToken.isBlank()) {
                 return@withContext DriveConnectionTestResult(false, message = "OAuth token exchange failed: ${tokRes.error}")
             }

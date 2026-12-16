@@ -48,3 +48,31 @@
 # Media3 / ExoPlayer
 -keep class androidx.media3.** { *; }
 -dontwarn androidx.media3.**
+
+# Play Services, Auth, Drive, MLKit & Credentials
+-keep class com.google.android.gms.** { *; }
+-keep class com.google.mlkit.** { *; }
+-keep class androidx.credentials.** { *; }
+-dontwarn com.google.android.gms.**
+-dontwarn com.google.mlkit.**
+
+# Coil, Room, WorkManager, Biometric, ZXing & Coroutines
+-keep class coil.** { *; }
+-keep class androidx.room.** { *; }
+-keep class androidx.work.** { *; }
+-keep class com.google.zxing.** { *; }
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+-dontwarn java.lang.invoke.StringConcatFactory
+
+# Keep Firebase Firestore / Realtime DB annotations & fields intact
+-keepattributes *Annotation*
+-keepclassmembers class * {
+    @com.google.firebase.firestore.PropertyName <fields>;
+    @com.google.firebase.firestore.PropertyName <methods>;
+    @com.google.firebase.database.PropertyName <fields>;
+    @com.google.firebase.database.PropertyName <methods>;
+}
+-keep class com.example.ui.** { *; }
+-keep class com.example.utils.** { *; }
+-keep class com.example.viewmodel.** { *; }

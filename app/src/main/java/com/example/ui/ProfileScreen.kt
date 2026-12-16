@@ -4132,17 +4132,35 @@ private fun ProfileQrScannerDialog(
     ) { uri ->
         if (uri != null && !hasHandledScan) {
             try {
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 context.contentResolver.openInputStream(uri)?.use { stream ->
-                    val bmp = android.graphics.BitmapFactory.decodeStream(stream)
+                    android.graphics.BitmapFactory.decodeStream(stream, null, bounds)
+                }
+                var sample = 1
+                if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                    while ((bounds.outWidth / sample) > 1024 || (bounds.outHeight / sample) > 1024) {
+                        sample *= 2
+                    }
+                }
+                val decodeOpts = android.graphics.BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+                }
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val bmp = android.graphics.BitmapFactory.decodeStream(stream, null, decodeOpts)
                     if (bmp != null) {
-                        val pixels = IntArray(bmp.width * bmp.height)
-                        bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-                        val source = com.google.zxing.RGBLuminanceSource(bmp.width, bmp.height, pixels)
-                        val binary = com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(source))
-                        val result = com.google.zxing.MultiFormatReader().decode(binary)
-                        if (!result.text.isNullOrBlank()) {
+                        val decodedText = try {
+                            val pixels = IntArray(bmp.width * bmp.height)
+                            bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+                            val source = com.google.zxing.RGBLuminanceSource(bmp.width, bmp.height, pixels)
+                            val binary = com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(source))
+                            com.google.zxing.MultiFormatReader().decode(binary).text
+                        } finally {
+                            bmp.recycle()
+                        }
+                        if (!decodedText.isNullOrBlank()) {
                             hasHandledScan = true
-                            onQrDecoded(result.text)
+                            onQrDecoded(decodedText)
                             return@use
                         }
                     }

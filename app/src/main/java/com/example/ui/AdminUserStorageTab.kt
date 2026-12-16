@@ -105,15 +105,15 @@ fun AdminUserStorageTab() {
 
     fun linkDriveViaBrowserOAuth(explicitClientId: String = "", explicitClientSecret: String = "") {
         val savedClient = GoogleDriveOAuthHelper.getDefaultOAuthAppClient(context)
-        val poolClient = accounts.firstOrNull { it.clientId.isNotBlank() }
+        val poolClient = accounts.firstOrNull { it.clientId.isNotBlank() && it.clientSecret.isNotBlank() }
         val cid = explicitClientId.ifBlank { savedClient?.clientId ?: poolClient?.clientId.orEmpty() }.trim()
         val csec = explicitClientSecret.ifBlank { savedClient?.clientSecret ?: poolClient?.clientSecret.orEmpty() }.trim()
-        if (cid.isBlank()) {
+        if (cid.isBlank() || csec.isBlank()) {
             editingAccount = null
             showAddDialog = true
             Toast.makeText(
                 context,
-                "Paste your Google Cloud OAuth Client JSON or Client ID + Secret once, then tap Browser OAuth!",
+                "Paste a Google Cloud 'Desktop app' OAuth Client JSON (with GOCSPX- secret), then tap Browser OAuth!",
                 Toast.LENGTH_LONG
             ).show()
             return
@@ -262,10 +262,10 @@ fun AdminUserStorageTab() {
             if (token.isBlank() || token.startsWith("pool_linked_")) {
                 isConnectingGoogle = false
                 val savedClient = GoogleDriveOAuthHelper.getDefaultOAuthAppClient(context)
-                    ?: accounts.firstOrNull { it.clientId.isNotBlank() }?.let {
+                    ?: accounts.firstOrNull { it.clientId.isNotBlank() && it.clientSecret.isNotBlank() }?.let {
                         com.example.utils.ParsedOAuthClient(it.clientId, it.clientSecret)
                     }
-                if (savedClient != null && savedClient.clientId.isNotBlank()) {
+                if (savedClient != null && savedClient.clientId.isNotBlank() && savedClient.clientSecret.isNotBlank()) {
                     Toast.makeText(context, "Opening Browser OAuth to link Drive without Play Services...", Toast.LENGTH_SHORT).show()
                     linkDriveViaBrowserOAuth(savedClient.clientId, savedClient.clientSecret)
                 } else {
@@ -661,7 +661,7 @@ fun AdminUserStorageTab() {
                         Text("No Drive Accounts Linked Yet", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            "Admin can link up to 50 Google Drive accounts here so users can upload photos/videos continuously without touching their own storage.",
+                            "Admin can link up to 100 Google Drive accounts here so users can upload photos/videos continuously without touching their own storage.",
                             fontSize = 12.sp,
                             color = Color.Gray,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -1138,9 +1138,13 @@ fun AddEditDriveAccountDialog(
                         val parsed = GoogleDriveOAuthHelper.parseGoogleOAuthClientJson(raw)
                         if (parsed != null) {
                             clientId = parsed.clientId
-                            if (parsed.clientSecret.isNotBlank()) clientSecret = parsed.clientSecret
-                            GoogleDriveOAuthHelper.saveDefaultOAuthAppClient(context, parsed.clientId, parsed.clientSecret)
-                            statusText = true to "OAuth Client ID loaded from JSON! Tap Browser OAuth or Test."
+                            if (parsed.clientSecret.isNotBlank()) {
+                                clientSecret = parsed.clientSecret
+                                GoogleDriveOAuthHelper.saveDefaultOAuthAppClient(context, parsed.clientId, parsed.clientSecret)
+                                statusText = true to "OAuth Client ID + Secret loaded! Tap Browser OAuth or Test."
+                            } else {
+                                statusText = false to "Android OAuth JSON loaded (no client_secret). For Browser OAuth, create a 'Desktop app' OAuth Client ID in Google Cloud Console; for 1-Tap Login, update google-services.json in Firebase project socialindia-2cdf0."
+                            }
                         }
                     },
                     label = { Text("Optional: Paste Google Cloud OAuth JSON") },

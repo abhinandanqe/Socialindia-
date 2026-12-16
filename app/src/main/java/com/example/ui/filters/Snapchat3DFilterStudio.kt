@@ -1500,10 +1500,23 @@ suspend fun bakeSnapchat3DFilterToCache(
     val hasExtraColor = extraColorFilterId != "normal" && extraColorIntensity > 0.01f
     if (lens.id == "none" && !hasExtraColor) return@withContext sourceUri
     try {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(sourceUri)?.use { BitmapFactory.decodeStream(it, null, boundsOpts) }
+        val maxTargetDim = if (com.example.utils.DevicePerformanceManager.isConstrained(context)) 1080 else 1440
+        var sample = 1
+        if (boundsOpts.outWidth > 0 && boundsOpts.outHeight > 0) {
+            while ((boundsOpts.outWidth / sample) > maxTargetDim * 2 || (boundsOpts.outHeight / sample) > maxTargetDim * 2) {
+                sample *= 2
+            }
+        }
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
         val rawStream = context.contentResolver.openInputStream(sourceUri) ?: return@withContext sourceUri
-        val decoded = rawStream.use { BitmapFactory.decodeStream(it) } ?: return@withContext sourceUri
+        val decoded = rawStream.use { BitmapFactory.decodeStream(it, null, decodeOpts) } ?: return@withContext sourceUri
         val exifRotated = rotateBitmapIfNeeded(context, sourceUri, decoded)
-        val working = prepareWorkingBitmap(exifRotated, mirrorHorizontal = isFrontCamera, maxDim = 1440)
+        val working = prepareWorkingBitmap(exifRotated, mirrorHorizontal = isFrontCamera, maxDim = maxTargetDim)
         if (exifRotated !== decoded && exifRotated !== working) exifRotated.recycle()
         if (decoded !== working) runCatching { decoded.recycle() }
 

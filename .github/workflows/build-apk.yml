@@ -103,6 +103,9 @@ jobs:
       - name: Build Debug APK
         run: gradle :app:assembleDebug --stacktrace
 
+      - name: Build Play Store Bundle (R8 Release AAB)
+        run: gradle :app:bundleRelease --stacktrace
+
       - name: Verify APK & Build Auto-Update Manifest
         env:
           VERSION_CODE: ${{ steps.app_meta.outputs.version_code }}
@@ -125,6 +128,11 @@ jobs:
 
           mkdir -p release-output
           cp "$APK" "release-output/${APK_NAME}"
+
+          AAB=$(find app/build/outputs/bundle/release -type f -name '*.aab' | head -n 1 || true)
+          if [ -n "$AAB" ]; then
+            cp "$AAB" "release-output/SocialIndia-v${VERSION_NAME}-code${VERSION_CODE}-playstore.aab"
+          fi
 
           python3 - <<'PY'
           import json, os
@@ -186,6 +194,7 @@ jobs:
           files: |
             release-output/${{ steps.app_meta.outputs.apk_name }}
             release-output/update-manifest.json
+            release-output/*-playstore.aab
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -198,4 +207,5 @@ jobs:
           path: |
             release-output/${{ steps.app_meta.outputs.apk_name }}
             release-output/update-manifest.json
+            release-output/*-playstore.aab
           retention-days: 30

@@ -86,6 +86,14 @@ class V130PerformanceAndRecoveryTest {
         assertEquals("456-web.apps.googleusercontent.com", parsedWeb?.clientId)
         assertEquals("GOCSPX-secret2", parsedWeb?.clientSecret)
 
+        val androidClientOnlyJson = """
+            {"installed":{"client_id":"714856332289-g75uq08o85l5p8vihgp07rs10k2i9umt.apps.googleusercontent.com","project_id":"still-gravity-460711-h8"}}
+        """.trimIndent()
+        val parsedAndroid = GoogleDriveOAuthHelper.parseGoogleOAuthClientJson(androidClientOnlyJson)
+        assertNotNull(parsedAndroid)
+        assertEquals("714856332289-g75uq08o85l5p8vihgp07rs10k2i9umt.apps.googleusercontent.com", parsedAndroid?.clientId)
+        assertEquals("", parsedAndroid?.clientSecret)
+
         assertNull(GoogleDriveOAuthHelper.parseGoogleOAuthClientJson("not json at all"))
         assertNull(GoogleDriveOAuthHelper.parseGoogleOAuthClientJson("{\"installed\":{\"client_id\":\"\"}}"))
     }

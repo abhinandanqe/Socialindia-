@@ -335,7 +335,13 @@ object VideoCacheManager {
         .cookieJar(object : okhttp3.CookieJar {
             private val cookieStore = java.util.concurrent.CopyOnWriteArrayList<okhttp3.Cookie>()
             override fun saveFromResponse(url: okhttp3.HttpUrl, cookies: List<okhttp3.Cookie>) {
-                cookieStore.addAll(cookies)
+                for (c in cookies) {
+                    cookieStore.removeAll { it.name == c.name && it.domain == c.domain && it.path == c.path }
+                    cookieStore.add(c)
+                }
+                while (cookieStore.size > 64) {
+                    runCatching { cookieStore.removeAt(0) }.getOrNull() ?: break
+                }
             }
             override fun loadForRequest(url: okhttp3.HttpUrl): List<okhttp3.Cookie> {
                 val validCookies = mutableListOf<okhttp3.Cookie>()

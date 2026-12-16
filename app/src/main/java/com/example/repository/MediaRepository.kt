@@ -505,16 +505,44 @@ class MediaRepository(private val context: Context) {
         fun compressImageToJpeg(
             sourceFile: File,
             cacheDir: File,
-            quality: Int = 90
+            quality: Int = 90,
+            maxDimension: Int = 1920
         ): File? {
             return try {
-                val bmp = android.graphics.BitmapFactory.decodeFile(sourceFile.absolutePath) ?: return null
+                val boundsOpts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(sourceFile.absolutePath, boundsOpts)
+                val srcW = boundsOpts.outWidth
+                val srcH = boundsOpts.outHeight
+                if (srcW <= 0 || srcH <= 0) return null
+
+                var sampleSize = 1
+                while ((srcW / sampleSize) > maxDimension * 2 || (srcH / sampleSize) > maxDimension * 2) {
+                    sampleSize *= 2
+                }
+                val decodeOpts = android.graphics.BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                }
+                val rawBmp = android.graphics.BitmapFactory.decodeFile(sourceFile.absolutePath, decodeOpts) ?: return null
+                val maxSide = maxOf(rawBmp.width, rawBmp.height)
+                val finalBmp = if (maxSide > maxDimension) {
+                    val scale = maxDimension.toFloat() / maxSide.toFloat()
+                    val scaled = android.graphics.Bitmap.createScaledBitmap(
+                        rawBmp,
+                        (rawBmp.width * scale).toInt().coerceAtLeast(1),
+                        (rawBmp.height * scale).toInt().coerceAtLeast(1),
+                        true
+                    )
+                    if (scaled !== rawBmp) rawBmp.recycle()
+                    scaled
+                } else rawBmp
+
                 val outFile = File(cacheDir, "fallback_${System.currentTimeMillis()}_${compressSeq.incrementAndGet()}.jpg")
                 FileOutputStream(outFile).use { fos ->
-                    bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality.coerceIn(70, 96), fos)
+                    finalBmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality.coerceIn(70, 96), fos)
                     fos.flush()
                 }
-                bmp.recycle()
+                finalBmp.recycle()
                 if (outFile.exists() && outFile.length() > 0L) outFile else null
             } catch (_: Exception) {
                 null

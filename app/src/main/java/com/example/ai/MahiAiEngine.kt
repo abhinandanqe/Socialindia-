@@ -458,18 +458,37 @@ Core Rules:
 
     private fun readImageAsBase64(context: Context, uri: Uri): String? {
         return try {
-            val inputStream: InputStream? = context.contentResolver.openInputStream(uri)
-            val bitmap = BitmapFactory.decodeStream(inputStream)
-            inputStream?.close()
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            val maxDim = 768
+            var sampleSize = 1
+            if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                while ((bounds.outWidth / sampleSize) > maxDim * 2 || (bounds.outHeight / sampleSize) > maxDim * 2) {
+                    sampleSize *= 2
+                }
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val bitmap = context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, decodeOpts)
+            } ?: return null
 
-            val scaled = Bitmap.createScaledBitmap(
-                bitmap,
-                (bitmap.width * 0.5f).toInt().coerceAtLeast(300),
-                (bitmap.height * 0.5f).toInt().coerceAtLeast(300),
-                true
-            )
+            val maxSide = maxOf(bitmap.width, bitmap.height)
+            val scaled = if (maxSide > maxDim) {
+                val ratio = maxDim.toFloat() / maxSide.toFloat()
+                Bitmap.createScaledBitmap(
+                    bitmap,
+                    (bitmap.width * ratio).toInt().coerceAtLeast(1),
+                    (bitmap.height * ratio).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else bitmap
             val outputStream = ByteArrayOutputStream()
             scaled.compress(Bitmap.CompressFormat.JPEG, 80, outputStream)
+            if (scaled !== bitmap) scaled.recycle()
+            bitmap.recycle()
             Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
         } catch (e: Exception) {
             Log.e(TAG, "Error converting image to Base64: ${e.message}")
