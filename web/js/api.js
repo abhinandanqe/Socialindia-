@@ -1,8 +1,10 @@
 import {
   auth,
   db,
+  rtdb,
   storage,
   googleProvider,
+  FUNCTIONS_US_CENTRAL,
   GITHUB_REPO,
   GITHUB_RELEASES_API,
   GITHUB_RELEASES_PAGE,
@@ -31,6 +33,11 @@ import {
   arrayUnion,
   arrayRemove,
   serverTimestamp,
+  rtdbRef,
+  rtdbGet,
+  rtdbSet,
+  rtdbUpdate,
+  rtdbOnValue,
   storageRef,
   uploadBytesResumable,
   getDownloadURL
@@ -143,20 +150,25 @@ export function normalizePostDoc(id, data = {}) {
     visibility: data.visibility || "PUBLIC",
     likesCount: Number(data.likesCount || 0),
     commentsCount: Number(data.commentsCount || 0),
+    repostsCount: Number(data.repostsCount || 0),
     viewsCount: Number(data.viewsCount || 0),
     savesCount: Number(data.savesCount || 0),
     sharesCount: Number(data.sharesCount || 0),
     likedByUserIds: Array.isArray(data.likedByUserIds) ? data.likedByUserIds : [],
     musicTrack: data.musicTrack || "",
+    musicTrackArtist: data.musicTrackArtist || "",
     musicTrackUrl: data.musicTrackUrl || "",
+    locationName: data.locationName || data.location || "",
+    lat: Number(data.lat || data.latitude || 0),
+    lon: Number(data.lon || data.longitude || 0),
     videoWidth: vw,
     videoHeight: vh,
     aspectRatio: ar,
     isDeleted: Boolean(data.isDeleted),
     isArchived: Boolean(data.isArchived),
     isRemovedByAdmin: Boolean(data.isRemovedByAdmin),
-    isExclusive: Boolean(data.isExclusive || data.isPaidPost),
-    exclusivePrice: Number(data.postUnlockPrice || data.premiumPrice || 0),
+    isExclusive: Boolean(data.isExclusive || data.isExclusiveContent || data.isPaidPost),
+    exclusivePrice: Number(data.postUnlockPrice || data.exclusivePrice || data.premiumPrice || 0),
     filterId: data.filterId || "normal",
     filterIntensity: typeof data.filterIntensity === "number" ? data.filterIntensity : 1,
     isFilterBaked: Boolean(data.isFilterBaked),
@@ -870,6 +882,9 @@ export async function uploadMediaAndCreatePost({
   isFilterBaked,
   publishAsStory,
   visibility = "PUBLIC",
+  musicTrack = "",
+  musicTrackArtist = "",
+  locationName = "",
   mediaWidth = 0,
   mediaHeight = 0,
   aspectRatio = 0,
@@ -878,15 +893,19 @@ export async function uploadMediaAndCreatePost({
   if (!currentUid) throw new Error("Sign in first to create posts or stories.");
   const me = await getUserProfile(currentUid);
   const folder = publishAsStory ? `stories/${currentUid}` : `posts/${currentUid}`;
-  const downloadUrl = await uploadMediaBlob(fileBlob, folder, isVideo, onProgress);
+  const { uploadMediaSecureDriveOrStorage } = await import("./api-ext.js");
+  const downloadUrl = await uploadMediaSecureDriveOrStorage(fileBlob, folder, isVideo, onProgress);
 
   if (publishAsStory) {
     const storyId = crypto.randomUUID ? crypto.randomUUID() : `st_${Date.now()}`;
+    const nowMs = Date.now();
     await setDoc(doc(db, "stories", storyId), {
       id: storyId,
       userId: currentUid,
       mediaUrl: downloadUrl,
       textOverlay: caption || "",
+      musicTrack,
+      musicTrackArtist,
       filterId: filterId || "normal",
       filterIntensity: filterIntensity ?? 1,
       isFilterBaked: Boolean(isFilterBaked),
@@ -894,10 +913,17 @@ export async function uploadMediaAndCreatePost({
       viewCount: 0,
       likesCount: 0,
       commentsCount: 0,
-      expireAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-      expiryTime: Date.now() + 24 * 60 * 60 * 1000,
+      expireAt: new Date(nowMs + 24 * 60 * 60 * 1000),
+      expiryTime: nowMs + 24 * 60 * 60 * 1000,
       timestamp: serverTimestamp()
     });
+    try {
+      await rtdbSet(rtdbRef(rtdb, `storyIndex/${currentUid}`), {
+        latestStoryAt: nowMs,
+        activeCount: 1,
+        closeFriendsOnly: false
+      });
+    } catch {}
     return { kind: "story", id: storyId };
   }
 
@@ -918,6 +944,9 @@ export async function uploadMediaAndCreatePost({
     mediaType: isVideo ? "video" : "image",
     caption: String(caption || "").trim(),
     visibility,
+    musicTrack: String(musicTrack || "").trim(),
+    musicTrackArtist: String(musicTrackArtist || "").trim(),
+    locationName: String(locationName || "").trim(),
     videoWidth: Number(mediaWidth || 0),
     videoHeight: Number(mediaHeight || 0),
     aspectRatio: Number(finalRatio || 0),
@@ -926,6 +955,7 @@ export async function uploadMediaAndCreatePost({
     isRemovedByAdmin: false,
     likesCount: 0,
     commentsCount: 0,
+    repostsCount: 0,
     viewsCount: 0,
     savesCount: 0,
     sharesCount: 0,
@@ -1011,7 +1041,7 @@ async function callSecureServerFunction(fnName, data = {}) {
   const user = auth.currentUser;
   if (!user) throw new Error("Sign in required.");
   const token = await user.getIdToken(false);
-  const resp = await fetch(`https://us-central1-socialindia-2cdf0.cloudfunctions.net/${fnName}`, {
+  const resp = await fetch(`${FUNCTIONS_US_CENTRAL}/${fnName}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

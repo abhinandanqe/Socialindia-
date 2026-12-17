@@ -1,17 +1,27 @@
 {
   "name": "Social India",
   "short_name": "Social India",
-  "description": "Social India — Desktop & Mobile Web App + Official Android APK Download",
+  "description": "Social India — Reels, Posts, Stories, DMs, Coins Wallet, Live 3D World & Creators Hub",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#000000",
-  "theme_color": "#1A0B2E",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "background_color": "#0D0D11",
+  "theme_color": "#0D0D11",
+  "categories": ["social", "entertainment", "photo", "video"],
   "icons": [
+    {
+      "src": "./assets/icon-classic.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
     {
       "src": "./assets/logo.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

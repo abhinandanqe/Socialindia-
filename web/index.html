@@ -2,19 +2,24 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#000000" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0D0D11" id="siThemeColorMeta" />
   <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Social India — Web App • Reels, 3D World, Coins &amp; Official Android APK (v12.0.0)</title>
-  <meta name="description" content="Social India — Real-time Reels, Photos, Stories, DMs, Coins Wallet, 200+ 3D AR &amp; AI Filters, Live 3D World Map &amp; Latest Official Android APK Download." />
-  <link rel="canonical" href="https://abhinandanqe.github.io/Socialindia-/" />
+  <meta name="apple-mobile-web-app-title" content="Social India" />
+  <title>Social India</title>
+  <meta name="description" content="Social India — Reels, Posts, Stories, DMs, Coins Wallet, Live 3D World &amp; Official Android App." />
+  <link rel="canonical" href="https://socialindia-l.github.io/" />
   <meta property="og:site_name" content="Social India" />
-  <meta property="og:title" content="Social India — Web App &amp; Official Android APK v12.0.0" />
-  <meta property="og:description" content="Download latest Social India APK (v12.0.0) or browse live Reels, Stories, DMs, 3D Filters &amp; Coins Wallet on Web." />
+  <meta property="og:title" content="Social India — Connect • Share • Earn" />
+  <meta property="og:description" content="Watch Reels, share Stories, chat live &amp; earn rewards on Social India." />
   <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://abhinandanqe.github.io/Socialindia-/" />
-  <meta property="og:image" content="https://abhinandanqe.github.io/Socialindia-/assets/icon-classic.svg" />
+  <meta property="og:url" content="https://socialindia-l.github.io/" />
+  <meta property="og:image" content="https://socialindia-l.github.io/assets/icon-classic.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Grand+Hotel&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <script>
     (function () {
       var redirect = sessionStorage.getItem("si_spa_redirect");
@@ -28,24 +33,28 @@
       document.write('<base href="' + base + '">');
     })();
   </script>
-  <link id="siFavicon" rel="icon" type="image/svg+xml" href="./assets/logo.svg" />
-  <link rel="apple-touch-icon" href="./assets/logo.svg" />
+  <link id="siFavicon" rel="icon" type="image/svg+xml" href="./assets/icon-classic.svg" />
+  <link rel="apple-touch-icon" href="./assets/icon-classic.svg" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="stylesheet" href="./styles/app.css" />
 </head>
 <body>
-  <header id="siMobileTop" class="si-mobile-top"></header>
+  <div id="siSplashHost"></div>
+  <header id="siMobileTop" class="si-mobile-top" aria-label="Home Top Bar"></header>
 
   <div class="si-shell">
     <aside id="siRail" class="si-rail" aria-label="Primary Navigation"></aside>
     <div id="siDrawer" class="si-drawer" aria-label="Drawer"></div>
-    <main class="si-main">
+    <main class="si-main" id="siMain">
+      <div id="siPullIndicator" class="si-pull-indicator" aria-hidden="true"></div>
       <div id="siView"></div>
     </main>
   </div>
 
-  <nav id="siMobileBottom" class="si-mobile-bottom" aria-label="Mobile Navigation"></nav>
+  <div id="siNavFade" class="si-nav-bottom-fade" aria-hidden="true"></div>
+  <nav id="siMobileBottom" class="si-mobile-bottom" aria-label="Bottom Navigation"></nav>
   <div id="siCoinOverlay" class="si-coin-overlay" aria-hidden="true"></div>
+  <canvas id="siParticleCanvas" class="si-particle-canvas" aria-hidden="true"></canvas>
 
   <script type="module" src="./js/main.js"></script>
 </body>
