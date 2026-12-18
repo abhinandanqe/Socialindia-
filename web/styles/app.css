@@ -972,6 +972,22 @@ body.theme-light .si-mobile-bottom:not(.reels-glass) {
   pointer-events: none;
 }
 .si-reel-video { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: cover; background: transparent; }
+.si-drive-iframe { position: relative; z-index: 1; width: 100%; height: 100%; border: 0; background: transparent; display: block; }
+.si-reel-card.is-drive-iframe .si-reel-pause-hud { display: none !important; }
+.si-video-unavail-pill {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  background: rgba(12, 16, 20, 0.72);
+  color: rgba(255, 255, 255, 0.88);
+  padding: 6px 12px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+}
 .si-reel-bottom-gradient {
   position: absolute;
   left: 0;

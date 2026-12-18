@@ -2,7 +2,7 @@ import { state, getActiveBrandLogoUrl } from "./state.js";
 import { ICONS, verifiedHtml } from "./icons.js";
 import { escapeHtml } from "./apk-modal.js";
 import { renderNavChrome, renderStoryAvatarHtml } from "./nav.js";
-import { avatarFallbackDataUri } from "./media.js";
+import { avatarFallbackDataUri, getVideoPreviewEmbedUrl } from "./media.js";
 import { ensureSvgFilterFor } from "./filters.js";
 import {
   formatCompactCount,
@@ -71,7 +71,7 @@ export function openCommentsSheet(postId, { showToast, openLoginModal, onGiftOpe
     ${post.isVideo ? `
       <div class="si-comments-mini-video-card">
         ${post.posterUrl ? `<img class="si-reel-poster-underlay" src="${escapeHtml(post.posterUrl)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()" />` : ""}
-        <video class="si-reel-video" src="${escapeHtml(post.mediaUrls[0] || "")}" ${post.posterUrl ? `poster="${escapeHtml(post.posterUrl)}"` : ""} autoplay loop muted playsinline></video>
+        <video class="si-reel-video" src="${escapeHtml(post.mediaUrls[0] || "")}" ${post.posterUrl ? `poster="${escapeHtml(post.posterUrl)}"` : ""} data-drive-embed="${escapeHtml(getVideoPreviewEmbedUrl(post.rawUrl))}" autoplay loop muted playsinline></video>
       </div>
     ` : ""}
     <div class="si-bottom-sheet si-comments-sheet" role="dialog" aria-label="Comments">
@@ -194,6 +194,22 @@ export function openCommentsSheet(postId, { showToast, openLoginModal, onGiftOpe
       showToast(err?.message || "Could not post comment.");
     }
   });
+
+  const miniVid = backdrop.querySelector(".si-comments-mini-video-card video");
+  if (miniVid) {
+    miniVid.addEventListener("error", () => {
+      const embed = miniVid.dataset.driveEmbed;
+      if (embed && miniVid.parentElement && !miniVid.parentElement.querySelector("iframe")) {
+        const iframe = document.createElement("iframe");
+        iframe.className = "si-drive-iframe";
+        iframe.src = embed;
+        iframe.allow = "autoplay; fullscreen; encrypted-media";
+        miniVid.replaceWith(iframe);
+      } else {
+        miniVid.style.display = "none";
+      }
+    }, { once: true });
+  }
 
   document.body.appendChild(backdrop);
 }

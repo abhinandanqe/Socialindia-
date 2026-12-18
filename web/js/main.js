@@ -367,16 +367,57 @@ function openCallOverlay(peer, callType = "voice") {
 function wireAfterViewRender(view) {
   startRainbowGlitterLoops();
 
-  // Feed + Reels single active video playback + 2dp progress tracking
+  // Feed + Reels single active video playback + lazy Drive/unavailable fallback
   reelsObserver?.disconnect();
+  const activateVideoFallback = (vid) => {
+    const parent = vid.parentElement;
+    if (!parent) return;
+    const embed = vid.dataset.driveEmbed;
+    if (embed) {
+      if (!parent.querySelector("iframe")) {
+        const iframe = document.createElement("iframe");
+        iframe.className = "si-drive-iframe";
+        iframe.src = embed;
+        iframe.allow = "autoplay; fullscreen; encrypted-media";
+        iframe.allowFullscreen = true;
+        vid.closest(".si-reel-card")?.classList.add("is-drive-iframe");
+        vid.replaceWith(iframe);
+      }
+      return;
+    }
+    // Non-Drive video failed (e.g., expired tmpfiles link): keep poster visible and hide broken element
+    vid.style.display = "none";
+    const poster = vid.getAttribute("poster");
+    if (poster && !parent.querySelector("img.si-reel-poster-underlay, img.si-video-poster-fallback")) {
+      const img = document.createElement("img");
+      img.className = "si-video-poster-fallback si-reel-poster-underlay";
+      img.src = poster;
+      img.referrerPolicy = "no-referrer";
+      img.onerror = () => img.remove();
+      parent.prepend(img);
+    }
+    if (!parent.querySelector(".si-video-unavail-pill")) {
+      const pill = document.createElement("div");
+      pill.className = "si-video-unavail-pill";
+      pill.textContent = "Video preview unavailable";
+      parent.appendChild(pill);
+    }
+  };
+
   const videos = view.querySelectorAll("video.si-video-el");
   if (videos.length) {
     reelsObserver = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
         const vid = entry.target;
         if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+          vid.dataset.inView = "1";
+          if (vid.dataset.needsFallback === "1") {
+            activateVideoFallback(vid);
+            return;
+          }
           vid.play().catch(() => {});
         } else {
+          vid.dataset.inView = "0";
           vid.pause();
         }
       });
@@ -391,13 +432,10 @@ function wireAfterViewRender(view) {
         }
       });
       vid.addEventListener("error", () => {
-        const embed = vid.dataset.driveEmbed;
-        if (embed && vid.parentElement && !vid.parentElement.querySelector("iframe")) {
-          const iframe = document.createElement("iframe");
-          iframe.src = embed;
-          iframe.allow = "autoplay; encrypted-media";
-          iframe.style.cssText = "width:100%;height:100%;border:0;";
-          vid.replaceWith(iframe);
+        if (vid.dataset.inView === "1") {
+          activateVideoFallback(vid);
+        } else {
+          vid.dataset.needsFallback = "1";
         }
       }, { once: true });
     });

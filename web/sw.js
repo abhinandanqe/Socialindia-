@@ -1,4 +1,4 @@
-const CACHE_NAME = "socialindia-pwa-v12-17";
+const CACHE_NAME = "socialindia-pwa-v12-19";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -6,6 +6,7 @@ const SHELL_ASSETS = [
   "./styles/app.css",
   "./js/main.js",
   "./js/api.js",
+  "./js/api-ext.js",
   "./js/firebase-config.js",
   "./js/media.js",
   "./js/filters.js",
@@ -16,7 +17,13 @@ const SHELL_ASSETS = [
   "./js/effects.js",
   "./js/splash.js",
   "./js/nav.js",
+  "./js/sheets.js",
   "./js/screens/home.js",
+  "./js/screens/reels.js",
+  "./js/screens/discover.js",
+  "./js/screens/messages.js",
+  "./js/screens/profile.js",
+  "./js/screens/wallet.js",
   "./assets/logo.svg",
   "./assets/icon-classic.svg"
 ];
