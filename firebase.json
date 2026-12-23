@@ -15,7 +15,7 @@
     }
   ],
   "hosting": {
-    "site": "socialindia-2cdf0",
+    "site": "socialin",
     "public": "web",
     "cleanUrls": true,
     "trailingSlash": false,
