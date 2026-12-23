@@ -1225,7 +1225,7 @@ class PostRepository {
                     isPaidPost = post.isPaidPost,
                     postUnlockPrice = post.postUnlockPrice,
                     accessType = post.accessType,
-                    visibility = vis,
+                    visibility = post.visibility,
                     isExclusiveContent = post.isExclusive || post.isPaidPost,
                     blurredThumbnailUrl = post.blurredThumbnailUrl.ifBlank { post.thumbnailUrl.orEmpty() }.ifBlank { effectiveThumb },
                     teaserCaption = post.teaserCaption,
