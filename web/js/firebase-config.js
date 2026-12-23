@@ -56,7 +56,7 @@ export const firebaseConfig = {
   projectId: "socialindia-2cdf0",
   storageBucket: "socialindia-2cdf0.firebasestorage.app",
   messagingSenderId: "487640681269",
-  appId: "1:487640681269:android:b9a47ab8d239bc8dc8da7c"
+  appId: "1:487640681269:web:0d36ca42c1b23256c8da7c"
 };
 
 export const GITHUB_REPO = "abhinandanqe/Socialindia-";
