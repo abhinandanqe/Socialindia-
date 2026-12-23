@@ -8,6 +8,8 @@ import com.example.model.RepositoryManager
 import com.example.model.Story
 import com.example.model.StorySticker
 import com.example.model.StoryUiModel
+import com.example.repository.activeAt
+import com.example.repository.storyRecord
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.Dispatchers
@@ -101,7 +103,7 @@ class StoryViewModel : ViewModel() {
                 storyProcessJob = viewModelScope.launch(Dispatchers.IO) {
                     val rawStories = snapshot.documents.mapNotNull { doc ->
                         try {
-                            com.example.repository.run { doc.storyRecord() }
+                            doc.storyRecord()
                         } catch (e: Exception) {
                             null
                         }
@@ -114,7 +116,7 @@ class StoryViewModel : ViewModel() {
                         if (isExpired && story.id.isNotEmpty() && story.userId == currentUserId && deletedExpiredStoryIds.add(story.id)) {
                             deleteStory(story.id)
                         }
-                        com.example.repository.run { story.activeAt(currentTime) } && !com.example.utils.MediaResolver.isDummyOrSampleUrl(story.mediaUrl)
+                        story.activeAt(currentTime) && !com.example.utils.MediaResolver.isDummyOrSampleUrl(story.mediaUrl)
                     }.sortedByDescending { it.timestamp ?: Date(0) }
 
                     val nowMs = System.currentTimeMillis()

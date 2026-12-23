@@ -164,7 +164,7 @@ internal fun PlaceResults(
             items(group, key = { it.id }) { video ->
                 SearchVideoCard(
                     video = video,
-                    onOpen = onOpen,
+                    onVideoClick = onOpen,
                     modifier = Modifier.aspectRatio(0.74f)
                 )
             }

@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.model.FirebasePost
 import com.example.model.RepositoryManager
 import com.example.model.User
+import com.example.model.allowsViewer
+import com.example.model.feedRecord
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
@@ -338,7 +340,7 @@ class ProfileViewModel : ViewModel() {
                                 parsePostDocument(doc, targetId)
                             }
                             _collabPosts.value = collabs
-                                .filter { !it.isDeleted && !it.isArchived && com.example.model.run { it.allowsViewer(currentUserId, _isFollowing.value) } && it.postUrl.isNotBlank() && !com.example.utils.MediaResolver.isDummyOrSampleUrl(it.postUrl) }
+                                .filter { !it.isDeleted && !it.isArchived && it.allowsViewer(currentUserId, _isFollowing.value) && it.postUrl.isNotBlank() && !com.example.utils.MediaResolver.isDummyOrSampleUrl(it.postUrl) }
                                 .sortedByDescending { it.timestamp?.time ?: it.createdAtMillis }
                         } catch (_: Exception) {}
                     }
@@ -549,7 +551,7 @@ class ProfileViewModel : ViewModel() {
         fallbackUserId: String
     ): FirebasePost? {
         return try {
-            val p = com.example.model.run { doc.feedRecord() } ?: doc.toObject(FirebasePost::class.java)
+            val p = doc.feedRecord() ?: doc.toObject(FirebasePost::class.java)
             val mediaIdStr = doc.getString("mediaId")?.trim().orEmpty()
             val posterIdStr = doc.getString("posterId")?.trim().orEmpty()
             val pUrl = (doc.getString("postUrl")

@@ -6,7 +6,7 @@ import android.graphics.Path
 import kotlin.math.roundToInt
 
 internal fun Face3DMaskType.isFaceted(): Boolean =
-    this == Face3DMaskType.JADE_FOX || this == Face3DMaskType.SOLAR_GEMS
+    this == Face3DMaskType.FOX_MASK || this == Face3DMaskType.DIAMOND_TIARA
 
 internal fun drawFacets(
     canvas: Canvas,
@@ -20,7 +20,7 @@ internal fun drawFacets(
 
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     val path = Path()
-    val jade = mask == Face3DMaskType.JADE_FOX
+    val jade = mask == Face3DMaskType.FOX_MASK
     val palette = if (jade) {
         intArrayOf(0x96FFF0, 0x0FC2AC, 0x126151, 0x38E9AD)
     } else {
@@ -29,12 +29,12 @@ internal fun drawFacets(
 
     fun project(x: Float, y: Float, z: Float): Perspective3DMath.ProjectedVertex =
         Perspective3DMath.projectLocalPoint(
-            faceCenterX = face.centerX * w,
-            faceCenterY = face.centerY * h,
-            faceScale = scale,
-            localX = x,
-            localY = (face.height * y * h) / scale,
-            localZ = z,
+            originX = face.centerX * w,
+            originY = face.centerY * h,
+            scale = scale,
+            lx = x,
+            ly = (face.height * y * h) / scale,
+            lz = z,
             yawDeg = face.yawDeg,
             pitchDeg = face.pitchDeg,
             rollDeg = face.rollDeg

@@ -410,7 +410,7 @@ fun AudioPickerSheet(
             "Saved" -> AudioColorUtils.filterSavedTracks(savedTracks, debouncedQuery)
             "Original audio" -> AudioColorUtils.filterSavedTracks(originalTracks, debouncedQuery)
             else -> apiTracks
-        }.filterNot { policy.blocks(it.name, it.artistName) }
+        }.filterNot { policy.blocks(it.name.orEmpty(), it.artistName.orEmpty()) }
     }
 
     var dragOffsetY by remember { mutableFloatStateOf(0f) }

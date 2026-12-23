@@ -171,7 +171,7 @@ internal fun inboxPolicy(uid: String): InboxPolicy {
                     words = strings("customBlockedWords"),
                     hideUnknown = doc.getBoolean("hideUnknownMessages") == true,
                     privateChats = strings("noReceiptPeers").toSet(),
-                    loaded = !doc.metadata.isFromCache && !doc.metadata.hasPendingWrites,
+                    loaded = !doc.metadata.isFromCache && !doc.metadata.hasPendingWrites(),
                     filterAbuse = doc.getBoolean("filterOffensiveComments") ?: true
                 )
             }
@@ -210,7 +210,7 @@ internal fun receiptSetting(uid: String): Boolean? {
                         doc != null &&
                         doc.exists() &&
                         !doc.metadata.isFromCache &&
-                        !doc.metadata.hasPendingWrites
+                        !doc.metadata.hasPendingWrites()
                     ) {
                         doc.getBoolean("allowReadReceipts") ?: true
                     } else {

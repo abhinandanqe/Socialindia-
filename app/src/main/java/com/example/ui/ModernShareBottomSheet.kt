@@ -883,7 +883,7 @@ fun ModernShareBottomSheet(
                                         val contentSnippet = when {
                                             payload.contentType == ShareContentType.AUDIO ->
                                                 trackMessage(
-                                                    caption = listOf(payload.title, payload.subtitle).filter { it.isNotBlank() }.joinToString(" - "),
+                                                    caption = listOf(payload.caption, payload.ownerUsername).filter { it.isNotBlank() }.joinToString(" - "),
                                                     note = messageText
                                                 )
                                             messageText.isNotBlank() -> messageText

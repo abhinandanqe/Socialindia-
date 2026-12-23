@@ -3,6 +3,8 @@ package com.example.ui
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import com.example.repository.activeAt
+import com.example.repository.storyRecord
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
@@ -272,7 +274,7 @@ fun ProfileScreen(
                                     val story = doc.storyRecord() ?: return@mapNotNull null
                                     if (!story.activeAt(nowMs)) return@mapNotNull null
                                     val audience = com.example.repository.StoryAudience.from(doc.data.orEmpty())
-                                    if (!audience.allows(story.userId, curViewer)) return@mapNotNull null
+                                    if (!audience.allows(story, curViewer, following = isFollowingCreator, blocked = false)) return@mapNotNull null
                                     val ts = story.timestamp?.time ?: nowMs
                                     val hasContent = story.mediaUrl.isNotBlank() || story.blurredThumbnailUrl.isNotBlank() || story.textOverlay.isNotBlank()
                                     if (!hasContent || com.example.utils.MediaResolver.isDummyOrSampleUrl(story.mediaUrl)) {

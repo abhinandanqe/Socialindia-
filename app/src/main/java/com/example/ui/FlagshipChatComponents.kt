@@ -1241,7 +1241,8 @@ fun FlagshipChatWindow(
                     },
                     onCallBackClick = { isVid ->
                         onCallClick(isVid)
-                    }
+                    },
+                    onNavigateRoute = onNavigateRoute
                         )
                     }
                 }
@@ -1953,7 +1954,8 @@ fun FlagshipMessageBubble(
     onPeerAvatarClick: () -> Unit = {},
     onViewProfile: (String) -> Unit = {},
     onCallBackClick: (Boolean) -> Unit = {},
-    currentUserId: String = ""
+    currentUserId: String = "",
+    onNavigateRoute: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

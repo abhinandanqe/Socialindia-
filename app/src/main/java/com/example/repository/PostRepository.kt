@@ -6,6 +6,8 @@ import com.example.model.Story
 import com.example.model.StoryHighlight
 import com.google.firebase.firestore.FieldValue
 import com.example.model.RepositoryManager
+import com.example.model.allowsViewer
+import com.example.model.feedRecord
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.tasks.await
@@ -1162,11 +1164,11 @@ class PostRepository {
 
         val prewarmed = snapshot.documents.mapNotNull { doc ->
             try {
-                val post = com.example.model.run { doc.feedRecord() } ?: return@mapNotNull null
+                val post = doc.feedRecord() ?: return@mapNotNull null
                 if (post.isDeleted || post.isArchived || post.isRemovedByAdmin || post.isAuthorBanned || post.userId.isBlank() || post.userId == "anonymous_user") {
                     return@mapNotNull null
                 }
-                if (!com.example.model.run { post.allowsViewer(currentUid, false) }) return@mapNotNull null
+                if (!post.allowsViewer(currentUid, false)) return@mapNotNull null
 
                 val rawUrl = post.postUrl.ifEmpty { post.postUrls.firstOrNull() ?: "" }
                     .ifEmpty { post.mediaId }

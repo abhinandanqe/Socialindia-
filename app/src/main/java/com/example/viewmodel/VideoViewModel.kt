@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.model.User
 import com.example.model.Video
 import com.example.model.StoryUiModel
+import com.example.model.allowsViewer
+import com.example.model.feedRecord
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.launch
@@ -388,7 +390,7 @@ class VideoViewModel : ViewModel() {
 
                 val parsedPageDocs = snapshot.documents.mapNotNull { doc ->
                     try {
-                        com.example.model.run { doc.feedRecord() } ?: doc.toObject(com.example.model.FirebasePost::class.java)?.copy(id = doc.id)
+                        doc.feedRecord() ?: doc.toObject(com.example.model.FirebasePost::class.java)?.copy(id = doc.id)
                     } catch (e: Exception) {
                         android.util.Log.e("VideoViewModel", "Failed to parse post " + doc.id, e)
                         try {
@@ -422,9 +424,7 @@ class VideoViewModel : ViewModel() {
                                 .distinctBy { it.id }
                                 .filter { post ->
                                     if (post.isDeleted || post.isArchived || post.isRemovedByAdmin || post.isAuthorBanned || post.userId.isBlank() || post.userId == "anonymous_user") return@filter false
-                                    val isAuthorized = com.example.model.run {
-                                        post.allowsViewer(currentUserId, followingSet.contains(post.userId))
-                                    }
+                                    val isAuthorized = post.allowsViewer(currentUserId, followingSet.contains(post.userId))
                                     if (!isAuthorized) return@filter false
 
                                     val isExclusiveOrPaid = post.isExclusive || post.isPaidPost || post.hasVaultMedia
@@ -896,8 +896,8 @@ class VideoViewModel : ViewModel() {
             try {
                 val doc = com.example.model.RepositoryManager.firestore.collection("posts").document(videoId).get().await()
                 if (doc.exists()) {
-                    val p = com.example.model.run { doc.feedRecord() } ?: doc.toObject(com.example.model.FirebasePost::class.java)?.copy(id = doc.id)
-                    if (p != null && com.example.model.run { p.allowsViewer(com.example.model.RepositoryManager.getCurrentUserId(), _followingUserIds.value.contains(p.userId)) }) {
+                    val p = doc.feedRecord() ?: doc.toObject(com.example.model.FirebasePost::class.java)?.copy(id = doc.id)
+                    if (p != null && p.allowsViewer(com.example.model.RepositoryManager.getCurrentUserId(), _followingUserIds.value.contains(p.userId))) {
                         val uId = if (p.userId.isNullOrEmpty()) "unknown" else p.userId
                         val userDoc = com.example.model.RepositoryManager.firestore.collection("users").document(uId).get().await()
                         val u = com.example.model.User(

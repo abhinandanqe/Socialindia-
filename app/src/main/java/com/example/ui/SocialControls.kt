@@ -555,7 +555,7 @@ internal fun HomeControls(
         Spacer(modifier = Modifier.width(6.dp))
         Box {
             SocialTap(label = mode, onClick = openFeed) {
-                FeedTitle(mode = mode, ink = ink)
+                FeedTitle(mode = mode, color = ink)
             }
             if (expanded) {
                 menu()
