@@ -32,6 +32,11 @@ export function stripExtParam(url) {
 export function extractGoogleDriveFileId(url) {
   if (!url) return null;
   const clean = String(url).trim().split("#")[0];
+  if (!clean) return null;
+  // Support bare Google Drive file IDs stored directly in Firestore/RTDB
+  if (!clean.includes("/") && !clean.includes(":") && /^[a-zA-Z0-9_-]{24,52}$/.test(clean)) {
+    return clean;
+  }
   try {
     if (clean.includes("drive.google.com/file/d/")) {
       const part = clean.split("drive.google.com/file/d/")[1];
@@ -145,6 +150,21 @@ export function resolveVideoUrl(url) {
   return clean;
 }
 
+export function getFallbackVideoUrls(url) {
+  if (!url || isDummyOrSampleUrl(url)) return [];
+  const clean = stripExtParam(url);
+  if (!clean || isLocalDevicePath(clean)) return [];
+  const driveId = extractGoogleDriveFileId(clean);
+  if (driveId) {
+    return Array.from(new Set([
+      `https://drive.usercontent.google.com/download?id=${driveId}&export=download&confirm=t`,
+      `https://drive.google.com/uc?export=download&confirm=t&id=${driveId}`
+    ]));
+  }
+  const primary = resolveVideoUrl(clean);
+  return primary ? [primary] : [];
+}
+
 export function getVideoPreviewEmbedUrl(url) {
   const driveId = extractGoogleDriveFileId(url);
   return driveId ? `https://drive.google.com/file/d/${driveId}/preview` : "";
@@ -169,8 +189,13 @@ export function resolveVideoPosterUrl(videoUrl, thumbnailUrl) {
   return "";
 }
 
+const _avatarCache = new Map();
+
 export function avatarFallbackDataUri(name = "SI") {
   const initial = (String(name || "S").trim().charAt(0) || "S").toUpperCase();
+  if (_avatarCache.has(initial)) return _avatarCache.get(initial);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#833AB4"/><stop offset="50%" stop-color="#FD1D1D"/><stop offset="100%" stop-color="#FCAF45"/></linearGradient></defs><rect width="128" height="128" rx="64" fill="url(#g)"/><text x="64" y="80" text-anchor="middle" fill="#fff" font-family="system-ui,sans-serif" font-weight="700" font-size="54">${initial}</text></svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  const uri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  _avatarCache.set(initial, uri);
+  return uri;
 }

@@ -93,7 +93,7 @@ import {
   callCloudFn,
   uploadMediaSecureDriveOrStorage
 } from "./api-ext.js";
-import { avatarFallbackDataUri, getFallbackImageUrls } from "./media.js";
+import { avatarFallbackDataUri, getFallbackImageUrls, getFallbackVideoUrls } from "./media.js";
 
 let unsubPosts = null;
 let unsubStories = null;
@@ -122,6 +122,75 @@ function showToast(msg) {
   el.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove("show"), 3100);
+}
+
+function openInputModal({ title, subtitle = "", fields = [], confirmLabel = "Confirm", danger = false, onConfirm }) {
+  const existing = document.getElementById("siMiniInputModal");
+  if (existing) existing.remove();
+  const wrap = document.createElement("div");
+  wrap.id = "siMiniInputModal";
+  wrap.className = "si-mini-modal-backdrop";
+  wrap.innerHTML = `
+    <div class="si-mini-modal" role="dialog" aria-modal="true">
+      <div class="si-mini-modal-head">
+        <h3>${escapeHtml(title)}</h3>
+        <button type="button" class="si-icon-btn si-bounce" data-close-mini-modal aria-label="Close">✕</button>
+      </div>
+      ${subtitle ? `<p class="si-mini-modal-sub">${escapeHtml(subtitle)}</p>` : ""}
+      <form id="siMiniModalForm" class="si-mini-modal-form">
+        ${fields.map((f) => `
+          <label class="si-mini-modal-label">
+            <span>${escapeHtml(f.label)}</span>
+            <input class="si-input" name="${escapeHtml(f.name)}" type="${escapeHtml(f.type || "text")}"
+              value="${escapeHtml(f.value ?? "")}" placeholder="${escapeHtml(f.placeholder || "")}"
+              ${f.min !== undefined ? `min="${f.min}"` : ""} ${f.max !== undefined ? `max="${f.max}"` : ""}
+              ${f.required !== false ? "required" : ""} />
+          </label>
+        `).join("")}
+        <div class="si-mini-modal-actions">
+          <button type="button" class="si-btn-secondary si-bounce" data-close-mini-modal>Cancel</button>
+          <button type="submit" class="si-btn-primary si-bounce" style="${danger ? "background:#EF4444;" : ""}">${escapeHtml(confirmLabel)}</button>
+        </div>
+      </form>
+    </div>
+  `;
+  const close = () => {
+    wrap.remove();
+    state.overlayDepth = Math.max(0, state.overlayDepth - 1);
+    renderNavChrome();
+  };
+  state.overlayDepth += 1;
+  renderNavChrome();
+  wrap.addEventListener("click", (ev) => {
+    if (ev.target === wrap || ev.target.closest("[data-close-mini-modal]")) close();
+  });
+  wrap.querySelector("#siMiniModalForm")?.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const vals = {};
+    fields.forEach((f) => {
+      vals[f.name] = ev.target.elements[f.name]?.value?.trim() || "";
+    });
+    const btn = ev.target.querySelector('button[type="submit"]');
+    if (btn) btn.disabled = true;
+    try {
+      await onConfirm(vals);
+      close();
+    } catch (err) {
+      if (btn) btn.disabled = false;
+      showToast(err?.message || "Action failed");
+    }
+  });
+  document.body.appendChild(wrap);
+  wrap.querySelector("input")?.focus();
+}
+
+function renderSoftUpdate() {
+  // Never tear down active video elements on background data ticks when on Reels
+  if (state.route === "reels") {
+    renderNavChrome();
+    return;
+  }
+  render(true);
 }
 
 window.__siImgErr = function (img) {
@@ -367,11 +436,21 @@ function openCallOverlay(peer, callType = "voice") {
 function wireAfterViewRender(view) {
   startRainbowGlitterLoops();
 
-  // Feed + Reels single active video playback + lazy Drive/unavailable fallback
+  // Feed + Reels single active video playback + multi-URL fallback + lazy Drive/retry fallback
   reelsObserver?.disconnect();
   const activateVideoFallback = (vid) => {
     const parent = vid.parentElement;
     if (!parent) return;
+    parent.classList.remove("is-waiting");
+    const rawFallbacks = (vid.dataset.videoFallbacks || "").split("|").filter(Boolean);
+    const nextIdx = Number(vid.dataset.fbIdx || "0") + 1;
+    if (nextIdx < rawFallbacks.length) {
+      vid.dataset.fbIdx = String(nextIdx);
+      vid.src = rawFallbacks[nextIdx];
+      vid.load();
+      if (vid.dataset.inView === "1") vid.play().catch(() => {});
+      return;
+    }
     const embed = vid.dataset.driveEmbed;
     if (embed) {
       if (!parent.querySelector("iframe")) {
@@ -381,11 +460,12 @@ function wireAfterViewRender(view) {
         iframe.allow = "autoplay; fullscreen; encrypted-media";
         iframe.allowFullscreen = true;
         vid.closest(".si-reel-card")?.classList.add("is-drive-iframe");
+        parent.querySelector(".si-reel-poster-underlay")?.remove();
         vid.replaceWith(iframe);
       }
       return;
     }
-    // Non-Drive video failed (e.g., expired tmpfiles link): keep poster visible and hide broken element
+    // Non-Drive video failed: keep poster visible and provide one-tap Retry pill
     vid.style.display = "none";
     const poster = vid.getAttribute("poster");
     if (poster && !parent.querySelector("img.si-reel-poster-underlay, img.si-video-poster-fallback")) {
@@ -397,9 +477,11 @@ function wireAfterViewRender(view) {
       parent.prepend(img);
     }
     if (!parent.querySelector(".si-video-unavail-pill")) {
-      const pill = document.createElement("div");
-      pill.className = "si-video-unavail-pill";
-      pill.textContent = "Video preview unavailable";
+      const pill = document.createElement("button");
+      pill.type = "button";
+      pill.className = "si-video-unavail-pill si-bounce";
+      pill.dataset.retryVideo = "1";
+      pill.textContent = "Tap to retry video ↻";
       parent.appendChild(pill);
     }
   };
@@ -409,22 +491,44 @@ function wireAfterViewRender(view) {
     reelsObserver = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
         const vid = entry.target;
-        if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+        const isReel = vid.classList.contains("si-reel-video");
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.55) {
           vid.dataset.inView = "1";
           if (vid.dataset.needsFallback === "1") {
             activateVideoFallback(vid);
             return;
           }
-          vid.play().catch(() => {});
+          vid.playsInline = true;
+          vid.muted = isReel ? Boolean(state.reelsMuted) : Boolean(state.feedMuted);
+          if (vid.paused && !vid.closest(".si-reel-card")?.classList.contains("is-paused")) {
+            vid.play().catch(() => {
+              // If browser blocked unmuted autoplay, retry muted smoothly
+              if (!vid.muted) {
+                vid.muted = true;
+                vid.play().catch(() => {});
+              }
+            });
+          }
         } else {
           vid.dataset.inView = "0";
-          vid.pause();
+          if (!vid.paused) vid.pause();
         }
       });
-    }, { threshold: [0.25, 0.6] });
+    }, { threshold: [0.25, 0.55, 0.75] });
 
     videos.forEach((vid) => {
+      const box = vid.parentElement;
+      const isReel = vid.classList.contains("si-reel-video");
+      vid.playsInline = true;
+      vid.muted = isReel ? Boolean(state.reelsMuted) : Boolean(state.feedMuted);
       reelsObserver.observe(vid);
+      vid.addEventListener("waiting", () => box?.classList.add("is-waiting"));
+      vid.addEventListener("playing", () => {
+        box?.classList.remove("is-waiting");
+        box?.classList.add("is-playing");
+        const underlay = box?.querySelector(".si-reel-poster-underlay");
+        if (underlay) underlay.style.opacity = "0";
+      });
       vid.addEventListener("timeupdate", () => {
         const bar = vid.closest(".si-reel-card")?.querySelector(".si-reel-progress-fill");
         if (bar && vid.duration > 0) {
@@ -437,7 +541,26 @@ function wireAfterViewRender(view) {
         } else {
           vid.dataset.needsFallback = "1";
         }
-      }, { once: true });
+      });
+    });
+  }
+
+  // Inline DM search input handler
+  const dmSearch = view.querySelector("#siDmSearchInput");
+  if (dmSearch) {
+    let dmDeb = null;
+    dmSearch.addEventListener("input", () => {
+      chatUiState.searchQuery = dmSearch.value;
+      clearTimeout(dmDeb);
+      dmDeb = setTimeout(() => {
+        render(true);
+        const f = document.getElementById("siDmSearchInput");
+        if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
+      }, 150);
+    });
+    view.querySelector("#siClearDmSearchBtn")?.addEventListener("click", () => {
+      chatUiState.searchQuery = "";
+      render(true);
     });
   }
 
@@ -943,14 +1066,62 @@ function attachGlobalListeners() {
       return;
     }
 
-    if (e.target.closest("#siDropLuckyBoxBtn")) {
-      const amt = Number(prompt("Total Coins for Lucky Box (e.g. 50):", "50") || "0");
-      if (amt >= 10) {
-        try {
-          await dropLuckyBoxWeb({ totalCoins: amt, maxClaimants: 10 });
-          triggerWebCoinCelebration("collect", `Dropped ${amt} Coins Lucky Box!`);
-        } catch (err) { showToast(err?.message || "Could not drop box"); }
+    if (e.target.closest("[data-focus-dm-search]")) {
+      const inp = document.getElementById("siDmSearchInput");
+      if (inp) inp.focus();
+      return;
+    }
+
+    const retryVidBtn = e.target.closest("[data-retry-video]");
+    if (retryVidBtn) {
+      const box = retryVidBtn.parentElement;
+      const vid = box?.querySelector("video.si-video-el");
+      if (vid) {
+        retryVidBtn.remove();
+        vid.style.display = "";
+        vid.dataset.fbIdx = "0";
+        const fallbacks = (vid.dataset.videoFallbacks || "").split("|").filter(Boolean);
+        if (fallbacks.length) vid.src = fallbacks[0];
+        vid.load();
+        vid.play().catch(() => {});
       }
+      return;
+    }
+
+    const reelStepBtn = e.target.closest("[data-reel-step]");
+    if (reelStepBtn) {
+      const feed = document.getElementById("siReelsFeed");
+      const slides = Array.from(document.querySelectorAll(".si-reels-slide"));
+      if (feed && slides.length) {
+        const dir = Number(reelStepBtn.dataset.reelStep || "1");
+        const curIdx = slides.findIndex((s) => {
+          const r = s.getBoundingClientRect();
+          return r.top >= -r.height * 0.45 && r.top <= r.height * 0.55;
+        });
+        const nextIdx = Math.max(0, Math.min(slides.length - 1, (curIdx >= 0 ? curIdx : 0) + dir));
+        slides[nextIdx].scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      return;
+    }
+
+    if (e.target.closest("#siDropLuckyBoxBtn")) {
+      if (!state.firebaseUser) return openLoginModal({ showToast });
+      openInputModal({
+        title: "Drop Lucky Coin Box 🎁",
+        subtitle: "Share Coins with live viewers. Each viewer can grab once.",
+        fields: [
+          { name: "totalCoins", label: "Total Coins (min 10)", type: "number", value: "50", min: 10 },
+          { name: "maxClaimants", label: "Max People", type: "number", value: "10", min: 1, max: 100 }
+        ],
+        confirmLabel: "Drop Box",
+        onConfirm: async (vals) => {
+          const amt = Number(vals.totalCoins || 0);
+          const maxP = Math.max(1, Math.min(100, Number(vals.maxClaimants || 10)));
+          if (amt < 10) throw new Error("Enter at least 10 Coins");
+          await dropLuckyBoxWeb({ totalCoins: amt, maxClaimants: maxP });
+          triggerWebCoinCelebration("collect", `Dropped ${amt} Coins Lucky Box!`);
+        }
+      });
       return;
     }
 
@@ -964,22 +1135,69 @@ function attachGlobalListeners() {
     }
 
     if (e.target.closest("[data-open-convert-dialog]")) {
-      const coins = Number(prompt("Coins to convert to INR (e.g. 100):", "100") || "0");
-      if (coins > 0) {
-        try {
+      if (!state.firebaseUser) return openLoginModal({ showToast });
+      openInputModal({
+        title: "Convert Coins to INR ⇄",
+        subtitle: `Available balance: ${Number(state.wallet.coins || 0)} Coins`,
+        fields: [
+          { name: "coins", label: "Coins to Convert", type: "number", value: "100", min: 1 }
+        ],
+        confirmLabel: "Convert",
+        onConfirm: async (vals) => {
+          const coins = Number(vals.coins || 0);
+          if (coins <= 0) throw new Error("Enter a valid coin amount");
           await convertCoinsToInrWeb(coins);
           triggerWebCoinCelebration("collect", `Converted ${coins} Coins!`);
-        } catch (err) { showToast(err?.message || "Conversion failed"); }
-      }
+        }
+      });
       return;
     }
 
     if (e.target.closest("[data-open-bank-link]")) {
-      const upi = prompt("Enter Creator UPI ID (e.g. name@okaxis):", state.currentProfile?.creatorUpiId || "");
-      if (upi && upi.includes("@") && state.firebaseUser?.uid) {
-        await saveBankOrUpiWeb(state.firebaseUser.uid, { upiId: upi });
-        showToast("UPI saved cleanly!");
+      if (!state.firebaseUser?.uid) return openLoginModal({ showToast });
+      openInputModal({
+        title: "Link UPI / Payout ID 🏦",
+        subtitle: "Used for fast creator withdrawals once verified.",
+        fields: [
+          { name: "upiId", label: "UPI ID", type: "text", value: state.currentProfile?.creatorUpiId || "", placeholder: "name@okaxis" }
+        ],
+        confirmLabel: "Save UPI",
+        onConfirm: async (vals) => {
+          if (!vals.upiId.includes("@")) throw new Error("Enter a valid UPI ID (e.g. name@okaxis)");
+          await saveBankOrUpiWeb(state.firebaseUser.uid, { upiId: vals.upiId });
+          showToast("UPI saved securely!");
+        }
+      });
+      return;
+    }
+
+    const buyStoreBtn = e.target.closest("[data-buy-store]");
+    if (buyStoreBtn) {
+      if (!state.firebaseUser) return openLoginModal({ showToast });
+      showToast("Orders are processed in the official Social India Android app.");
+      openApkModal();
+      return;
+    }
+
+    const cosmeticBtn = e.target.closest("[data-purchase-cosmetic]");
+    if (cosmeticBtn) {
+      if (!state.firebaseUser) return openLoginModal({ showToast });
+      try {
+        await callCloudFn("purchaseCosmeticFrame", { frameId: cosmeticBtn.dataset.purchaseCosmetic });
+        triggerWebCoinCelebration("collect", "Frame unlocked!");
+      } catch (err) {
+        showToast(err?.message || "Unlock this frame in the latest Android app.");
       }
+      return;
+    }
+
+    if (e.target.closest("#siRefreshAdminBtn") && state.currentProfile?.isAdmin) {
+      Promise.all([fetchAdminPendingWithdrawals(), fetchAdminDrivePool()]).then(([w, d]) => {
+        proSuiteState.adminWithdrawals = w;
+        proSuiteState.adminDrives = d;
+        render(true);
+        showToast("Admin data refreshed");
+      });
       return;
     }
 
@@ -1016,6 +1234,43 @@ function attachGlobalListeners() {
       const slug = topic.toLowerCase().replace(/[^a-z0-9]+/g, "");
       const out = document.getElementById("siAiOutputBox");
       if (out) out.innerHTML = `<b>Suggested Tags:</b> #${slug} #SocialIndia #Trending2027 #ViralReels #BharatCreators`;
+    }
+  });
+
+  // Desktop keyboard navigation for Reels + Escape to close drawers/menus
+  document.addEventListener("keydown", (ev) => {
+    const tag = (ev.target?.tagName || "").toLowerCase();
+    const typing = tag === "input" || tag === "textarea" || ev.target?.isContentEditable;
+    if (ev.key === "Escape") {
+      if (state.showFeedMenu) { state.showFeedMenu = false; renderTopHeader(); }
+      if (state.drawer) { state.drawer = null; renderNavChrome(); renderDrawer(); }
+      document.getElementById("siMiniInputModal")?.querySelector("[data-close-mini-modal]")?.click();
+      return;
+    }
+    if (typing || state.route !== "reels") return;
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      const slides = Array.from(document.querySelectorAll(".si-reels-slide"));
+      if (!slides.length) return;
+      const curIdx = slides.findIndex((s) => {
+        const r = s.getBoundingClientRect();
+        return r.top >= -r.height * 0.45 && r.top <= r.height * 0.55;
+      });
+      const step = ev.key === "ArrowDown" ? 1 : -1;
+      const next = Math.max(0, Math.min(slides.length - 1, (curIdx >= 0 ? curIdx : 0) + step));
+      slides[next].scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (ev.key === " ") {
+      ev.preventDefault();
+      const activeVid = Array.from(document.querySelectorAll("video.si-reel-video")).find((v) => v.dataset.inView === "1");
+      if (activeVid) {
+        const card = activeVid.closest(".si-reel-card");
+        if (activeVid.paused) { activeVid.play().catch(() => {}); card?.classList.remove("is-paused"); }
+        else { activeVid.pause(); card?.classList.add("is-paused"); }
+      }
+    } else if (ev.key === "m" || ev.key === "M") {
+      state.reelsMuted = !state.reelsMuted;
+      document.querySelectorAll("video.si-reel-video").forEach((v) => { v.muted = state.reelsMuted; });
+      document.querySelectorAll("[data-toggle-reel-mute]").forEach((b) => { b.innerHTML = state.reelsMuted ? ICONS.volumeOff : ICONS.volumeUp; });
     }
   });
 
@@ -1128,7 +1383,7 @@ function startApp() {
 
   unsubSpin = subscribeSpinConfig((enabled) => {
     state.spinEnabled = enabled;
-    render(true);
+    renderSoftUpdate();
   });
 
   unsubBoxes = subscribeActiveLuckyBoxes((boxes) => {
@@ -1147,7 +1402,7 @@ function startApp() {
     const uid = fbUser?.uid || "";
 
     if (profile?.isBanned) {
-      alert("Ye account ban ho chuka hai.");
+      showToast("This account has been suspended by Admin.");
     }
 
     unsubPosts?.();
@@ -1175,13 +1430,14 @@ function startApp() {
 
     unsubStoryIdx = subscribeStoryIndexAndSeen(
       uid,
-      (idxMap) => { state.storyIndexMap = idxMap; render(true); },
-      (seenMap) => { state.storySeenMap = seenMap; render(true); }
+      (idxMap) => { state.storyIndexMap = idxMap; renderSoftUpdate(); },
+      (seenMap) => { state.storySeenMap = seenMap; renderSoftUpdate(); }
     );
 
     unsubWallet = subscribeMyWallet(uid, (w) => {
       state.wallet = { ...state.wallet, ...w };
-      render(true);
+      if (["wallet", "daily_rewards", "profile", "home"].includes(state.route)) renderSoftUpdate();
+      else renderNavChrome();
     });
 
     unsubPosts = subscribePublicPosts((list) => {

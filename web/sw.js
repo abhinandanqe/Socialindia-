@@ -1,4 +1,4 @@
-const CACHE_NAME = "socialindia-pwa-v12-19";
+const CACHE_NAME = "socialindia-pwa-v13-0";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -49,21 +49,23 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Navigation & HTML -> network first, fallback to cached shell
-  if (req.mode === "navigate" || url.pathname.endsWith(".html")) {
+  // Network-first for HTML/JS/CSS so users always get latest bug fixes immediately; fallback to cache offline
+  if (req.mode === "navigate" || /\.(html|js|css|webmanifest)$/.test(url.pathname)) {
     event.respondWith(
       fetch(req)
         .then((resp) => {
-          const clone = resp.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
+          if (resp && resp.ok) {
+            const clone = resp.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
+          }
           return resp;
         })
-        .catch(() => caches.match("./index.html"))
+        .catch(() => caches.match(req).then((c) => c || (req.mode === "navigate" ? caches.match("./index.html") : undefined)))
     );
     return;
   }
 
-  // Static JS/CSS/SVG -> stale-while-revalidate for fast 60fps mobile shell start
+  // Static images/icons/SVGs -> stale-while-revalidate for instant 60fps mobile shell start
   event.respondWith(
     caches.match(req).then((cached) => {
       const netFetch = fetch(req)

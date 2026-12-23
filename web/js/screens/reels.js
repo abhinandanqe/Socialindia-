@@ -3,7 +3,7 @@ import { ICONS, verifiedHtml } from "../icons.js";
 import { renderStoryAvatarHtml } from "../nav.js";
 import { escapeHtml } from "../apk-modal.js";
 import { formatCompactCount } from "../api.js";
-import { getVideoPreviewEmbedUrl } from "../media.js";
+import { getFallbackVideoUrls, getVideoPreviewEmbedUrl } from "../media.js";
 
 function renderCaptionRich(text) {
   if (!text) return "";
@@ -36,6 +36,12 @@ export function renderReelsView() {
   }
 
   return `
+    <div class="si-reels-shell">
+    <div class="si-reels-desktop-nav" aria-label="Reels controls">
+      <button type="button" class="si-reels-step-btn si-bounce" data-reel-step="-1" title="Previous Reel (↑)" aria-label="Previous Reel">↑</button>
+      <button type="button" class="si-reels-step-btn si-bounce" data-reel-step="1" title="Next Reel (↓)" aria-label="Next Reel">↓</button>
+      <div class="si-reels-kbd-hint">Space · M</div>
+    </div>
     <div class="si-reels-snap-feed" id="siReelsFeed">
       ${reels.map((r, idx) => {
         const isLiked = Boolean(uid && r.likedByUserIds.includes(uid));
@@ -67,7 +73,9 @@ export function renderReelsView() {
               ` : `
                 <video class="si-video-el si-reel-video" src="${escapeHtml(videoSrc)}" ${r.posterUrl ? `poster="${escapeHtml(r.posterUrl)}"` : ""}
                   playsinline loop ${state.reelsMuted ? "muted" : ""} ${idx === 0 ? "autoplay" : ""} preload="metadata"
+                  data-raw-url="${escapeHtml(r.rawUrl)}" data-video-fallbacks="${escapeHtml(getFallbackVideoUrls(r.rawUrl).join("|"))}"
                   data-drive-embed="${escapeHtml(embedUrl)}"></video>
+                <div class="si-video-loading-ring" aria-hidden="true"></div>
                 ${r.posterUrl ? `<img class="si-reel-poster-underlay" src="${escapeHtml(r.posterUrl)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()" />` : ""}
 
                 <!-- Center Pause / Play (66dp) + Mute (38dp) shown when paused on tap -->
@@ -162,6 +170,7 @@ export function renderReelsView() {
           </section>
         `;
       }).join("")}
+    </div>
     </div>
   `;
 }

@@ -3,7 +3,7 @@ import { ICONS, verifiedHtml } from "../icons.js";
 import { renderStoryAvatarHtml } from "../nav.js";
 import { escapeHtml } from "../apk-modal.js";
 import { formatCompactCount, timeAgo } from "../api.js";
-import { avatarFallbackDataUri, getFallbackImageUrls, getVideoPreviewEmbedUrl } from "../media.js";
+import { avatarFallbackDataUri, getFallbackImageUrls, getFallbackVideoUrls, getVideoPreviewEmbedUrl } from "../media.js";
 import { ensureSvgFilterFor, createVignetteStyle } from "../filters.js";
 
 function safeAvatar(url, name) {
@@ -165,11 +165,14 @@ export function renderPostMediaHtml(post, mediaIndex = 0, { autoplay = false, is
   ` : "";
 
   if (post.isVideo && !isLocked) {
+    const fallbackList = getFallbackVideoUrls(post.rawUrl).join("|");
     return `
       <div class="si-post-media-box ${isReel ? "is-reel" : ""}" style="${isReel ? "" : ratioStyle}" data-media-dblclick="${escapeHtml(post.id)}">
         <video class="si-video-el" src="${escapeHtml(url)}" ${post.posterUrl ? `poster="${escapeHtml(post.posterUrl)}"` : ""}
           playsinline loop ${state.feedMuted ? "muted" : ""} ${autoplay ? "autoplay" : ""} preload="metadata"
+          data-raw-url="${escapeHtml(post.rawUrl)}" data-video-fallbacks="${escapeHtml(fallbackList)}"
           data-drive-embed="${escapeHtml(embedFallback)}" style="${filterCss}"></video>
+        <div class="si-video-loading-ring" aria-hidden="true"></div>
         ${!isReel ? `<button type="button" class="si-reel-badge-pill si-bounce" data-open-reel-id="${escapeHtml(post.id)}">${ICONS.play} <span>Reel</span></button>` : ""}
         ${!isReel ? `<button type="button" class="si-mute-circle si-bounce" data-toggle-feed-mute aria-label="Toggle sound">${state.feedMuted ? ICONS.volumeOff : ICONS.volumeUp}</button>` : ""}
       </div>
@@ -318,6 +321,32 @@ export function renderPostCard(post) {
   `;
 }
 
+function renderTrendingHashtagsCard() {
+  const counts = new Map();
+  state.posts.forEach((p) => {
+    const matches = String(p.caption || "").match(/#[A-Za-z0-9_]+/g) || [];
+    matches.forEach((t) => counts.set(t, (counts.get(t) || 0) + 1));
+  });
+  const top = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  if (!top.length) return "";
+  return `
+    <section class="si-trending-card">
+      <div class="si-trending-head">
+        <span>Trending in India</span>
+        <button type="button" class="si-text-link si-bounce" data-nav="discover">Explore</button>
+      </div>
+      <div class="si-trending-pills">
+        ${top.map(([tag, n]) => `
+          <button type="button" class="si-trend-pill si-bounce" data-hashtag="${escapeHtml(tag)}">
+            <b>${escapeHtml(tag)}</b>
+            <span>${n}</span>
+          </button>
+        `).join("")}
+      </div>
+    </section>
+  `;
+}
+
 function renderRightSidebar() {
   const me = state.currentProfile;
   const uid = state.firebaseUser?.uid || "";
@@ -377,12 +406,14 @@ function renderRightSidebar() {
         `).join("")}
       </div>
 
+      ${renderTrendingHashtagsCard()}
+
       <footer class="si-sidebar-footer">
         <a href="./privacy.html" target="_blank" rel="noopener">Privacy</a> •
         <a href="./apk.html" target="_blank" rel="noopener">Download APK</a> •
         <button type="button" data-nav="wallet">Wallet</button> •
         <button type="button" data-nav="leaderboard">Leaderboard</button>
-        <div style="margin-top:6px;">© 2027 SOCIAL INDIA</div>
+        <div style="margin-top:6px;">© ${new Date().getFullYear()} SOCIAL INDIA</div>
       </footer>
     </aside>
   `;
@@ -407,9 +438,26 @@ export function renderHomeView() {
     </div>
   `;
 
+  const guestHeroHtml = !state.firebaseUser ? `
+    <section class="si-guest-hero-card">
+      <div class="si-guest-hero-glow" aria-hidden="true"></div>
+      <div class="si-guest-hero-content">
+        <span class="si-guest-hero-badge">SOCIAL INDIA • WEB &amp; ANDROID</span>
+        <h2>Share Moments. Watch Reels. Earn Real Rewards.</h2>
+        <p>Join Indian creators across Reels, Stories, Live Chat &amp; Coins Wallet — synced instantaneously with the Android app.</p>
+        <div class="si-guest-hero-actions">
+          <button type="button" class="si-btn-primary si-btn-glow si-bounce" data-open-login>Sign in / Join Free</button>
+          <button type="button" class="si-btn-secondary si-bounce" data-nav="reels">Watch Reels</button>
+          <button type="button" class="si-btn-secondary si-bounce" data-open-apk>Get APK</button>
+        </div>
+      </div>
+    </section>
+  ` : "";
+
   return `
     <div class="si-home-grid">
       <div class="si-feed-col">
+        ${guestHeroHtml}
         ${renderStoriesTray()}
         ${renderProSuiteStrip()}
         ${renderQuickReelsStrip(posts)}

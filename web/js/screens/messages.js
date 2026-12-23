@@ -7,6 +7,7 @@ import { avatarFallbackDataUri } from "../media.js";
 
 export const chatUiState = {
   filterTab: "All", // All | Primary | General | Requests | Unread
+  searchQuery: "",
   notesList: [],
   callHistory: [],
   peerTyping: false,
@@ -77,6 +78,11 @@ function renderMessageBubbleContent(m, isMe) {
           ${verifiedHtml(sharedPost?.isUserVerified)}
         </div>
       </button>
+    `;
+  } else if (m.mediaType === "video" && m.mediaUrl) {
+    innerHtml = `
+      <video controls playsinline preload="metadata" src="${escapeHtml(m.mediaUrl)}" style="border-radius:12px;max-height:260px;max-width:240px;background:#000;margin-bottom:${m.message ? "6px" : "0"};"></video>
+      ${m.message ? `<div>${escapeHtml(m.message)}</div>` : ""}
     `;
   } else if (m.mediaType === "audio" && m.mediaUrl) {
     innerHtml = `
@@ -168,7 +174,23 @@ export function renderMessagesView() {
   }
 
   let peers = Array.from(peersMap.values()).sort((a, b) => b.lastTime - a.lastTime);
-  if (chatUiState.filterTab === "Unread") peers = peers.filter((p) => p.unread);
+  const q = (chatUiState.searchQuery || "").trim().toLowerCase();
+  if (q) {
+    peers = peers.filter((p) =>
+      String(p.user?.username || "").toLowerCase().includes(q) ||
+      String(p.user?.displayName || "").toLowerCase().includes(q) ||
+      String(p.lastMsg || "").toLowerCase().includes(q)
+    );
+  }
+  if (chatUiState.filterTab === "Unread") {
+    peers = peers.filter((p) => p.unread);
+  } else if (chatUiState.filterTab === "Primary") {
+    peers = peers.filter((p) => p.lastTime > 0 && state.followingSet.has(p.peerId));
+  } else if (chatUiState.filterTab === "General") {
+    peers = peers.filter((p) => p.lastTime > 0 && !state.followingSet.has(p.peerId));
+  } else if (chatUiState.filterTab === "Requests") {
+    peers = peers.filter((p) => p.lastTime > 0 && !state.followingSet.has(p.peerId) && p.unread);
+  }
 
   const activePeerId = state.activeChatUid;
   const activePeer = peers.find((p) => p.peerId === activePeerId)?.user
@@ -189,7 +211,15 @@ export function renderMessagesView() {
           </button>
           <div style="display:flex;gap:8px;">
             <button type="button" class="si-icon-btn si-bounce" data-open-call-history title="Call History">📞</button>
-            <button type="button" class="si-icon-btn si-bounce" data-nav="discover" title="New Message">✏️</button>
+            <button type="button" class="si-icon-btn si-bounce" data-focus-dm-search title="New Message">✏️</button>
+          </div>
+        </div>
+
+        <div class="si-dm-search-wrap">
+          <div class="si-search-pill si-dm-search-pill">
+            ${ICONS.search}
+            <input id="siDmSearchInput" type="search" value="${escapeHtml(chatUiState.searchQuery)}" placeholder="Search chats &amp; creators..." autocomplete="off" />
+            ${chatUiState.searchQuery ? `<button type="button" id="siClearDmSearchBtn" aria-label="Clear">✕</button>` : ""}
           </div>
         </div>
 

@@ -22,15 +22,25 @@
   <link href="https://fonts.googleapis.com/css2?family=Grand+Hotel&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <script>
     (function () {
-      var redirect = sessionStorage.getItem("si_spa_redirect");
-      if (redirect) {
-        sessionStorage.removeItem("si_spa_redirect");
-        if (redirect !== window.location.pathname + window.location.search + window.location.hash) {
-          history.replaceState(null, "", redirect);
+      try {
+        var redirect = sessionStorage.getItem("si_spa_redirect");
+        if (redirect) {
+          sessionStorage.removeItem("si_spa_redirect");
+          if (redirect !== window.location.pathname + window.location.search + window.location.hash) {
+            history.replaceState(null, "", redirect);
+          }
         }
-      }
-      var base = window.location.pathname.indexOf("/Socialindia-/") === 0 ? "/Socialindia-/" : "/";
-      document.write('<base href="' + base + '">');
+        var base = document.createElement("base");
+        base.href = window.location.pathname.indexOf("/Socialindia-/") === 0 ? "/Socialindia-/" : "/";
+        document.head.appendChild(base);
+        var savedTheme = localStorage.getItem("si_theme");
+        if (savedTheme === "light") {
+          document.documentElement.dataset.theme = "light";
+          document.addEventListener("DOMContentLoaded", function () {
+            document.body.classList.add("theme-light");
+          });
+        }
+      } catch (e) {}
     })();
   </script>
   <link id="siFavicon" rel="icon" type="image/svg+xml" href="./assets/icon-classic.svg" />

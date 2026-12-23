@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.17.0",
-    versionCode: 141,
-    fileSizeMb: 94.0,
-    releaseDate: "2026-12-16",
-    apkName: "SocialIndia-v12.17.0-code141.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/latest",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases",
+    versionName: "12.28.0",
+    versionCode: 152,
+    fileSizeMb: 93.45,
+    releaseDate: "2026-12-23",
+    apkName: "SocialIndia-v12.28.0-code152.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.28.0-c152-b108/SocialIndia-v12.28.0-code152.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.28.0-c152-b108",
     popupBannerUrl: "",
-    notes: "• Latest Social India release with Play Store optimization, multi-Drive storage & full Instagram-style UI"
+    notes: "• Full Instagram-grade Reels, Stories, DMs, Live Studio & Multi-Drive Storage\n• Link/Countdown/Date stickers, Feed Topics & Search Places tab\n• Smooth low-RAM playback, Blue/Gold Verified badges & secure server Wallet"
   }
 };
 
