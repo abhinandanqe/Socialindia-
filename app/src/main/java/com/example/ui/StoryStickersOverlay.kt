@@ -175,6 +175,24 @@ fun StoryStickersOverlay(
                             )
                         }
                     }
+                    "link" -> {
+                        StoryLinkChip(sticker = sticker, pause = {})
+                    }
+                    "countdown", "date", "clock", "year" -> {
+                        MomentSticker(sticker = sticker)
+                    }
+                    "gif" -> {
+                        val safeGifUrl = sticker.question.takeIf { storyGifAllowed(it) }
+                        if (safeGifUrl != null) {
+                            coil.compose.AsyncImage(
+                                model = safeGifUrl,
+                                contentDescription = "Story GIF",
+                                modifier = Modifier
+                                    .size(160.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                            )
+                        }
+                    }
                 }
             }
         }

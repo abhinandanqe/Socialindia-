@@ -21,8 +21,8 @@ android {
     applicationId = "com.socialindia"
     minSdk = 26
     targetSdk = 35
-    versionCode = 141
-    versionName = "12.17.0"
+    versionCode = 152
+    versionName = "12.28.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -145,6 +145,7 @@ dependencies {
   implementation("androidx.camera:camera-video:1.5.0")
   implementation("com.google.mlkit:face-detection:16.1.7")
   implementation("com.google.mlkit:face-mesh-detection:16.0.0-beta3")
+  implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
   implementation(libs.androidx.compose.material.icons.core)
   implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.androidx.compose.material3)

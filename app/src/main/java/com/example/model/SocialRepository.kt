@@ -1081,26 +1081,17 @@ class SocialRepository(context: Context) {
     suspend fun setUserStatus(userId: String, isOnline: Boolean) = withContext(Dispatchers.IO) {
         if (userId.isNotEmpty()) {
             try {
-                firestore.collection("users").document(userId)
-                    .update(
-                        mapOf(
-                            "status" to (if (isOnline) "online" else "offline"),
-                            "last_seen" to System.currentTimeMillis()
-                        )
-                    ).await()
-            } catch (e: Exception) {
-                try {
-                    firestore.collection("users").document(userId)
-                        .set(
-                            mapOf(
-                                "status" to (if (isOnline) "online" else "offline"),
-                                "last_seen" to System.currentTimeMillis()
-                            ),
-                            com.google.firebase.firestore.SetOptions.merge()
-                        ).await()
-                } catch (ex: Exception) {
-                    ex.printStackTrace()
-                }
+                val userRef = firestore.collection("users").document(userId)
+                val snap = userRef.get().await()
+                val visible = com.example.model.Presence.enabled(snap.data ?: emptyMap())
+                val payload = com.example.model.Presence.payload(
+                    active = isOnline,
+                    visible = visible,
+                    now = System.currentTimeMillis()
+                )
+                userRef.set(payload, com.google.firebase.firestore.SetOptions.merge()).await()
+            } catch (ex: Exception) {
+                ex.printStackTrace()
             }
         }
     }
@@ -1131,14 +1122,7 @@ class SocialRepository(context: Context) {
         val listener = firestore.collection("users").document(userId)
             .addSnapshotListener { snapshot, error ->
                 if (error == null && snapshot != null && snapshot.exists()) {
-                    val isDeactivated = snapshot.getBoolean("isDeactivated") ?: false
-                    val showActivityStatus = snapshot.getBoolean("showActivityStatus") ?: true
-                    if (isDeactivated || !showActivityStatus) {
-                        trySend("offline")
-                    } else {
-                        val status = snapshot.getString("status") ?: "offline"
-                        trySend(status)
-                    }
+                    trySend(snapshot.visiblePresence().status)
                 } else {
                     trySend("offline")
                 }

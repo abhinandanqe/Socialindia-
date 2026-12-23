@@ -973,10 +973,8 @@ object FlagshipFeaturesRepository {
                 .set(data, SetOptions.merge()).await()
             // Also sync activity status flag on main user doc for instant global checks
             firestore.collection("users").document(userId).update(
-                mapOf(
-                    "activityStatusEnabled" to data.activityStatusEnabled,
-                    "isPrivate" to data.isPrivateAccount
-                )
+                com.example.model.Presence.preferences(data.activityStatusEnabled) +
+                    ("isPrivate" to data.isPrivateAccount)
             ).await()
             true
         } catch (e: Exception) {
@@ -1439,11 +1437,11 @@ object FlagshipFeaturesRepository {
             val comments = snap.getLong("commentsCount")?.toInt() ?: 0
             val shares = snap.getLong("sharesCount")?.toInt() ?: 0
             val saves = snap.getLong("savesCount")?.toInt() ?: 0
-            val watchTimeMs = snap.getLong("trialWatchTimeMs") ?: (views * 6500L)
-            val watchTimeSeconds = watchTimeMs / 1000L
-            val avgDuration = if (views > 0) (watchTimeSeconds.toDouble() / views.toDouble()) else 0.0
-            val completionRate = if (views > 0) ((likes + comments + shares).toDouble() / views.toDouble() * 100).toInt().coerceIn(12, 95) else 0
-            val uniqueViewers = (views * 0.88).toInt().coerceAtLeast(views)
+            val playback = com.example.model.RecordedPlayback.from(snap.data ?: emptyMap(), views)
+            val watchTimeSeconds = playback.milliseconds / 1000L
+            val avgDuration = playback.averageSeconds ?: 0.0
+            val completionRate = playback.completionPercent ?: 0
+            val uniqueViewers = (snap.getLong("uniqueViewers")?.toInt() ?: views).coerceAtLeast(0)
 
             TrialReelAnalytics(
                 contentId = postId,
@@ -1456,10 +1454,12 @@ object FlagshipFeaturesRepository {
                 comments = comments,
                 shares = shares,
                 saves = saves,
-                followersGained = (likes * 0.15).toInt(),
+                followersGained = snap.getLong("followersGained")?.toInt() ?: 0,
                 status = if (snap.getBoolean("isTrialReel") == false) "published" else "trial",
                 audienceRule = snap.getString("trialAudience") ?: "test_audience",
-                createdAt = snap.getTimestamp("timestamp")?.toDate()?.time ?: System.currentTimeMillis()
+                createdAt = snap.getTimestamp("timestamp")?.toDate()?.time ?: System.currentTimeMillis(),
+                hasWatchTime = playback.milliseconds > 0L,
+                hasCompletionRate = playback.completionPercent != null
             )
         } catch (e: Exception) {
             Log.e("FlagshipRepo", "Failed to fetch trial analytics", e)

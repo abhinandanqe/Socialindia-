@@ -164,8 +164,13 @@ object EditorExportEngine {
                 val uri = Uri.parse(clip.uriString)
                 if (clip.isVideo) {
                     onProgress(baseP, "Optimizing reel clip ${index + 1}/$total...")
-                    // Preserve original high-quality video URI; filterId + filterIntensity save with post
-                    outUris.add(uri)
+                    if (clip.needsVideoExport()) {
+                        val exportedVideoFile = File(context.cacheDir, "si_clip_${System.currentTimeMillis()}_$index.mp4")
+                        exportVideoClip(context = context, clip = clip, output = exportedVideoFile)
+                        outUris.add(Uri.fromFile(exportedVideoFile))
+                    } else {
+                        outUris.add(uri)
+                    }
                 } else {
                     onProgress(baseP, "Rendering photo ${index + 1}/$total...")
                     if (hasVisualEdits || snapshot.aspectRatio != AspectRatioPreset.RATIO_9_16) {

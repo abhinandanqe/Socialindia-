@@ -28,6 +28,8 @@ import coil.compose.AsyncImage
 import com.example.model.RepositoryManager
 import com.example.model.StoryHighlight
 import com.example.model.StoryUiModel
+import com.example.model.saveStoryChanges
+import com.example.model.storyEditable
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -217,19 +219,17 @@ fun EditStoryDialog(
                     Text("Edit Story", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Button(
                         onClick = {
+                            if (!storyEditable(story.userId, RepositoryManager.getCurrentUserId(), story.timestamp, System.currentTimeMillis())) {
+                                Toast.makeText(context, "Stories can only be edited within 15 minutes of posting.", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
                             isSaving = true
                             scope.launch {
                                 try {
-                                    val updates = hashMapOf<String, Any>(
-                                        "textOverlay" to textOverlay.trim(),
-                                        "isCloseFriendsOnly" to isCloseFriendsOnly,
-                                        "filter" to selectedFilter,
-                                        "updatedAt" to System.currentTimeMillis()
-                                    )
-                                    RepositoryManager.postRepository.updateStory(story.id, updates)
-                                    val updatedModel = story.copy(
-                                        textOverlay = textOverlay.trim(),
-                                        isCloseFriendsOnly = isCloseFriendsOnly
+                                    val updatedModel = saveStoryChanges(
+                                        story = story,
+                                        caption = textOverlay,
+                                        filter = story.filterId
                                     )
                                     Toast.makeText(context, "Story updated!", Toast.LENGTH_SHORT).show()
                                     onStoryUpdated(updatedModel)

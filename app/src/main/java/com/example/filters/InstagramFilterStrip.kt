@@ -82,17 +82,26 @@ fun InstagramFilterStrip(
     onIntensityChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
     containerColor: Color = Color(0xCC0D0D12),
-    compactMode: Boolean = false
+    compactMode: Boolean = false,
+    favoriteIds: Set<String> = emptySet()
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val listState = rememberLazyListState()
     var showIntensitySlider by remember { mutableStateOf(false) }
 
-    val presets = InstagramFilterCatalog.presets
+    val presets = remember(favoriteIds) {
+        InstagramFilterCatalog.presets.sortedBy { preset ->
+            when {
+                preset.id == InstagramFilterCatalog.ORIGINAL_ID -> 0
+                preset.id in favoriteIds -> 1
+                else -> 2
+            }
+        }
+    }
     val activePreset = remember(selectedFilterId) { InstagramFilterCatalog.findById(selectedFilterId) }
 
-    LaunchedEffect(activePreset.id) {
+    LaunchedEffect(activePreset.id, favoriteIds) {
         if (activePreset.id == InstagramFilterCatalog.ORIGINAL_ID) {
             showIntensitySlider = false
         }

@@ -51,6 +51,7 @@ import coil.request.ImageRequest
 import com.example.model.MessageEntity
 import com.example.model.RepositoryManager
 import com.example.model.User
+import com.example.model.visiblePresence
 import com.example.repository.MediaRepository
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -181,7 +182,8 @@ fun FlagshipChatWindow(
     onDismiss: () -> Unit,
     onCallClick: (Boolean) -> Unit,
     onOpenReel: (String) -> Unit = {},
-    onViewProfile: (String) -> Unit = {}
+    onViewProfile: (String) -> Unit = {},
+    onNavigateRoute: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -229,7 +231,7 @@ fun FlagshipChatWindow(
                             isVerified = doc.getBoolean("isVerified") ?: resolvedOtherUser.isVerified,
                             verificationStatus = doc.getString("verificationStatus") ?: resolvedOtherUser.verificationStatus,
                             verificationBadgeUrl = doc.getString("verificationBadgeUrl") ?: resolvedOtherUser.verificationBadgeUrl,
-                            status = doc.getString("status") ?: resolvedOtherUser.status,
+                            status = doc.visiblePresence().status,
                             lastSeen = doc.getLong("lastSeen") ?: resolvedOtherUser.lastSeen
                         )
                     }
@@ -242,7 +244,22 @@ fun FlagshipChatWindow(
 
     BackHandler(onBack = onDismiss)
 
-    var messageText by remember { mutableStateOf("") }
+    val chatDraft = remember(currentUserId, otherUser.id) {
+        ChatDraft(context, currentUserId, otherUser.id)
+    }
+    var messageText by remember(currentUserId, otherUser.id) { mutableStateOf(chatDraft.read()) }
+    LaunchedEffect(messageText, chatDraft) {
+        kotlinx.coroutines.delay(250L)
+        chatDraft.write(messageText)
+    }
+    DisposableEffect(chatDraft) {
+        onDispose {
+            chatDraft.write(messageText)
+        }
+    }
+    val personalChatState = rememberPersonalChat(currentUserId, otherUser.id, "")
+    var showScheduleMessagesDialog by remember { mutableStateOf(false) }
+    var showAliasDialog by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
     // Attach menu sheet state
@@ -724,6 +741,32 @@ fun FlagshipChatWindow(
                             }
                         )
                         DropdownMenuItem(
+                            text = { Text("Schedule Message") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Schedule,
+                                    contentDescription = null
+                                )
+                            },
+                            onClick = {
+                                showHeaderOverflowMenu = false
+                                showScheduleMessagesDialog = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (personalChatState.alias.isNotBlank()) "Edit Nickname (${personalChatState.alias})" else "Private Nickname") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = null
+                                )
+                            },
+                            onClick = {
+                                showHeaderOverflowMenu = false
+                                showAliasDialog = true
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text("View Profile Details") },
                             leadingIcon = {
                                 Icon(
@@ -864,6 +907,34 @@ fun FlagshipChatWindow(
                     }
                 }
             }
+        }
+
+        if (showScheduleMessagesDialog) {
+            ScheduleMessages(
+                peer = otherUser.id,
+                close = { showScheduleMessagesDialog = false }
+            )
+        }
+        if (showAliasDialog) {
+            AliasDialog(
+                username = resolvedOtherUser.username,
+                initial = personalChatState.alias,
+                close = { showAliasDialog = false },
+                save = { newAlias ->
+                    showAliasDialog = false
+                    if (currentUserId.isNotBlank() && currentUserId == RepositoryManager.getCurrentUserId()) {
+                        RepositoryManager.firestore
+                            .collection("users")
+                            .document(currentUserId)
+                            .collection("settings")
+                            .document("privacy")
+                            .set(
+                                mapOf("myChatNames" to mapOf(otherUser.id to newAlias)),
+                                com.google.firebase.firestore.SetOptions.merge()
+                            )
+                    }
+                }
+            )
         }
 
         if (showChatStudioSheet) {
@@ -1149,7 +1220,9 @@ fun FlagshipChatWindow(
                                 }
                             },
                     onPin = {
-                        scope.launch {
+                        if (!canPinInChat(message, currentUserId, otherUser.id)) {
+                            Toast.makeText(context, "This message cannot be pinned", Toast.LENGTH_SHORT).show()
+                        } else scope.launch {
                             val cleanPreview = ChatUpgradeCatalog.stripSystemTags(message.message)
                                 .ifBlank { message.mediaType?.uppercase() ?: "Media" }
                             val senderLabel = if (isMine) "You" else otherUser.username
@@ -2312,6 +2385,17 @@ fun FlagshipMessageBubble(
                                 }
                             }
                         }
+                    }
+                } else if (message.mediaType == "shared_audio") {
+                    Box(
+                        modifier = Modifier.pointerInput(Unit) {
+                            detectTapGestures(onLongPress = { showReactionMenu = !showReactionMenu })
+                        }
+                    ) {
+                        SharedTrackCard(
+                            message = message,
+                            navigate = { route -> onNavigateRoute(route) }
+                        )
                     }
                 } else {
                     Box(

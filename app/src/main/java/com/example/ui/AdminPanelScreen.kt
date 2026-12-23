@@ -193,7 +193,7 @@ service cloud.firestore {
         val isLoading by adminViewModel.isLoading.collectAsStateWithLifecycle()
         
         var currentTab by remember { mutableStateOf(0) }
-        val tabs = listOf("Users", "User Storage", "Monetization", "Withdrawals", "Deposits & UTR", "Gifts", "Bank Manager", "Creator Payouts", "Settings", "ZEGO Cloud", "Stickers", "Moderation & KYC", "App Updates", "Referrals", "Exclusive Content", "Live Polls", "App Sounds")
+        val tabs = listOf("Users", "User Storage", "Monetization", "Withdrawals", "Deposits & UTR", "Gifts", "Bank Manager", "Creator Payouts", "Settings", "ZEGO Cloud", "Stickers", "Moderation & KYC", "App Updates", "Referrals", "Exclusive Content", "Live Polls", "App Sounds", "Platform")
         var withdrawals by remember { mutableStateOf<List<WithdrawalRequest>>(emptyList()) }
         var deposits by remember { mutableStateOf<List<DepositRequest>>(emptyList()) }
         var adminUpiQrUrl by remember { mutableStateOf(com.example.utils.UpiPaymentManager.getCustomQrUrl()) }
@@ -522,22 +522,51 @@ service cloud.firestore {
 
             val targetUser = showBadgeDialogForUser
             if (targetUser != null) {
+                var selectedStyle by remember(targetUser.id) {
+                    mutableStateOf(
+                        com.example.model.VerificationStyle.resolve(
+                            verified = targetUser.isVerified,
+                            badge = targetUser.verificationBadgeUrl
+                        ).let { if (it == com.example.model.VerificationStyle.NONE) com.example.model.VerificationStyle.BLUE else it }
+                    )
+                }
                 AlertDialog(
                     onDismissRequest = { showBadgeDialogForUser = null },
-                    title = { Text("Approve Verification", color = Color.White, fontWeight = FontWeight.Bold) },
+                    title = { Text("Verification Badge", color = Color.White, fontWeight = FontWeight.Bold) },
                     text = {
-                        Text("Are you sure you want to approve blue tick verification for @${targetUser.username}?\nThis will automatically apply the official verification badge.", color = Color.Gray, fontSize = 14.sp)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "Choose verification badge style for @${targetUser.username}:",
+                                color = Color.Gray,
+                                fontSize = 14.sp
+                            )
+                            com.example.model.VerificationStyle.entries.forEach { style ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { selectedStyle = style }
+                                        .padding(vertical = 4.dp)
+                                ) {
+                                    RadioButton(
+                                        selected = selectedStyle == style,
+                                        onClick = { selectedStyle = style }
+                                    )
+                                    Text(style.label, color = Color.White, fontSize = 14.sp)
+                                }
+                            }
+                        }
                     },
                     confirmButton = {
                         Button(
                             onClick = {
                                 com.example.utils.SoundManager.playClickSound()
-                                adminViewModel.toggleVerification(targetUser.id, targetUser.isVerified, "https://i.ibb.co/5g7pLKGW/checklist.png")
+                                adminViewModel.setVerification(targetUser.id, selectedStyle)
                                 showBadgeDialogForUser = null
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEE1D52))
                         ) {
-                            Text("Approve", color = Color.White)
+                            Text("Save", color = Color.White)
                         }
                     },
                     dismissButton = {
@@ -1249,6 +1278,8 @@ service cloud.firestore {
                         AdminLivePollsTab()
                     } else if (currentTab == 16) {
                         AdminAppSoundsTab()
+                    } else if (currentTab == 17) {
+                        PlatformAdmin(users = users)
                     }
                 }
             }

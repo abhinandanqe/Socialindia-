@@ -880,10 +880,14 @@ fun ModernShareBottomSheet(
                                 isSending = true
                                 scope.launch {
                                     try {
-                                        val contentSnippet = if (messageText.isNotBlank()) {
-                                            messageText
-                                        } else {
-                                            "Shared ${payload.contentType.label.lowercase()}: ${payload.canonicalUrl.ifBlank { "https://socialindia-2cdf0.web.app/?post=${payload.contentId}" }}"
+                                        val contentSnippet = when {
+                                            payload.contentType == ShareContentType.AUDIO ->
+                                                trackMessage(
+                                                    caption = listOf(payload.title, payload.subtitle).filter { it.isNotBlank() }.joinToString(" - "),
+                                                    note = messageText
+                                                )
+                                            messageText.isNotBlank() -> messageText
+                                            else -> "Shared ${payload.contentType.label.lowercase()}: ${payload.canonicalUrl.ifBlank { "https://socialindia-2cdf0.web.app/?post=${payload.contentId}" }}"
                                         }
 
                                         val mediaTypeStr = when (payload.contentType) {

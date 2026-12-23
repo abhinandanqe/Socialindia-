@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.model.RepositoryManager
 import com.example.model.User
+import com.example.model.visiblePresence
 import com.example.utils.SoundManager
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -76,7 +77,7 @@ fun SocialUserProfilePreviewDialog(
                         isVerified = doc.getBoolean("isVerified") ?: false,
                         followerCount = doc.getLong("followerCount")?.toInt() ?: (doc.get("followers") as? List<*>)?.size ?: 0,
                         followingCount = doc.getLong("followingCount")?.toInt() ?: (doc.get("following") as? List<*>)?.size ?: 0,
-                        status = doc.getString("status") ?: "offline",
+                        status = doc.visiblePresence().status,
                         lastSeen = doc.getLong("lastSeen") ?: 0L,
                         verificationBadgeUrl = doc.getString("verificationBadgeUrl") ?: ""
                     )

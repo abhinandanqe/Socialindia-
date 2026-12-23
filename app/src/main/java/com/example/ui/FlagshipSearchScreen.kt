@@ -86,7 +86,10 @@ fun FlagshipSearchScreen(
     var aiSuggestions by remember { mutableStateOf<List<com.example.ai.AISearchSuggestion>>(emptyList()) }
     val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableStateOf("Top") }
-    val tabs = listOf("Top", "Videos", "Accounts", "Audio", "Tags")
+    val tabs = listOf("Top", "Videos", "Accounts", "Audio", "Tags", "Places")
+    val placeResultGroups = remember(videoResults, topViewedVideos, searchQuery) {
+        placeGroups((videoResults + topViewedVideos).distinctBy { it.id }, searchQuery)
+    }
 
     val context = LocalContext.current
     val searchPrefs = remember { context.getSharedPreferences("search_history_prefs", android.content.Context.MODE_PRIVATE) }
@@ -776,6 +779,17 @@ fun FlagshipSearchScreen(
                     }
                 }
 
+                if (placeResultGroups.isNotEmpty()) {
+                    item(key = "trending_places_row") {
+                        Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                            TrendingPlaces(groups = placeResultGroups) { chosenPlace ->
+                                searchQuery = chosenPlace
+                                selectedTab = "Places"
+                            }
+                        }
+                    }
+                }
+
                 if (trendingSearches.isNotEmpty()) {
                     item(key = "trending_topics_header") {
                         Text("Trending Topics", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(bottom = 12.dp))
@@ -1231,6 +1245,12 @@ fun FlagshipSearchScreen(
                                 }
                             }
                         }
+                    }
+                    "Places" -> {
+                        PlaceResults(
+                            groups = placeResultGroups,
+                            onOpen = onVideoClick
+                        )
                     }
                 }
             }

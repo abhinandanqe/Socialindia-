@@ -362,7 +362,7 @@ fun HomeFeedScreen(
             }
 
             var selectedFeedMode by remember { mutableStateOf("FOR_YOU") } // FOR_YOU, FOLLOWING, FAVORITES
-            val favoriteCreatorIds = remember { mutableStateListOf<String>() }
+            val socialLists = rememberSocialLists(currentUserId)
             var followingCreatorIds by remember { mutableStateOf<Set<String>>(emptySet()) }
             var homeRepostToastTarget by remember { mutableStateOf<Pair<com.example.model.Video, () -> Unit>?>(null) }
             LaunchedEffect(homeRepostToastTarget) {
@@ -381,18 +381,9 @@ fun HomeFeedScreen(
                 }
             }
 
-            val displayedVideos = remember(videos, selectedFeedMode, followingCreatorIds, favoriteCreatorIds.size) {
-                when (selectedFeedMode) {
-                    "FOLLOWING" -> {
-                        val filtered = videos.filter { it.userId in followingCreatorIds || it.userId == currentUserId }
-                        (if (filtered.isNotEmpty()) filtered else videos).sortedByDescending { it.timestamp }
-                    }
-                    "FAVORITES" -> {
-                        val filtered = videos.filter { it.userId in favoriteCreatorIds || it.isSaved || it.isLiked }
-                        if (filtered.isNotEmpty()) filtered else videos
-                    }
-                    else -> videos // Algorithmic For You
-                }
+            val displayedVideos = remember(videos, selectedFeedMode, followingCreatorIds, socialLists) {
+                val filtered = socialLists.filter(videos, selectedFeedMode, followingCreatorIds)
+                if (selectedFeedMode != "FOR_YOU" && filtered.isEmpty()) videos else filtered
             }
 
             val playableVideos = remember(displayedVideos) {
@@ -1745,6 +1736,32 @@ fun HomeFeedScreen(
         )
     }
 
+    androidx.activity.compose.BackHandler(
+        enabled = selectedVideoForComments != null ||
+            selectedVideoForLikes != null ||
+            selectedVideoForShare != null ||
+            selectedVideoForOptions != null ||
+            selectedVideoForRepost != null ||
+            showCreateStoryDialog ||
+            storyVideoToShare != null ||
+            selectedStoryGroup != null ||
+            selectedLiveStory != null
+    ) {
+        when {
+            selectedVideoForComments != null -> selectedVideoForComments = null
+            selectedVideoForLikes != null -> selectedVideoForLikes = null
+            selectedVideoForShare != null -> selectedVideoForShare = null
+            selectedVideoForOptions != null -> selectedVideoForOptions = null
+            selectedVideoForRepost != null -> selectedVideoForRepost = null
+            selectedLiveStory != null -> selectedLiveStory = null
+            selectedStoryGroup != null -> selectedStoryGroup = null
+            showCreateStoryDialog || storyVideoToShare != null -> {
+                showCreateStoryDialog = false
+                storyVideoToShare = null
+            }
+        }
+    }
+
     selectedVideoForComments?.let { video ->
         ModernCommentBottomSheet(
             video = video,
@@ -2449,7 +2466,15 @@ fun HomeVideoPostItem(
                                     }
                                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                                         android.util.Log.w("HomeFeedScreen", "ExoPlayer error: ${error.errorCodeName} - ${error.message}")
-                                        com.example.utils.VideoCacheManager.evictFromCache(context, playUrl)
+                                        if (com.example.utils.shouldInvalidateVideo(error.errorCode)) {
+                                            com.example.utils.VideoCacheManager.evictFromCache(context, playUrl)
+                                        }
+                                        if (!isImage && com.example.utils.needsSoftwareVideo(error.errorCode) && retryAttempt == 0) {
+                                            isAutoRetrying = false
+                                            isPlayerError = false
+                                            retryAttempt++
+                                            return
+                                        }
                                         if (!isImage && fallbackUrlIndex + 1 < candidateUrls.size) {
                                             fallbackUrlIndex++
                                             val nextUrl = candidateUrls[fallbackUrlIndex]
@@ -2851,35 +2876,12 @@ fun HomeVideoPostItem(
                                 )
                             }
                             // Animated Carousel Pill Dots Indicator
-                            Row(
+                            SwipeDots(
+                                state = carouselPagerState,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .padding(bottom = 12.dp)
-                                    .background(Color.Black.copy(alpha = 0.52f), RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                repeat(mediaList.size) { iteration ->
-                                    val isSelected = carouselPagerState.currentPage == iteration
-                                    val dotWidth by androidx.compose.animation.core.animateDpAsState(
-                                        targetValue = if (isSelected) 16.dp else 6.dp,
-                                        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 450f),
-                                        label = "home_dot_w"
-                                    )
-                                    val dotColor by androidx.compose.animation.animateColorAsState(
-                                        targetValue = if (isSelected) Color(0xFF0095F6) else Color.White.copy(alpha = 0.5f),
-                                        label = "home_dot_color"
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .height(6.dp)
-                                            .width(dotWidth)
-                                            .clip(CircleShape)
-                                            .background(dotColor)
-                                    )
-                                }
-                            }
+                            )
                         }
                     } else {
                         val unlockedVaultUrl = vaultPayload?.mediaUrl
@@ -3148,6 +3150,16 @@ fun HomeVideoPostItem(
 
             // LAYER 3 (TOP): Instagram-style Reel Badge on Video Posts (hidden when exclusive-locked)
             if (!isImage && !isExclusiveLocked) {
+                exoPlayer?.let { activeHomePlayer ->
+                    FeedTimeline(
+                        player = activeHomePlayer,
+                        music = musicOverlayPlayer,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .zIndex(12f)
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -4481,24 +4493,67 @@ fun HomeMoreOptionsBottomSheet(
                     androidx.compose.material3.Text("Delete post", fontSize = 15.sp, color = androidx.compose.ui.graphics.Color(0xFFE53935), fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
                 }
             } else {
-                // Non-owner actions: Not Interested, Block, Report
+                // Non-owner actions: Add to Favorites, Not Interested, Hide Post, Block, Report
+                val socialListsSheet = rememberSocialLists(currentUserId)
+                val isFavoriteCreator = socialListsSheet.favorites.contains(video.userId)
                 androidx.compose.foundation.layout.Row(
                     modifier = androidx.compose.ui.Modifier
                         .fillMaxWidth()
                         .clickable {
-                            android.widget.Toast.makeText(context, "We'll show fewer posts like this", android.widget.Toast.LENGTH_SHORT).show()
+                            changeSocialList(
+                                context = context,
+                                owner = currentUserId,
+                                field = "favorites",
+                                id = video.userId,
+                                add = !isFavoriteCreator
+                            )
+                            android.widget.Toast.makeText(
+                                context,
+                                if (!isFavoriteCreator) "Added @${video.user.username} to Favorites" else "Removed from Favorites",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
                             onDismiss()
                         }
                         .padding(14.dp),
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                 ) {
                     androidx.compose.material3.Icon(
-                        androidx.compose.material.icons.Icons.Outlined.VisibilityOff,
+                        imageVector = if (isFavoriteCreator) androidx.compose.material.icons.Icons.Default.Star else androidx.compose.material.icons.Icons.Default.StarBorder,
+                        contentDescription = "Favorites",
+                        tint = if (isFavoriteCreator) androidx.compose.ui.graphics.Color(0xFFFFB300) else androidx.compose.material3.MaterialTheme.colorScheme.onSurface
+                    )
+                    androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.width(16.dp))
+                    androidx.compose.material3.Text(
+                        text = if (isFavoriteCreator) "Remove from Favorites" else "Add to Favorites",
+                        fontSize = 15.sp,
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                androidx.compose.foundation.layout.Row(
+                    modifier = androidx.compose.ui.Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            changeSocialList(
+                                context = context,
+                                owner = currentUserId,
+                                field = "hidden",
+                                id = video.id,
+                                add = true
+                            )
+                            android.widget.Toast.makeText(context, "Post hidden from feed", android.widget.Toast.LENGTH_SHORT).show()
+                            onDismiss()
+                        }
+                        .padding(14.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    androidx.compose.material3.Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Outlined.VisibilityOff,
                         contentDescription = "Not Interested",
                         tint = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
                     )
                     androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.width(16.dp))
-                    androidx.compose.material3.Text("Not interested", fontSize = 15.sp, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface)
+                    androidx.compose.material3.Text("Not interested / Hide", fontSize = 15.sp, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface)
                 }
 
                 androidx.compose.foundation.layout.Row(

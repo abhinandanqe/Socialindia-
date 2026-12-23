@@ -621,10 +621,26 @@ fun UploadScreen(
                     
                     Spacer(modifier = Modifier.width(12.dp))
                     
-                    // Cover preview
-                    val activePreviewUri = selectedMediaUris.getOrNull(previewSelectedIdx.coerceIn(0, (selectedMediaUris.size - 1).coerceAtLeast(0)))
+                    // Cover preview + Cutout Studio trigger
+                    val targetIdx = previewSelectedIdx.coerceIn(0, (selectedMediaUris.size - 1).coerceAtLeast(0))
+                    val activePreviewUri = selectedMediaUris.getOrNull(targetIdx)
                         ?: selectedMediaUris.firstOrNull()
                     val isFirstUriVideo = activePreviewUri?.let { isVideoUri(context, it) } ?: false
+                    var cutoutSourceIdx by remember { mutableStateOf<Int?>(null) }
+                    cutoutSourceIdx?.let { cIdx ->
+                        val cUri = selectedMediaUris.getOrNull(cIdx)
+                        if (cUri != null) {
+                            CutoutStudio(
+                                source = cUri,
+                                apply = { cutUri ->
+                                    selectedMediaUris = selectedMediaUris.toMutableList().also { list ->
+                                        if (cIdx in list.indices) list[cIdx] = cutUri
+                                    }
+                                    cutoutSourceIdx = null
+                                }
+                            )
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .width(92.dp)
@@ -705,6 +721,19 @@ fun UploadScreen(
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
+                        }
+                        if (!isFirstUriVideo && activePreviewUri != null) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.Black.copy(alpha = 0.72f))
+                                    .clickable { cutoutSourceIdx = targetIdx }
+                                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                            ) {
+                                Text("Cutout", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
 
@@ -2192,12 +2221,16 @@ fun UploadScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Live Photo/Video Color Filter Overlay in Camera before capture
-                com.example.filters.FilterEffectOverlay(
-                    filterId = selectedFilterId,
-                    intensity = selectedFilterIntensity,
-                    isVideo = true
+                // Live Photo/Video Color Filter Preview + Tap-to-Focus & Pinch-to-Zoom Camera Gestures
+                CameraColorPreview(
+                    view = previewView,
+                    id = selectedFilterId,
+                    strength = selectedFilterIntensity,
+                    video = captureMode == "Reel" || captureMode == "Video"
                 )
+                activeCamera?.let { cam ->
+                    CameraGestures(view = previewView, camera = cam)
+                }
 
                 // Live Snapchat-style 3D AR Face & Particle Lens Overlay
                 val effectiveCameraLens = if (isBeautyOn && selected3DLens.id == "none") {
@@ -2477,18 +2510,16 @@ fun UploadScreen(
                                     label = "camera_filter_drawer_tab"
                                 ) { tab ->
                                     if (tab == "color") {
-                                        com.example.filters.InstagramFilterStrip(
-                                            selectedFilterId = selectedFilterId,
-                                            filterIntensity = selectedFilterIntensity,
-                                            mediaUriString = null,
-                                            isVideo = captureMode == "Reel" || captureMode == "Video",
-                                            onSelectFilter = { id ->
+                                        CameraLooks(
+                                            id = selectedFilterId,
+                                            strength = selectedFilterIntensity,
+                                            video = captureMode == "Reel" || captureMode == "Video",
+                                            onSelect = { id ->
                                                 selectedFilterId = id
                                                 selectedFilterIntensity = 1f
                                             },
-                                            onIntensityChange = { alpha -> selectedFilterIntensity = alpha },
-                                            containerColor = Color.Transparent,
-                                            compactMode = true
+                                            onIntensity = { alpha -> selectedFilterIntensity = alpha },
+                                            onClose = { show3DLensDrawer = false }
                                         )
                                     } else {
                                         com.example.ui.filters.Snapchat3DFilterBar(

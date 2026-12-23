@@ -124,6 +124,9 @@ fun SettingsScreen(
     var showTermsDialog by remember { mutableStateOf(false) }
     var showQuietTimeDialog by remember { mutableStateOf(false) }
     var showWatchHistorySheet by remember { mutableStateOf(false) }
+    var showTopicEditorDialog by remember { mutableStateOf(false) }
+    var showFamilyControlsDialog by remember { mutableStateOf(false) }
+    var showRedeemInviteDialog by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var isDeletingAccount by remember { mutableStateOf(false) }
 
@@ -395,6 +398,9 @@ SettingsActionRow(icon = Icons.Outlined.Category, title = "Creator Category", su
             
             SettingsGroupTitle("Controls")
             SettingsActionRow(icon = Icons.Outlined.VideoSettings, title = "Content Controls", subtitle = "Mentions, tags & comment filters", onClick = onPrivacyClick)
+            SettingsActionRow(icon = Icons.Outlined.Tune, title = "Topics & Interests", subtitle = "Personalize your For You feed & reels", onClick = { showTopicEditorDialog = true })
+            SettingsActionRow(icon = Icons.Outlined.SupervisorAccount, title = "Family & Supervision", subtitle = "Daily limits, safety & guardian controls", onClick = { showFamilyControlsDialog = true })
+            SettingsActionRow(icon = Icons.Outlined.QrCodeScanner, title = "Redeem Group Invite", subtitle = "Join a group via invite code or QR", onClick = { showRedeemInviteDialog = true })
             SettingsActionRow(icon = Icons.Outlined.ManageAccounts, title = "Account Controls", subtitle = "Privacy & interaction rules", onClick = { showAccountControlsDialog = true })
 
             SettingsGroupTitle("Security & Privacy")
@@ -474,6 +480,11 @@ SettingsActionRow(icon = Icons.Outlined.Category, title = "Creator Category", su
             }
 
             SettingsGroupTitle("Account Security & Management")
+            if (currentUid.isNotBlank()) {
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    AccountActions(uid = currentUid)
+                }
+            }
             SettingsActionRow(
                 icon = Icons.Outlined.PersonOff,
                 title = "Deactivate Account",
@@ -520,6 +531,15 @@ SettingsActionRow(icon = Icons.Outlined.Category, title = "Creator Category", su
                 onOpenReel = { reelId -> onOpenReel(reelId) },
                 onDismiss = { showWatchHistorySheet = false }
             )
+        }
+        if (showTopicEditorDialog) {
+            TopicEditor(uid = currentUid, dismiss = { showTopicEditorDialog = false })
+        }
+        if (showFamilyControlsDialog) {
+            FamilyControls(uid = currentUid, close = { showFamilyControlsDialog = false })
+        }
+        if (showRedeemInviteDialog) {
+            RedeemInvite(close = { showRedeemInviteDialog = false })
         }
         
         if (showCloseFriendsDialog) {
@@ -593,7 +613,9 @@ SettingsActionRow(icon = Icons.Outlined.Category, title = "Creator Category", su
                                     val uid = com.example.model.RepositoryManager.getCurrentUserId()
                                     if (uid.isNotEmpty()) {
                                         coroutineScope.launch {
-                                            com.example.model.RepositoryManager.firestore.collection("users").document(uid).update("showOnlineStatus", checked)
+                                            com.example.model.RepositoryManager.firestore.collection("users").document(uid).update(
+                                                com.example.model.Presence.preferences(checked) + ("showOnlineStatus" to checked)
+                                            )
                                         }
                                     }
                                 }

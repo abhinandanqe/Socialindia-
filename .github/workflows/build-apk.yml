@@ -143,12 +143,11 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
-              f"• Social India v{vname} (Build {vcode}) TikTok-Style Studio & Wallet, Gold Spoilers, QR Scanner & Smooth Performance\n"
-              "• TikTok-Style Creator Studio & Wallet + Clean White Brand Studio + Active Monetization Status\n"
-              "• Messenger Gold Star Spoiler Blur: send photo, video, and text messages with sparkling gold blur reveal\n"
-              "• Comments Coin Tipping + Smooth Pull-Anywhere Dismiss + TikTok Quick Comment Bar on Home Posts\n"
-              "• Search Autoplay Grid, Hashtag Search Page Routing, Template Video Reels & Live Profile QR Code + Scanner\n"
-              "• Movable Circular Charging Upload Orb & Instant Single-Tap Bottom Navigation"
+              f"• Social India v{vname} (Build {vcode}) Instagram-Grade Polish, Live Studio, Link/Countdown Stickers & Smooth Playback\n"
+              "• Fixed VideoFeedScreen comment padding crash & reliably hide bottom dock with clean system Back across fullscreen views/sheets\n"
+              "• Added Blue/Gold Verified badges, Feed Topics personalization, Search Places tab & Story Layout Collage studio\n"
+              "• Added Story Link, Time/Date/Year & Countdown stickers, 15-min Story edit window & DM Schedule/Nicknames/Drafts\n"
+              "• Improved ExoPlayer video clip export trims/speed, ML Kit subject Cutout Studio & smooth low-RAM caching"
           )
 
           manifest = {

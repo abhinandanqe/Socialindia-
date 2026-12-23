@@ -619,7 +619,9 @@ fun StoryStickerPickerSheet(
     onOpenAddYoursBuilder: () -> Unit,
     onOpenMentionBuilder: () -> Unit,
     onOpenLocationBuilder: () -> Unit,
-    onOpenHashtagBuilder: () -> Unit
+    onOpenHashtagBuilder: () -> Unit,
+    onOpenLinkBuilder: () -> Unit = {},
+    onOpenCountdownBuilder: () -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Stickers, 1 = GIFs
     var gifSearchQuery by remember { mutableStateOf("") }
@@ -710,7 +712,38 @@ fun StoryStickerPickerSheet(
                     Triple("ADD YOURS", Icons.Default.AddBox, Color(0xFF10B981)) to onOpenAddYoursBuilder,
                     Triple("@MENTION", Icons.Default.AlternateEmail, Color(0xFFFF5722)) to onOpenMentionBuilder,
                     Triple("LOCATION", Icons.Default.LocationOn, Color(0xFF00BCD4)) to onOpenLocationBuilder,
-                    Triple("#HASHTAG", Icons.Default.Tag, Color(0xFF3F51B5)) to onOpenHashtagBuilder
+                    Triple("#HASHTAG", Icons.Default.Tag, Color(0xFF3F51B5)) to onOpenHashtagBuilder,
+                    Triple("LINK", Icons.Default.Link, Color(0xFF1438BB)) to onOpenLinkBuilder,
+                    Triple("COUNTDOWN", Icons.Default.Timer, Color(0xFFD946EF)) to onOpenCountdownBuilder
+                )
+                val instantStamps = listOf(
+                    Triple("CLOCK", Icons.Default.Schedule, Color(0xFF38BDF8)) to {
+                        onStickerSelected(
+                            StorySticker(
+                                id = UUID.randomUUID().toString(),
+                                type = "clock",
+                                question = momentStamp("clock")
+                            )
+                        )
+                    },
+                    Triple("DATE", Icons.Default.CalendarToday, Color(0xFFFB7185)) to {
+                        onStickerSelected(
+                            StorySticker(
+                                id = UUID.randomUUID().toString(),
+                                type = "date",
+                                question = momentStamp("date")
+                            )
+                        )
+                    },
+                    Triple("YEAR", Icons.Default.AutoAwesome, Color(0xFFF59E0B)) to {
+                        onStickerSelected(
+                            StorySticker(
+                                id = UUID.randomUUID().toString(),
+                                type = "year",
+                                question = momentStamp("year")
+                            )
+                        )
+                    }
                 )
 
                 LazyVerticalGrid(
@@ -719,7 +752,7 @@ fun StoryStickerPickerSheet(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.padding(bottom = 24.dp)
                 ) {
-                    items(stickerActions) { (info, action) ->
+                    items(stickerActions + instantStamps) { (info, action) ->
                         val (title, icon, color) = info
                         Card(
                             onClick = {

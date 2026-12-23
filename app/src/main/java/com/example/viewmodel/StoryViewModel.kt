@@ -40,6 +40,7 @@ class StoryViewModel : ViewModel() {
         val username: String,
         val avatarUrl: String,
         val closeFriends: List<String>,
+        val audience: com.example.repository.StoryAudience = com.example.repository.StoryAudience(false, false, emptySet(), emptySet()),
         val isVerified: Boolean = false,
         val verificationBadgeUrl: String = "",
         val fetchedAtMs: Long
@@ -100,7 +101,7 @@ class StoryViewModel : ViewModel() {
                 storyProcessJob = viewModelScope.launch(Dispatchers.IO) {
                     val rawStories = snapshot.documents.mapNotNull { doc ->
                         try {
-                            doc.toObject(Story::class.java)?.copy(id = doc.id)
+                            com.example.repository.run { doc.storyRecord() }
                         } catch (e: Exception) {
                             null
                         }
@@ -108,14 +109,12 @@ class StoryViewModel : ViewModel() {
 
                     val currentUserId = RepositoryManager.getCurrentUserId()
                     val validStories = rawStories.filter { story ->
-                        if (story.isLive || story.isDeleted || story.isRemovedByAdmin || story.userId.isBlank() || story.userId == "anonymous_user") return@filter false
                         val storyTime = story.timestamp?.time ?: currentTime
                         val isExpired = (currentTime - storyTime) > twentyFourHours
                         if (isExpired && story.id.isNotEmpty() && story.userId == currentUserId && deletedExpiredStoryIds.add(story.id)) {
                             deleteStory(story.id)
                         }
-                        val hasContent = story.mediaUrl.isNotBlank() || story.blurredThumbnailUrl.isNotBlank() || story.textOverlay.isNotBlank()
-                        !isExpired && hasContent && !com.example.utils.MediaResolver.isDummyOrSampleUrl(story.mediaUrl)
+                        com.example.repository.run { story.activeAt(currentTime) } && !com.example.utils.MediaResolver.isDummyOrSampleUrl(story.mediaUrl)
                     }.sortedByDescending { it.timestamp ?: Date(0) }
 
                     val nowMs = System.currentTimeMillis()
@@ -175,10 +174,12 @@ class StoryViewModel : ViewModel() {
                                                     vStatus == com.example.model.VerificationStatus.VERIFIED_ACTIVE
                                                 )
                                                 val realBadgeUrl = (userDoc.get("verificationBadgeUrl") as? String) ?: ""
+                                                val parsedAudience = com.example.repository.StoryAudience.from(userDoc.data ?: emptyMap())
                                                 userCache[userDoc.id] = CachedStoryUser(
                                                     username = realUsername,
                                                     avatarUrl = realAvatar,
                                                     closeFriends = closeFriendsList,
+                                                    audience = parsedAudience,
                                                     isVerified = realVerified,
                                                     verificationBadgeUrl = realBadgeUrl,
                                                     fetchedAtMs = nowMs
@@ -220,18 +221,18 @@ class StoryViewModel : ViewModel() {
                                 cachedUser.verificationBadgeUrl
                             }
 
-                            // Close friends privacy check
-                            if (story.isCloseFriendsOnly && story.userId != currentUserId) {
-                                if (!cachedUser.closeFriends.contains(currentUserId)) {
-                                    return@mapNotNull null
-                                }
+                            // Audience, private account, hidden-from & close-friends check
+                            if (!cachedUser.audience.allows(story, currentUserId, followingIds.contains(story.userId), false)) {
+                                return@mapNotNull null
                             }
 
-                            val stickersList: List<StorySticker> = if (!story.stickersJson.isNullOrEmpty()) {
-                                try {
-                                    jsonParser.decodeFromString<List<StorySticker>>(story.stickersJson)
-                                } catch (e: Exception) {
-                                    emptyList()
+                            val stickersList: List<StorySticker> = if (story.stickersJson.isNotBlank()) {
+                                com.example.model.decodeStickers(story.stickersJson).ifEmpty {
+                                    try {
+                                        jsonParser.decodeFromString<List<StorySticker>>(story.stickersJson)
+                                    } catch (_: Exception) {
+                                        emptyList()
+                                    }
                                 }
                             } else emptyList()
 

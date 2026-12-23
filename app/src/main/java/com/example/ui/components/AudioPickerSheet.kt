@@ -404,12 +404,13 @@ fun AudioPickerSheet(
         }
     }
 
-    val displayedTracks = remember(selectedChip, debouncedQuery, apiTracks, savedTracks, originalTracks) {
+    val policy = com.example.ui.platformPolicy()
+    val displayedTracks = remember(selectedChip, debouncedQuery, apiTracks, savedTracks, originalTracks, policy) {
         when (selectedChip) {
             "Saved" -> AudioColorUtils.filterSavedTracks(savedTracks, debouncedQuery)
             "Original audio" -> AudioColorUtils.filterSavedTracks(originalTracks, debouncedQuery)
             else -> apiTracks
-        }
+        }.filterNot { policy.blocks(it.name, it.artistName) }
     }
 
     var dragOffsetY by remember { mutableFloatStateOf(0f) }

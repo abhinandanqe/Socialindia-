@@ -69,6 +69,9 @@ fun AudioDetailsScreen(
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    HideBottomNavWhileActive(key = "audio_details_screen", active = true)
+    androidx.activity.compose.BackHandler { onBack() }
+
     var soundDetails by remember { mutableStateOf<AudioSound?>(null) }
     var videosUsingAudio by remember { mutableStateOf<List<Video>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }

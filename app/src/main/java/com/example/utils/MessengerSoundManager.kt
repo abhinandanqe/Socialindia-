@@ -9,8 +9,10 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
-import com.example.R
 import com.example.model.RepositoryManager
+import com.example.notification.SocialIndiaNotificationPreferences
+import com.example.notification.SocialIndiaNotificationSoundManager
+import com.example.repository.AppSoundConfigRepository
 import java.util.Collections
 import java.util.LinkedHashMap
 
@@ -88,29 +90,14 @@ object MessengerSoundManager {
     fun playMessageSentSound(context: Context) {
         if (isGlobalMute(context) || !isMessageSoundsEnabled(context)) return
 
-        com.example.repository.AppSoundConfigRepository.playConfiguredSound(
+        AppSoundConfigRepository.playConfiguredSound(
             context = context,
-            slot = com.example.repository.AppSoundConfigRepository.SLOT_MESSENGER_SEND,
+            slot = AppSoundConfigRepository.SLOT_MESSENGER_SEND,
             volume = 0.65f,
             usage = AudioAttributes.USAGE_ASSISTANCE_SONIFICATION,
             looping = false
         ) {
-            try {
-                val mp = MediaPlayer.create(context.applicationContext, R.raw.click_sound)
-                mp?.apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                            .build()
-                    )
-                    setVolume(0.45f, 0.45f) // Subtle outgoing click
-                    setOnCompletionListener { it.release() }
-                    start()
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Sent sound playback: ${e.message}")
-            }
+            // No hardcoded sound fallback
         }
     }
 
@@ -137,33 +124,19 @@ object MessengerSoundManager {
         if (isGlobalMute(context)) return false
         if (isChatMuted(context, senderId)) return false
         if (!isMessageSoundsEnabled(context)) return false
+        if (!isCurrentlyInChat) return false
+        if (SocialIndiaNotificationPreferences.getSoundMode(context) == "silent") return false
+        if (!SocialIndiaNotificationSoundManager.isSoundEnabled(context)) return false
 
-        // Play incoming chime (Admin-configured Messenger Receive sound or default notification chime fallback)
-        val usage = if (isCurrentlyInChat) AudioAttributes.USAGE_ASSISTANCE_SONIFICATION else AudioAttributes.USAGE_NOTIFICATION
-        val vol = if (isCurrentlyInChat) 0.65f else 0.85f
-        com.example.repository.AppSoundConfigRepository.playConfiguredSound(
+        // Play incoming chime (Admin-configured Messenger Receive sound or in-app notification fallback)
+        AppSoundConfigRepository.playConfiguredSound(
             context = context,
-            slot = com.example.repository.AppSoundConfigRepository.SLOT_MESSENGER_RECEIVE,
-            volume = vol,
-            usage = usage,
+            slot = AppSoundConfigRepository.SLOT_MESSENGER_RECEIVE,
+            volume = 0.65f,
+            usage = AudioAttributes.USAGE_NOTIFICATION,
             looping = false
         ) {
-            try {
-                val mp = MediaPlayer.create(context.applicationContext, R.raw.social_india_notification)
-                mp?.apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .setUsage(usage)
-                            .build()
-                    )
-                    setVolume(vol, vol)
-                    setOnCompletionListener { it.release() }
-                    start()
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Incoming sound playback: ${e.message}")
-            }
+            SocialIndiaNotificationSoundManager.playInAppNotificationSound(context)
         }
 
         // Haptic feedback if enabled

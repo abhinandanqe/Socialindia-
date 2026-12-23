@@ -491,25 +491,25 @@ class AdminViewModel : ViewModel() {
         }
     }
 
-    fun toggleVerification(userId: String, currentStatus: Boolean, badgeUrl: String? = null) {
+    fun setVerification(userId: String, style: com.example.model.VerificationStyle) {
         viewModelScope.launch {
             try {
-                val newState = !currentStatus
-                val updates = mutableMapOf<String, Any>(
-                    "isVerified" to newState,
-                    "verificationStatus" to if (newState) "approved" else "REVOKED",
-                    "verificationRequested" to false
-                )
-                if (badgeUrl != null) {
-                    updates["verificationBadgeUrl"] = badgeUrl
-                }
                 firestore.collection("users").document(userId)
-                    .update(updates).await()
+                    .update(style.updates()).await()
             } catch (e: Exception) {
                 Log.e("AdminViewModel", "Error toggling verification", e)
                 viewModelScope.launch { _errorMessages.emit("Failed: ${e.message ?: "Permission Denied"}") }
             }
         }
+    }
+
+    fun toggleVerification(userId: String, currentStatus: Boolean, badgeUrl: String? = null) {
+        val target = if (currentStatus) {
+            com.example.model.VerificationStyle.NONE
+        } else {
+            com.example.model.VerificationStyle.resolve(true, badgeUrl)
+        }
+        setVerification(userId, target)
     }
 
     fun toggleBanUser(userId: String, currentStatus: Boolean) {

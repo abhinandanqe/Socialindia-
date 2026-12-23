@@ -621,6 +621,8 @@ fun ProfessionalDashboardScreen(
                     onClick = onNavigateToWallet
                 )
 
+                RetentionReport(posts = posts)
+
                 Spacer(modifier = Modifier.height(36.dp))
             }
         }

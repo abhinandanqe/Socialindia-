@@ -50,8 +50,17 @@ fun VerificationBadge(
     }
 
     var showInfoDialog by remember { mutableStateOf(false) }
+    val style = com.example.model.VerificationStyle.resolve(true, badgeUrl)
     val customUrl = badgeUrl?.takeIf {
-        it.isNotBlank() && !it.contains("i.ibb.co/8Lhv9YND") && !it.contains("i.ibb.co/5g7pLKGW")
+        it.isNotBlank() &&
+            !it.startsWith("socialindia://") &&
+            !it.contains("i.ibb.co/8Lhv9YND") &&
+            !it.contains("i.ibb.co/5g7pLKGW")
+    }
+    val badgeTint = if (style == com.example.model.VerificationStyle.GOLD) {
+        Color(0xFFF4B400)
+    } else {
+        Color(0xFF0095F6)
     }
 
     Box(
@@ -64,14 +73,14 @@ fun VerificationBadge(
     ) {
         Icon(
             imageVector = Icons.Default.Verified,
-            contentDescription = "Social India Verified Badge",
-            tint = Color(0xFF0095F6),
+            contentDescription = "${style.label} verified badge",
+            tint = badgeTint,
             modifier = Modifier.fillMaxSize()
         )
         if (!customUrl.isNullOrBlank()) {
             AsyncImage(
                 model = customUrl,
-                contentDescription = "Social India Verified Badge",
+                contentDescription = "${style.label} verified badge",
                 modifier = Modifier.fillMaxSize()
             )
         }

@@ -200,8 +200,8 @@ fun VideoFeedScreen(
     // Proactive next-2 Reels prefetch for instant zero-lag swipes across all devices
     LaunchedEffect(pagerState.currentPage, videos) {
         if (videos.isNotEmpty() && pagerState.currentPage in videos.indices) {
-            val nextUrls = videos.drop(pagerState.currentPage + 1)
-                .filter { !it.isMediaAnImage && it.videoUrl.isNotBlank() && !it.isExclusiveContent && !it.isPaidPost }
+            val nextUrls = com.example.utils.feedNeighbors(videos, pagerState.currentPage, false)
+                .filter { !it.isMediaAnImage && it.videoUrl.isNotBlank() }
                 .take(2)
                 .map { it.videoUrl }
             if (nextUrls.isNotEmpty()) {
@@ -1159,6 +1159,34 @@ fun VideoFeedScreen(
         )
     }
 
+    BackHandler(
+        enabled = selectedVideoForComments != null ||
+            selectedVideoForLikes != null ||
+            selectedVideoForShare != null ||
+            selectedVideoForRepost != null ||
+            selectedMusicForVideos != null ||
+            selectedVideoForStoryEditor != null ||
+            selectedCreatorProfile != null ||
+            activeChatUser != null ||
+            selectedLiveStory != null ||
+            selectedStoryGroup != null ||
+            showCreateStoryDialog
+    ) {
+        when {
+            selectedVideoForComments != null -> selectedVideoForComments = null
+            selectedVideoForLikes != null -> selectedVideoForLikes = null
+            selectedVideoForShare != null -> selectedVideoForShare = null
+            selectedVideoForRepost != null -> selectedVideoForRepost = null
+            selectedMusicForVideos != null -> selectedMusicForVideos = null
+            selectedVideoForStoryEditor != null -> selectedVideoForStoryEditor = null
+            activeChatUser != null -> activeChatUser = null
+            selectedCreatorProfile != null -> selectedCreatorProfile = null
+            selectedLiveStory != null -> selectedLiveStory = null
+            selectedStoryGroup != null -> selectedStoryGroup = null
+            showCreateStoryDialog -> showCreateStoryDialog = false
+        }
+    }
+
     }
     }
 
@@ -1476,7 +1504,17 @@ fun VideoPlayerItem(
                                 }
                                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                                     android.util.Log.w("VideoFeedScreen", "ExoPlayer error [${error.errorCodeName}] url=$playUrl msg=${error.message}")
-                                    com.example.utils.VideoCacheManager.evictFromCache(context, playUrl)
+                                    if (com.example.utils.shouldInvalidateVideo(error.errorCode)) {
+                                        com.example.utils.VideoCacheManager.evictFromCache(context, playUrl)
+                                    }
+                                    if (com.example.utils.needsSoftwareVideo(error.errorCode) && reelRetryAttempt == 0) {
+                                        com.example.utils.ExoPlayerUtils.releaseToPool(exoPlayer)
+                                        exoPlayer = null
+                                        isReelAutoRetrying = false
+                                        isPlayerErrorFallback = false
+                                        reelRetryAttempt++
+                                        return
+                                    }
                                     if (fallbackUrlIndex + 1 < candidateUrls.size) {
                                         fallbackUrlIndex++
                                         val nextUrl = candidateUrls[fallbackUrlIndex]
@@ -1771,31 +1809,12 @@ fun VideoPlayerItem(
                 
                 // Animated Carousel Pill Dots
                 val carouselNavInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                Row(
+                SwipeDots(
+                    state = feedPagerState,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = carouselNavInset + 184.dp)
-                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    repeat(cleanReelSlides.size) { iteration ->
-                        val isSelected = feedPagerState.currentPage == iteration
-                        val dotW by animateDpAsState(
-                            targetValue = if (isSelected) 16.dp else 6.dp,
-                            animationSpec = spring(dampingRatio = 0.7f, stiffness = 450f),
-                            label = "reel_dot_w"
-                        )
-                        Box(
-                            modifier = Modifier
-                                .height(6.dp)
-                                .width(dotW)
-                                .clip(CircleShape)
-                                .background(if (isSelected) Color(0xFFEE1D52) else Color.White.copy(alpha = 0.5f))
-                        )
-                    }
-                }
+                        .padding(bottom = (carouselNavInset + 184.dp).coerceAtLeast(0.dp))
+                )
             }
         } else if (!isExclusiveReelLocked && isImage) {
             DoubleTapLikeBox(
@@ -2467,20 +2486,39 @@ fun VideoPlayerItem(
             onHideAccount = onHideAccount,
             onDeleteVideo = onDeleteVideo,
             onRemixClick = onRemixClick,
-            onUserMentionClick = onUserMentionClick
+            onUserMentionClick = onUserMentionClick,
+            onSeekToMs = { targetMs ->
+                exoPlayer?.seekTo(targetMs)
+                audioPlayer?.let { musicPlayer ->
+                    musicPlayer.seekTo(musicPosition(targetMs, musicPlayer.duration))
+                }
+            }
         )
 
-        val reelProgressBottom = if (hideOverlays) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 74.dp
-        ReelPlaybackProgressBar(
-            exoPlayer = exoPlayer,
-            isVisible = isVisible,
-            isImage = isImage,
-            isExclusiveLocked = isExclusiveReelLocked,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = reelProgressBottom)
-                .zIndex(22f)
-        )
+        val reelProgressBottom = (if (hideOverlays) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 74.dp).coerceAtLeast(0.dp)
+        val activeReelPlayer = exoPlayer
+        if (activeReelPlayer != null && isVisible && !isImage && !isExclusiveReelLocked) {
+            TrackRetention(player = activeReelPlayer, id = video.id, author = video.userId)
+            FeedTimeline(
+                player = activeReelPlayer,
+                music = audioPlayer,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = reelProgressBottom)
+                    .zIndex(22f)
+            )
+        } else {
+            ReelPlaybackProgressBar(
+                exoPlayer = exoPlayer,
+                isVisible = isVisible,
+                isImage = isImage,
+                isExclusiveLocked = isExclusiveReelLocked,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = reelProgressBottom)
+                    .zIndex(22f)
+            )
+        }
     }
 }
 
@@ -2497,6 +2535,13 @@ fun TopNavigation(
     val context = LocalContext.current
     val feedType by viewModel.feedType.collectAsStateWithLifecycle()
     var showReelsDropdown by remember { mutableStateOf(false) }
+    var showReelsTopicsEditor by remember { mutableStateOf(false) }
+    if (showReelsTopicsEditor) {
+        TopicEditor(
+            uid = RepositoryManager.getCurrentUserId(),
+            dismiss = { showReelsTopicsEditor = false }
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -2687,6 +2732,25 @@ fun TopNavigation(
                             com.example.utils.SoundManager.playClickSound()
                             showReelsDropdown = false
                             onTemplatesClick()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.Tune,
+                                    contentDescription = null,
+                                    tint = Color(0xFF38BDF8),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text("Topics & Interests", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            }
+                        },
+                        onClick = {
+                            com.example.utils.SoundManager.playClickSound()
+                            showReelsDropdown = false
+                            showReelsTopicsEditor = true
                         }
                     )
                 }
@@ -3091,7 +3155,8 @@ fun VideoOverlay(
     onHideAccount: () -> Unit = {},
     onDeleteVideo: () -> Unit = {},
     onRemixClick: () -> Unit = {},
-    onUserMentionClick: (com.example.model.User) -> Unit = {}
+    onUserMentionClick: (com.example.model.User) -> Unit = {},
+    onSeekToMs: (Long) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -3463,6 +3528,12 @@ fun VideoOverlay(
                                     append(word)
                                 }
                                 pop()
+                            } else if (chapterMillis(word) != null) {
+                                pushStringAnnotation(tag = "CHAPTER", annotation = chapterMillis(word).toString())
+                                withStyle(style = androidx.compose.ui.text.SpanStyle(color = Color(0xFF63D2FF), fontWeight = FontWeight.SemiBold)) {
+                                    append(word)
+                                }
+                                pop()
                             } else {
                                 append(word)
                             }
@@ -3508,6 +3579,12 @@ fun VideoOverlay(
                                 val urlAnn = annotatedString.getStringAnnotations("URL", start = offset, end = offset).firstOrNull()
                                 if (urlAnn != null) {
                                     onNavigateToWebView(urlAnn.item)
+                                    return@ClickableText
+                                }
+                                val chapterAnn = annotatedString.getStringAnnotations("CHAPTER", start = offset, end = offset).firstOrNull()
+                                val chapterMs = chapterAnn?.item?.toLongOrNull()
+                                if (chapterMs != null) {
+                                    onSeekToMs(chapterMs)
                                     return@ClickableText
                                 }
                                 isCaptionExpanded = !isCaptionExpanded

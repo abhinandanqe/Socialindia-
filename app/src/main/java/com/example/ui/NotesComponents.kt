@@ -1447,6 +1447,8 @@ fun FriendNoteViewerSheet(
                             color = MaterialTheme.colorScheme.onSurface
                         )
 
+                        ViewNoteClip(note = note)
+
                         // S45 Music Preview Card
                         if (!note.musicTrackName.isNullOrBlank()) {
                             Spacer(modifier = Modifier.height(10.dp))
@@ -1687,6 +1689,8 @@ fun MyNoteOptionsDialog(
                             fontSize = 15.sp,
                             lineHeight = 20.sp
                         )
+
+                        ViewNoteClip(note = note)
 
                         if (!note.musicTrackName.isNullOrBlank()) {
                             Spacer(modifier = Modifier.height(10.dp))

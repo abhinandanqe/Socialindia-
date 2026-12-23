@@ -894,6 +894,12 @@ fun StoryStickerVisual(sticker: StorySticker) {
         "emoji" -> {
             Text(sticker.emoji.ifEmpty { "🔥" }, fontSize = 64.sp)
         }
+        "link" -> {
+            StoryLinkChip(sticker = sticker)
+        }
+        "countdown", "date", "clock", "year" -> {
+            MomentSticker(sticker = sticker)
+        }
         else -> {
             Box(
                 modifier = Modifier

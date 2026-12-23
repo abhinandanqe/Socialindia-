@@ -99,6 +99,7 @@ data class ChannelAnalyticsData(
 
 @Serializable
 data class UserNote(
+    val clipId: String = "",
     val id: String = "",
     val userId: String = "",
     val username: String = "",
@@ -125,6 +126,8 @@ data class UserNote(
 
 @Serializable
 data class TrialReelAnalytics(
+    val hasWatchTime: Boolean = false,
+    val hasCompletionRate: Boolean = false,
     val contentId: String = "",
     val views: Int = 0,
     val uniqueViewers: Int = 0,
@@ -211,7 +214,11 @@ data class StorySticker(
     val hashtag: String = "",
     val locationName: String = "",
     val addYoursPrompt: String = "",
-    val addYoursCount: Int = 1
+    val addYoursCount: Int = 1,
+    val linkUrl: String = "",
+    val endsAtMs: Long = 0L,
+    val rotation: Float = 0f,
+    val scale: Float = 1f
 )
 
 @Serializable

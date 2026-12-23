@@ -179,6 +179,19 @@ fun StoryCreatorDialog(
     var showMentionBuilder by remember { mutableStateOf(false) }
     var showLocationBuilder by remember { mutableStateOf(false) }
     var showHashtagBuilder by remember { mutableStateOf(false) }
+    var showLinkBuilder by remember { mutableStateOf(false) }
+    var showCountdownBuilder by remember { mutableStateOf(false) }
+    var collageInputUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    val collagePickerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(6)
+    ) { uris ->
+        if (uris.size >= 2) {
+            collageInputUris = uris
+        } else if (uris.size == 1) {
+            selectedMediaUri = uris.first()
+            isVideo = false
+        }
+    }
 
     // Exclusive Story Pay-to-Unlock State (Verified Creators Only)
     val currentUser by com.example.model.RepositoryManager.currentUserState.collectAsStateWithLifecycle()
@@ -838,6 +851,23 @@ fun StoryCreatorDialog(
                                     .background(Color.Black.copy(alpha = 0.4f), CircleShape)
                             ) {
                                 Icon(Icons.Default.ColorLens, contentDescription = "Canvas Color", tint = Color.White)
+                            }
+
+                            // Collage Layout Mode
+                            IconButton(
+                                onClick = {
+                                    SoundManager.playClickSound()
+                                    collagePickerLauncher.launch(
+                                        androidx.activity.result.PickVisualMediaRequest(
+                                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                                        )
+                                    )
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .background(Color.Black.copy(alpha = 0.4f), CircleShape)
+                            ) {
+                                Icon(Icons.Default.GridView, contentDescription = "Layout Collage", tint = Color.White)
                             }
                         }
                     } else {
@@ -1531,7 +1561,50 @@ fun StoryCreatorDialog(
                     onOpenAddYoursBuilder = { showAddYoursBuilder = true },
                     onOpenMentionBuilder = { showMentionBuilder = true },
                     onOpenLocationBuilder = { showLocationBuilder = true },
-                    onOpenHashtagBuilder = { showHashtagBuilder = true }
+                    onOpenHashtagBuilder = { showHashtagBuilder = true },
+                    onOpenLinkBuilder = { showLinkBuilder = true },
+                    onOpenCountdownBuilder = { showCountdownBuilder = true }
+                )
+            }
+
+            if (collageInputUris.size >= 2) {
+                CollageEditor(
+                    input = collageInputUris,
+                    dismiss = { collageInputUris = emptyList() },
+                    ready = { outUri ->
+                        collageInputUris = emptyList()
+                        selectedMediaUri = outUri
+                        isVideo = false
+                    }
+                )
+            }
+
+            if (showLinkBuilder) {
+                LinkStickerEditor(
+                    onDismiss = { showLinkBuilder = false },
+                    add = { url, label ->
+                        stickerElements = stickerElements + StoryStickerElement(
+                            sticker = StorySticker(
+                                id = UUID.randomUUID().toString(),
+                                type = "link",
+                                question = label,
+                                linkUrl = url
+                            )
+                        )
+                        showLinkBuilder = false
+                    }
+                )
+            }
+
+            if (showCountdownBuilder) {
+                CountdownBuilder(
+                    close = { showCountdownBuilder = false },
+                    add = { countdownSticker ->
+                        stickerElements = stickerElements + StoryStickerElement(
+                            sticker = countdownSticker.copy(id = UUID.randomUUID().toString())
+                        )
+                        showCountdownBuilder = false
+                    }
                 )
             }
 

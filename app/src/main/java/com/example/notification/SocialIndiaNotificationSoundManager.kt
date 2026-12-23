@@ -1,131 +1,68 @@
 package com.example.notification
 
-import android.content.ContentResolver
+import android.app.NotificationManager
 import android.content.Context
 import android.content.SharedPreferences
 import android.media.AudioAttributes
-import android.media.MediaPlayer
-import android.net.Uri
+import android.media.AudioManager
 import android.os.Build
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
-import android.util.Log
-import com.example.R
+import com.example.repository.AppSoundConfigRepository
 
 /**
  * SocialIndiaNotificationSoundManager
- * 
- * Manages original Social India notification sounds and haptics.
- * Uses res/raw/social_india_notification.wav for a signature, pleasant chime.
+ *
+ * Manages in-app Social India notification sounds synced with Admin sound configuration
+ * and respects device ringer mode, Do Not Disturb, and NotificationChannel settings.
  */
 object SocialIndiaNotificationSoundManager {
-    private const val TAG = "SoundManager"
     private const val PREFS_NAME = "social_india_sound_settings"
     private const val KEY_SOUND_ENABLED = "key_social_india_sound_enabled"
-    private const val KEY_VIBRATE_ENABLED = "key_vibrate_enabled"
-    private const val KEY_MESSAGE_SOUND = "key_message_sound"
-    private const val KEY_CREATOR_SOUND = "key_creator_sound"
-    private const val KEY_AI_SOUND = "key_ai_sound"
 
-    private fun getPrefs(context: Context): SharedPreferences {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    }
+    private fun getPrefs(context: Context): SharedPreferences =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun isSoundEnabled(context: Context): Boolean {
-        return getPrefs(context).getBoolean(KEY_SOUND_ENABLED, true)
-    }
+    fun isSoundEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_SOUND_ENABLED, true)
 
     fun setSoundEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_SOUND_ENABLED, enabled).apply()
+        SocialIndiaNotificationPreferences.setSoundMode(context, if (enabled) "admin" else "silent")
     }
 
-    fun isVibrateEnabled(context: Context): Boolean {
-        return getPrefs(context).getBoolean(KEY_VIBRATE_ENABLED, true)
-    }
+    fun playInAppNotificationSound(context: Context, channelId: String? = null) {
+        if (!isSoundEnabled(context) ||
+            SocialIndiaNotificationPreferences.getSoundMode(context) == "silent"
+        ) {
+            return
+        }
 
-    fun setVibrateEnabled(context: Context, enabled: Boolean) {
-        getPrefs(context).edit().putBoolean(KEY_VIBRATE_ENABLED, enabled).apply()
-    }
+        val audio = context.getSystemService(AudioManager::class.java) ?: return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
+        if (manager.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL) return
 
-    /**
-     * Returns the Uri for the original Social India notification sound resource.
-     */
-    fun getNotificationSoundUri(context: Context): Uri {
-        val customUri = com.example.repository.AppSoundConfigRepository.getConfiguredSoundUriOrNull(
-            context,
-            com.example.repository.AppSoundConfigRepository.SLOT_MAIN_NOTIFICATION
-        )
-        if (customUri != null) return customUri
-        return Uri.Builder()
-            .scheme(ContentResolver.SCHEME_ANDROID_RESOURCE)
-            .authority(context.packageName)
-            .appendPath("${R.raw.social_india_notification}")
-            .build()
-    }
+        if (channelId != null) {
+            val channel = manager.getNotificationChannel(channelId) ?: return
+            if (!manager.areNotificationsEnabled() ||
+                channel.importance < NotificationManager.IMPORTANCE_DEFAULT ||
+                channel.sound != null
+            ) {
+                return
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && channel.group != null) {
+                val group = manager.getNotificationChannelGroup(channel.group)
+                if (group != null && group.isBlocked) return
+            }
+        }
 
-    /**
-     * Plays the signature Social India chime in-app (or Admin-uploaded Main Notification sound).
-     */
-    fun playInAppNotificationSound(context: Context) {
-        if (!isSoundEnabled(context)) return
-
-        com.example.repository.AppSoundConfigRepository.playConfiguredSound(
+        AppSoundConfigRepository.playConfiguredSound(
             context = context,
-            slot = com.example.repository.AppSoundConfigRepository.SLOT_MAIN_NOTIFICATION,
+            slot = AppSoundConfigRepository.SLOT_MAIN_NOTIFICATION,
             volume = 0.9f,
             usage = AudioAttributes.USAGE_NOTIFICATION,
             looping = false
         ) {
-            try {
-                val mp = MediaPlayer.create(context, R.raw.social_india_notification)
-                mp?.apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                            .build()
-                    )
-                    setOnCompletionListener { player ->
-                        player.release()
-                    }
-                    start()
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error playing notification sound: ${e.message}")
-            }
-        }
-
-        if (isVibrateEnabled(context)) {
-            triggerNotificationHaptic(context)
-        }
-    }
-
-    /**
-     * Performs a gentle, pleasant notification haptic feedback.
-     */
-    private fun triggerNotificationHaptic(context: Context) {
-        try {
-            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-                vm?.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            }
-
-            vibrator?.let {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    val timings = longArrayOf(0, 40, 60, 40)
-                    val amplitudes = intArrayOf(0, 180, 0, 120)
-                    it.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
-                } else {
-                    @Suppress("DEPRECATION")
-                    it.vibrate(50)
-                }
-            }
-        } catch (e: Exception) {
-            // non-fatal
+            // Respect silent fallback when admin sound is not configured
         }
     }
 }

@@ -141,6 +141,9 @@ fun SavedCollectionsScreen(
                         text = { Text("Collections", fontWeight = FontWeight.SemiBold) }
                     )
                 }
+                Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    SharedCollectionPicker(saved = savedPosts, onOpen = onOpenPost)
+                }
             }
 
             if (selectedCollection == null && selectedTab == 1) {

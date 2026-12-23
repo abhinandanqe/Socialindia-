@@ -238,11 +238,11 @@ object MediaPreloadManager {
     /**
      * Prefetches the first ~512KB–1MB of up to [maxCount] (default 3) upcoming Reels.
      */
-    fun preloadNextReels(context: Context, urls: List<String>, maxCount: Int = 2) {
-        if (urls.isEmpty()) return
+    fun preloadNextReels(context: Context, urls: List<String>, maxCount: Int = 2, replace: Boolean = false) {
+        if (urls.isEmpty() && !replace) return
         val appCtx = context.applicationContext
         val adaptiveMax = minOf(maxCount.coerceAtLeast(1), DevicePerformanceManager.maxPrefetchVideos(appCtx))
-        urls.asSequence()
+        val desired = urls.asSequence()
             .map { MediaResolver.resolveVideoUrl(it) }
             .filter {
                 it.isNotBlank() &&
@@ -251,10 +251,17 @@ object MediaPreloadManager {
                     !MediaResolver.isEphemeralDeadHost(it)
             }
             .distinct()
-            .take(adaptiveMax)
-            .forEach { resolvedUrl ->
-                preloadVideoHead(appCtx, resolvedUrl)
-            }
+            .filter { it.startsWith("https://") || it.startsWith("http://") }
+            .take(if (NetworkMonitor.effectiveLiteMode.value) 1 else adaptiveMax)
+            .toList()
+        if (replace) {
+            activeVideoJobs.keys.toList()
+                .filter { it !in desired }
+                .forEach { activeVideoJobs.remove(it)?.cancel() }
+        }
+        desired.forEach { resolvedUrl ->
+            preloadVideoHead(appCtx, resolvedUrl)
+        }
     }
 
     /**
@@ -307,13 +314,12 @@ object MediaPreloadManager {
         videos: List<Video>,
         currentIndex: Int = -1,
         videoCount: Int = 3,
-        imageCount: Int = 4
+        imageCount: Int = 4,
+        backwards: Boolean = false
     ) {
         if (videos.isEmpty()) return
         val appCtx = context.applicationContext
-        val startIndex = (currentIndex + 1).coerceIn(0, videos.size)
-        val upcoming = videos.subList(startIndex, (startIndex + 8).coerceAtMost(videos.size))
-            .filter { !it.isExclusiveContent && !it.isPaidPost && !it.hasVaultMedia }
+        val upcoming = feedNeighbors(videos, currentIndex, backwards)
 
         val nextVideoUrls = upcoming
             .filter { !it.isMediaAnImage && it.videoUrl.isNotBlank() }
@@ -338,7 +344,7 @@ object MediaPreloadManager {
         val nextAvatarUrls = upcoming.mapNotNull { it.user.avatarUrl.takeIf { a -> a.isNotBlank() } }
 
         if (nextVideoUrls.isNotEmpty()) {
-            preloadNextReels(appCtx, nextVideoUrls, maxCount = videoCount)
+            preloadNextReels(appCtx, nextVideoUrls, maxCount = videoCount, replace = true)
         }
         if (nextPhotoAndPosterUrls.isNotEmpty()) {
             preloadImages(appCtx, nextPhotoAndPosterUrls, widthPx = 900, heightPx = 1125, maxCount = imageCount + 2)

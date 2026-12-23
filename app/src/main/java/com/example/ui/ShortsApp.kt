@@ -738,7 +738,10 @@ fun ShortsApp() {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-    if (!isFaceUnlocked) {
+    val isUnderMaintenance = UnderMaintenance(admin = currentUserRealtime?.isAdmin == true)
+    if (isUnderMaintenance) {
+        // Maintenance overlay rendered by UnderMaintenance()
+    } else if (!isFaceUnlocked) {
         com.example.ui.security.FaceLockScreen(
             onUnlocked = {
                 com.example.security.FaceLockManager.unlock()
@@ -2364,6 +2367,7 @@ fun BottomNavigationBar(
 
     val fadeColor = if (isReels) Color(0xFF0C1014) else MaterialTheme.colorScheme.background
 
+    val activeDockIndex = dockIndex(currentRoute)
     com.example.ui.components.LiquidGlassDock(
         isDark = isDark,
         fadeColor = fadeColor
@@ -2379,9 +2383,9 @@ fun BottomNavigationBar(
                 // 1. Home (tap on Home / double-tap = refresh & randomize Feed)
                 var lastHomeClickTime by remember { mutableStateOf(0L) }
                 IosNavIcon(
-                    icon = if (currentRoute == "home") Icons.Filled.Home else Icons.Outlined.Home,
+                    icon = if (activeDockIndex == 0) Icons.Filled.Home else Icons.Outlined.Home,
                     contentDescription = "Home",
-                    isSelected = currentRoute == "home",
+                    isSelected = activeDockIndex == 0,
                     contentColor = contentColor,
                     inactiveColor = inactiveColor,
                     onClick = {

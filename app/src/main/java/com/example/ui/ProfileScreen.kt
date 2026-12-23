@@ -258,8 +258,6 @@ fun ProfileScreen(
             profileUserStories = emptyList()
             onDispose {}
         } else {
-            val twentyFourHoursMs = 24L * 60L * 60L * 1000L
-            val jsonParser = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
             val reg = try {
                 RepositoryManager.firestore.collection("stories")
                     .whereEqualTo("userId", targetProfileUid)
@@ -267,25 +265,20 @@ fun ProfileScreen(
                         if (error != null || snapshot == null) return@addSnapshotListener
                         try {
                             val nowMs = System.currentTimeMillis()
+                            val curViewer = RepositoryManager.getCurrentUserId()
                             val userSnap = profileUser
                             val parsed = snapshot.documents.mapNotNull { doc ->
                                 try {
-                                    val story = doc.toObject(com.example.model.Story::class.java)?.copy(id = doc.id)
-                                        ?: return@mapNotNull null
-                                    if (story.isLive || story.isDeleted || story.isRemovedByAdmin) return@mapNotNull null
+                                    val story = doc.storyRecord() ?: return@mapNotNull null
+                                    if (!story.activeAt(nowMs)) return@mapNotNull null
+                                    val audience = com.example.repository.StoryAudience.from(doc.data.orEmpty())
+                                    if (!audience.allows(story.userId, curViewer)) return@mapNotNull null
                                     val ts = story.timestamp?.time ?: nowMs
-                                    if ((nowMs - ts) > twentyFourHoursMs) return@mapNotNull null
                                     val hasContent = story.mediaUrl.isNotBlank() || story.blurredThumbnailUrl.isNotBlank() || story.textOverlay.isNotBlank()
                                     if (!hasContent || com.example.utils.MediaResolver.isDummyOrSampleUrl(story.mediaUrl)) {
                                         return@mapNotNull null
                                     }
-                                    val stickersList = if (!story.stickersJson.isNullOrEmpty()) {
-                                        try {
-                                            jsonParser.decodeFromString<List<com.example.model.StorySticker>>(story.stickersJson)
-                                        } catch (_: Exception) {
-                                            emptyList()
-                                        }
-                                    } else emptyList()
+                                    val stickersList = com.example.model.decodeStickers(story.stickersJson)
                                     val diffMin = ((nowMs - ts) / 60_000L).coerceAtLeast(0L)
                                     val timeAgoLabel = when {
                                         diffMin < 1L -> "Just now"

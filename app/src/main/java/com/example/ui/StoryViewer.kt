@@ -137,6 +137,7 @@ fun StoryPlayerOverlay(
             }
         }
 
+        HideBottomNavWhileActive(key = "story_player_overlay", active = true)
         androidx.activity.compose.BackHandler {
             onDismiss()
         }
@@ -891,31 +892,11 @@ fun StoryPlayerOverlay(
                         .statusBarsPadding()
                         .padding(start=16.dp, end=16.dp, top=16.dp, bottom=32.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        currentUserStories.forEachIndexed { segIdx, _ ->
-                            val progress = when {
-                                segIdx < currentSegmentInUserGroup -> 1f
-                                segIdx == currentSegmentInUserGroup -> storyProgress
-                                else -> 0f
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(3.dp)
-                                    .background(Color.White.copy(alpha = 0.3f), RoundedCornerShape(2.dp))
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .fillMaxWidth(progress.coerceIn(0f, 1f))
-                                        .background(Color.White, RoundedCornerShape(2.dp))
-                                )
-                            }
-                        }
-                    }
+                    StoryTimeline(
+                        count = currentUserStories.size,
+                        current = currentSegmentInUserGroup,
+                        progress = { storyProgress }
+                    )
 
                     Spacer(modifier = Modifier.height(16.dp))
 

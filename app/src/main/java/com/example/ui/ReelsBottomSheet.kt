@@ -1775,6 +1775,17 @@ fun ContentPreferencesBottomSheet(
                 }
             }
 
+            var showTopicEditor by remember { mutableStateOf(false) }
+            OutlinedButton(
+                onClick = { showTopicEditor = true },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Topics & Interests", color = Color.White)
+            }
+            if (showTopicEditor) {
+                TopicEditor(uid = userId, dismiss = { showTopicEditor = false })
+            }
+
             Spacer(modifier = Modifier.height(16.dp))
             Button(
                 onClick = onDismiss,

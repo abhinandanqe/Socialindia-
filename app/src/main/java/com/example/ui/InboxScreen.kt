@@ -1,4 +1,5 @@
 package com.example.ui
+import com.example.model.visiblePresence
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.draw.scale
 
@@ -126,7 +127,7 @@ fun InboxScreen(
                             } ?: "",
                             isAdmin = doc.getBoolean("isAdmin") ?: false,
                             isVerified = doc.getBoolean("isVerified") ?: false,
-                            status = doc.getString("status") ?: "offline",
+                            status = doc.visiblePresence().status,
                             lastSeen = doc.getLong("lastSeen") ?: 0L,
                             dmStreakCount = doc.getLong("dmStreakCount")?.toInt() ?: 0,
                             liveActivityStatus = doc.getString("liveActivityStatus") ?: "",
@@ -214,7 +215,7 @@ fun InboxScreen(
                                         com.example.utils.MediaResolver.resolveImageUrl(it).ifBlank { it }
                                     } ?: "",
                                     isVerified = doc.getBoolean("isVerified") ?: false,
-                                    status = doc.getString("status") ?: "offline",
+                                    status = doc.visiblePresence().status,
                                     lastSeen = doc.getLong("lastSeen") ?: 0L,
                                     verificationBadgeUrl = doc.getString("verificationBadgeUrl") ?: ""
                                 )
@@ -638,13 +639,15 @@ fun InboxScreen(
                     it.username.contains(q, ignoreCase = true) || it.displayName.contains(q, ignoreCase = true)
                 }
             }
-            val filteredChatUsers = remember(selectedFilterPill, chatUsers, suggestedUsers) {
-                when (selectedFilterPill) {
+            val inboxLists = rememberSocialLists(currentUserId, inbox = true)
+            val filteredChatUsers = remember(selectedFilterPill, chatUsers, suggestedUsers, inboxLists) {
+                val base = when (selectedFilterPill) {
                     "Primary" -> chatUsers
                     "General" -> suggestedUsers.take(8)
                     "Requests" -> suggestedUsers.drop(8)
                     else -> chatUsers
                 }
+                inboxLists.pinnedFirst(base) { it.id }
             }
 
             var isInitialInboxLoading by remember { mutableStateOf(allUsers.isEmpty()) }
@@ -770,7 +773,7 @@ fun InboxScreen(
                                         } ?: "",
                                         isAdmin = doc.getBoolean("isAdmin") ?: false,
                                         isVerified = doc.getBoolean("isVerified") ?: false,
-                                        status = doc.getString("status") ?: "offline",
+                                        status = doc.visiblePresence().status,
                                         lastSeen = doc.getLong("lastSeen") ?: 0L,
                                         dmStreakCount = doc.getLong("dmStreakCount")?.toInt() ?: 0,
                                         liveActivityStatus = doc.getString("liveActivityStatus") ?: "",
@@ -1631,9 +1634,16 @@ fun ChatWindow(
         }
     }
 
-    LaunchedEffect(messages) {
+    val inboxPolicyState = inboxPolicy(currentUserId)
+    val allowReceipts = receiptSetting(currentUserId)
+
+    LaunchedEffect(messages, allowReceipts, inboxPolicyState) {
         if (messages.isNotEmpty()) {
-            com.example.model.RepositoryManager.socialRepository.markMessagesAsRead(currentUserId, otherUser.id, messages)
+            val latestTs = messages.maxOf { it.timestamp }
+            rememberLocalRead(context, currentUserId, otherUser.id, latestTs)
+            if (allowReceipts != false && !inboxPolicyState.privateChats.contains(otherUser.id)) {
+                com.example.model.RepositoryManager.socialRepository.markMessagesAsRead(currentUserId, otherUser.id, messages)
+            }
         }
     }
 
@@ -1641,6 +1651,7 @@ fun ChatWindow(
         currentUserId = currentUserId,
         otherUser = otherUser,
         messages = messages,
+        onNavigateRoute = onNavigate,
         onSendMessage = { text, mediaType, mediaUrl, videoDuration, replyToId, replyToText, thumbnailUrl ->
             scope.launch {
                 try {

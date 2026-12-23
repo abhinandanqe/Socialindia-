@@ -449,13 +449,25 @@ object StoryRingIndexManager {
             val db = FirebaseFirestore.getInstance()
             val now = System.currentTimeMillis()
             val userSnap = db.collection("users").document(ownerId).get().await()
+            val userData = userSnap.data ?: emptyMap()
+            val audience = StoryAudience.from(userData)
+            if (audience.unavailable) return emptyList()
             val username = userSnap.getString("username") ?: getCachedUsername(ownerId).ifBlank { "User" }
             val avatar = userSnap.getString("profilePicUrl")?.ifBlank { userSnap.getString("avatarUrl") }
                 ?: userSnap.getString("avatar_url")
                 ?: getCachedAvatar(ownerId)
             val isVerified = userSnap.getBoolean("isVerified") ?: false
             val badgeUrl = userSnap.getString("verificationBadgeUrl") ?: ""
-            val closeFriends = (userSnap.get("closeFriends") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+            val isFollowing = if (viewerId.isNotBlank() && viewerId != ownerId) {
+                try {
+                    db.collection("follows").document("${viewerId}_${ownerId}").get().await().exists()
+                } catch (_: Exception) {
+                    RepositoryManager.isFollowingCached(ownerId)
+                }
+            } else {
+                true
+            }
+            if (audience.restricted && viewerId != ownerId && !isFollowing) return emptyList()
 
             val snap = db.collection("stories")
                 .whereEqualTo("userId", ownerId)
@@ -463,11 +475,11 @@ object StoryRingIndexManager {
                 .await()
 
             snap.documents.mapNotNull { doc ->
-                val story = doc.toObject(Story::class.java)?.copy(id = doc.id) ?: return@mapNotNull null
-                if (story.isLive || story.isDeleted || story.isRemovedByAdmin) return@mapNotNull null
+                val story = doc.storyRecord() ?: return@mapNotNull null
+                if (!story.activeAt(now)) return@mapNotNull null
+                if (!audience.allows(story, viewerId, following = isFollowing, blocked = false)) return@mapNotNull null
                 val ts = story.timestamp?.time ?: now
-                if ((now - ts) > StoryRingStateEvaluator.STORY_TTL_MS) return@mapNotNull null
-                if (story.isCloseFriendsOnly && viewerId != ownerId && !closeFriends.contains(viewerId)) return@mapNotNull null
+                val stickersList = com.example.model.decodeStickers(story.stickersJson)
                 StoryUiModel(
                     id = story.id,
                     username = username,
@@ -491,6 +503,7 @@ object StoryRingIndexManager {
                     musicTrackArtist = story.musicTrackArtist,
                     musicTrackUrl = story.musicTrackUrl,
                     isCloseFriendsOnly = story.isCloseFriendsOnly,
+                    stickers = stickersList,
                     isExclusiveContent = story.isExclusiveContent || (story.isPremium && story.premiumPrice > 0.0),
                     exclusivePrice = if (story.exclusivePrice > 0.0) story.exclusivePrice else story.premiumPrice,
                     teaserCaption = story.teaserCaption,

@@ -107,6 +107,8 @@ class LiveActivity : AppCompatActivity() {
     private var hostUid: String = ""
     private var hostUsername: String = "Live Creator"
     private var hostAvatar: String = ""
+    var silentLive: Boolean = false
+    var practiceOnly: Boolean = false
 
     private var stageState = mutableStateOf(LiveActivityStage.LOADING)
     private var configState = mutableStateOf(SocialIndiaZegoConfig.liveConfig.value)
@@ -526,6 +528,14 @@ class LiveActivity : AppCompatActivity() {
         if (isHost && hasBroadcastStarted) {
             val uid = RepositoryManager.getCurrentUserId().ifBlank { hostUid }
             LivePresenceManager.endLive(liveId, uid)
+            LiveDiary.record(
+                ctx = this,
+                uid = uid,
+                room = liveId,
+                title = activeLiveTitleState.value,
+                start = liveStartedAtMsState.value,
+                mins = elapsedMinutes
+            )
             if (elapsedMinutes >= 0.1) {
                 RepositoryManager.launchSafeIO {
                     SocialIndiaZegoConfig.recordLiveSessionMinutes(elapsedMinutes)
@@ -1137,6 +1147,15 @@ private fun HostPreLiveStudioScreen(
                     StudioCapabilityChip("🎙️ Co-Host Ready")
                 }
                 StudioCapabilityChip("🌍 Public Broadcast")
+            }
+
+            val hostActivity = context as? LiveActivity
+            if (hostActivity != null) {
+                LivePlanner(
+                    activity = hostActivity,
+                    title = liveTitle,
+                    useTitle = { plannedTitle -> liveTitle = plannedTitle }
+                )
             }
 
             Button(

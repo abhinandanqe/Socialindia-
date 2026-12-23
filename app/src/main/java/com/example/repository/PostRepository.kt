@@ -1162,13 +1162,11 @@ class PostRepository {
 
         val prewarmed = snapshot.documents.mapNotNull { doc ->
             try {
-                val post = doc.toObject(FirebasePost::class.java)?.copy(id = doc.id) ?: return@mapNotNull null
-                if (post.isDeleted || post.isArchived || post.userId.isBlank() || post.userId == "anonymous_user") {
+                val post = com.example.model.run { doc.feedRecord() } ?: return@mapNotNull null
+                if (post.isDeleted || post.isArchived || post.isRemovedByAdmin || post.isAuthorBanned || post.userId.isBlank() || post.userId == "anonymous_user") {
                     return@mapNotNull null
                 }
-                val vis = post.visibility.uppercase().ifBlank { "PUBLIC" }
-                if (vis != "PUBLIC" && post.userId != currentUid) return@mapNotNull null
-                if (post.closeFriendsOnly && post.userId != currentUid) return@mapNotNull null
+                if (!com.example.model.run { post.allowsViewer(currentUid, false) }) return@mapNotNull null
 
                 val rawUrl = post.postUrl.ifEmpty { post.postUrls.firstOrNull() ?: "" }
                     .ifEmpty { post.mediaId }

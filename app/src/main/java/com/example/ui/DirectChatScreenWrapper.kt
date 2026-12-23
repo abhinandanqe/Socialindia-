@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.RepositoryManager
 import com.example.model.User
+import com.example.model.visiblePresence
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 
@@ -78,7 +79,7 @@ fun DirectChatScreenWrapper(
                         ?: "",
                     isVerified = doc.getBoolean("isVerified") ?: false,
                     verificationBadgeUrl = doc.getString("verificationBadgeUrl") ?: "",
-                    status = doc.getString("status") ?: "offline",
+                    status = doc.visiblePresence().status,
                     lastSeen = doc.getLong("lastSeen") ?: 0L
                 )
             } else {

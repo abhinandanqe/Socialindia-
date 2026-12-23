@@ -185,6 +185,17 @@ fun GroupInfoBottomSheet(
                 }
             }
 
+            if (isAdmin || !group.onlyAdminsCanEditGroup) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    GroupInvite(group = group.id)
+                }
+            }
+
             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 
             // Granular Admin Permissions (Admin only)

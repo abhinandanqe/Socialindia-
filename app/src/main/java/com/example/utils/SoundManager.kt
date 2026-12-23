@@ -32,33 +32,7 @@ object SoundManager {
         } catch (_: Throwable) {}
     }
 
-    fun playMessageSendSound(context: Context) {
-        try {
-            val ctx = appContext ?: context.applicationContext
-            com.example.repository.AppSoundConfigRepository.playConfiguredSound(
-                context = ctx,
-                slot = com.example.repository.AppSoundConfigRepository.SLOT_MESSENGER_SEND,
-                volume = 0.65f,
-                usage = AudioAttributes.USAGE_ASSISTANCE_SONIFICATION,
-                looping = false
-            ) {
-                try {
-                    val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                    val r = RingtoneManager.getRingtone(ctx, uri)
-                    r?.play()
-                } catch (_: Throwable) {}
-            }
-        } catch (_: Throwable) {}
-    }
-
-    fun playSplashSound(context: Context) {
-        try {
-            val ctx = appContext ?: context.applicationContext
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            val r = RingtoneManager.getRingtone(ctx, uri)
-            r?.play()
-        } catch (_: Throwable) {}
-    }
+    // Removed blocking splash/send ringtones from SoundManager; admin sound config handles runtime cues.
 
     /**
      * Bright synthesized metallic triple coin-clink sound when coins are collected.

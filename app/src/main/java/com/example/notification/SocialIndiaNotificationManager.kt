@@ -62,18 +62,18 @@ object SocialIndiaNotificationManager {
     private const val KEY_LAST_TOKEN = "last_fcm_token"
 
     // Instagram-grade Dedicated Android Notification Channels
-    const val CHANNEL_LIKES_V2 = "social_india_likes_v2"
-    const val CHANNEL_COMMENTS_V2 = "social_india_comments_v2"
-    const val CHANNEL_FOLLOWS_V2 = "social_india_follows_v2"
-    const val CHANNEL_MESSAGES_V2 = "social_india_messages_v2"
+    const val CHANNEL_LIKES_V2 = "social_india_likes_v3"
+    const val CHANNEL_COMMENTS_V2 = "social_india_comments_v3"
+    const val CHANNEL_FOLLOWS_V2 = "social_india_follows_v3"
+    const val CHANNEL_MESSAGES_V2 = "social_india_messages_v3"
     const val CHANNEL_UPLOADS_V2 = "social_india_uploads_v2"
-    const val CHANNEL_UPLOADS_DONE_V2 = "social_india_uploads_done_v2"
-    const val CHANNEL_SOCIAL_V2 = "social_india_social_v2"
-    const val CHANNEL_GROUPS_V2 = "social_india_groups_v2"
-    const val CHANNEL_LIVE_V2 = "social_india_live_v2"
-    const val CHANNEL_CREATOR_V2 = "social_india_creator_v2"
-    const val CHANNEL_SECURITY_V2 = "social_india_security_v2"
-    const val CHANNEL_SYSTEM_V2 = "social_india_system_v2"
+    const val CHANNEL_UPLOADS_DONE_V2 = "social_india_uploads_done_v3"
+    const val CHANNEL_SOCIAL_V2 = "social_india_social_v3"
+    const val CHANNEL_GROUPS_V2 = "social_india_groups_v3"
+    const val CHANNEL_LIVE_V2 = "social_india_live_v3"
+    const val CHANNEL_CREATOR_V2 = "social_india_creator_v3"
+    const val CHANNEL_SECURITY_V2 = "social_india_security_v3"
+    const val CHANNEL_SYSTEM_V2 = "social_india_system_v3"
 
     private var activeListener: ListenerRegistration? = null
     private var activeListeningUid: String = ""
@@ -256,25 +256,19 @@ object SocialIndiaNotificationManager {
                 NotificationChannelGroup(GROUP_SOCIAL_INDIA_V2, "Social India")
             )
 
-            val soundMode = SocialIndiaNotificationPreferences.getSoundMode(context)
-            val soundUri: Uri? = when (soundMode) {
-                "silent" -> null
-                "default" -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                else -> SocialIndiaNotificationSoundManager.getNotificationSoundUri(context)
-            }
-            val audioAttributes = AudioAttributes.Builder()
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                .build()
             val vibrationEnabled = SocialIndiaNotificationPreferences.isVibrationEnabled(context)
 
-            fun channelWithSound(id: String, name: String, desc: String, importance: Int) =
-                NotificationChannel(id, name, importance).apply {
+            fun channelWithSound(id: String, name: String, desc: String, importance: Int): NotificationChannel {
+                val legacyImportance = notificationManager
+                    .getNotificationChannel("${id.removeSuffix("_v3")}_v2")
+                    ?.importance ?: importance
+                return NotificationChannel(id, name, legacyImportance).apply {
                     description = desc
                     group = GROUP_SOCIAL_INDIA_V2
                     enableVibration(vibrationEnabled)
-                    if (soundUri != null) setSound(soundUri, audioAttributes) else setSound(null, null)
+                    setSound(null, null)
                 }
+            }
 
             val channels = listOf(
                 channelWithSound(CHANNEL_LIKES_V2, "Likes", "Post, Reel & Story likes", NotificationManager.IMPORTANCE_DEFAULT),
@@ -587,12 +581,7 @@ object SocialIndiaNotificationManager {
                 val notificationManager = NotificationManagerCompat.from(context)
                 notificationManager.notify(requestCode, builder.build())
 
-                // Play custom real-time Main Notification Sound if Admin configured one
-                if (SocialIndiaNotificationPreferences.getSoundMode(context) != "silent" &&
-                    com.example.repository.AppSoundConfigRepository.configFlow.value.mainNotificationSoundUrl.isNotBlank()
-                ) {
-                    SocialIndiaNotificationSoundManager.playInAppNotificationSound(context)
-                }
+                SocialIndiaNotificationSoundManager.playInAppNotificationSound(context, channelId)
 
                 val summaryBuilder = NotificationCompat.Builder(context, channelId)
                     .setSmallIcon(R.drawable.ic_notification)
@@ -689,6 +678,7 @@ object SocialIndiaNotificationManager {
 
         try {
             NotificationManagerCompat.from(context).notify(notificationId + 1000, builder.build())
+            SocialIndiaNotificationSoundManager.playInAppNotificationSound(context, CHANNEL_UPLOADS_DONE_V2)
         } catch (_: SecurityException) {}
     }
 
@@ -721,6 +711,7 @@ object SocialIndiaNotificationManager {
 
         try {
             NotificationManagerCompat.from(context).notify(notificationId + 1000, builder.build())
+            SocialIndiaNotificationSoundManager.playInAppNotificationSound(context, CHANNEL_UPLOADS_DONE_V2)
         } catch (_: SecurityException) {}
     }
 

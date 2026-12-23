@@ -37,6 +37,7 @@ class VideoViewModel : ViewModel() {
     val hiddenCreatorIds: StateFlow<Set<String>> = _hiddenCreatorIds
 
     private val _shuffleSeed = MutableStateFlow(0L)
+    private val _feedTopics = MutableStateFlow(com.example.model.FeedTopics())
 
     private data class FeedFilterState(
         val videos: List<Video>,
@@ -51,24 +52,25 @@ class VideoViewModel : ViewModel() {
         },
         _notInterestedVideoIds,
         _hiddenCreatorIds,
-        _shuffleSeed
-    ) { baseState, notInterested, hiddenCreators, shuffleSeed ->
+        _shuffleSeed,
+        _feedTopics
+    ) { baseState, notInterested, hiddenCreators, shuffleSeed, topics ->
         val currentUserId = com.example.model.RepositoryManager.getCurrentUserId()
         val filtered = baseState.videos.filter {
             !notInterested.contains(it.id) && !hiddenCreators.contains(it.userId)
         }
-        val result = when (baseState.feedType) {
-            FeedType.FOR_YOU -> filtered
+        val orderedByType = when (baseState.feedType) {
+            FeedType.FOR_YOU -> topics.order(filtered)
             FeedType.FOLLOWING -> filtered.filter { baseState.following.contains(it.userId) || it.isReposted || (currentUserId.isNotEmpty() && it.userId == currentUserId) }
             FeedType.COMMUNITY -> {
                 val friendIds = baseState.following + baseState.followers + if (currentUserId.isNotEmpty()) setOf(currentUserId) else emptySet()
                 filtered.filter { friendIds.contains(it.userId) || it.isReposted }
             }
         }.distinctBy { it.id }
-        if (shuffleSeed > 0L && result.size > 1) {
-            result.shuffled(kotlin.random.Random(shuffleSeed))
+        if (shuffleSeed > 0L && orderedByType.size > 1) {
+            orderedByType.shuffled(kotlin.random.Random(shuffleSeed))
         } else {
-            result
+            orderedByType
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -248,6 +250,11 @@ class VideoViewModel : ViewModel() {
                         _hiddenCreatorIds.value = hiddenSet
                     }
                 }
+                launch {
+                    com.example.model.feedTopics(currentUserId).collect { topics ->
+                        _feedTopics.value = topics
+                    }
+                }
             }
         }
     }
@@ -381,8 +388,7 @@ class VideoViewModel : ViewModel() {
 
                 val parsedPageDocs = snapshot.documents.mapNotNull { doc ->
                     try {
-                        val p = doc.toObject(com.example.model.FirebasePost::class.java)
-                        p?.copy(id = doc.id)
+                        com.example.model.run { doc.feedRecord() } ?: doc.toObject(com.example.model.FirebasePost::class.java)?.copy(id = doc.id)
                     } catch (e: Exception) {
                         android.util.Log.e("VideoViewModel", "Failed to parse post " + doc.id, e)
                         try {
@@ -415,12 +421,9 @@ class VideoViewModel : ViewModel() {
                             val posts = postsList
                                 .distinctBy { it.id }
                                 .filter { post ->
-                                    if (post.isDeleted || post.isArchived || post.userId.isBlank() || post.userId == "anonymous_user") return@filter false
-                                    val vis = post.visibility.uppercase().ifBlank { "PUBLIC" }
-                                    val isAuthorized = when (vis) {
-                                        "PRIVATE" -> currentUserId.isNotEmpty() && post.userId == currentUserId
-                                        "FOLLOWERS_ONLY" -> currentUserId.isNotEmpty() && (post.userId == currentUserId || followingSet.contains(post.userId))
-                                        else -> true
+                                    if (post.isDeleted || post.isArchived || post.isRemovedByAdmin || post.isAuthorBanned || post.userId.isBlank() || post.userId == "anonymous_user") return@filter false
+                                    val isAuthorized = com.example.model.run {
+                                        post.allowsViewer(currentUserId, followingSet.contains(post.userId))
                                     }
                                     if (!isAuthorized) return@filter false
 
@@ -893,8 +896,8 @@ class VideoViewModel : ViewModel() {
             try {
                 val doc = com.example.model.RepositoryManager.firestore.collection("posts").document(videoId).get().await()
                 if (doc.exists()) {
-                    val p = doc.toObject(com.example.model.FirebasePost::class.java)?.copy(id = doc.id)
-                    if (p != null) {
+                    val p = com.example.model.run { doc.feedRecord() } ?: doc.toObject(com.example.model.FirebasePost::class.java)?.copy(id = doc.id)
+                    if (p != null && com.example.model.run { p.allowsViewer(com.example.model.RepositoryManager.getCurrentUserId(), _followingUserIds.value.contains(p.userId)) }) {
                         val uId = if (p.userId.isNullOrEmpty()) "unknown" else p.userId
                         val userDoc = com.example.model.RepositoryManager.firestore.collection("users").document(uId).get().await()
                         val u = com.example.model.User(

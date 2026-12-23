@@ -97,9 +97,6 @@ fun SplashScreen(onSplashFinished: () -> Unit) {
 
     LaunchedEffect(Unit) {
         val appContext = context.applicationContext
-        try {
-            SoundManager.playSplashSound(context)
-        } catch (_: Exception) {}
         startAnimation = true
 
         // Pre-warm Media3 SimpleCache, Coil ImageLoader, and Firestore top posts before Home Feed appears
