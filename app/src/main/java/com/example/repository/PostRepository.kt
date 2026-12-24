@@ -924,7 +924,7 @@ class PostRepository {
                             title = doc.getString("title") ?: "Highlight",
                             coverUrl = doc.getString("coverUrl") ?: "",
                             storyIds = doc.get("storyIds") as? List<String> ?: emptyList(),
-                            createdAt = doc.getLong("createdAt") ?: System.currentTimeMillis()
+                            createdAt = com.example.utils.coerceTimestampMillis(doc.get("createdAt")) ?: System.currentTimeMillis()
                         )
                     } catch (e: Exception) {
                         null

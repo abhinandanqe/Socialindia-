@@ -96,7 +96,7 @@ fun CallHistoryScreen(
                         isVideo = doc.getBoolean("isVideo") ?: true,
                         isOutgoing = doc.getBoolean("isOutgoing") ?: true,
                         status = doc.getString("status") ?: "ended",
-                        timestamp = doc.getLong("timestamp") ?: System.currentTimeMillis(),
+                        timestamp = com.example.utils.coerceTimestampMillis(doc.get("timestamp")) ?: System.currentTimeMillis(),
                         durationSeconds = doc.getLong("duration") ?: 0L
                     )
                 }.distinctBy { it.callId }

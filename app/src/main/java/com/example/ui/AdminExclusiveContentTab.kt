@@ -101,7 +101,7 @@ fun AdminExclusiveContentTab() {
                             unlockCount = (doc.getLong("unlockCount") ?: 0L).toInt(),
                             revenue = doc.getDouble("exclusiveRevenue") ?: 0.0,
                             isRemoved = doc.getBoolean("isRemovedByAdmin") ?: false,
-                            createdAt = doc.getLong("createdAtMillis") ?: 0L
+                            createdAt = com.example.utils.coerceTimestampMillis(doc.get("createdAtMillis")) ?: 0L
                         )
                     }
                     publishCombined()

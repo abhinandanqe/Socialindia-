@@ -415,7 +415,7 @@ class LiveActivity : AppCompatActivity() {
                 val likes = snap.getLong("likesCount") ?: 0L
                 val title = snap.getString("title")
                 val category = snap.getString("category")
-                val startedMs = snap.getLong("startedAtMs") ?: liveStartedAtMsState.value
+                val startedMs = com.example.utils.coerceTimestampMillis(snap.get("startedAtMs")) ?: liveStartedAtMsState.value
                 val hUid = snap.getString("hostUid")
                 val hName = snap.getString("hostUsername")
                 val hAv = snap.getString("hostAvatar")

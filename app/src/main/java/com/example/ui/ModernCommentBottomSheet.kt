@@ -403,7 +403,7 @@ private fun ModernCommentSheetContent(
                         activePollOpt1 = snap.getString("opt1") ?: "No"
                         activePollVotes0 = (snap.get("votes0") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
                         activePollVotes1 = (snap.get("votes1") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
-                        activePollEndsAt = snap.getLong("endsAt") ?: 0L
+                        activePollEndsAt = com.example.utils.coerceTimestampMillis(snap.get("endsAt")) ?: 0L
                     } else {
                         activePollQuestion = ""
                     }

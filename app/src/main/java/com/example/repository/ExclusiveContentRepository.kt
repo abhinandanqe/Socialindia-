@@ -992,7 +992,7 @@ object ExclusiveContentRepository {
 
             val candidates = (asBuyer.documents + asCreator.documents).distinctBy { it.id }
             for (doc in candidates) {
-                val expiresAt = doc.getLong("expiresAt") ?: 0L
+                val expiresAt = com.example.utils.coerceTimestampMillis(doc.get("expiresAt")) ?: 0L
                 val status = doc.getString("status")
                 if (isExclusiveRequestExpired(status, expiresAt, now)) {
                     val res = rejectExclusiveRequest(
@@ -1288,7 +1288,7 @@ object ExclusiveContentRepository {
                             unlockCount = maxOf(cPurchases.size, (doc.getLong("unlockCount") ?: 0L).toInt()),
                             grossRevenueInr = cPurchases.sumOf { it.amount },
                             netRevenueInr = maxOf(cPurchases.sumOf { it.creatorNetAmount }, doc.getDouble("exclusiveRevenue") ?: 0.0),
-                            createdAt = doc.getLong("createdAtMillis") ?: doc.getDate("timestamp")?.time ?: 0L
+                            createdAt = com.example.utils.coerceTimestampMillis(doc.get("createdAtMillis")) ?: doc.getDate("timestamp")?.time ?: 0L
                         )
                     )
                 }

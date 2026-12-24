@@ -86,7 +86,7 @@ class GiftRepository(private val firestore: FirebaseFirestore = FirebaseFirestor
                         val docId = doc.id
                         if (!seenGiftIds.add(docId)) continue
 
-                        val ts = doc.getLong("timestamp") ?: System.currentTimeMillis()
+                        val ts = com.example.utils.coerceTimestampMillis(doc.get("timestamp")) ?: System.currentTimeMillis()
                         if (ts >= listenStartTime) {
                             val event = RealtimeLiveGiftEvent(
                                 id = docId,

@@ -324,7 +324,7 @@ class ReelsActionsRepository(
             val username = userDoc.getString("username") ?: "creator"
             val displayName = userDoc.getString("displayName") ?: userDoc.getString("name") ?: username
             val avatarUrl = userDoc.getString("profilePicUrl") ?: userDoc.getString("avatarUrl") ?: ""
-            val createdAtMillis = userDoc.getLong("createdAt") ?: userDoc.getTimestamp("createdAt")?.toDate()?.time ?: System.currentTimeMillis()
+            val createdAtMillis = com.example.utils.coerceTimestampMillis(userDoc.get("createdAt")) ?: userDoc.getTimestamp("createdAt")?.toDate()?.time ?: System.currentTimeMillis()
             val dateFormat = java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale.getDefault())
             val joinedDateFormatted = dateFormat.format(java.util.Date(createdAtMillis))
 

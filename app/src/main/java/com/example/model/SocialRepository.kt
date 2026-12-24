@@ -939,7 +939,7 @@ class SocialRepository(context: Context) {
                         val sId = doc.getString("senderId").orEmpty()
                         val rId = doc.getString("receiverId").orEmpty()
                         if (sId.isBlank() || rId.isBlank()) return@mapNotNull null
-                        val ts = doc.getLong("timestamp")
+                        val ts = com.example.utils.coerceTimestampMillis(doc.get("timestamp"))
                             ?: doc.getTimestamp("timestamp")?.toDate()?.time
                             ?: 0L
                         MessageEntity(
@@ -1802,8 +1802,8 @@ class SocialRepository(context: Context) {
                         avatarUrl = doc.getString("avatarUrl") ?: "",
                         textOverlay = doc.getString("textOverlay") ?: "",
                         mediaUrl = doc.getString("mediaUrl") ?: "",
-                        timestamp = doc.getLong("timestampMillis") ?: 0L,
-                        expiresAt = doc.getLong("expiryTime") ?: 0L,
+                        timestamp = com.example.utils.coerceTimestampMillis(doc.get("timestampMillis")) ?: 0L,
+                        expiresAt = com.example.utils.coerceTimestampMillis(doc.get("expiryTime")) ?: 0L,
                         viewCount = doc.getLong("viewCount")?.toInt() ?: 0,
                         mentionedUserId = doc.getString("mentionedUserId"),
                         mentionedUsername = doc.getString("mentionedUsername"),

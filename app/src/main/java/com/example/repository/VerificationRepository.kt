@@ -344,7 +344,7 @@ class VerificationRepository(
             if (!userDoc.exists()) return
 
             val isVerified = userDoc.getBoolean("isVerified") ?: false
-            val expiry = userDoc.getLong("verificationExpiryTimestamp") ?: 0L
+            val expiry = com.example.utils.coerceTimestampMillis(userDoc.get("verificationExpiryTimestamp")) ?: 0L
             val suspended = userDoc.getBoolean("verificationSuspended") ?: false
 
             val now = System.currentTimeMillis()
@@ -409,7 +409,7 @@ class VerificationRepository(
             val isVerified = doc.getBoolean("isVerified") ?: false
             val status = doc.getString("verificationStatus") ?: ""
             val suspended = doc.getBoolean("verificationSuspended") ?: false
-            val expiry = doc.getLong("verificationExpiryTimestamp") ?: 0L
+            val expiry = com.example.utils.coerceTimestampMillis(doc.get("verificationExpiryTimestamp")) ?: 0L
             val now = System.currentTimeMillis()
 
             if (suspended) return false
@@ -612,10 +612,10 @@ class VerificationRepository(
             val durationMillis = durationMonths.toLong() * 30L * 24 * 3600 * 1000L
 
             val userDoc = firestore.collection("users").document(req.userId).get().await()
-            val existingExpiry = userDoc.getLong("verificationExpiryTimestamp") ?: 0L
+            val existingExpiry = com.example.utils.coerceTimestampMillis(userDoc.get("verificationExpiryTimestamp")) ?: 0L
 
             val startTimestamp = if (req.isRenewal && existingExpiry > now) {
-                userDoc.getLong("verificationStartTimestamp") ?: now
+                com.example.utils.coerceTimestampMillis(userDoc.get("verificationStartTimestamp")) ?: now
             } else {
                 now
             }

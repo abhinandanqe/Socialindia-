@@ -370,7 +370,7 @@ fun AdminCreatorPayoutsTab() {
                                                         val calculatedEarning = pDoc.getDouble("monetizationEarnings") ?: ((views / 1000.0) * cpm).coerceAtLeast(0.0)
                                                         val isPaid = pDoc.getBoolean("isMonetizationPaid") ?: false
                                                         val paidAmt = pDoc.getDouble("paidRevenueAmount") ?: 0.0
-                                                        val paidAt = pDoc.getLong("monetizationPaidAt")
+                                                        val paidAt = com.example.utils.coerceTimestampMillis(pDoc.get("monetizationPaidAt"))
 
                                                         AdminCreatorPostItem(
                                                             postId = pDoc.id,

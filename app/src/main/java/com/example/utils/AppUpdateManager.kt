@@ -194,7 +194,7 @@ object AppUpdateManager {
             val popupEnabled = doc.getBoolean("popupEnabled") ?: true
             val driveFileId = doc.getString("driveFileId") ?: ""
             val fileSizeMb = doc.getDouble("fileSizeMb") ?: (doc.getLong("fileSizeMb")?.toDouble() ?: 0.0)
-            val releasedAt = doc.getLong("releasedAtMillis") ?: 0L
+            val releasedAt = com.example.utils.coerceTimestampMillis(doc.get("releasedAtMillis")) ?: 0L
             val releasedBy = doc.getString("releasedByEmail") ?: ""
             val githubRepo = normalizeGitHubRepo(doc.getString("githubRepo") ?: "").ifBlank {
                 getDefaultGitHubRepo()

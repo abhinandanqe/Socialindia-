@@ -167,7 +167,7 @@ object StoryRingIndexManager {
                     val parsed = LinkedHashMap<String, StoryIndexEntry>()
                     for (doc in snap.documents) {
                         val ownerId = doc.getString("ownerId")?.ifBlank { doc.id } ?: doc.id
-                        val latest = doc.getLong("latestStoryAt") ?: 0L
+                        val latest = com.example.utils.coerceTimestampMillis(doc.get("latestStoryAt")) ?: 0L
                         val count = (doc.getLong("activeCount") ?: 0L).toInt()
                         val cfOnly = doc.getBoolean("closeFriendsOnly") ?: false
                         val cf = (doc.get("closeFriends") as? List<*>)?.filterIsInstance<String>() ?: emptyList()

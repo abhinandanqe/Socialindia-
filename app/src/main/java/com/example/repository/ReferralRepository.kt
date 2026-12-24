@@ -102,7 +102,7 @@ object ReferralRepository {
                             dailyReferralLimit = (snap.getLong("dailyReferralLimit") ?: 50L).toInt().coerceAtLeast(50),
                             bannerTitle = snap.getString("bannerTitle") ?: "2027 Refer & Earn — Boosted Coins",
                             bannerSubtitle = snap.getString("bannerSubtitle") ?: "Share the official GitHub app download link & code — earn 250 Coins per invite!",
-                            updatedAt = snap.getLong("updatedAt") ?: System.currentTimeMillis()
+                            updatedAt = com.example.utils.coerceTimestampMillis(snap.get("updatedAt")) ?: System.currentTimeMillis()
                         )
                     )
                 } else {
@@ -226,7 +226,7 @@ object ReferralRepository {
                             referralCode = doc.getString("referralCode").orEmpty(),
                             referrerCoins = doc.getLong("referrerCoins") ?: 0L,
                             refereeCoins = doc.getLong("refereeCoins") ?: 0L,
-                            timestamp = doc.getLong("timestamp") ?: 0L
+                            timestamp = com.example.utils.coerceTimestampMillis(doc.get("timestamp")) ?: 0L
                         )
                     }.sortedByDescending { it.timestamp }
                     trySend(claims)
@@ -253,7 +253,7 @@ object ReferralRepository {
                             referralCode = doc.getString("referralCode").orEmpty(),
                             referrerCoins = doc.getLong("referrerCoins") ?: 0L,
                             refereeCoins = doc.getLong("refereeCoins") ?: 0L,
-                            timestamp = doc.getLong("timestamp") ?: 0L
+                            timestamp = com.example.utils.coerceTimestampMillis(doc.get("timestamp")) ?: 0L
                         )
                     }
                     trySend(claims)

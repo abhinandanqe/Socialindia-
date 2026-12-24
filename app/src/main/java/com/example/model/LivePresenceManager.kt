@@ -104,7 +104,7 @@ object LivePresenceManager {
                         val viewersCount = (doc.getLong("viewerCount") ?: 1L).toInt().coerceAtLeast(1)
                         val peakViewers = (doc.getLong("peakViewers") ?: viewersCount.toLong()).toInt().coerceAtLeast(viewersCount)
                         val isVerified = doc.getBoolean("isVerified") ?: false
-                        val startTime = doc.getLong("startedAtMs")
+                        val startTime = com.example.utils.coerceTimestampMillis(doc.get("startedAtMs"))
                             ?: doc.getTimestamp("startedAt")?.toDate()?.time
                             ?: now
 

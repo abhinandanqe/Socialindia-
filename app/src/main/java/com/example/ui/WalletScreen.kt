@@ -308,7 +308,7 @@ fun WalletScreen(
                     val type = doc.getString("type") ?: "COINS_TO_INR"
                     val inrAmt = doc.getDouble("inrAmount") ?: 0.0
                     val coinsAmt = doc.getLong("coinsAmount") ?: 0L
-                    val ts = doc.getLong("timestamp") ?: System.currentTimeMillis()
+                    val ts = com.example.utils.coerceTimestampMillis(doc.get("timestamp")) ?: System.currentTimeMillis()
                     val idVal = doc.id
                     when (type) {
                         "COINS_TO_INR" -> UniversalTransaction(
@@ -426,7 +426,7 @@ fun WalletScreen(
                 }
 
                 val wTxnList = walletTxnsSnap.documents.mapNotNull { doc ->
-                    val ts = doc.getLong("timestamp") ?: System.currentTimeMillis()
+                    val ts = com.example.utils.coerceTimestampMillis(doc.get("timestamp")) ?: System.currentTimeMillis()
                     val amt = doc.getDouble("amount") ?: 0.0
                     val dir = doc.getString("direction") ?: "CREDIT_AVAILABLE"
                     val isCreditDir = !dir.equals("DEBIT", ignoreCase = true)

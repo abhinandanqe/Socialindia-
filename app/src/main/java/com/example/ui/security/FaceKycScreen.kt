@@ -290,7 +290,7 @@ fun FaceKycScreen(
                             val isVerified = snapshot.getBoolean("isVerified") ?: false
                             val kycHumanVerified = snapshot.getBoolean("kycHumanVerified") ?: snapshot.getBoolean("kycVideoVerified") ?: false
                             val ref = snapshot.getString("verificationReference") ?: ""
-                            val date = snapshot.getLong("verifiedAt") ?: (snapshot.getLong("kycCompletedAt") ?: 0L)
+                            val date = com.example.utils.coerceTimestampMillis(snapshot.get("verifiedAt")) ?: (com.example.utils.coerceTimestampMillis(snapshot.get("kycCompletedAt")) ?: 0L)
 
                             currentStatus = when {
                                 isVerified -> "VERIFIED"

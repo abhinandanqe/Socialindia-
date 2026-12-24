@@ -187,8 +187,8 @@ class VideoViewModel : ViewModel() {
                                 if (userId.isEmpty() || userId == "anonymous_user") return@mapNotNull null
 
                                 val timestamp = doc.getDate("timestamp")
-                                    ?: doc.getLong("timestampMillis")?.let { java.util.Date(it) }
-                                    ?: doc.getLong("expiryTime")?.let { java.util.Date(it - twentyFourHours) }
+                                    ?: com.example.utils.coerceTimestampMillis(doc.get("timestampMillis"))?.let { java.util.Date(it) }
+                                    ?: com.example.utils.coerceTimestampMillis(doc.get("expiryTime"))?.let { java.util.Date(it - twentyFourHours) }
                                     ?: java.util.Date()
 
                                 // Check if story is older than 24 hours (with some grace period for clock skew)

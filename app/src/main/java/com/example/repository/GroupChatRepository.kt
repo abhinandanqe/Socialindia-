@@ -311,7 +311,7 @@ object GroupChatRepository {
                 val now = System.currentTimeMillis()
                 val typingUsers = snapshot.documents.mapNotNull { doc ->
                     val uid = doc.getString("userId") ?: doc.id
-                    val time = doc.getLong("timestamp") ?: 0L
+                    val time = com.example.utils.coerceTimestampMillis(doc.get("timestamp")) ?: 0L
                     val name = doc.getString("username") ?: "Someone"
                     // Active if within last 4 seconds and not self
                     if (uid != currentUserId && (now - time) < 4000L) {

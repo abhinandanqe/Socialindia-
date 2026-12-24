@@ -164,7 +164,7 @@ object MentionRepository {
                         val authorUname = doc.getString("mentionedByUsername") ?: ""
                         val authorAvatar = doc.getString("mentionedByAvatar") ?: ""
                         val text = doc.getString("mentionText") ?: ""
-                        val createdAt = doc.getLong("createdAt") ?: System.currentTimeMillis()
+                        val createdAt = com.example.utils.coerceTimestampMillis(doc.get("createdAt")) ?: System.currentTimeMillis()
                         Triple(contentId, contentType, MentionDoc(
                             mentionId = mentionId,
                             mentionedUserId = targetUserId,

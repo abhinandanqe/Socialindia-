@@ -575,6 +575,11 @@ fun HomeFeedScreen(
                         }.collectAsStateWithLifecycle(initialValue = true)
                         val proSuiteShortcuts = remember(isSpinEnabled) {
                             listOf(
+                                Triple("Quick Story", "__quick_story__", Color(0xFFFF3366) to Icons.Filled.AutoAwesome),
+                                Triple("Quick Reel", "upload", Color(0xFFFF6B35) to Icons.Filled.VideoCall),
+                                Triple("Quick Follow", "discover_people", Color(0xFF0095F6) to Icons.Filled.PersonAdd),
+                                Triple("3D Map", "world_map", Color(0xFF00B8D4) to Icons.Filled.Public),
+                                Triple("AI Companion", "ai_tool/ai_assistant", Color(0xFF7928CA) to Icons.Filled.AutoAwesome),
                                 Triple("Leaderboard", "leaderboard", Color(0xFFFFB300) to Icons.Filled.EmojiEvents),
                                 Triple(
                                     if (isSpinEnabled) "Daily Spin & Box" else "Lucky Boxes",
@@ -596,11 +601,23 @@ fun HomeFeedScreen(
                                 val (label, route, stylePair) = proSuiteShortcuts[i]
                                 val (accent, iconVec) = stylePair
                                 Surface(
-                                    onClick = { onNavigate(route) },
+                                    onClick = {
+                                        if (route == "__quick_story__") {
+                                            if (!RepositoryManager.isRealUserLoggedIn()) {
+                                                android.widget.Toast.makeText(context, "Please log in to share a story", android.widget.Toast.LENGTH_SHORT).show()
+                                                onNavigate("auth")
+                                            } else {
+                                                showCreateStoryDialog = true
+                                            }
+                                        } else {
+                                            onNavigate(route)
+                                        }
+                                    },
                                     shape = RoundedCornerShape(50),
                                     color = accent.copy(alpha = if (isAppDark) 0.16f else 0.10f),
                                     border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
                                     modifier = Modifier
+                                        .minimumInteractiveComponentSize()
                                         .bounceClick(enableHaptics = false)
                                         .testTag("home_pro_shortcut_$i")
                                 ) {
@@ -1299,11 +1316,11 @@ fun HomeFeedScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // Left: Minimal "+" Create Icon (1:1 Instagram Top Bar - Image 3)
+                    // Left: Minimal "+" Create Icon (48.dp touch target)
                     IconButton(
                         onClick = {
                             if (!RepositoryManager.isRealUserLoggedIn()) {
@@ -1313,7 +1330,7 @@ fun HomeFeedScreen(
                                 onNavigate("upload")
                             }
                         },
-                        modifier = Modifier.size(36.dp).bounceClick()
+                        modifier = Modifier.bounceClick()
                     ) {
                         Icon(
                             Icons.Default.Add,
@@ -1594,13 +1611,11 @@ fun HomeFeedScreen(
                         }
                     }
 
-                    // Right: Minimal Heart Activity Icon with Unread Badge (1:1 Instagram Top Bar - Image 3)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    // Right: Minimal Heart Activity Icon with Red Dot / Badge Indicator (48.dp touch target)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = { onNavigate("inbox/notifications") },
-                            modifier = Modifier.size(36.dp).bounceClick()
+                            modifier = Modifier.bounceClick().testTag("home_notifications_btn")
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
@@ -1904,27 +1919,18 @@ fun HomeVideoPostItem(
     val soundCover = if (!video.musicTrackImageUrl.isNullOrEmpty()) video.musicTrackImageUrl else video.user.avatarUrl
     val soundId = if (!video.musicTrackId.isNullOrEmpty()) video.musicTrackId else "orig_${video.id}"
 
-    val cardShape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
-    val cardBorderColor = if (isAppDark) Color(0xFF262629) else Color(0xFFD3D3D3)
     androidx.compose.foundation.layout.Column(
         modifier = androidx.compose.ui.Modifier
             .fillMaxWidth()
             .wrapContentWidth(androidx.compose.ui.Alignment.CenterHorizontally)
             .widthIn(max = 600.dp)
-            .padding(horizontal = 8.dp, vertical = 6.dp)
-            .then(
-                if (!isAppDark) androidx.compose.ui.Modifier.shadow(elevation = 2.dp, shape = cardShape, clip = false)
-                else androidx.compose.ui.Modifier
-            )
-            .clip(cardShape)
-            .background(if (isAppDark) Color(0xFF0A0A0C) else Color.White, cardShape)
-            .border(width = 1.dp, color = cardBorderColor, shape = cardShape)
-            .padding(bottom = 12.dp)
+            .background(androidx.compose.material3.MaterialTheme.colorScheme.background)
+            .padding(bottom = 14.dp)
     ) {
         androidx.compose.foundation.layout.Row(
             modifier = androidx.compose.ui.Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
         ) {
             val isOwnPost = video.userId == currentUid && currentUid.isNotEmpty()
@@ -2065,11 +2071,6 @@ fun HomeVideoPostItem(
                 )
             }
         }
-
-        androidx.compose.material3.HorizontalDivider(
-            thickness = 0.5.dp,
-            color = cardBorderColor.copy(alpha = 0.7f)
-        )
 
         if (localInvitationStatus == "PENDING" && currentUid.isNotEmpty()) {
             androidx.compose.material3.Surface(
@@ -2908,13 +2909,36 @@ fun HomeVideoPostItem(
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                                 )
                             }
-                            // Animated Carousel Pill Dots Indicator
-                            SwipeDots(
-                                state = carouselPagerState,
+                            // Animated Carousel Pill Dots Indicator (socialindia.zip style)
+                            Row(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .padding(bottom = 12.dp)
-                            )
+                                    .background(Color.Black.copy(alpha = 0.52f), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                repeat(mediaList.size) { iteration ->
+                                    val isSelected = carouselPagerState.currentPage == iteration
+                                    val dotWidth by androidx.compose.animation.core.animateDpAsState(
+                                        targetValue = if (isSelected) 16.dp else 6.dp,
+                                        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 450f),
+                                        label = "home_dot_w"
+                                    )
+                                    val dotColor by androidx.compose.animation.animateColorAsState(
+                                        targetValue = if (isSelected) Color(0xFF0095F6) else Color.White.copy(alpha = 0.5f),
+                                        label = "home_dot_color"
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .height(6.dp)
+                                            .width(dotWidth)
+                                            .clip(CircleShape)
+                                            .background(dotColor)
+                                    )
+                                }
+                            }
                         }
                     } else {
                         val unlockedVaultUrl = vaultPayload?.mediaUrl

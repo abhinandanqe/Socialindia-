@@ -311,7 +311,7 @@ object ProCreatorSuiteRepository {
                 val nameByUser = mutableMapOf<String, String>()
                 val avatarByUser = mutableMapOf<String, String>()
                 for (doc in giftsSnap.documents) {
-                    val ts = doc.getLong("timestamp") ?: System.currentTimeMillis()
+                    val ts = com.example.utils.coerceTimestampMillis(doc.get("timestamp")) ?: System.currentTimeMillis()
                     if (ts < cutoffMs) continue
                     val senderId = doc.getString("senderId") ?: continue
                     if (senderId.isBlank()) continue
@@ -508,7 +508,7 @@ object ProCreatorSuiteRepository {
                 val now = System.currentTimeMillis()
                 val boxes = snap.documents.mapNotNull { doc ->
                     val remaining = (doc.getLong("remainingCoins") ?: 0L).toInt()
-                    val expiresAt = doc.getLong("expiresAt") ?: (now + 3600_000L)
+                    val expiresAt = com.example.utils.coerceTimestampMillis(doc.get("expiresAt")) ?: (now + 3600_000L)
                     if (remaining <= 0 || expiresAt < now) return@mapNotNull null
                     val rawClaimed = doc.get("claimedBy") as? Map<*, *>
                     val claimedMap = rawClaimed?.mapNotNull { (k, v) ->
@@ -527,7 +527,7 @@ object ProCreatorSuiteRepository {
                         remainingCoins = remaining,
                         maxClaimants = (doc.getLong("maxClaimants") ?: 10L).toInt(),
                         claimedBy = claimedMap,
-                        createdAt = doc.getLong("createdAt") ?: now,
+                        createdAt = com.example.utils.coerceTimestampMillis(doc.get("createdAt")) ?: now,
                         expiresAt = expiresAt
                     )
                 }.sortedByDescending { it.createdAt }
@@ -844,7 +844,7 @@ object ProCreatorSuiteRepository {
                         amountCoins = (doc.getLong("amountCoins") ?: 0L).toInt(),
                         status = doc.getString("status") ?: "ESCROW_HELD",
                         deliverableNote = doc.getString("deliverableNote") ?: "",
-                        createdAt = doc.getLong("createdAt") ?: 0L
+                        createdAt = com.example.utils.coerceTimestampMillis(doc.get("createdAt")) ?: 0L
                     )
                 }.sortedByDescending { it.createdAt }
                 trySend(list)
@@ -954,7 +954,7 @@ object ProCreatorSuiteRepository {
             val thumb = doc.getString("thumbnailUrl")?.ifBlank { null }
                 ?: doc.getString("postThumbnail")?.ifBlank { null }
                 ?: ""
-            val ts = doc.getLong("createdAtMillis")
+            val ts = com.example.utils.coerceTimestampMillis(doc.get("createdAtMillis"))
                 ?: doc.getTimestamp("timestamp")?.toDate()?.time
                 ?: 0L
             return Video(
@@ -1020,7 +1020,7 @@ object ProCreatorSuiteRepository {
                     videoThumb = doc.getString("videoThumb") ?: "",
                     isPlaying = doc.getBoolean("isPlaying") ?: true,
                     positionMs = doc.getLong("positionMs") ?: 0L,
-                    updatedAt = doc.getLong("updatedAt") ?: System.currentTimeMillis(),
+                    updatedAt = com.example.utils.coerceTimestampMillis(doc.get("updatedAt")) ?: System.currentTimeMillis(),
                     participants = (doc.get("participants") as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
                     lastEmoji = doc.getString("lastEmoji") ?: "",
                     lastEmojiSender = doc.getString("lastEmojiSender") ?: "",
@@ -1050,7 +1050,7 @@ object ProCreatorSuiteRepository {
                         senderUsername = d.getString("senderUsername") ?: "Viewer",
                         senderAvatar = d.getString("senderAvatar") ?: "",
                         text = d.getString("text") ?: "",
-                        timestamp = d.getLong("timestamp") ?: 0L
+                        timestamp = com.example.utils.coerceTimestampMillis(d.get("timestamp")) ?: 0L
                     )
                 }
                 trySend(msgs)

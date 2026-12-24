@@ -85,8 +85,8 @@ object FeedPollRepository {
                                 correctOptionId = (doc.getLong("correctOptionId") ?: -1L).toInt(),
                                 quizExplanation = doc.getString("quizExplanation").orEmpty(),
                                 totalVotes = (doc.getLong("totalVotes") ?: votersMap.size.toLong()).toInt(),
-                                createdAt = doc.getLong("createdAt") ?: 0L,
-                                expiresAt = doc.getLong("expiresAt") ?: 0L
+                                createdAt = com.example.utils.coerceTimestampMillis(doc.get("createdAt")) ?: 0L,
+                                expiresAt = com.example.utils.coerceTimestampMillis(doc.get("expiresAt")) ?: 0L
                             )
                         } catch (e: Exception) {
                             Log.w("FeedPollRepo", "Skip malformed poll ${doc.id}: ${e.message}")
@@ -162,7 +162,7 @@ object FeedPollRepository {
                 val snap = tx.get(docRef)
                 if (!snap.exists()) return@runTransaction
 
-                val expiresAt = snap.getLong("expiresAt") ?: 0L
+                val expiresAt = com.example.utils.coerceTimestampMillis(snap.get("expiresAt")) ?: 0L
                 if (expiresAt > 0L && System.currentTimeMillis() > expiresAt) {
                     throw IllegalStateException("This poll has ended")
                 }

@@ -95,7 +95,7 @@ object AppSoundConfigRepository {
                             callIncomingSoundName = snap.getString("callIncomingSoundName").orEmpty().trim(),
                             callOutgoingSoundUrl = snap.getString("callOutgoingSoundUrl").orEmpty().trim(),
                             callOutgoingSoundName = snap.getString("callOutgoingSoundName").orEmpty().trim(),
-                            updatedAt = snap.getLong("updatedAt") ?: 0L,
+                            updatedAt = com.example.utils.coerceTimestampMillis(snap.get("updatedAt")) ?: 0L,
                             updatedBy = snap.getString("updatedBy").orEmpty()
                         )
                     } else {

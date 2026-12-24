@@ -90,8 +90,8 @@ fun ArchiveAndDeletedScreen(
                     val isLive = doc.getBoolean("isLive") ?: false
                     if (isLive || imageUrl.isBlank()) return@mapNotNull null
                     val tsMs = doc.getTimestamp("timestamp")?.toDate()?.time
-                        ?: doc.getLong("timestamp")
-                        ?: doc.getLong("createdAt")
+                        ?: com.example.utils.coerceTimestampMillis(doc.get("timestamp"))
+                        ?: com.example.utils.coerceTimestampMillis(doc.get("createdAt"))
                         ?: System.currentTimeMillis()
                     val badge = dateFormatter.format(Date(tsMs))
                     ArchivedStoryItem(
