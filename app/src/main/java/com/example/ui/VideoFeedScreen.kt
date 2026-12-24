@@ -130,8 +130,12 @@ fun VideoFeedScreen(
     onNavigateToHashtag: (String) -> Unit = {}
 ) {
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
-    val videos by viewModel.videos.collectAsStateWithLifecycle()
+    val rawVideos by viewModel.videos.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val videos = remember(rawVideos, context) {
+        com.example.utils.BlendAndPostOrderManager.applyReelsBlendFilter(context, rawVideos)
+    }
     
     val feedType by viewModel.feedType.collectAsStateWithLifecycle()
     val savedReelPage = remember { GlobalState.getPagerPage("reels_feed") }
@@ -147,7 +151,6 @@ fun VideoFeedScreen(
     val globalUploadState by com.example.viewmodel.UploadViewModel.globalUploadState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     val downloadProgress by com.example.utils.VideoDownloadWatermarkManager.downloadState.collectAsStateWithLifecycle()
     LaunchedEffect(downloadProgress.status) {
         if (downloadProgress.status == com.example.utils.VideoDownloadStatus.COMPLETED ||

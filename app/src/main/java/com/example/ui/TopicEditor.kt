@@ -1,11 +1,19 @@
 package com.example.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -19,20 +27,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.FeedTopics
 import com.example.model.RepositoryManager
+import com.example.utils.BlendAndPostOrderManager
+import com.example.utils.ReelsDiscoveryMode
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
 @Composable
 internal fun TopicEditor(uid: String, dismiss: () -> Unit) {
+    val context = LocalContext.current
     var more by remember(uid) { mutableStateOf("") }
     var less by remember(uid) { mutableStateOf("") }
     var loaded by remember(uid) { mutableStateOf(false) }
     var saving by remember(uid) { mutableStateOf(false) }
     var failure by remember(uid) { mutableStateOf("") }
+    var reelsMode by remember { mutableStateOf(BlendAndPostOrderManager.getReelsMode(context)) }
+    var blendInput by remember { mutableStateOf("") }
+    var showResetConfirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val ref = remember(uid) {
         if (uid.isBlank()) {
@@ -69,6 +85,51 @@ internal fun TopicEditor(uid: String, dismiss: () -> Unit) {
         items.size > 20 || items.any { it.trim().length > 48 }
     }
 
+    if (showResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirm = false },
+            title = { Text("Reset recommendation topics?") },
+            text = {
+                Text(
+                    "Clear More and Less topics across this account and leave Friends or Blend on this device. Hidden words, blocks, follows and history stay intact."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResetConfirm = false
+                        saving = true
+                        scope.launch {
+                            try {
+                                if (ref != null && uid == RepositoryManager.getCurrentUserId()) {
+                                    ref.set(
+                                        mapOf("moreTopics" to emptyList<String>(), "lessTopics" to emptyList<String>()),
+                                        SetOptions.merge()
+                                    ).await()
+                                }
+                                more = ""
+                                less = ""
+                                blendInput = ""
+                                reelsMode = ReelsDiscoveryMode.OFF
+                                BlendAndPostOrderManager.clearLocalFriendsAndBlend(context)
+                                Toast.makeText(context, "Recommendation topics reset", Toast.LENGTH_SHORT).show()
+                            } catch (_: Exception) {
+                                failure = "Couldn\u2019t reset topics. Check your connection."
+                            } finally {
+                                saving = false
+                            }
+                        }
+                    }
+                ) {
+                    Text("Reset")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirm = false }) { Text("Cancel") }
+            }
+        )
+    }
+
     AlertDialog(
         onDismissRequest = dismiss,
         confirmButton = {
@@ -86,6 +147,10 @@ internal fun TopicEditor(uid: String, dismiss: () -> Unit) {
                                     ),
                                     SetOptions.merge()
                                 ).await()
+                                BlendAndPostOrderManager.setReelsMode(context, reelsMode)
+                                if (blendInput.isNotBlank()) {
+                                    BlendAndPostOrderManager.saveBlend(context, preferred, blendInput)
+                                }
                                 dismiss()
                             } catch (_: Exception) {
                                 failure = "Couldn\u2019t save your topics."
@@ -107,14 +172,14 @@ internal fun TopicEditor(uid: String, dismiss: () -> Unit) {
                 Text(if (saving) "Close" else "Cancel")
             }
         },
-        title = { Text("Your algorithm") },
+        title = { Text("Your algorithm • Friends & Blend") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Reorder For You posts and Reels by words in captions, tags, music and places. Following stays unchanged.",
+                    text = "Reorder For You posts and Reels by words in captions, tags, music and places. Mutual follows, shared topics and recommendation reset.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 if (loaded) {
@@ -127,14 +192,16 @@ internal fun TopicEditor(uid: String, dismiss: () -> Unit) {
                         onValueChange = { more = it },
                         label = { Text("Show more") },
                         enabled = !saving,
-                        maxLines = 3
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = less,
                         onValueChange = { less = it },
                         label = { Text("Show less") },
                         enabled = !saving,
-                        maxLines = 3
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth()
                     )
                     if (overlap.isNotEmpty()) {
                         Text(
@@ -148,14 +215,85 @@ internal fun TopicEditor(uid: String, dismiss: () -> Unit) {
                             color = MaterialTheme.colorScheme.error
                         )
                     }
-                    TextButton(
-                        onClick = {
-                            more = ""
-                            less = ""
+
+                    HorizontalDivider()
+                    Text(
+                        text = "Friends & Blend (on this device)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = reelsMode == ReelsDiscoveryMode.OFF,
+                            onClick = { reelsMode = ReelsDiscoveryMode.OFF },
+                            label = { Text("For You") }
+                        )
+                        FilterChip(
+                            selected = reelsMode == ReelsDiscoveryMode.FRIENDS,
+                            onClick = { reelsMode = ReelsDiscoveryMode.FRIENDS },
+                            label = { Text("Friends") }
+                        )
+                        FilterChip(
+                            selected = reelsMode == ReelsDiscoveryMode.BLEND,
+                            onClick = { reelsMode = ReelsDiscoveryMode.BLEND },
+                            label = { Text("Blend") }
+                        )
+                    }
+                    Text(
+                        text = when (reelsMode) {
+                            ReelsDiscoveryMode.FRIENDS -> "Friends · mutual follows only"
+                            ReelsDiscoveryMode.BLEND -> "Blend · shared topics"
+                            ReelsDiscoveryMode.OFF -> "Default personalized feed"
                         },
-                        enabled = !saving
-                    ) {
-                        Text("Clear both lists")
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (reelsMode == ReelsDiscoveryMode.BLEND) {
+                        OutlinedTextField(
+                            value = blendInput,
+                            onValueChange = { blendInput = it },
+                            label = { Text("Paste friend's SI-Blend/1 code") },
+                            placeholder = { Text("SI-Blend/1 ...") },
+                            enabled = !saving,
+                            maxLines = 2,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        TextButton(
+                            onClick = {
+                                val code = BlendAndPostOrderManager.encodeBlendCode(preferred)
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("Social India Blend Code", code))
+                                Toast.makeText(context, "Blend code copied!", Toast.LENGTH_SHORT).show()
+                            },
+                            enabled = preferred.isNotEmpty()
+                        ) {
+                            Text("Copy my SI-Blend/1 code")
+                        }
+                    }
+
+                    HorizontalDivider()
+                    Text(
+                        text = "Voice translation: requires a supported device and online service. Review text before sharing.\nStory comments: requires server rollout.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            onClick = {
+                                more = ""
+                                less = ""
+                            },
+                            enabled = !saving
+                        ) {
+                            Text("Clear lists")
+                        }
+                        TextButton(
+                            onClick = { showResetConfirm = true },
+                            enabled = !saving
+                        ) {
+                            Text("Reset all", color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
                 if (failure.isNotEmpty()) {

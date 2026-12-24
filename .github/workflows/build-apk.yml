@@ -143,11 +143,11 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
-              f"• Social India v{vname} (Build {vcode}) Pure OLED iOS-Style Minimalist UI Refresh\n"
-              "• Upgraded Dark Mode to true pure OLED black (#000000), #121212 surfaces & crisp #222226 0.5dp hairlines\n"
-              "• Sleek 12dp flat iOS Search pills (#262A31 dark / #EFEFF1 light) across Inbox & Search screens\n"
-              "• Refined bold 22sp Profile username header with clean Social India branding\n"
-              "• Preserves all Build 153 features: sliding dock pill, Reels Tutor, DM Folders, Private Pins & Story Segments"
+              f"• Social India v{vname} (Build {vcode}) Friends & Blend, Local Post Reorder & Hindi/Emoji Hidden Words\n"
+              "• Added Friends & Blend Reels modes with shareable SI-Blend/1 topic codes & one-tap recommendation topic reset\n"
+              "• Added on-device Profile Post Reordering (Move up / Move down / Reset) synced locally per account\n"
+              "• Upgraded Hidden Words matching with Unicode NFC & zero-width stripping for Hindi and emoji safety\n"
+              "• Keeps pure OLED iOS-style dark/light theme, Reels Tutor, DM Folders, Private Pins & Story Segments"
           )
 
           manifest = {

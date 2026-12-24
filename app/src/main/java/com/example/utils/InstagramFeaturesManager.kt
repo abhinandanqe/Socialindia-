@@ -254,10 +254,10 @@ object InstagramFeaturesManager {
             .trim()
         if (cleaned.isBlank()) return null
 
-        val lower = cleaned.lowercase(Locale.getDefault())
+        val lower = BlendAndPostOrderManager.normalizeForMatch(cleaned)
         val customMatch = customBlockedWords
             .asSequence()
-            .map { it.trim().lowercase(Locale.getDefault()) }
+            .map { BlendAndPostOrderManager.normalizeForMatch(it) }
             .filter { it.isNotEmpty() }
             .firstOrNull { lower.contains(it) }
         if (customMatch != null) {
@@ -266,7 +266,8 @@ object InstagramFeaturesManager {
 
         if (includeBuiltInAbuse) {
             val abuseMatch = BUILT_IN_ABUSE_TERMS.firstOrNull { term ->
-                Regex("(?<![\\p{L}\\p{N}_])" + Regex.escape(term) + "(?![\\p{L}\\p{N}_])")
+                val normTerm = BlendAndPostOrderManager.normalizeForMatch(term)
+                Regex("(?<![\\p{L}\\p{N}\\p{M}_])" + Regex.escape(normTerm) + "(?![\\p{L}\\p{N}\\p{M}_])")
                     .containsMatchIn(lower)
             }
             if (abuseMatch != null) {

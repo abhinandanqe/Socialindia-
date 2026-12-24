@@ -136,6 +136,8 @@ fun ProfileScreen(
     val userNotFound by profileViewModel.userNotFound.collectAsStateWithLifecycle()
 
     val currentUserId = RepositoryManager.getCurrentUserId()
+    var showReorderPostsDialog by remember { mutableStateOf(false) }
+    var localPostOrderVersion by remember { mutableIntStateOf(0) }
     val normalizedProfileUserId = profileUserId?.trim()?.takeIf { it.isNotEmpty() }
     val isCurrentUser = normalizedProfileUserId == null || normalizedProfileUserId == currentUserId
     val targetProfileUid = normalizedProfileUserId ?: currentUserId
@@ -495,6 +497,9 @@ fun ProfileScreen(
                         IconButton(onClick = { showStoryCreator = true }) {
                             Icon(Icons.Default.AddBox, contentDescription = "Create", tint = profilePrimaryText)
                         }
+                        IconButton(onClick = { showReorderPostsDialog = true }) {
+                            Icon(Icons.Default.SwapVert, contentDescription = "Reorder posts on this device", tint = profilePrimaryText)
+                        }
                         IconButton(onClick = onNavigateToSettings) {
                             Icon(Icons.Default.Menu, contentDescription = "Menu", tint = profilePrimaryText)
                         }
@@ -735,11 +740,103 @@ fun ProfileScreen(
             val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val profileContentBottomPadding = navBarBottomPadding + 104.dp
 
-            val allDisplayPosts = remember(userPosts, collabPosts) {
-                (userPosts + collabPosts)
+            val savedLocalOrder = remember(currentUserId, localPostOrderVersion) {
+                if (isCurrentUser) com.example.utils.BlendAndPostOrderManager.getSavedPostOrder(context, currentUserId)
+                else emptyList()
+            }
+            val allDisplayPosts = remember(userPosts, collabPosts, savedLocalOrder) {
+                val base = (userPosts + collabPosts)
                     .distinctBy { it.id }
                     .filter { !it.isArchived && !it.isDeleted && !it.isRemovedByAdmin && !it.isTrialReel }
-                    .sortedByDescending { it.isPinned }
+                com.example.utils.BlendAndPostOrderManager.applyLocalPostOrder(base, savedLocalOrder)
+            }
+
+            if (showReorderPostsDialog && isCurrentUser) {
+                var draftIds by remember(allDisplayPosts) { mutableStateOf(allDisplayPosts.map { it.id }) }
+                val postById = remember(allDisplayPosts) { allDisplayPosts.associateBy { it.id } }
+                AlertDialog(
+                    onDismissRequest = { showReorderPostsDialog = false },
+                    title = { Text("Reorder posts on this device", fontWeight = FontWeight.Bold) },
+                    text = {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 360.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(draftIds.size, key = { draftIds[it] }) { idx ->
+                                val pid = draftIds[idx]
+                                val p = postById[pid]
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${idx + 1}. " + (p?.caption?.take(28)?.ifBlank { "Post" } ?: "Post"),
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontSize = 13.sp
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            if (idx > 0) {
+                                                val m = draftIds.toMutableList()
+                                                val item = m.removeAt(idx)
+                                                m.add(idx - 1, item)
+                                                draftIds = m
+                                            }
+                                        },
+                                        enabled = idx > 0,
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Move up ${idx + 1}", modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (idx < draftIds.lastIndex) {
+                                                val m = draftIds.toMutableList()
+                                                val item = m.removeAt(idx)
+                                                m.add(idx + 1, item)
+                                                draftIds = m
+                                            }
+                                        },
+                                        enabled = idx < draftIds.lastIndex,
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Move down ${idx + 1}", modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                com.example.utils.BlendAndPostOrderManager.savePostOrder(context, currentUserId, draftIds)
+                                localPostOrderVersion++
+                                showReorderPostsDialog = false
+                                android.widget.Toast.makeText(context, "Post order saved on this device", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        ) { Text("Save") }
+                    },
+                    dismissButton = {
+                        Row {
+                            TextButton(
+                                onClick = {
+                                    com.example.utils.BlendAndPostOrderManager.clearPostOrder(context, currentUserId)
+                                    localPostOrderVersion++
+                                    showReorderPostsDialog = false
+                                }
+                            ) { Text("Reset") }
+                            TextButton(onClick = { showReorderPostsDialog = false }) { Text("Cancel") }
+                        }
+                    }
+                )
             }
 
             val reelsPosts = remember(allDisplayPosts) {
