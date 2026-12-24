@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.33.0",
-    versionCode: 158,
+    versionName: "12.34.0",
+    versionCode: 159,
     fileSizeMb: 92.56,
     releaseDate: "2026-12-25",
-    apkName: "SocialIndia-v12.33.0-code158.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.33.0-c158-b116/SocialIndia-v12.33.0-code158.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.33.0-c158-b116",
+    apkName: "SocialIndia-v12.34.0-code159.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.34.0-c159-b117/SocialIndia-v12.34.0-code159.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.34.0-c159-b117",
     popupBannerUrl: "",
-    notes: "• Obsidian Glass upgrade: new dark squircle icon, Inter + Plus Jakarta Sans fonts & crisp glass headers\n• New Settings Performance & Cache card (live RAM tier, Auto Lite, Data Saver & 1-tap Clear Cache)\n• Dynamic Island Upload Banner (collapsible draggable orb), upgraded Custom Gallery & Obsidian Splash\n• Bug fixes: Android 12+ call BT permission guard, updater leak fix, IO-thread APK check & 5-min release throttle"
+    notes: "• Fixed 'Field timestamp is not a java.lang.Number' crash in Inbox & 43 other Firestore readers\n• Home Feed UI polish: Quick Story/Reel/Follow/3D Map/AI shortcuts, 48dp targets, full-bleed posts & animated carousel pill dots\n• Keeps dark squircle icon, Inter + Plus Jakarta Sans fonts, Performance/Cache card & all Social India features"
   }
 };
 
