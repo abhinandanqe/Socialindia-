@@ -21,8 +21,8 @@ android {
     applicationId = "com.socialindia"
     minSdk = 26
     targetSdk = 35
-    versionCode = 153
-    versionName = "12.29.0"
+    versionCode = 154
+    versionName = "12.30.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

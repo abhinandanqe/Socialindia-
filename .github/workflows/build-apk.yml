@@ -143,11 +143,11 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
-              f"• Social India v{vname} (Build {vcode}) Full Build-151 Parity & Advanced UI/UX Polish\n"
-              "• Wired spring-animated sliding frosted pill dock highlight across Home, Reels, Messages, Search & Profile\n"
-              "• Wired Reels Tutor Controls (0.5x slow motion, -5s, A-B loop with music sync) & 15-min Reels break reminder\n"
-              "• Wired NewMessageSheet, DM FolderStrip (Primary/General/Requests/Hidden), safe RequestPreview, chat Pin/Move & up to 3 private pinned messages per chat\n"
-              "• Wired per-story segmented rings opening at first unseen story, 15s Note video clip picker, Home Feed position memory with hysteresis & 3D jewel-faceted AR masks"
+              f"• Social India v{vname} (Build {vcode}) Pure OLED iOS-Style Minimalist UI Refresh\n"
+              "• Upgraded Dark Mode to true pure OLED black (#000000), #121212 surfaces & crisp #222226 0.5dp hairlines\n"
+              "• Sleek 12dp flat iOS Search pills (#262A31 dark / #EFEFF1 light) across Inbox & Search screens\n"
+              "• Refined bold 22sp Profile username header with clean Social India branding\n"
+              "• Preserves all Build 153 features: sliding dock pill, Reels Tutor, DM Folders, Private Pins & Story Segments"
           )
 
           manifest = {

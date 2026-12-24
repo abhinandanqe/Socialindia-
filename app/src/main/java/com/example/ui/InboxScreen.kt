@@ -881,22 +881,22 @@ fun InboxScreen(
                         onValueChange = { inputUserIdChat = it },
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 54.dp),
-                        textStyle = LocalTextStyle.current.copy(fontSize = 14.sp, lineHeight = 19.sp),
-                        shape = RoundedCornerShape(24.dp),
+                            .heightIn(min = 50.dp),
+                        textStyle = LocalTextStyle.current.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                        shape = RoundedCornerShape(12.dp),
                         placeholder = {
                             Text(
                                 "Search",
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
-                                fontSize = 14.sp
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 15.sp
                             )
                         },
                         leadingIcon = {
                             Icon(
                                 Icons.Default.Search,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
-                                modifier = Modifier.size(20.dp)
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp)
                             )
                         },
                         trailingIcon = {
@@ -929,8 +929,8 @@ fun InboxScreen(
                             unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
                             focusedBorderColor = Color.Transparent,
                             unfocusedBorderColor = Color.Transparent,
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant
                         )
                     )
 

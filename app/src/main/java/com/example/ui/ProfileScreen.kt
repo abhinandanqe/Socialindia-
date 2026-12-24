@@ -426,7 +426,7 @@ fun ProfileScreen(
                             text = profileUser?.username?.ifBlank { "Profile" } ?: "Profile",
                             fontWeight = FontWeight.ExtraBold,
                             color = profilePrimaryText,
-                            fontSize = 20.sp,
+                            fontSize = 22.sp,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,

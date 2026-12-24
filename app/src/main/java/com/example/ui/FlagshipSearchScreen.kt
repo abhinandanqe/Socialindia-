@@ -414,15 +414,15 @@ fun FlagshipSearchScreen(
                 onValueChange = { searchQuery = it },
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 54.dp),
-                textStyle = LocalTextStyle.current.copy(fontSize = 15.sp, lineHeight = 20.sp),
-                placeholder = { Text("Search videos, accounts, tags...", fontSize = 15.sp) },
+                    .heightIn(min = 50.dp),
+                textStyle = LocalTextStyle.current.copy(fontSize = 16.sp, lineHeight = 20.sp),
+                placeholder = { Text("Search", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp) },
                 leadingIcon = {
                     Icon(
                         Icons.Default.Search,
                         contentDescription = "Search",
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.primary
+                        modifier = Modifier.size(19.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 },
                 trailingIcon = {
@@ -432,12 +432,12 @@ fun FlagshipSearchScreen(
                         }
                     }
                 },
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                     unfocusedBorderColor = Color.Transparent,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                    focusedBorderColor = Color.Transparent
                 ),
                 singleLine = true
             )
