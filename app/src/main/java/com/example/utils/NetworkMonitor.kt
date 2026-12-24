@@ -35,6 +35,16 @@ object NetworkMonitor {
     private val _effectiveLiteMode = MutableStateFlow(false)
     val effectiveLiteMode: StateFlow<Boolean> = _effectiveLiteMode.asStateFlow()
 
+    @Volatile
+    private var isLowRamDevice: Boolean = false
+
+    fun computeEffectiveLiteMode(
+        dataSaverEnabled: Boolean,
+        autoLiteEnabled: Boolean,
+        isSlowNetwork: Boolean,
+        isLowRam: Boolean
+    ): Boolean = dataSaverEnabled || (autoLiteEnabled && (isSlowNetwork || isLowRam))
+
     fun isLiteModeActive(): Boolean = _effectiveLiteMode.value
 
     private var isInitialized = false
@@ -46,6 +56,8 @@ object NetworkMonitor {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             _isDataSaverEnabled.value = prefs.getBoolean(KEY_DATA_SAVER, false)
             _isAutoLiteModeEnabled.value = prefs.getBoolean(KEY_AUTO_LITE_MODE, true)
+            isLowRamDevice = DevicePerformanceManager.getTier(context.applicationContext) == DevicePerformanceManager.Tier.LOW
+            recomputeEffectiveLiteMode()
 
             val connectivityManager =
                 context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -145,8 +157,18 @@ object NetworkMonitor {
         }
     }
 
+    fun setLowRamDeviceDetected(lowRam: Boolean) {
+        isLowRamDevice = lowRam
+        recomputeEffectiveLiteMode()
+    }
+
     private fun recomputeEffectiveLiteMode() {
-        _effectiveLiteMode.value = _isDataSaverEnabled.value || (_isAutoLiteModeEnabled.value && _isSlowNetwork.value)
+        _effectiveLiteMode.value = computeEffectiveLiteMode(
+            dataSaverEnabled = _isDataSaverEnabled.value,
+            autoLiteEnabled = _isAutoLiteModeEnabled.value,
+            isSlowNetwork = _isSlowNetwork.value,
+            isLowRam = isLowRamDevice
+        )
     }
 
     fun recheck(context: Context): Boolean {

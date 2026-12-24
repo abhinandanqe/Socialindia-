@@ -439,6 +439,27 @@ object VideoCacheManager {
         } catch (_: Exception) {}
     }
 
+    fun clearAllEntries(context: Context) {
+        cancelPrefetches()
+        try {
+            val cache = simpleCache
+            if (cache != null) {
+                val keys = cache.keys.toList()
+                keys.forEach { key ->
+                    try {
+                        cache.removeResource(key)
+                    } catch (_: Exception) {}
+                }
+            }
+        } catch (_: Exception) {}
+        try {
+            listOf("video_cache", "video_cache_v2", "video_cache_v3").forEach { oldName ->
+                val oldDir = File(context.cacheDir, oldName)
+                if (oldDir.exists()) oldDir.deleteRecursively()
+            }
+        } catch (_: Exception) {}
+    }
+
     private val activePrefetches = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
 
     fun isWifi(context: Context): Boolean {

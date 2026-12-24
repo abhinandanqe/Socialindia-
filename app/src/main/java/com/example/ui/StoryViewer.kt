@@ -466,11 +466,12 @@ fun StoryPlayerOverlay(
                                         if (currentStoryIndex > 0) currentStoryIndex-- else onDismiss()
                                     } else {
                                         // Right 70% -> Next story segment (or next user)
-                                        if (pageStory.isReback && !pageStory.repostedPostId.isNullOrEmpty() &&
+                                        val repostedPostId = pageStory.repostedPostId
+                                        if (pageStory.isReback && !repostedPostId.isNullOrEmpty() &&
                                             offset.x in (screenWidth * 0.32f)..(screenWidth * 0.68f)
                                         ) {
                                             onDismiss()
-                                            onNavigateToReel(pageStory.repostedPostId)
+                                            onNavigateToReel(repostedPostId)
                                         } else if (currentStoryIndex < activeStories.size - 1) {
                                             currentStoryIndex++
                                         } else {
@@ -787,7 +788,8 @@ fun StoryPlayerOverlay(
                 )
             }
 
-            if (pageStory.isReback && pageStory.repostedPostId != null && pageStory.repostedPostId.isNotEmpty() && (!isExclusiveStory || isStoryUnlocked)) {
+            val previewRepostedId = pageStory.repostedPostId
+            if (pageStory.isReback && !previewRepostedId.isNullOrEmpty() && (!isExclusiveStory || isStoryUnlocked)) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -801,7 +803,7 @@ fun StoryPlayerOverlay(
                         .background(Color.White)
                         .clickable {
                             onDismiss()
-                            onNavigateToReel(pageStory.repostedPostId)
+                            onNavigateToReel(previewRepostedId)
                         }
                 ) {
                     Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {

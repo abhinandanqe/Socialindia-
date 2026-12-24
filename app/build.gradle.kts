@@ -21,8 +21,8 @@ android {
     applicationId = "com.socialindia"
     minSdk = 26
     targetSdk = 35
-    versionCode = 156
-    versionName = "12.32.0"
+    versionCode = 158
+    versionName = "12.33.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -78,6 +78,7 @@ android {
   packaging {
     jniLibs {
       useLegacyPackaging = true
+      excludes += setOf("**/x86/**", "**/x86_64/**")
     }
   }
 }
@@ -215,6 +216,10 @@ dependencies {
 
 ksp {
     arg("room.generateKotlin", "false")
+}
+composeCompiler {
+    includeSourceInformation = false
+    includeTraceMarkers = false
 }
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
     compilerOptions {

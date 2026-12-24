@@ -1055,99 +1055,102 @@ object AppUpdateManager {
                 }
             }
 
-            var response = httpClient.newCall(requestBuilder.build()).execute()
+            var response: okhttp3.Response? = null
+            val targetApkFile: File
+            try {
+                response = httpClient.newCall(requestBuilder.build()).execute()
 
-            // If 403/401 on Drive, try without Authorization header (public link)
-            if (!response.isSuccessful && !driveFileId.isNullOrEmpty()) {
-                response.close()
-                val publicUrl = "https://drive.usercontent.google.com/download?id=$driveFileId&export=download&confirm=t"
-                response = httpClient.newCall(
-                    Request.Builder()
-                        .url(publicUrl)
-                        .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile)")
-                        .get()
-                        .build()
-                ).execute()
-            }
-
-            // Handle Google Drive large-file HTML virus-scan warning page
-            val contentType = response.header("Content-Type")?.lowercase() ?: ""
-            if (response.isSuccessful && contentType.contains("text/html") && !driveFileId.isNullOrEmpty()) {
-                val htmlPreview = response.body?.string() ?: ""
-                response.close()
-                val uuidRegex = Regex("name=\"uuid\"\\s+value=\"([^\"]+)\"")
-                val uuidMatch = uuidRegex.find(htmlPreview)?.groupValues?.getOrNull(1)
-                val confirmedUrl = if (!uuidMatch.isNullOrEmpty()) {
-                    "https://drive.usercontent.google.com/download?id=$driveFileId&export=download&confirm=t&uuid=$uuidMatch"
-                } else {
-                    "https://drive.google.com/uc?export=download&confirm=t&id=$driveFileId"
+                // If 403/401 on Drive, try without Authorization header (public link)
+                if (!response.isSuccessful && !driveFileId.isNullOrEmpty()) {
+                    response.close()
+                    val publicUrl = "https://drive.usercontent.google.com/download?id=$driveFileId&export=download&confirm=t"
+                    response = httpClient.newCall(
+                        Request.Builder()
+                            .url(publicUrl)
+                            .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile)")
+                            .get()
+                            .build()
+                    ).execute()
                 }
-                response = httpClient.newCall(
-                    Request.Builder()
-                        .url(confirmedUrl)
-                        .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile)")
-                        .get()
-                        .build()
-                ).execute()
-            }
 
-            if (!response.isSuccessful) {
-                val code = response.code
-                response.close()
-                updateUserDownloadStatus(context, updateInfo, "FAILED")
-                return@withContext Result.failure(Exception("Server returned HTTP $code while downloading APK."))
-            }
-
-            val body = response.body ?: run {
-                response.close()
-                updateUserDownloadStatus(context, updateInfo, "FAILED")
-                return@withContext Result.failure(Exception("Empty response body from download server."))
-            }
-
-            val contentLength = body.contentLength()
-            val expectedTotalBytes = if (contentLength > 0L) {
-                contentLength
-            } else if (updateInfo.fileSizeMb > 0.0) {
-                (updateInfo.fileSizeMb * 1024 * 1024).toLong()
-            } else {
-                -1L
-            }
-
-            val baseDir = context.getExternalFilesDir("updates") ?: File(context.cacheDir, "updates")
-            if (!baseDir.exists()) baseDir.mkdirs()
-            val targetApkFile = File(baseDir, "SocialIndia_update_v${updateInfo.versionCode}.apk")
-            if (targetApkFile.exists()) targetApkFile.delete()
-
-            body.byteStream().use { input ->
-                FileOutputStream(targetApkFile).use { output ->
-                    val buffer = ByteArray(16 * 1024)
-                    var bytesRead: Int
-                    var totalRead = 0L
-                    var lastReportedPercent = -1
-
-                    while (input.read(buffer).also { bytesRead = it } != -1) {
-                        output.write(buffer, 0, bytesRead)
-                        totalRead += bytesRead
-                        val dlMb = Math.round((totalRead.toDouble() / (1024.0 * 1024.0)) * 100.0) / 100.0
-                        val totMb = if (expectedTotalBytes > 0L) {
-                            Math.round((expectedTotalBytes.toDouble() / (1024.0 * 1024.0)) * 100.0) / 100.0
-                        } else {
-                            updateInfo.fileSizeMb
-                        }
-                        val pct = if (expectedTotalBytes > 0L) {
-                            ((totalRead * 100L) / expectedTotalBytes).toInt().coerceIn(1, 99)
-                        } else {
-                            50
-                        }
-                        if (pct != lastReportedPercent || totalRead % (256 * 1024) == 0L) {
-                            lastReportedPercent = pct
-                            onProgress(DownloadProgress(pct, dlMb, totMb))
-                        }
+                // Handle Google Drive large-file HTML virus-scan warning page
+                val contentType = response.header("Content-Type")?.lowercase() ?: ""
+                if (response.isSuccessful && contentType.contains("text/html") && !driveFileId.isNullOrEmpty()) {
+                    val htmlPreview = response.body?.string() ?: ""
+                    response.close()
+                    val uuidRegex = Regex("name=\"uuid\"\\s+value=\"([^\"]+)\"")
+                    val uuidMatch = uuidRegex.find(htmlPreview)?.groupValues?.getOrNull(1)
+                    val confirmedUrl = if (!uuidMatch.isNullOrEmpty()) {
+                        "https://drive.usercontent.google.com/download?id=$driveFileId&export=download&confirm=t&uuid=$uuidMatch"
+                    } else {
+                        "https://drive.google.com/uc?export=download&confirm=t&id=$driveFileId"
                     }
-                    output.flush()
+                    response = httpClient.newCall(
+                        Request.Builder()
+                            .url(confirmedUrl)
+                            .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile)")
+                            .get()
+                            .build()
+                    ).execute()
                 }
+
+                if (!response.isSuccessful) {
+                    val code = response.code
+                    updateUserDownloadStatus(context, updateInfo, "FAILED")
+                    return@withContext Result.failure(Exception("Server returned HTTP $code while downloading APK."))
+                }
+
+                val body = response.body ?: run {
+                    updateUserDownloadStatus(context, updateInfo, "FAILED")
+                    return@withContext Result.failure(Exception("Empty response body from download server."))
+                }
+
+                val contentLength = body.contentLength()
+                val expectedTotalBytes = if (contentLength > 0L) {
+                    contentLength
+                } else if (updateInfo.fileSizeMb > 0.0) {
+                    (updateInfo.fileSizeMb * 1024 * 1024).toLong()
+                } else {
+                    -1L
+                }
+
+                val baseDir = context.getExternalFilesDir("updates") ?: File(context.cacheDir, "updates")
+                if (!baseDir.exists()) baseDir.mkdirs()
+                targetApkFile = File(baseDir, "SocialIndia_update_v${updateInfo.versionCode}.apk")
+                if (targetApkFile.exists()) targetApkFile.delete()
+
+                body.byteStream().use { input ->
+                    FileOutputStream(targetApkFile).use { output ->
+                        val buffer = ByteArray(32 * 1024)
+                        var bytesRead: Int
+                        var totalRead = 0L
+                        var lastReportedPercent = -1
+
+                        while (input.read(buffer).also { bytesRead = it } != -1) {
+                            output.write(buffer, 0, bytesRead)
+                            totalRead += bytesRead
+                            val dlMb = Math.round((totalRead.toDouble() / (1024.0 * 1024.0)) * 100.0) / 100.0
+                            val totMb = if (expectedTotalBytes > 0L) {
+                                Math.round((expectedTotalBytes.toDouble() / (1024.0 * 1024.0)) * 100.0) / 100.0
+                            } else {
+                                updateInfo.fileSizeMb
+                            }
+                            val pct = if (expectedTotalBytes > 0L) {
+                                ((totalRead * 100L) / expectedTotalBytes).toInt().coerceIn(1, 99)
+                            } else {
+                                50
+                            }
+                            if (pct != lastReportedPercent) {
+                                lastReportedPercent = pct
+                                onProgress(DownloadProgress(pct, dlMb, totMb))
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+            } finally {
+                try { response?.close() } catch (_: Exception) {}
             }
-            response.close()
 
             if (!targetApkFile.exists() || targetApkFile.length() < 1024L) {
                 targetApkFile.delete()

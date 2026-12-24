@@ -298,6 +298,7 @@ fun SettingsScreen(
             SettingsActionRow(icon = Icons.Outlined.Lock, title = "Privacy & Security", subtitle = "Control who sees your content", onClick = onPrivacyClick)
 
             SettingsGroupTitle("Storage & Backup")
+            SettingsPerformanceCard()
             SettingsActionRow(
                 icon = Icons.Outlined.CloudUpload,
                 title = if (isDriveConnected) "Google Drive (Connected)" else "Connect Google Drive",

@@ -396,10 +396,15 @@ fun ShortsApp() {
     val isGitHubAutoSyncEnabled = latestUpdateConfig?.githubAutoSyncEnabled ?: true
     val updateLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var updateCheckTick by remember { mutableIntStateOf(0) }
+    var lastGitHubCheckMs by remember { mutableLongStateOf(0L) }
+    var lastCheckedRepo by remember { mutableStateOf("") }
     DisposableEffect(updateLifecycleOwner) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                updateCheckTick++
+                val now = System.currentTimeMillis()
+                if (now - lastGitHubCheckMs >= 5 * 60 * 1000L) {
+                    updateCheckTick++
+                }
             }
         }
         updateLifecycleOwner.lifecycle.addObserver(obs)
@@ -413,6 +418,13 @@ fun ShortsApp() {
     }
     LaunchedEffect(effectiveGitHubRepo, isGitHubAutoSyncEnabled, updateCheckTick) {
         if (isGitHubAutoSyncEnabled && effectiveGitHubRepo.isNotBlank()) {
+            val now = System.currentTimeMillis()
+            val repoChanged = effectiveGitHubRepo != lastCheckedRepo
+            if (!repoChanged && now - lastGitHubCheckMs < 5 * 60 * 1000L && githubUpdateConfig != null) {
+                return@LaunchedEffect
+            }
+            lastGitHubCheckMs = now
+            lastCheckedRepo = effectiveGitHubRepo
             val res = com.example.utils.AppUpdateManager.fetchLatestGitHubRelease(
                 repoInput = effectiveGitHubRepo,
                 baseConfig = latestUpdateConfig

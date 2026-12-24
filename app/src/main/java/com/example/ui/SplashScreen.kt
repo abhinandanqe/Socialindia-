@@ -18,12 +18,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.components.SocialIndiaAnimatedLogo
 import com.example.ui.components.SocialIndiaBrandDots
+import com.example.ui.theme.BrandPrimary
+import com.example.ui.theme.BrandSecondary
+import com.example.ui.theme.DisplayFontFamily
+import com.example.ui.theme.DarkBackground
+import com.example.ui.theme.DarkOnBackground
+import com.example.ui.theme.DarkOnSurfaceVariant
+import com.example.ui.theme.SocialIndiaBlue
+import com.example.utils.DevicePerformanceManager
 import com.example.utils.SoundManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -34,62 +43,69 @@ import kotlin.math.sin
 @Composable
 fun SplashScreen(onSplashFinished: () -> Unit) {
     val context = LocalContext.current
+    val isLowPower = remember(context) { DevicePerformanceManager.isConstrained(context) }
     var startAnimation by remember { mutableStateOf(false) }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "splash_2027_loop")
-    val ringRotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4800, easing = LinearEasing)
-        ),
-        label = "ring_rotation"
-    )
-    val particlePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = LinearEasing)
-        ),
-        label = "particle_phase"
-    )
+    val ringRotation: Float
+    val particlePhase: Float
+    if (isLowPower) {
+        // Low-RAM smooth mode: zero continuous infinite canvas loop during cold launch
+        ringRotation = 0f
+        particlePhase = 0f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "splash_obsidian_loop")
+        ringRotation = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 5200, easing = LinearEasing)
+            ),
+            label = "ring_rotation"
+        ).value
+        particlePhase = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2400, easing = LinearEasing)
+            ),
+            label = "particle_phase"
+        ).value
+    }
 
-    // Snappy spring scale entrance for high-professional logo + 2027 badge
     val logoScale by animateFloatAsState(
-        targetValue = if (startAnimation) 1f else 0.56f,
+        targetValue = if (startAnimation) 1f else 0.72f,
         animationSpec = spring(
-            dampingRatio = 0.58f,
+            dampingRatio = 0.68f,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "logo_scale"
     )
 
     val badgeScale by animateFloatAsState(
-        targetValue = if (startAnimation) 1f else 0.68f,
+        targetValue = if (startAnimation) 1f else 0.84f,
         animationSpec = spring(
-            dampingRatio = 0.55f,
+            dampingRatio = 0.72f,
             stiffness = Spring.StiffnessMedium
         ),
-        label = "badge_2027_scale"
+        label = "badge_scale"
     )
 
-    // Smooth fast alpha fade-in
     val logoAlpha by animateFloatAsState(
         targetValue = if (startAnimation) 1f else 0f,
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
         label = "logo_alpha"
     )
 
     val textAlpha by animateFloatAsState(
         targetValue = if (startAnimation) 1f else 0f,
-        animationSpec = tween(durationMillis = 380, delayMillis = 120, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 340, delayMillis = 90, easing = FastOutSlowInEasing),
         label = "text_alpha"
     )
 
     val taglineOffsetY by animateFloatAsState(
-        targetValue = if (startAnimation) 0f else 14f,
+        targetValue = if (startAnimation) 0f else 12f,
         animationSpec = spring(
-            dampingRatio = 0.72f,
+            dampingRatio = 0.78f,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "tagline_offset"
@@ -97,6 +113,9 @@ fun SplashScreen(onSplashFinished: () -> Unit) {
 
     LaunchedEffect(Unit) {
         val appContext = context.applicationContext
+        try {
+            SoundManager.playSplashSound(context)
+        } catch (_: Exception) {}
         startAnimation = true
 
         // Pre-warm Media3 SimpleCache, Coil ImageLoader, and Firestore top posts before Home Feed appears
@@ -104,79 +123,83 @@ fun SplashScreen(onSplashFinished: () -> Unit) {
             try {
                 com.example.utils.MediaPreloadManager.warmUp(appContext)
                 if (com.example.model.RepositoryManager.isInitialized()) {
-                    com.example.model.RepositoryManager.postRepository.prewarmInitialFeed(appContext, limit = 10L)
+                    com.example.model.RepositoryManager.postRepository.prewarmInitialFeed(
+                        appContext,
+                        limit = if (isLowPower) 6L else 10L
+                    )
                 } else {
                     com.google.firebase.firestore.FirebaseFirestore.getInstance()
                         .collection("posts")
                         .orderBy("timestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
-                        .limit(10)
+                        .limit(if (isLowPower) 6L else 10L)
                         .get()
                 }
             } catch (_: Exception) {}
         }
 
-        delay(1050)
+        delay(if (isLowPower) 720L else 950L)
         onSplashFinished()
     }
 
     val celebrationColors = remember {
         listOf(
-            Color(0xFFEE1D52),
-            Color(0xFFFF9933),
-            Color(0xFF0095F6),
-            Color(0xFF10B981),
-            Color(0xFF8B5CF6),
-            Color(0xFFF59E0B)
+            SocialIndiaBlue,
+            BrandPrimary,
+            BrandSecondary,
+            Color(0xFF5E5CE6),
+            Color(0xFF30D158)
         )
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .testTag("splash_screen_root")
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFFFFFFFF),
-                        Color(0xFFFAF8FF),
-                        Color(0xFFFFFFFF)
+                        Color(0xFF070A12), // Matches glossy dark squircle icon background seamlessly
+                        DarkBackground,
+                        Color(0xFF0B0D16)
                     )
                 )
             ),
         contentAlignment = Alignment.Center
     ) {
-        // High-FPS Festive 2027 Sparkle & Shimmer Ring Backdrop on Clean White Theme
+        // Subtle obsidian radial glow + lightweight ambient shimmer dots
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = size.width / 2f
             val cy = size.height * 0.44f
-            val baseRadius = size.minDimension * 0.25f
+            val baseRadius = size.minDimension * 0.28f
 
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFFEE1D52).copy(alpha = 0.08f),
-                        Color(0xFFFF9933).copy(alpha = 0.05f),
+                        SocialIndiaBlue.copy(alpha = 0.14f),
+                        BrandPrimary.copy(alpha = 0.08f),
                         Color.Transparent
                     ),
                     center = Offset(cx, cy),
-                    radius = baseRadius * 2.1f
+                    radius = baseRadius * 2.15f
                 ),
-                radius = baseRadius * 2.1f,
+                radius = baseRadius * 2.15f,
                 center = Offset(cx, cy)
             )
 
-            // Festive 2027 Sparkle Confetti Dots Orbiting Gently
-            for (i in 0 until 18) {
-                val angle = (i * (360f / 18f) + ringRotation * (if (i % 2 == 0) 0.35f else -0.25f)) * (PI / 180.0)
-                val dist = baseRadius * (0.92f + ((i % 4) * 0.36f)) + (sin((particlePhase * 2 * PI) + i).toFloat() * 10f)
-                val px = cx + (cos(angle) * dist).toFloat()
-                val py = cy + (sin(angle) * dist).toFloat()
-                val c = celebrationColors[i % celebrationColors.size]
-                val dotRadius = if (i % 3 == 0) 5.5f else 3.5f
-                drawCircle(
-                    color = c.copy(alpha = 0.55f * logoAlpha),
-                    radius = dotRadius,
-                    center = Offset(px, py)
-                )
+            if (!isLowPower) {
+                val dotCount = 12
+                for (i in 0 until dotCount) {
+                    val angle = (i * (360f / dotCount) + ringRotation * (if (i % 2 == 0) 0.28f else -0.2f)) * (PI / 180.0)
+                    val dist = baseRadius * (0.98f + ((i % 3) * 0.34f)) + (sin((particlePhase * 2 * PI) + i).toFloat() * 7f)
+                    val px = cx + (cos(angle) * dist).toFloat()
+                    val py = cy + (sin(angle) * dist).toFloat()
+                    val c = celebrationColors[i % celebrationColors.size]
+                    drawCircle(
+                        color = c.copy(alpha = 0.38f * logoAlpha),
+                        radius = if (i % 3 == 0) 4.2f else 2.6f,
+                        center = Offset(px, py)
+                    )
+                }
             }
         }
 
@@ -186,15 +209,20 @@ fun SplashScreen(onSplashFinished: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
+                .statusBarsPadding()
+                .navigationBarsPadding()
         ) {
-            // Animated 2027 Grand Celebration Pill above Logo
             Surface(
                 shape = RoundedCornerShape(50),
-                color = Color(0xFFFFF1F5),
+                color = Color.White.copy(alpha = 0.07f),
                 border = BorderStroke(
-                    1.2.dp,
+                    1.dp,
                     Brush.horizontalGradient(
-                        listOf(Color(0xFFEE1D52), Color(0xFFFF9933), Color(0xFF6366F1))
+                        listOf(
+                            SocialIndiaBlue.copy(alpha = 0.55f),
+                            BrandPrimary.copy(alpha = 0.55f),
+                            BrandSecondary.copy(alpha = 0.55f)
+                        )
                     )
                 ),
                 modifier = Modifier
@@ -206,21 +234,21 @@ fun SplashScreen(onSplashFinished: () -> Unit) {
             ) {
                 Text(
                     text = "✨ NEW YEAR 2027 EDITION ✨",
-                    color = Color(0xFFDC2626),
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.4.sp,
+                    color = Color(0xFFF5F5F7),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.2.sp,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(26.dp))
 
-            // High-Professional Official Logo with Shimmering 2027 Orbital Halo
+            // Glossy dark squircle emblem container matching the launcher icon
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(152.dp)
+                    .size(144.dp)
                     .graphicsLayer {
                         scaleX = logoScale
                         scaleY = logoScale
@@ -235,40 +263,50 @@ fun SplashScreen(onSplashFinished: () -> Unit) {
                     drawCircle(
                         brush = Brush.sweepGradient(
                             colors = listOf(
-                                Color(0xFFEE1D52),
-                                Color(0xFFFF9933),
-                                Color(0xFF10B981),
-                                Color(0xFF0095F6),
-                                Color(0xFFEE1D52)
+                                SocialIndiaBlue,
+                                BrandPrimary,
+                                BrandSecondary,
+                                Color(0xFF5E5CE6),
+                                SocialIndiaBlue
                             )
                         ),
-                        radius = size.minDimension * 0.48f,
-                        style = Stroke(width = 5f)
+                        radius = size.minDimension * 0.485f,
+                        style = Stroke(width = 3.5f)
                     )
                 }
-                SocialIndiaAnimatedLogo(
-                    size = 116.dp,
-                    showGlow = true,
-                    isAnimated = true
-                )
+                Surface(
+                    shape = RoundedCornerShape(30.dp),
+                    color = Color(0xFF070A12),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                    shadowElevation = if (isLowPower) 4.dp else 18.dp,
+                    modifier = Modifier.size(112.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        SocialIndiaAnimatedLogo(
+                            size = 96.dp,
+                            showGlow = !isLowPower,
+                            isAnimated = !isLowPower
+                        )
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
-            // Bold Gradient 2027 Year Celebration Reveal
             Text(
                 text = "2027",
                 style = TextStyle(
+                    fontFamily = DisplayFontFamily,
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            Color(0xFFEE1D52),
-                            Color(0xFFFF9933),
-                            Color(0xFF6366F1)
+                            SocialIndiaBlue,
+                            BrandPrimary,
+                            BrandSecondary
                         )
                     ),
-                    fontSize = 38.sp,
+                    fontSize = 36.sp,
                     fontWeight = FontWeight.Black,
-                    letterSpacing = 4.sp
+                    letterSpacing = 3.5.sp
                 ),
                 modifier = Modifier
                     .graphicsLayer {
@@ -280,24 +318,24 @@ fun SplashScreen(onSplashFinished: () -> Unit) {
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // App Name on Crisp White Home-Matching Surface
             Text(
                 text = "Social India",
-                color = Color(0xFF0F172A),
-                fontSize = 32.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.5.sp,
+                fontFamily = DisplayFontFamily,
+                color = DarkOnBackground,
+                fontSize = 31.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp,
                 modifier = Modifier.alpha(textAlpha)
             )
 
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "Connect • Share • Earn Bonus in 2027",
-                color = Color(0xFF475569),
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.4.sp,
+                text = if (isLowPower) "Lite Smooth Engine Active" else "Connect • Share • Earn Bonus in 2027",
+                color = DarkOnSurfaceVariant,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 0.2.sp,
                 modifier = Modifier
                     .graphicsLayer {
                         translationY = taglineOffsetY
@@ -307,29 +345,26 @@ fun SplashScreen(onSplashFinished: () -> Unit) {
 
             Spacer(modifier = Modifier.height(30.dp))
 
-            // Pulsing Brand Loader Dots
-            Box(
-                modifier = Modifier.alpha(textAlpha)
-            ) {
+            Box(modifier = Modifier.alpha(textAlpha)) {
                 SocialIndiaBrandDots(
-                    dotSize = 7.dp,
+                    dotSize = 6.dp,
                     spacing = 8.dp
                 )
             }
         }
 
-        // Bottom Footer Badge
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 32.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 28.dp)
                 .alpha(textAlpha)
         ) {
             Text(
-                text = "MADE IN INDIA • 1 JAN CREATOR BONUS",
-                color = Color(0xFF64748B),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
+                text = "MADE IN INDIA • OBSIDIAN EDITION",
+                color = DarkOnSurfaceVariant.copy(alpha = 0.72f),
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.6.sp
             )
         }

@@ -16,7 +16,6 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
-import com.example.MainActivity
 import com.example.R
 
 /**
@@ -127,7 +126,7 @@ class ActiveCallForegroundService : Service() {
     }
 
     private fun buildNotification(peerName: String, isVideo: Boolean, statusLabel: String): Notification {
-        val openIntent = Intent(this, MainActivity::class.java).apply {
+        val openIntent = Intent(this, Class.forName("com.example.MainActivity")).apply {
             this.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -139,7 +138,7 @@ class ActiveCallForegroundService : Service() {
         val endPending = PendingIntent.getService(this, 1002, endIntent, piFlags)
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(com.example.R.drawable.ic_notification)
             .setContentTitle(peerName)
             .setContentText("${if (isVideo) "Video Call" else "Voice Call"} • $statusLabel")
             .setOngoing(true)
@@ -212,9 +211,18 @@ object CallAudioRouter {
                         it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
                 }
             } else {
+                val hasBtPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    androidx.core.content.ContextCompat.checkSelfPermission(
+                        context,
+                        android.Manifest.permission.BLUETOOTH_CONNECT
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                } else {
+                    true
+                }
+                if (!hasBtPermission) return false
                 @Suppress("DEPRECATION")
                 am.isBluetoothScoAvailableOffCall &&
-                    BluetoothAdapter.getDefaultAdapter()?.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothProfile.STATE_CONNECTED
+                    BluetoothAdapter.getDefaultAdapter()?.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothAdapter.STATE_CONNECTED
             }
         } catch (_: Throwable) {
             false

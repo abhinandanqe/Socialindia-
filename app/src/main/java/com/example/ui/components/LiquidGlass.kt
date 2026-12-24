@@ -58,62 +58,58 @@ object LiquidGlassDefaults {
     
     val SpecularEdgeLight = Brush.linearGradient(
         colors = listOf(
-            Color(0xFFE8E8ED),
-            Color(0xFFE5E5EA),
-            Color(0xFFE0E0E6)
+            Color.White.copy(alpha = 0.92f),
+            Color(0xFFE5E7EB).copy(alpha = 0.85f),
+            Color(0xFFDCE1EC).copy(alpha = 0.72f)
         ),
         start = Offset.Zero,
         end = Offset.Infinite
     )
 
     val TopHeaderBgDark = Brush.verticalGradient(
-        colors = listOf(Color(0xEB10111A), Color(0xD910111A), Color(0xB310111A))
+        colors = listOf(Color(0xF209090D), Color(0xE009090D), Color(0xCC09090D))
     )
     val TopHeaderBgLight = Brush.verticalGradient(
-        colors = listOf(Color(0xF0FFFFFF), Color(0xE0FFFFFF), Color(0xB3FFFFFF))
+        colors = listOf(Color(0xF5F5F5F7), Color(0xE6F5F5F7), Color(0xCCF5F5F7))
     )
     val TopHeaderLineDark = Brush.horizontalGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.05f),
-            Color.White.copy(alpha = 0.28f),
-            Color(0xFFFF3366).copy(alpha = 0.22f),
-            Color.White.copy(alpha = 0.28f),
-            Color.White.copy(alpha = 0.05f)
+            Color.White.copy(alpha = 0.04f),
+            Color.White.copy(alpha = 0.16f),
+            Color.White.copy(alpha = 0.04f)
         )
     )
     val TopHeaderLineLight = Brush.horizontalGradient(
         colors = listOf(
-            Color.Black.copy(alpha = 0.04f),
-            Color.Black.copy(alpha = 0.15f),
-            Color.Black.copy(alpha = 0.04f)
+            Color.Black.copy(alpha = 0.03f),
+            Color.Black.copy(alpha = 0.11f),
+            Color.Black.copy(alpha = 0.03f)
         )
     )
     val DockBgDark = Brush.verticalGradient(
-        colors = listOf(Color(0x9910111A), Color(0xCC10111A), Color(0xF210111A))
+        colors = listOf(Color(0xB814141B), Color(0xD914141B), Color(0xF214141B))
     )
     val DockBgLight = Brush.verticalGradient(
-        colors = listOf(Color(0xB3FFFFFF), Color(0xDEFFFFFF), Color(0xF5FFFFFF))
+        colors = listOf(Color(0xC7FFFFFF), Color(0xE0FFFFFF), Color(0xF5FFFFFF))
     )
     val DockTopLineDark = Brush.horizontalGradient(
         colors = listOf(
             Color.White.copy(alpha = 0.06f),
-            Color.White.copy(alpha = 0.35f),
-            Color(0xFF7928CA).copy(alpha = 0.30f),
-            Color.White.copy(alpha = 0.35f),
+            Color.White.copy(alpha = 0.24f),
             Color.White.copy(alpha = 0.06f)
         )
     )
     val DockTopLineLight = Brush.horizontalGradient(
         colors = listOf(
             Color.Black.copy(alpha = 0.03f),
-            Color.Black.copy(alpha = 0.14f),
+            Color.Black.copy(alpha = 0.10f),
             Color.Black.copy(alpha = 0.03f)
         )
     )
 }
 
 /**
- * Modifier extension to apply clean surface styling to any Composable.
+ * Modifier extension to apply clean iOS-style frosted glass surface styling to any Composable.
  */
 fun Modifier.liquidGlass(
     shape: Shape = RoundedCornerShape(20.dp),
@@ -127,11 +123,23 @@ fun Modifier.liquidGlass(
     .clip(shape)
     .drawBehind {
         val baseTint = tint ?: if (isDark) {
-            Color(0xFF15151C)
+            Color(0xD915161F)
         } else {
-            Color.White
+            Color(0xE8FFFFFF)
         }
         drawRect(color = baseTint)
+        if (hasGlint) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (isDark) sheenAlpha * 0.45f else sheenAlpha * 0.85f),
+                        Color.Transparent
+                    ),
+                    startY = 0f,
+                    endY = size.height * 0.55f
+                )
+            )
+        }
     }
     .border(
         width = borderWidth,
@@ -150,7 +158,7 @@ fun LiquidMeshBackground(
     isDark: Boolean = isSystemInDarkTheme(),
     content: @Composable BoxScope.() -> Unit
 ) {
-    val baseBgColor = if (isDark) Color(0xFF0D0D11) else Color.White
+    val baseBgColor = if (isDark) Color(0xFF09090D) else Color(0xFFF5F5F7)
 
     Box(
         modifier = modifier
@@ -271,7 +279,7 @@ fun LiquidGlassTopHeader(
                     brush = if (isDark) LiquidGlassDefaults.TopHeaderLineDark else LiquidGlassDefaults.TopHeaderLineLight,
                     start = Offset(0f, size.height),
                     end = Offset(size.width, size.height),
-                    strokeWidth = 1.5.dp.toPx()
+                    strokeWidth = 0.5.dp.toPx()
                 )
             }
             .statusBarsPadding(),
@@ -291,15 +299,19 @@ fun LiquidGlassDock(
     fadeColor: Color = MaterialTheme.colorScheme.background,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val pillShape = RoundedCornerShape(34.dp)
-    // 85% opaque frosted surface fill + prismatic gradient border + 24dp soft fade behind the dock
-    val baseGlass = if (isDark) Color(0xD914161F) else Color(0xD9FFFFFF)
-    val watercolorRim = Brush.horizontalGradient(
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val isLowRam = remember(context) { com.example.utils.DevicePerformanceManager.isConstrained(context) }
+    val pillShape = RoundedCornerShape(30.dp)
+    val baseGlass = if (isDark) {
+        if (isLowRam) Color(0xF014141B) else Color(0xD914141B)
+    } else {
+        if (isLowRam) Color(0xF5FFFFFF) else Color(0xDEFFFFFF)
+    }
+    val iosRim = Brush.horizontalGradient(
         listOf(
-            Color(0xFF38BDF8).copy(alpha = if (isDark) 0.48f else 0.36f),
-            Color(0xFFA855F7).copy(alpha = if (isDark) 0.44f else 0.32f),
-            Color(0xFFEC4899).copy(alpha = if (isDark) 0.44f else 0.32f),
-            Color(0xFFF59E0B).copy(alpha = if (isDark) 0.40f else 0.30f)
+            if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.06f),
+            if (isDark) Color(0xFF0A84FF).copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.10f),
+            if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.06f)
         )
     )
 
@@ -307,71 +319,70 @@ fun LiquidGlassDock(
         modifier = modifier
             .fillMaxWidth()
             .drawBehind {
-                val fadeHeightPx = 24.dp.toPx().coerceAtMost(size.height * 0.42f)
+                val fadeHeightPx = 22.dp.toPx().coerceAtMost(size.height * 0.42f)
                 val fadeStop = (fadeHeightPx / size.height.coerceAtLeast(1f)).coerceIn(0.05f, 0.45f)
                 drawRect(
                     brush = Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        fadeStop to fadeColor.copy(alpha = 0.78f),
-                        1.0f to fadeColor.copy(alpha = 0.94f)
+                        fadeStop to fadeColor.copy(alpha = 0.80f),
+                        1.0f to fadeColor.copy(alpha = 0.96f)
                     )
                 )
             }
             .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 10.dp),
+            .padding(horizontal = 20.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
-                .graphicsLayer {
-                    shadowElevation = 18.dp.toPx()
-                    shape = pillShape
-                    clip = false
-                }
+                .then(
+                    if (isLowRam) Modifier else Modifier.graphicsLayer {
+                        shadowElevation = 14.dp.toPx()
+                        shape = pillShape
+                        clip = false
+                    }
+                )
                 .clip(pillShape)
                 .drawBehind {
-                    // 1. Translucent frosted glass base so feed colors shine faintly through
                     drawRect(color = baseGlass)
-                    // 2. Watercolor spread wash across the liquid pill (Aqua -> Violet -> Rose -> Amber)
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color(0xFF38BDF8).copy(alpha = if (isDark) 0.16f else 0.14f),
-                                Color(0xFFA855F7).copy(alpha = if (isDark) 0.12f else 0.10f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.20f, size.height * 0.55f),
-                            radius = size.width * 0.55f
+                    if (!isLowRam) {
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFF0A84FF).copy(alpha = if (isDark) 0.10f else 0.06f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.22f, size.height * 0.50f),
+                                radius = size.width * 0.50f
+                            )
                         )
-                    )
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color(0xFFEC4899).copy(alpha = if (isDark) 0.16f else 0.13f),
-                                Color(0xFFF59E0B).copy(alpha = if (isDark) 0.13f else 0.11f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.80f, size.height * 0.45f),
-                            radius = size.width * 0.55f
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFFFF2D5F).copy(alpha = if (isDark) 0.09f else 0.05f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.78f, size.height * 0.50f),
+                                radius = size.width * 0.50f
+                            )
                         )
-                    )
-                    // 3. Top liquid-glass specular sheen highlight
+                    }
                     drawRect(
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = if (isDark) 0.16f else 0.45f),
+                                Color.White.copy(alpha = if (isDark) 0.12f else 0.42f),
                                 Color.Transparent
                             ),
                             startY = 0f,
-                            endY = size.height * 0.45f
+                            endY = size.height * 0.42f
                         )
                     )
                 }
                 .border(
-                    width = 1.15.dp,
-                    brush = watercolorRim,
+                    width = 0.75.dp,
+                    brush = iosRim,
                     shape = pillShape
                 )
         ) {

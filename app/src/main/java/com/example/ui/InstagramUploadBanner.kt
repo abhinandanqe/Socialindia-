@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -15,6 +16,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,7 +28,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -35,7 +40,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -79,6 +84,13 @@ import com.example.model.GlobalUploadManager
 import com.example.model.UploadStatus
 import kotlin.math.roundToInt
 
+/**
+ * Instagram 2026-inspired Dynamic Frosted Glass Upload Banner.
+ * Features:
+ * - Default sleek Dynamic Island glass pill with animated gradient progress bar & AI Companion badge
+ * - Tap pill to collapse into a draggable 58dp circular floating orb (and vice versa)
+ * - Smooth spring success checkmark, stage progress text, shimmer sweep, and error retry/dismiss
+ */
 @Composable
 fun InstagramUploadBanner(
     modifier: Modifier = Modifier
@@ -86,7 +98,7 @@ fun InstagramUploadBanner(
     val context = LocalContext.current
     val density = LocalDensity.current
     val config = LocalConfiguration.current
-    val maxDragLeftPx = with(density) { (config.screenWidthDp - 84).coerceAtLeast(100).dp.toPx() }
+    val maxDragLeftPx = with(density) { (config.screenWidthDp - 96).coerceAtLeast(100).dp.toPx() }
     val maxDragDownPx = with(density) { (config.screenHeightDp - 180).coerceAtLeast(160).dp.toPx() }
 
     val uploadState by GlobalUploadManager.currentUpload.collectAsStateWithLifecycle()
@@ -94,47 +106,73 @@ fun InstagramUploadBanner(
 
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
-    var isExpanded by remember { mutableStateOf(false) }
+    var isCollapsedOrb by remember { mutableStateOf(false) }
 
     AnimatedVisibility(
         visible = uploadState != null || isPostingStory,
         enter = scaleIn(
-            initialScale = 0.65f,
+            initialScale = 0.78f,
             animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
-        ) + fadeIn(animationSpec = tween(220)),
-        exit = scaleOut(targetScale = 0.65f, animationSpec = tween(200)) + fadeOut(animationSpec = tween(200)),
+        ) + fadeIn(animationSpec = tween(240)),
+        exit = scaleOut(targetScale = 0.8f, animationSpec = tween(220)) + fadeOut(animationSpec = tween(200)),
         modifier = modifier
     ) {
         val upload = uploadState
         if (upload == null && !isPostingStory) return@AnimatedVisibility
 
+        val rawProgress = if (isPostingStory) 0.56f else (upload?.progress ?: 0f)
         val animatedProgress by animateFloatAsState(
-            targetValue = upload?.progress ?: 0.52f,
-            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-            label = "upload_orb_progress"
+            targetValue = rawProgress.coerceIn(0.03f, 1f),
+            animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+            label = "upload_progress"
         )
 
-        val infiniteTransition = rememberInfiniteTransition(label = "charging_upload_orb")
+        val infiniteTransition = rememberInfiniteTransition(label = "ig_upload_anim")
         val ringSpinDeg by infiniteTransition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "charging_orb_spin"
+            animationSpec = infiniteRepeatable(tween(1150, easing = LinearEasing), RepeatMode.Restart),
+            label = "ring_spin"
+        )
+        val shimmerShift by infiniteTransition.animateFloat(
+            initialValue = -1f,
+            targetValue = 2f,
+            animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Restart),
+            label = "bar_shimmer"
         )
 
         val displayThumbnail = upload?.thumbnailUri
-        val displayCaption = if (isPostingStory) "Uploading Story" else (upload?.caption?.takeIf { it.isNotBlank() } ?: "Publishing")
-        val displayStatusText = if (isPostingStory) "Posting to Story..." else upload?.statusText ?: ""
         val isSuccess = upload?.status == UploadStatus.SUCCESS
         val isError = upload?.status == UploadStatus.ERROR
-        val animatedProgressToUse = (if (isPostingStory) 0.52f else animatedProgress).coerceIn(0f, 1f)
         val isActivelyUploading = !isSuccess && !isError
+        val percent = (animatedProgress * 100).roundToInt().coerceIn(0, 100)
 
-        Column(
-            horizontalAlignment = Alignment.End,
+        val stageLabel = when {
+            isSuccess -> "Posted! Looking great"
+            isError -> "Upload interrupted"
+            isPostingStory -> "Sharing to Story..."
+            percent < 20 -> "AI optimizing quality..."
+            percent < 55 -> "Uploading securely..."
+            percent < 85 -> "Finishing up..."
+            else -> "Publishing live..."
+        }
+
+        val displayTitle = if (isPostingStory) {
+            "Uploading Story"
+        } else {
+            upload?.caption?.takeIf { it.isNotBlank() } ?: if (upload?.isVideo == true) "Publishing Reel" else "Publishing Post"
+        }
+
+        val igGradient = Brush.horizontalGradient(
+            listOf(
+                Color(0xFFFBAA47),
+                Color(0xFFFF3366),
+                Color(0xFF9933FF),
+                Color(0xFF38BDF8)
+            )
+        )
+
+        Box(
             modifier = Modifier
                 .offset { IntOffset(dragX.roundToInt(), dragY.roundToInt()) }
                 .pointerInput(maxDragLeftPx, maxDragDownPx) {
@@ -145,221 +183,327 @@ fun InstagramUploadBanner(
                     }
                 }
         ) {
-            // Movable Circular 64dp Floating Upload Orb with Mobile Charging Sweep Ring
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .shadow(12.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(Color(0xFF13161C))
-                    .clickable {
-                        if (isSuccess || isError) {
-                            isExpanded = !isExpanded
-                        } else {
-                            isExpanded = !isExpanded
-                        }
-                    }
-                    .testTag("upload_floating_orb"),
-                contentAlignment = Alignment.Center
-            ) {
-                if (displayThumbnail != null && displayThumbnail.toString().isNotBlank()) {
-                    AsyncImage(
-                        model = displayThumbnail,
-                        contentDescription = "Upload Thumbnail",
-                        modifier = Modifier
-                            .size(50.dp)
-                            .clip(CircleShape),
-                        contentScale = ContentScale.Crop
-                    )
+            AnimatedContent(
+                targetState = isCollapsedOrb && !isError,
+                transitionSpec = {
+                    (fadeIn(tween(180)) + scaleIn(initialScale = 0.85f)) togetherWith
+                        (fadeOut(tween(140)) + scaleOut(targetScale = 0.85f))
+                },
+                label = "upload_banner_mode"
+            ) { compact ->
+                if (compact) {
+                    // Compact Floating Circular Orb
                     Box(
                         modifier = Modifier
-                            .size(50.dp)
+                            .size(58.dp)
+                            .shadow(14.dp, CircleShape)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.45f))
-                    )
-                }
+                            .background(Color(0xE8101218))
+                            .clickable { isCollapsedOrb = false }
+                            .testTag("upload_floating_orb"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (displayThumbnail != null && displayThumbnail.toString().isNotBlank()) {
+                            AsyncImage(
+                                model = displayThumbnail,
+                                contentDescription = "Upload Thumbnail",
+                                modifier = Modifier.size(46.dp).clip(CircleShape),
+                                contentScale = ContentScale.Crop
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.48f))
+                            )
+                        }
 
-                // Circular progress track + spinning mobile-charging arc
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val strokeW = 3.5.dp.toPx()
-                    val inset = strokeW / 2f + 1.dp.toPx()
-                    val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
-                    drawArc(
-                        color = Color.White.copy(alpha = 0.14f),
-                        startAngle = 0f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = arcSize,
-                        style = Stroke(width = strokeW)
-                    )
-                    when {
-                        isSuccess -> {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val strokeW = 3.dp.toPx()
+                            val inset = strokeW / 2f + 1.dp.toPx()
+                            val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
                             drawArc(
-                                color = Color(0xFF00E676),
-                                startAngle = -90f,
+                                color = Color.White.copy(alpha = 0.14f),
+                                startAngle = 0f,
                                 sweepAngle = 360f,
                                 useCenter = false,
                                 topLeft = Offset(inset, inset),
                                 size = arcSize,
-                                style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                                style = Stroke(width = strokeW)
                             )
-                        }
-                        isError -> {
-                            drawArc(
-                                color = Color(0xFFFF5252),
-                                startAngle = -90f,
-                                sweepAngle = 360f,
-                                useCenter = false,
-                                topLeft = Offset(inset, inset),
-                                size = arcSize,
-                                style = Stroke(width = strokeW, cap = StrokeCap.Round)
-                            )
-                        }
-                        else -> {
-                            drawArc(
-                                brush = Brush.sweepGradient(
-                                    listOf(
-                                        Color(0xFF00E676),
-                                        Color(0xFF00E5FF),
-                                        Color(0xFF00C853),
-                                        Color(0xFF00E676)
-                                    )
-                                ),
-                                startAngle = -90f,
-                                sweepAngle = (animatedProgressToUse * 360f).coerceAtLeast(16f),
-                                useCenter = false,
-                                topLeft = Offset(inset, inset),
-                                size = arcSize,
-                                style = Stroke(width = strokeW, cap = StrokeCap.Round)
-                            )
-                            rotate(degrees = ringSpinDeg) {
+                            if (isSuccess) {
                                 drawArc(
-                                    color = Color.White.copy(alpha = 0.85f),
+                                    color = Color(0xFF00E676),
                                     startAngle = -90f,
-                                    sweepAngle = 42f,
+                                    sweepAngle = 360f,
                                     useCenter = false,
                                     topLeft = Offset(inset, inset),
                                     size = arcSize,
                                     style = Stroke(width = strokeW, cap = StrokeCap.Round)
                                 )
+                            } else {
+                                drawArc(
+                                    brush = Brush.sweepGradient(
+                                        listOf(
+                                            Color(0xFFFBAA47),
+                                            Color(0xFFFF3366),
+                                            Color(0xFF9933FF),
+                                            Color(0xFF38BDF8),
+                                            Color(0xFFFBAA47)
+                                        )
+                                    ),
+                                    startAngle = -90f,
+                                    sweepAngle = (animatedProgress * 360f).coerceAtLeast(18f),
+                                    useCenter = false,
+                                    topLeft = Offset(inset, inset),
+                                    size = arcSize,
+                                    style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                                )
+                                rotate(degrees = ringSpinDeg) {
+                                    drawArc(
+                                        color = Color.White.copy(alpha = 0.9f),
+                                        startAngle = -90f,
+                                        sweepAngle = 40f,
+                                        useCenter = false,
+                                        topLeft = Offset(inset, inset),
+                                        size = arcSize,
+                                        style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                                    )
+                                }
                             }
                         }
-                    }
-                }
 
-                // Centered Icon / % readout inside circle
-                when {
-                    isSuccess -> {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = "Uploaded",
-                            tint = Color(0xFF00E676),
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                    isError -> {
-                        Icon(
-                            imageVector = Icons.Default.ErrorOutline,
-                            contentDescription = "Upload Error",
-                            tint = Color(0xFFFF5252),
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    else -> {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (isSuccess) {
                             Icon(
-                                imageVector = if (upload?.isVideo == true) Icons.Default.PlayArrow else Icons.Default.Bolt,
-                                contentDescription = "Uploading",
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = "Uploaded",
                                 tint = Color(0xFF00E676),
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(24.dp)
                             )
+                        } else {
                             Text(
-                                text = "${(animatedProgressToUse * 100).toInt()}%",
+                                text = "$percent%",
                                 color = Color.White,
-                                fontSize = 11.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
                         }
                     }
-                }
-            }
-
-            // Expandable mini status popover (appears on tap without hogging screen)
-            AnimatedVisibility(visible = isExpanded || isError) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color(0xFF151820).copy(alpha = 0.96f),
-                    shadowElevation = 10.dp,
-                    modifier = Modifier
-                        .padding(top = 6.dp)
-                        .widthIn(min = 170.dp, max = 240.dp)
-                        .border(
+                } else {
+                    // Expanded Dynamic Island Frosted Glass Pill
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color(0xEB11131A),
+                        shadowElevation = 14.dp,
+                        border = BorderStroke(
                             1.dp,
                             when {
-                                isError -> Color(0xFFFF5252).copy(alpha = 0.55f)
-                                isSuccess -> Color(0xFF00E676).copy(alpha = 0.55f)
-                                else -> Color.White.copy(alpha = 0.14f)
-                            },
-                            RoundedCornerShape(16.dp)
-                        )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                isError -> Color(0xFFFF5252).copy(alpha = 0.6f)
+                                isSuccess -> Color(0xFF00E676).copy(alpha = 0.6f)
+                                else -> Color.White.copy(alpha = 0.18f)
+                            }
+                        ),
+                        modifier = Modifier
+                            .widthIn(min = 250.dp, max = 328.dp)
+                            .clickable { if (!isError) isCollapsedOrb = true }
+                            .testTag("upload_floating_orb")
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = displayCaption,
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (displayStatusText.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = displayStatusText,
-                                    color = if (isError) Color(0xFFFF8A80) else Color(0xFFA7F3D0),
-                                    fontSize = 10.5.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        if (isError && upload?.canRetry == true) {
-                            IconButton(
-                                onClick = { GlobalUploadManager.retryLastUpload(context) },
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .testTag("upload_retry_button")
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Retry upload",
-                                    tint = Color(0xFF00E676),
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                // Rounded Media Preview Thumbnail with micro badge
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF1F2430)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (displayThumbnail != null && displayThumbnail.toString().isNotBlank()) {
+                                        AsyncImage(
+                                            model = displayThumbnail,
+                                            contentDescription = "Uploading thumbnail",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color.Black.copy(alpha = if (isActivelyUploading) 0.28f else 0.15f))
+                                    )
+                                    when {
+                                        isSuccess -> Icon(
+                                            Icons.Default.CheckCircle,
+                                            contentDescription = "Done",
+                                            tint = Color(0xFF00E676),
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                        isError -> Icon(
+                                            Icons.Default.ErrorOutline,
+                                            contentDescription = "Error",
+                                            tint = Color(0xFFFF5252),
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                        upload?.isVideo == true -> Icon(
+                                            Icons.Default.PlayArrow,
+                                            contentDescription = "Reel uploading",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        else -> Icon(
+                                            Icons.Default.AutoAwesome,
+                                            contentDescription = "AI uploading",
+                                            tint = Color(0xFFFFD54F),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+
+                                // Title + Stage + AI Companion badge
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = displayTitle,
+                                            color = Color.White,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (!isError) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = Color(0xFF7928CA).copy(alpha = 0.35f),
+                                                border = BorderStroke(0.6.dp, Color(0xFFE040FB).copy(alpha = 0.55f))
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    Icon(
+                                                        Icons.Default.AutoAwesome,
+                                                        contentDescription = null,
+                                                        tint = Color(0xFFF5D0FE),
+                                                        modifier = Modifier.size(9.dp)
+                                                    )
+                                                    Text(
+                                                        "AI",
+                                                        color = Color(0xFFF5D0FE),
+                                                        fontSize = 8.5.sp,
+                                                        fontWeight = FontWeight.ExtraBold
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(1.dp))
+                                    Text(
+                                        text = upload?.statusText?.takeIf { it.isNotBlank() && isError } ?: stageLabel,
+                                        color = when {
+                                            isError -> Color(0xFFFF8A80)
+                                            isSuccess -> Color(0xFF69F0AE)
+                                            else -> Color(0xFFCBD5E1)
+                                        },
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                // Right: % or Retry / Dismiss
+                                if (isError && upload?.canRetry == true) {
+                                    IconButton(
+                                        onClick = { GlobalUploadManager.retryLastUpload(context) },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("upload_retry_button")
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Refresh,
+                                            contentDescription = "Retry upload",
+                                            tint = Color(0xFF00E676),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                if (!isActivelyUploading) {
+                                    IconButton(
+                                        onClick = {
+                                            GlobalUploadManager.dismissUpload()
+                                        },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("upload_dismiss_button")
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = "Dismiss",
+                                            tint = Color(0xFF94A3B8),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = "$percent%",
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
                             }
-                        }
-                        if (!isActivelyUploading) {
-                            IconButton(
-                                onClick = {
-                                    isExpanded = false
-                                    GlobalUploadManager.dismissUpload()
-                                },
+
+                            // Shimmering Instagram Gradient Progress Bar
+                            Box(
                                 modifier = Modifier
-                                    .size(32.dp)
-                                    .testTag("upload_dismiss_button")
+                                    .fillMaxWidth()
+                                    .height(4.5.dp)
+                                    .clip(RoundedCornerShape(100.dp))
+                                    .background(Color.White.copy(alpha = 0.14f))
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Dismiss",
-                                    tint = Color.Gray,
-                                    modifier = Modifier.size(16.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(
+                                            when {
+                                                isSuccess -> 1f
+                                                isError -> animatedProgress.coerceAtLeast(0.15f)
+                                                else -> animatedProgress
+                                            }
+                                        )
+                                        .clip(RoundedCornerShape(100.dp))
+                                        .background(
+                                            when {
+                                                isSuccess -> Brush.horizontalGradient(listOf(Color(0xFF00E676), Color(0xFF00BFA5)))
+                                                isError -> Brush.horizontalGradient(listOf(Color(0xFFFF5252), Color(0xFFFF1744)))
+                                                else -> igGradient
+                                            }
+                                        )
                                 )
+                                if (isActivelyUploading) {
+                                    Canvas(modifier = Modifier.fillMaxSize()) {
+                                        val barW = size.width * animatedProgress
+                                        val x = shimmerShift * barW
+                                        drawRect(
+                                            brush = Brush.horizontalGradient(
+                                                colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.55f), Color.Transparent),
+                                                startX = x - 36f,
+                                                endX = x + 36f
+                                            ),
+                                            size = Size(barW.coerceAtLeast(1f), size.height)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

@@ -134,7 +134,9 @@ fun UpdateDialog(
 
     // Automatically start downloading inside the app as soon as update dialog appears
     LaunchedEffect(updateInfo.versionCode) {
-        val cached = AppUpdateManager.getCachedReadyApk(context, updateInfo.versionCode)
+        val cached = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            AppUpdateManager.getCachedReadyApk(context, updateInfo.versionCode)
+        }
         if (cached != null) {
             downloadedApkFile = cached
             progressPercent = 100
