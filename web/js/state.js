@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.32.0",
-    versionCode: 156,
-    fileSizeMb: 93.15,
-    releaseDate: "2026-12-24",
-    apkName: "SocialIndia-v12.32.0-code156.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.32.0-c156-b113/SocialIndia-v12.32.0-code156.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.32.0-c156-b113",
+    versionName: "12.33.0",
+    versionCode: 158,
+    fileSizeMb: 92.56,
+    releaseDate: "2026-12-25",
+    apkName: "SocialIndia-v12.33.0-code158.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.33.0-c158-b116/SocialIndia-v12.33.0-code158.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.33.0-c158-b116",
     popupBannerUrl: "",
-    notes: "• Clean 10dp bordered Post card UI with subtle shadow & crisp 0.5dp header divider\n• Compact 12dp/9dp header spacing in both Dark & Light themes\n• Keeps Friends & Blend, Post Reorder, Hidden Words, Reels, Stories, DMs, Wallet & Multi-Drive"
+    notes: "• Obsidian Glass upgrade: new dark squircle icon, Inter + Plus Jakarta Sans fonts & crisp glass headers\n• New Settings Performance & Cache card (live RAM tier, Auto Lite, Data Saver & 1-tap Clear Cache)\n• Dynamic Island Upload Banner (collapsible draggable orb), upgraded Custom Gallery & Obsidian Splash\n• Bug fixes: Android 12+ call BT permission guard, updater leak fix, IO-thread APK check & 5-min release throttle"
   }
 };
 
