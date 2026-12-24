@@ -9,7 +9,7 @@ internal data class FeedRow(
     val size: Int
 )
 
-internal class FeedPositions {
+class FeedPositions {
     private val saved = LinkedHashMap<Pair<String, String>, Long>(32, 0.75f, true)
 
     fun store(id: String, url: String, position: Long, duration: Long) {

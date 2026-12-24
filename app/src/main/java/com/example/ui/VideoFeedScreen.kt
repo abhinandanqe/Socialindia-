@@ -249,24 +249,6 @@ fun VideoFeedScreen(
         }
     }
     val isEarnVisible = userWantsEarnButton && !isEarnHiddenByScroll
-    val isBreakResting = reelBreakReminder(
-        active = videos.isNotEmpty() &&
-            selectedStoryGroup == null &&
-            activeChatUser == null &&
-            selectedVideoForComments == null &&
-            selectedVideoForShare == null &&
-            !showCreateStoryDialog
-    )
-    LaunchedEffect(isBreakResting) {
-        if (isBreakResting) {
-            com.example.utils.GlobalMediaSessionManager.pauseAllFeedPlayback()
-        } else {
-            com.example.utils.GlobalMediaSessionManager.requestFocus(
-                com.example.utils.MediaSource.REELS,
-                context
-            )
-        }
-    }
 
     // Request Reels AudioFocus and ensure sound is enabled on entry; release on exit
     DisposableEffect(Unit) {
@@ -385,6 +367,24 @@ fun VideoFeedScreen(
 
     val stories by viewModel.stories.collectAsStateWithLifecycle()
     var showCreateStoryDialog by remember { mutableStateOf(false) }
+    val isBreakResting = reelBreakReminder(
+        active = videos.isNotEmpty() &&
+            selectedStoryGroup == null &&
+            activeChatUser == null &&
+            selectedVideoForComments == null &&
+            selectedVideoForShare == null &&
+            !showCreateStoryDialog
+    )
+    LaunchedEffect(isBreakResting) {
+        if (isBreakResting) {
+            com.example.utils.GlobalMediaSessionManager.pauseAllFeedPlayback()
+        } else {
+            com.example.utils.GlobalMediaSessionManager.requestFocus(
+                com.example.utils.MediaSource.REELS,
+                context
+            )
+        }
+    }
     var storyTextOverlay by remember { mutableStateOf("") }
     var selectedMentionUserId by remember { mutableStateOf<String?>(null) }
     var selectedMentionUsername by remember { mutableStateOf<String?>(null) }
