@@ -33,7 +33,6 @@ import com.example.ui.theme.DarkOnBackground
 import com.example.ui.theme.DarkOnSurfaceVariant
 import com.example.ui.theme.SocialIndiaBlue
 import com.example.utils.DevicePerformanceManager
-import com.example.utils.SoundManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -113,9 +112,6 @@ fun SplashScreen(onSplashFinished: () -> Unit) {
 
     LaunchedEffect(Unit) {
         val appContext = context.applicationContext
-        try {
-            SoundManager.playSplashSound(context)
-        } catch (_: Exception) {}
         startAnimation = true
 
         // Pre-warm Media3 SimpleCache, Coil ImageLoader, and Firestore top posts before Home Feed appears
