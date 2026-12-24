@@ -100,6 +100,20 @@ jobs:
       - name: Run App Crash Audit & Unit Tests
         run: gradle :app:testDebugUnitTest --tests "com.example.AppCrashAuditTest" --tests "com.example.SocialIndiaFlowsTest" --tests "com.example.ExampleUnitTest" --tests "com.example.InstagramFilterPipelineTest" --tests "com.example.MediaMultiUploadFixTest" --tests "com.example.payments.PaymentVerificationUnitTest" --tests "com.example.Real3DAIFilterEngineTest" --tests "com.example.V117FeaturesTest" --tests "com.example.V118FeaturesTest" --tests "com.example.V119FeaturesTest" --tests "com.example.V120FeaturesTest" --tests "com.example.SecurityAuditV121Test" --tests "com.example.V128DriveEffectsCallsTest" --tests "com.example.V129UploadAndUiFixTest" --tests "com.example.V130PerformanceAndRecoveryTest" --tests "com.example.V131MasterUiAndSecurityTest" --tests "com.example.V132FixesAndMediaSyncTest" --tests "com.example.IosObsidianUpgradeTest" --tests "com.example.repository.CoinErrorMapperTest" --tests "com.example.repository.StoryRingStateEvaluatorTest" --tests "com.example.utils.AudioColorUtilsTest" --stacktrace
 
+      - name: Print Unit Test Failure Details
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for path in sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")):
+              tree = ET.parse(path)
+              for tc in tree.findall(".//testcase"):
+                  for fail in tc.findall("failure") + tc.findall("error"):
+                      print(f"\n=== FAIL: {tc.attrib.get('classname')}#{tc.attrib.get('name')} ===")
+                      print("MSG:", fail.attrib.get("message", ""))
+                      print((fail.text or "")[:1800])
+          PY
+
       - name: Build Debug APK
         run: gradle :app:assembleDebug --stacktrace
 

@@ -463,13 +463,13 @@ class AppCrashAuditTest {
         composeTestRule.mainClock.advanceTimeBy(1500)
 
         // Switch across profile tabs (Reels, Mentions, Posts)
-        composeTestRule.onNode(androidx.compose.ui.test.hasContentDescription("Reels")).performClick()
+        composeTestRule.onNode(androidx.compose.ui.test.hasTestTag("profile_tab_reels")).performClick()
         composeTestRule.mainClock.advanceTimeBy(500)
 
-        composeTestRule.onNode(androidx.compose.ui.test.hasContentDescription("Mentions")).performClick()
+        composeTestRule.onNode(androidx.compose.ui.test.hasTestTag("profile_tab_mentions")).performClick()
         composeTestRule.mainClock.advanceTimeBy(500)
 
-        composeTestRule.onNode(androidx.compose.ui.test.hasContentDescription("Posts")).performClick()
+        composeTestRule.onNode(androidx.compose.ui.test.hasTestTag("profile_tab_posts")).performClick()
         composeTestRule.mainClock.advanceTimeBy(500)
     }
 }
