@@ -44,6 +44,7 @@ import com.example.ui.UserLiveAvatar
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -1903,18 +1904,27 @@ fun HomeVideoPostItem(
     val soundCover = if (!video.musicTrackImageUrl.isNullOrEmpty()) video.musicTrackImageUrl else video.user.avatarUrl
     val soundId = if (!video.musicTrackId.isNullOrEmpty()) video.musicTrackId else "orig_${video.id}"
 
+    val cardShape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+    val cardBorderColor = if (isAppDark) Color(0xFF262629) else Color(0xFFD3D3D3)
     androidx.compose.foundation.layout.Column(
         modifier = androidx.compose.ui.Modifier
             .fillMaxWidth()
             .wrapContentWidth(androidx.compose.ui.Alignment.CenterHorizontally)
             .widthIn(max = 600.dp)
-            .background(androidx.compose.material3.MaterialTheme.colorScheme.background)
-            .padding(bottom = 14.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .then(
+                if (!isAppDark) androidx.compose.ui.Modifier.shadow(elevation = 2.dp, shape = cardShape, clip = false)
+                else androidx.compose.ui.Modifier
+            )
+            .clip(cardShape)
+            .background(if (isAppDark) Color(0xFF0A0A0C) else Color.White, cardShape)
+            .border(width = 1.dp, color = cardBorderColor, shape = cardShape)
+            .padding(bottom = 12.dp)
     ) {
         androidx.compose.foundation.layout.Row(
             modifier = androidx.compose.ui.Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
         ) {
             val isOwnPost = video.userId == currentUid && currentUid.isNotEmpty()
@@ -2055,6 +2065,11 @@ fun HomeVideoPostItem(
                 )
             }
         }
+
+        androidx.compose.material3.HorizontalDivider(
+            thickness = 0.5.dp,
+            color = cardBorderColor.copy(alpha = 0.7f)
+        )
 
         if (localInvitationStatus == "PENDING" && currentUid.isNotEmpty()) {
             androidx.compose.material3.Surface(

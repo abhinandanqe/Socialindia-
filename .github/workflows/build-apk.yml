@@ -143,11 +143,10 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
-              f"• Social India v{vname} (Build {vcode}) Friends & Blend, Local Post Reorder & Hindi/Emoji Hidden Words\n"
-              "• Added Friends & Blend Reels modes with shareable SI-Blend/1 topic codes & one-tap recommendation topic reset\n"
-              "• Added on-device Profile Post Reordering (Move up / Move down / Reset) synced locally per account\n"
-              "• Upgraded Hidden Words matching with Unicode NFC & zero-width stripping for Hindi and emoji safety\n"
-              "• Keeps pure OLED iOS-style dark/light theme, Reels Tutor, DM Folders, Private Pins & Story Segments"
+              f"• Social India v{vname} (Build {vcode}) Clean Bordered Post Card UI Refresh\n"
+              "• Styled Home Feed posts with 10dp rounded bordered cards, subtle shadow & crisp 0.5dp header divider\n"
+              "• Compact 12dp/9dp post header spacing matching ig-clone-frontend aesthetics in both Dark & Light themes\n"
+              "• Preserves all Social India features: Reels, Stories, DMs, Friends & Blend, Post Reorder, Wallet & Multi-Drive"
           )
 
           manifest = {
