@@ -479,6 +479,8 @@ fun CreateNoteDialog(
     var showAudioTrimmer by remember { mutableStateOf(false) }
     var clipStartSeconds by remember { mutableIntStateOf(0) }
     var clipDurationSeconds by remember { mutableIntStateOf(existingNote?.musicDurationSeconds?.coerceIn(5, 30) ?: 30) }
+    var noteClipUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var keepExistingClip by remember { mutableStateOf(!existingNote?.clipId.isNullOrBlank()) }
     var isSubmitting by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
@@ -864,6 +866,16 @@ fun CreateNoteDialog(
                                 }
                             }
                         }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        NoteClipPicker(
+                            clip = noteClipUri,
+                            saved = keepExistingClip,
+                            enabled = !isSubmitting,
+                            change = { uri ->
+                                noteClipUri = uri
+                                if (uri == null) keepExistingClip = false
+                            }
+                        )
                     }
                 }
 
@@ -913,6 +925,19 @@ fun CreateNoteDialog(
                             isSubmitting = true
                             scope.launch {
                                 GlobalAudioPreviewManager.stop()
+                                val uploadedClipId = if (noteClipUri != null) {
+                                    val result = try {
+                                        com.example.repository.MediaRepository(context).uploadMediaWithMeta(noteClipUri!!)
+                                    } catch (_: Exception) { null }
+                                    if (result == null || result.fileId.isBlank()) {
+                                        isSubmitting = false
+                                        Toast.makeText(context, "Video clip upload failed. Try again.", Toast.LENGTH_SHORT).show()
+                                        return@launch
+                                    }
+                                    result.fileId
+                                } else if (keepExistingClip) {
+                                    existingNote?.clipId.orEmpty()
+                                } else ""
                                 val note = UserNote(
                                     id = existingNote?.id?.ifEmpty { currentUserId } ?: currentUserId,
                                     userId = currentUserId,
@@ -927,7 +952,8 @@ fun CreateNoteDialog(
                                     musicProvider = "S45",
                                     musicDurationSeconds = clipDurationSeconds,
                                     audience = selectedAudience,
-                                    reactions = existingNote?.reactions ?: emptyMap()
+                                    reactions = existingNote?.reactions ?: emptyMap(),
+                                    clipId = uploadedClipId
                                 )
                                 val success = FlagshipFeaturesRepository.publishNote(note)
                                 isSubmitting = false

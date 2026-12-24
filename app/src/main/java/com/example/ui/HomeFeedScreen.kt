@@ -396,9 +396,12 @@ fun HomeFeedScreen(
             val isHomeFeedAllowed by com.example.utils.GlobalMediaSessionManager.isHomeFeedPlaybackAllowed.collectAsStateWithLifecycle()
             val isStoryActive by com.example.utils.GlobalMediaSessionManager.isStoryActive.collectAsStateWithLifecycle()
 
+            val feedPositions = remember { com.example.utils.FeedPositions() }
+            val lastPlayingIdRef = remember { arrayOf<String?>(null) }
             val playingVideoId by remember(playableVideos, isHomeFeedAllowed, isStoryActive, selectedStoryGroup, showCreateStoryDialog, storyVideoToShare) {
                 derivedStateOf {
                     if (!isHomeFeedAllowed || isStoryActive || selectedStoryGroup != null || showCreateStoryDialog || storyVideoToShare != null) {
+                        lastPlayingIdRef[0] = null
                         return@derivedStateOf null
                     }
                     val layoutInfo = listState.layoutInfo
@@ -407,35 +410,26 @@ fun HomeFeedScreen(
 
                     val viewportStart = layoutInfo.viewportStartOffset
                     val viewportEnd = layoutInfo.viewportEndOffset
-                    val viewportHeight = viewportEnd - viewportStart
-                    if (viewportHeight <= 0) return@derivedStateOf null
-                    val viewportCenter = viewportStart + viewportHeight / 2
+                    if (viewportEnd <= viewportStart) return@derivedStateOf null
 
-                    // Extract matching video items from layoutInfo (autoplay at ~60% visible like Instagram)
-                    val candidateItems = visibleItems.filter { itemInfo ->
-                        val rawKey = itemInfo.key as? String ?: return@filter false
+                    val rows = visibleItems.mapNotNull { itemInfo ->
+                        val rawKey = itemInfo.key as? String ?: return@mapNotNull null
                         val realId = rawKey.substringBeforeLast("_", rawKey)
-                        if (realId !in playableVideoIds) return@filter false
-                        val itemTop = itemInfo.offset
-                        val itemBottom = itemInfo.offset + itemInfo.size
-                        val visibleTop = maxOf(itemTop, viewportStart)
-                        val visibleBottom = minOf(itemBottom, viewportEnd)
-                        val visibleHeight = maxOf(0, visibleBottom - visibleTop)
-                        val fraction = visibleHeight.toFloat() / itemInfo.size.toFloat().coerceAtLeast(1f)
-                        fraction >= 0.58f
+                        if (realId !in playableVideoIds) return@mapNotNull null
+                        com.example.utils.FeedRow(
+                            id = realId,
+                            top = itemInfo.offset,
+                            size = itemInfo.size
+                        )
                     }
-
-                    if (candidateItems.isEmpty()) {
-                        return@derivedStateOf null
-                    }
-
-                    val centerItem = candidateItems.minByOrNull { item ->
-                        val itemCenter = item.offset + item.size / 2
-                        Math.abs(itemCenter - viewportCenter)
-                    }
-
-                    val centerKey = centerItem?.key as? String
-                    centerKey?.substringBeforeLast("_", centerKey)
+                    val chosen = com.example.utils.activeFeedRow(
+                        rows = rows,
+                        start = viewportStart,
+                        end = viewportEnd,
+                        previous = lastPlayingIdRef[0]
+                    )
+                    lastPlayingIdRef[0] = chosen
+                    chosen
                 }
             }
 
@@ -1074,6 +1068,7 @@ fun HomeFeedScreen(
                             HomeVideoPostItem(
                                 video = video,
                                 isPlaying = video.id == playingVideoId,
+                                feedPositions = feedPositions,
                                 onLike = { viewModel.toggleLike(video.id) },
                                 onLikesClick = { selectedVideoForLikes = video },
                                 onCommentClick = { selectedVideoForComments = video },
@@ -1878,7 +1873,8 @@ fun HomeVideoPostItem(
     onMentionClick: (String) -> Unit = {},
     onHashtagClick: (String) -> Unit = {},
     onReelsClick: () -> Unit,
-    onAudioClick: (String, String, String, String) -> Unit = { _, _, _, _ -> }
+    onAudioClick: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    feedPositions: com.example.utils.FeedPositions? = null
 ) {
     var isRealTimeLiked by remember { mutableStateOf(video.isLiked) }
     var realTimeLikesCount by remember { mutableStateOf(video.likesCount) }
@@ -2510,6 +2506,10 @@ fun HomeVideoPostItem(
                                     setMediaItem(mediaItem)
                                 }
                                 prepare()
+                                if (!isImage) {
+                                    val savedPos = feedPositions?.read(video.id, playUrl) ?: 0L
+                                    if (savedPos > 0L) seekTo(savedPos)
+                                }
                                 playWhenReady = !isManuallyPaused
                             }
                             exoPlayer = player
@@ -2564,6 +2564,12 @@ fun HomeVideoPostItem(
                         android.util.Log.d("HomeFeedScreen", "Handled player create: ${e.message}")
                     }
                 } else {
+                    if (!isImage) {
+                        exoPlayer?.let { p ->
+                            val curUrl = if (video.videoUrl.isNotBlank()) com.example.utils.MediaResolver.resolveVideoUrl(video.videoUrl).ifBlank { video.videoUrl } else ""
+                            feedPositions?.store(video.id, curUrl, p.currentPosition, p.duration)
+                        }
+                    }
                     exoPlayer?.pause()
                     com.example.utils.ExoPlayerUtils.releaseToPool(exoPlayer)
                     exoPlayer = null
@@ -2572,6 +2578,12 @@ fun HomeVideoPostItem(
                     musicOverlayPlayer = null
                 }
             } else {
+                if (!isImage) {
+                    exoPlayer?.let { p ->
+                        val curUrl = if (video.videoUrl.isNotBlank()) com.example.utils.MediaResolver.resolveVideoUrl(video.videoUrl).ifBlank { video.videoUrl } else ""
+                        feedPositions?.store(video.id, curUrl, p.currentPosition, p.duration)
+                    }
+                }
                 exoPlayer?.pause()
                 com.example.utils.ExoPlayerUtils.releaseToPool(exoPlayer)
                 exoPlayer = null
@@ -2618,6 +2630,12 @@ fun HomeVideoPostItem(
         
         DisposableEffect(video.videoUrl, resolvedMusicUrl, effectiveIsPlaying) {
             onDispose {
+                if (!isImage) {
+                    exoPlayer?.let { p ->
+                        val curUrl = if (video.videoUrl.isNotBlank()) com.example.utils.MediaResolver.resolveVideoUrl(video.videoUrl).ifBlank { video.videoUrl } else ""
+                        feedPositions?.store(video.id, curUrl, p.currentPosition, p.duration)
+                    }
+                }
                 if (isImage) {
                     com.example.utils.ExoPlayerUtils.safeRelease(exoPlayer)
                 } else {

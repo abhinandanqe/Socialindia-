@@ -919,6 +919,56 @@ class SocialRepository(context: Context) {
         awaitClose { listener.remove() }
     }
 
+    fun getInboxMessages(userId: String): Flow<List<MessageEntity>> = callbackFlow {
+        if (userId.isBlank()) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val listener = firestore.collection("chats")
+            .where(
+                com.google.firebase.firestore.Filter.or(
+                    com.google.firebase.firestore.Filter.equalTo("senderId", userId),
+                    com.google.firebase.firestore.Filter.equalTo("receiverId", userId)
+                )
+            )
+            .limit(250)
+            .addSnapshotListener { snapshot, error ->
+                if (error == null && snapshot != null) {
+                    val items = snapshot.documents.mapNotNull { doc ->
+                        val sId = doc.getString("senderId").orEmpty()
+                        val rId = doc.getString("receiverId").orEmpty()
+                        if (sId.isBlank() || rId.isBlank()) return@mapNotNull null
+                        val ts = doc.getLong("timestamp")
+                            ?: doc.getTimestamp("timestamp")?.toDate()?.time
+                            ?: 0L
+                        MessageEntity(
+                            id = doc.id,
+                            senderId = sId,
+                            receiverId = rId,
+                            message = doc.getString("message").orEmpty(),
+                            sharedVideoId = doc.getString("sharedVideoId"),
+                            mediaType = doc.getString("mediaType"),
+                            mediaUrl = doc.getString("mediaUrl"),
+                            thumbnailUrl = doc.getString("thumbnailUrl"),
+                            videoDurationSeconds = doc.getLong("videoDurationSeconds")?.toInt() ?: 0,
+                            replyToId = doc.getString("replyToId"),
+                            replyToText = doc.getString("replyToText"),
+                            reaction = doc.getString("reaction"),
+                            status = doc.getString("status") ?: "sent",
+                            isEdited = doc.getBoolean("isEdited") ?: false,
+                            isDeleted = doc.getBoolean("isDeleted") ?: false,
+                            timestamp = ts
+                        )
+                    }
+                    trySend(items)
+                } else {
+                    trySend(emptyList())
+                }
+            }
+        awaitClose { listener.remove() }
+    }
+
     fun getFollowingIds(userId: String): Flow<Set<String>> = callbackFlow {
         if (userId.isEmpty()) {
             trySend(emptySet())

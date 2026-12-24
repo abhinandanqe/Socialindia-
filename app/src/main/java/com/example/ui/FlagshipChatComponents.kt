@@ -909,6 +909,28 @@ fun FlagshipChatWindow(
             }
         }
 
+        // Personal Pinned Messages (up to 3 private pins per conversation)
+        MyPinnedMessages(
+            pins = personalChatState.pins,
+            preview = { pinId ->
+                displayedMessages.firstOrNull { it.id == pinId }?.let { msg ->
+                    ChatUpgradeCatalog.stripSystemTags(msg.message)
+                        .ifBlank { msg.mediaType?.uppercase() ?: "Media" }
+                }
+            },
+            jump = { pinId ->
+                val targetIdx = displayedMessages.indexOfFirst { it.id == pinId }
+                if (targetIdx >= 0) {
+                    scope.launch { listState.animateScrollToItem(targetIdx) }
+                }
+            },
+            remove = { pinId ->
+                scope.launch {
+                    editPersonalPin(context, currentUserId, otherUser.id, "", pinId, add = false)
+                }
+            }
+        )
+
         if (showScheduleMessagesDialog) {
             ScheduleMessages(
                 peer = otherUser.id,
@@ -1234,6 +1256,15 @@ fun FlagshipChatWindow(
                                 pinnedSenderName = senderLabel
                             )
                             Toast.makeText(context, "Message pinned", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onPinForMe = {
+                        if (!canPinInChat(message, currentUserId, otherUser.id)) {
+                            Toast.makeText(context, "This message cannot be pinned", Toast.LENGTH_SHORT).show()
+                        } else {
+                            scope.launch {
+                                editPersonalPin(context, currentUserId, otherUser.id, "", message.id, add = true)
+                            }
                         }
                     },
                     onForward = {
@@ -1949,6 +1980,7 @@ fun FlagshipMessageBubble(
     onEdit: (String) -> Unit = {},
     onDelete: (Boolean) -> Unit = {},
     onPin: () -> Unit = {},
+    onPinForMe: () -> Unit = {},
     onForward: () -> Unit = {},
     filteredReason: String? = null,
     onPeerAvatarClick: () -> Unit = {},
@@ -2078,6 +2110,20 @@ fun FlagshipMessageBubble(
                                     Icons.Default.PushPin,
                                     contentDescription = "Pin",
                                     tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    showReactionMenu = false
+                                    onPinForMe()
+                                },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.BookmarkAdd,
+                                    contentDescription = "Pin for me",
+                                    tint = MaterialTheme.colorScheme.secondary,
                                     modifier = Modifier.size(17.dp)
                                 )
                             }

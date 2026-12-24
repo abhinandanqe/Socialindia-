@@ -1929,4 +1929,7 @@ private fun drawStaticFaceMaskOnCanvas(
         }
     }
     canvas.restore()
+    if (mask.isFaceted()) {
+        drawFacets(canvas, mask, face, w, h)
+    }
 }

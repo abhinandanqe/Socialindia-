@@ -249,6 +249,24 @@ fun VideoFeedScreen(
         }
     }
     val isEarnVisible = userWantsEarnButton && !isEarnHiddenByScroll
+    val isBreakResting = reelBreakReminder(
+        active = videos.isNotEmpty() &&
+            selectedStoryGroup == null &&
+            activeChatUser == null &&
+            selectedVideoForComments == null &&
+            selectedVideoForShare == null &&
+            !showCreateStoryDialog
+    )
+    LaunchedEffect(isBreakResting) {
+        if (isBreakResting) {
+            com.example.utils.GlobalMediaSessionManager.pauseAllFeedPlayback()
+        } else {
+            com.example.utils.GlobalMediaSessionManager.requestFocus(
+                com.example.utils.MediaSource.REELS,
+                context
+            )
+        }
+    }
 
     // Request Reels AudioFocus and ensure sound is enabled on entry; release on exit
     DisposableEffect(Unit) {
@@ -1236,6 +1254,8 @@ fun VideoPlayerItem(
     val isSoundEnabled by com.example.utils.GlobalFeedAudioState.isSoundEnabled.collectAsStateWithLifecycle()
     val isMuted = !isSoundEnabled
     var isManuallyPaused by remember(video.id) { mutableStateOf(false) }
+    var showTutorControls by remember(video.id) { mutableStateOf(false) }
+    var tutorSlow by remember(video.id) { mutableStateOf(false) }
     var exoPlayer by remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
     var audioPlayer by remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
     val resolvedReelMusicUrl = remember(video.musicTrackUrl, video.musicTrack) {
@@ -1661,9 +1681,10 @@ fun VideoPlayerItem(
         }
     }
 
-    LaunchedEffect(currentSpeed, isLongPress2x, exoPlayer) {
-        val speed = if (isLongPress2x) 2.0f else currentSpeed
+    LaunchedEffect(currentSpeed, isLongPress2x, tutorSlow, exoPlayer, audioPlayer) {
+        val speed = if (isLongPress2x) 2.0f else if (tutorSlow) 0.5f else currentSpeed
         exoPlayer?.setPlaybackSpeed(speed)
+        audioPlayer?.setPlaybackSpeed(speed)
     }
 
     LaunchedEffect(autoScrollEnabled, loopVideo, exoPlayer) {
@@ -2428,6 +2449,23 @@ fun VideoPlayerItem(
 
         // Floating Reel Playback Speed (0.3x - 3x), Auto-Captions (CC), & Remix/Duet Pill (Auto-hides after first swipe)
         // Clean Instagram Reels Viewport (no floating clutter pills over video - Speed/CC/Duet accessible via = menu)
+
+        // Floating Tutor pill (0.5x, -5s, A-B loop) visible only when paused or expanded to keep Reels clean
+        val activeTutorPlayer = exoPlayer
+        if (!isImage && !isExclusiveReelLocked && !hideOverlays && !isFullScreen && activeTutorPlayer != null && (isManuallyPaused || showTutorControls)) {
+            TutorControls(
+                player = activeTutorPlayer,
+                music = audioPlayer,
+                expanded = showTutorControls,
+                slow = tutorSlow,
+                onToggle = { showTutorControls = !showTutorControls },
+                onSlow = { tutorSlow = !tutorSlow },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 60.dp, end = 12.dp)
+            )
+        }
 
         // Captions Overlay Box
         if (captionsEnabled && video.description.isNotBlank() && !isFullScreen && !isExclusiveReelLocked) {

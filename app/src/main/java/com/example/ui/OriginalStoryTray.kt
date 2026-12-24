@@ -249,28 +249,45 @@ fun OriginalStoryTray(
                         contentAlignment = Alignment.Center
                     ) {
                         // Outer animated gradient ring (ONLY animates when user actually has an active story / live / upload)
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .graphicsLayer {
-                                    rotationZ = myRingRotation
-                                    scaleX = myRingBreath
-                                    scaleY = myRingBreath
-                                }
-                                .border(
-                                    width = if (isPostingStory) 2.8.dp else 2.2.dp,
-                                    brush = when {
-                                        isPostingStory -> StoryUploadSweepBrush
-                                        myIsLive -> StoryLiveGradient
-                                        hasStory && myLatestStory?.isCloseFriendsOnly == true -> StoryCloseFriendsGradient
-                                        isMyStoriesAllSeen -> StorySeenMutedBrush
-                                        myLatestStory?.isExclusiveContent == true -> ExclusiveGoldBrush
-                                        hasStory -> StoryInstagramGradient
-                                        else -> StoryEmptyRingBrush
-                                    },
-                                    shape = CircleShape
-                                )
-                        )
+                        val myRingBrush = when {
+                            isPostingStory -> StoryUploadSweepBrush
+                            myIsLive -> StoryLiveGradient
+                            hasStory && myLatestStory?.isCloseFriendsOnly == true -> StoryCloseFriendsGradient
+                            isMyStoriesAllSeen -> StorySeenMutedBrush
+                            myLatestStory?.isExclusiveContent == true -> ExclusiveGoldBrush
+                            hasStory -> StoryInstagramGradient
+                            else -> StoryEmptyRingBrush
+                        }
+                        if (hasStory && !isPostingStory && !myIsLive && myStories.size > 1) {
+                            val mySeenFlags = myStories.map { globalStoryWatchHistory.seen(currentUserId, it) || seenStoryUserIds.contains(currentUserId) }
+                            StorySegments(
+                                seen = mySeenFlags,
+                                brush = myRingBrush,
+                                muted = StorySeenMutedBrush,
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .graphicsLayer {
+                                        rotationZ = myRingRotation
+                                        scaleX = myRingBreath
+                                        scaleY = myRingBreath
+                                    }
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .graphicsLayer {
+                                        rotationZ = myRingRotation
+                                        scaleX = myRingBreath
+                                        scaleY = myRingBreath
+                                    }
+                                    .border(
+                                        width = if (isPostingStory) 2.8.dp else 2.2.dp,
+                                        brush = myRingBrush,
+                                        shape = CircleShape
+                                    )
+                            )
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -443,32 +460,49 @@ fun OriginalStoryTray(
                                     com.example.repository.StoryRingIndexManager.markStorySeen(currentUserId, uid, latestTs)
                                 }
                                 val combinedList = allOrderedFriendStories.ifEmpty { userStoriesForItem }
-                                val startIdx = combinedList.indexOfFirst { it.userId == story.userId }.coerceAtLeast(0)
+                                val startIdx = globalStoryWatchHistory.startIndex(currentUserId, story.userId, combinedList)
                                 onStoryClick(combinedList, startIdx)
                             }
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .graphicsLayer {
-                                rotationZ = friendRingRotation
-                                scaleX = friendRingBreath
-                                scaleY = friendRingBreath
-                            }
-                            .border(
-                                width = if (isSeenByCurrentUser && !story.isLive && !hasExclusiveStory) 1.6.dp else 2.6.dp,
-                                brush = when {
-                                    story.isLive -> StoryLiveGradient
-                                    hasExclusiveStory -> ExclusiveGoldBrush
-                                    isSeenByCurrentUser -> StorySeenMutedBrush
-                                    story.isCloseFriendsOnly -> StoryCloseFriendsGradient
-                                    else -> StoryInstagramGradient
-                                },
-                                shape = CircleShape
-                            )
-                    )
+                    val friendRingBrush = when {
+                        story.isLive -> StoryLiveGradient
+                        hasExclusiveStory -> ExclusiveGoldBrush
+                        isSeenByCurrentUser -> StorySeenMutedBrush
+                        story.isCloseFriendsOnly -> StoryCloseFriendsGradient
+                        else -> StoryInstagramGradient
+                    }
+                    if (!story.isLive && userStoriesForItem.size > 1) {
+                        val friendSeenFlags = userStoriesForItem.map { globalStoryWatchHistory.seen(currentUserId, it) || seenStoryUserIds.contains(story.userId) }
+                        StorySegments(
+                            seen = friendSeenFlags,
+                            brush = friendRingBrush,
+                            muted = StorySeenMutedBrush,
+                            modifier = Modifier
+                                .matchParentSize()
+                                .graphicsLayer {
+                                    rotationZ = friendRingRotation
+                                    scaleX = friendRingBreath
+                                    scaleY = friendRingBreath
+                                }
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .graphicsLayer {
+                                    rotationZ = friendRingRotation
+                                    scaleX = friendRingBreath
+                                    scaleY = friendRingBreath
+                                }
+                                .border(
+                                    width = if (isSeenByCurrentUser && !story.isLive && !hasExclusiveStory) 1.6.dp else 2.6.dp,
+                                    brush = friendRingBrush,
+                                    shape = CircleShape
+                                )
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()

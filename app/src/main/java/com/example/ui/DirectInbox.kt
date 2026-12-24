@@ -269,7 +269,10 @@ internal fun RequestPreview(
             }
         },
         confirmButton = {
-            Button(onClick = { moveChat(context, owner, row.peer, PRIMARY) }) {
+            Button(onClick = {
+                moveChat(context, owner, row.peer, PRIMARY)
+                dismiss()
+            }) {
                 Text("Accept")
             }
         },

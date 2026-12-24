@@ -162,6 +162,8 @@ fun InboxScreen(
     var selectedChatUser by remember { mutableStateOf<com.example.model.User?>(null) }
     var selectedGroupChat by remember { mutableStateOf<com.example.model.GroupChat?>(null) }
     var showGroupCreationDialog by remember { mutableStateOf(false) }
+    var showNewMessageSheet by remember { mutableStateOf(false) }
+    var requestPreviewPair by remember { mutableStateOf<Pair<com.example.model.User, DirectRow>?>(null) }
     var showCreateNoteDialog by remember { mutableStateOf(false) }
     var inputUserIdChat by remember { mutableStateOf("") }
     
@@ -377,10 +379,7 @@ fun InboxScreen(
                 IconButton(
                     onClick = {
                         com.example.utils.SoundManager.playClickSound()
-                        val firstSuggested = allUsers.firstOrNull { it.id != currentUserId }
-                        if (firstSuggested != null) {
-                            selectedChatUser = firstSuggested
-                        }
+                        showNewMessageSheet = true
                     },
                     modifier = Modifier
                         .size(40.dp)
@@ -640,11 +639,47 @@ fun InboxScreen(
                 }
             }
             val inboxLists = rememberSocialLists(currentUserId, inbox = true)
-            val filteredChatUsers = remember(selectedFilterPill, chatUsers, suggestedUsers, inboxLists) {
+            val inboxPolicyState = inboxPolicy(currentUserId)
+            val localSeenMap = rememberSeen(currentUserId)
+            val followingIds by remember(currentUserId) {
+                if (currentUserId.isNotEmpty()) {
+                    RepositoryManager.socialRepository.getFollowingIds(currentUserId)
+                } else {
+                    kotlinx.coroutines.flow.flowOf(emptySet())
+                }
+            }.collectAsStateWithLifecycle(initialValue = emptySet())
+            val inboxMessages by remember(currentUserId) {
+                if (currentUserId.isNotEmpty()) {
+                    RepositoryManager.socialRepository.getInboxMessages(currentUserId)
+                } else {
+                    kotlinx.coroutines.flow.flowOf(emptyList())
+                }
+            }.collectAsStateWithLifecycle(initialValue = emptyList())
+            val directRowMap = remember(currentUserId, inboxMessages, followingIds, inboxPolicyState, localSeenMap) {
+                directRows(currentUserId, inboxMessages, followingIds, inboxPolicyState, localSeenMap)
+            }
+            val folderCounts = remember(directRowMap, chatUsers, unreadCount) {
+                mapOf(
+                    "All" to chatUsers.size,
+                    PRIMARY to directRowMap.values.count { it.folder == PRIMARY },
+                    GENERAL to directRowMap.values.count { it.folder == GENERAL },
+                    REQUESTS to directRowMap.values.count { it.folder == REQUESTS },
+                    HIDDEN to directRowMap.values.count { it.folder == HIDDEN },
+                    "Alerts" to unreadCount
+                )
+            }
+            val filteredChatUsers = remember(selectedFilterPill, chatUsers, suggestedUsers, inboxLists, directRowMap) {
                 val base = when (selectedFilterPill) {
-                    "Primary" -> chatUsers
-                    "General" -> suggestedUsers.take(8)
-                    "Requests" -> suggestedUsers.drop(8)
+                    PRIMARY -> chatUsers.filter { directRowMap[it.id]?.folder == PRIMARY || directRowMap[it.id] == null }
+                    GENERAL -> {
+                        val explicit = chatUsers.filter { directRowMap[it.id]?.folder == GENERAL }
+                        explicit.ifEmpty { suggestedUsers.take(8) }
+                    }
+                    REQUESTS -> {
+                        val reqs = chatUsers.filter { directRowMap[it.id]?.folder == REQUESTS }
+                        reqs.ifEmpty { suggestedUsers.drop(8) }
+                    }
+                    HIDDEN -> chatUsers.filter { directRowMap[it.id]?.folder == HIDDEN }
                     else -> chatUsers
                 }
                 inboxLists.pinnedFirst(base) { it.id }
@@ -658,27 +693,61 @@ fun InboxScreen(
             val inboxPullState = rememberPullToRefreshState()
 
             conversationPendingDelete?.let { targetUser ->
+                val isPinnedChat = inboxLists.pins.contains(targetUser.id)
                 AlertDialog(
                     onDismissRequest = { conversationPendingDelete = null },
-                    title = { Text("Delete Conversation?", fontWeight = FontWeight.Bold) },
-                    text = { Text("Delete your chat history with @${targetUser.username}?") },
-                    confirmButton = {
-                        TextButton(
-                            onClick = {
-                                val victim = targetUser
-                                conversationPendingDelete = null
-                                dissolvingConvIds[victim.id] = 0L
-                                scope.launch {
-                                    kotlinx.coroutines.delay(410L)
-                                    RepositoryManager.socialRepository.clearChatForUser(currentUserId, victim.id)
+                    title = { Text("@${targetUser.username}", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(
+                                onClick = {
+                                    changeSocialList(context, currentUserId, "pins", targetUser.id, !isPinnedChat)
+                                    conversationPendingDelete = null
                                 }
+                            ) {
+                                Text(if (isPinnedChat) "Unpin conversation" else "Pin conversation")
                             }
-                        ) {
-                            Text("Delete", color = Color(0xFFE53935), fontWeight = FontWeight.Bold)
+                            TextButton(
+                                onClick = {
+                                    moveChat(context, currentUserId, targetUser.id, PRIMARY)
+                                    conversationPendingDelete = null
+                                }
+                            ) {
+                                Text("Move to Primary")
+                            }
+                            TextButton(
+                                onClick = {
+                                    moveChat(context, currentUserId, targetUser.id, GENERAL)
+                                    conversationPendingDelete = null
+                                }
+                            ) {
+                                Text("Move to General")
+                            }
+                            TextButton(
+                                onClick = {
+                                    moveChat(context, currentUserId, targetUser.id, HIDDEN)
+                                    conversationPendingDelete = null
+                                }
+                            ) {
+                                Text("Move to Hidden requests")
+                            }
+                            TextButton(
+                                onClick = {
+                                    val victim = targetUser
+                                    conversationPendingDelete = null
+                                    dissolvingConvIds[victim.id] = 0L
+                                    scope.launch {
+                                        kotlinx.coroutines.delay(410L)
+                                        RepositoryManager.socialRepository.clearChatForUser(currentUserId, victim.id)
+                                    }
+                                }
+                            ) {
+                                Text("Delete conversation", color = Color(0xFFE53935), fontWeight = FontWeight.Bold)
+                            }
                         }
                     },
-                    dismissButton = {
-                        TextButton(onClick = { conversationPendingDelete = null }) { Text("Cancel") }
+                    confirmButton = {
+                        TextButton(onClick = { conversationPendingDelete = null }) { Text("Close") }
                     }
                 )
             }
@@ -919,77 +988,24 @@ fun InboxScreen(
                     }
 
                     item(key = "inbox_filter_pills", contentType = "inbox_filters") {
-                val filterPills = listOf("All", "Primary", "General", "Requests", "Channels", "Groups", "Alerts", "Public")
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(filterPills) { pill ->
-                        val isSelected = selectedFilterPill == pill
-                        val displayPillText = when (pill) {
-                            "All" -> if (chatUsers.isNotEmpty()) "All ${chatUsers.size}" else "All"
-                            "Primary" -> if (chatUsers.isNotEmpty()) "Primary ${chatUsers.size}" else "Primary"
-                            else -> pill
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            modifier = Modifier
-                                .bounceClick()
-                                .clickable {
-                                com.example.utils.SoundManager.playClickSound()
-                                when (pill) {
-                                    "Channels" -> onNavigate("broadcast_channels")
-                                    "Groups" -> activeTab = 1
-                                    "Alerts" -> activeTab = 2
-                                    "Public" -> activeTab = 3
-                                    else -> selectedFilterPill = pill
-                                }
-                            }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (pill == "Primary") {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFF0095F6))
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                }
-                                Text(
-                                    text = displayPillText,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isSelected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onBackground
-                                )
-                                if (pill == "Alerts" && unreadCount > 0) {
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = Color(0xFFFF3040),
-                                        modifier = Modifier.size(16.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = if (unreadCount > 99) "99+" else "$unreadCount",
-                                                fontSize = 9.sp,
-                                                color = Color.White,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                val filterPills = listOf("All", PRIMARY, GENERAL, REQUESTS, HIDDEN, "Channels", "Groups", "Alerts", "Public")
+                FolderStrip(
+                    folders = filterPills,
+                    selected = selectedFilterPill,
+                    counts = folderCounts,
+                    choose = { pill ->
+                        com.example.utils.SoundManager.playClickSound()
+                        when (pill) {
+                            "Channels" -> onNavigate("broadcast_channels")
+                            "Groups" -> activeTab = 1
+                            "Alerts" -> activeTab = 2
+                            "Public" -> activeTab = 3
+                            else -> selectedFilterPill = pill
                         }
                     }
-                }
+                )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                     }
 
                     if (showInboxSkeleton) {
@@ -1050,12 +1066,20 @@ fun InboxScreen(
                                         }
                                     }
                                 ) {
+                                    val rowMeta = directRowMap[u.id]
+                                    val isPinnedRow = inboxLists.pins.contains(u.id)
                                     @OptIn(ExperimentalFoundationApi::class)
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .combinedClickable(
-                                                onClick = { openChatSafely(u) },
+                                                onClick = {
+                                                    if (rowMeta != null && rowMeta.request) {
+                                                        requestPreviewPair = u to rowMeta
+                                                    } else {
+                                                        openChatSafely(u)
+                                                    }
+                                                },
                                                 onLongClick = { conversationPendingDelete = u }
                                             )
                                             .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -1087,6 +1111,15 @@ fun InboxScreen(
                                                 if (u.isVerified) {
                                                     Spacer(modifier = Modifier.width(4.dp))
                                                     VerificationBadge(isVerified = true, badgeUrl = null, modifier = Modifier.size(14.dp))
+                                                }
+                                                if (isPinnedRow) {
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Icon(
+                                                        imageVector = Icons.Default.PushPin,
+                                                        contentDescription = "Pinned",
+                                                        tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
+                                                        modifier = Modifier.size(12.dp)
+                                                    )
                                                 }
                                                 // Real DM Flame Streak Counter Badge (only shown if real streak > 0)
                                                 if (u.dmStreakCount > 0) {
@@ -1131,8 +1164,9 @@ fun InboxScreen(
                                                     }
                                                 }
                                             } else {
-                                                val realSubtext = remember(u.status, u.lastSeen, u.bio, u.username) {
+                                                val realSubtext = remember(rowMeta, u.status, u.lastSeen, u.bio, u.username, currentUserId) {
                                                     when {
+                                                        rowMeta != null -> rowMeta.subtitle(currentUserId)
                                                         u.status == "online" -> "Active now"
                                                         u.lastSeen > 0L -> {
                                                             val diffMin = ((System.currentTimeMillis() - u.lastSeen) / 60_000L).coerceAtLeast(1L)
@@ -1146,13 +1180,26 @@ fun InboxScreen(
                                                         else -> "@${u.username.ifBlank { "user" }}"
                                                     }
                                                 }
-                                                Text(
-                                                    text = realSubtext,
-                                                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
-                                                    fontSize = 13.sp,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(
+                                                        text = realSubtext,
+                                                        color = if ((rowMeta?.unread ?: 0) > 0) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
+                                                        fontWeight = if ((rowMeta?.unread ?: 0) > 0) FontWeight.SemiBold else FontWeight.Normal,
+                                                        fontSize = 13.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                    if ((rowMeta?.unread ?: 0) > 0) {
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(8.dp)
+                                                                .clip(CircleShape)
+                                                                .background(Color(0xFF0095F6))
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                         IconButton(
@@ -1597,6 +1644,27 @@ fun InboxScreen(
                         members = listOf(currentUserId)
                     )
                 }
+            )
+        }
+
+        if (showNewMessageSheet) {
+            NewMessageSheet(
+                users = allUsers,
+                owner = currentUserId,
+                dismiss = { showNewMessageSheet = false },
+                choose = { chosen ->
+                    showNewMessageSheet = false
+                    openChatSafely(chosen)
+                }
+            )
+        }
+
+        requestPreviewPair?.let { (peerUser, directRow) ->
+            RequestPreview(
+                owner = currentUserId,
+                row = directRow,
+                name = peerUser.username,
+                dismiss = { requestPreviewPair = null }
             )
         }
     }

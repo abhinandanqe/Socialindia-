@@ -28,3 +28,5 @@ internal class StoryWatchHistory {
         return stories.indexOfFirst { it.userId == owner }.coerceAtLeast(0)
     }
 }
+
+internal val globalStoryWatchHistory = StoryWatchHistory()

@@ -208,6 +208,7 @@ fun StoryPlayerOverlay(
         val currentItem = activeStories.getOrNull(currentStoryIndex) ?: return@LaunchedEffect
         android.util.Log.d("StoryPlayer", "Playing story index: $currentStoryIndex, id: ${currentItem.id}")
         if (currentUserId.isNotEmpty() && currentStoryIndex in activeStories.indices) {
+            globalStoryWatchHistory.record(currentUserId, currentItem.id)
             try {
                 RepositoryManager.socialRepository.markStoryAsViewed(currentItem.id, currentUserId)
             } catch (e: kotlinx.coroutines.CancellationException) {
