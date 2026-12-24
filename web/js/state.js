@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.28.0",
-    versionCode: 152,
-    fileSizeMb: 93.45,
-    releaseDate: "2026-12-23",
-    apkName: "SocialIndia-v12.28.0-code152.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.28.0-c152-b108/SocialIndia-v12.28.0-code152.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.28.0-c152-b108",
+    versionName: "12.31.0",
+    versionCode: 155,
+    fileSizeMb: 93.49,
+    releaseDate: "2026-12-24",
+    apkName: "SocialIndia-v12.31.0-code155.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.31.0-c155-b112/SocialIndia-v12.31.0-code155.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.31.0-c155-b112",
     popupBannerUrl: "",
-    notes: "• Full Instagram-grade Reels, Stories, DMs, Live Studio & Multi-Drive Storage\n• Link/Countdown/Date stickers, Feed Topics & Search Places tab\n• Smooth low-RAM playback, Blue/Gold Verified badges & secure server Wallet"
+    notes: "• Friends & Blend Reels with SI-Blend/1 codes & recommendation reset\n• On-device Profile Post Reordering & Hindi/emoji Hidden Words\n• Pure OLED iOS-style UI, Reels Tutor, DM Folders & Story Segments"
   }
 };
 
