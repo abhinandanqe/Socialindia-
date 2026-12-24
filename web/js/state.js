@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.31.0",
-    versionCode: 155,
-    fileSizeMb: 93.49,
+    versionName: "12.32.0",
+    versionCode: 156,
+    fileSizeMb: 93.15,
     releaseDate: "2026-12-24",
-    apkName: "SocialIndia-v12.31.0-code155.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.31.0-c155-b112/SocialIndia-v12.31.0-code155.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.31.0-c155-b112",
+    apkName: "SocialIndia-v12.32.0-code156.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.32.0-c156-b113/SocialIndia-v12.32.0-code156.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.32.0-c156-b113",
     popupBannerUrl: "",
-    notes: "• Friends & Blend Reels with SI-Blend/1 codes & recommendation reset\n• On-device Profile Post Reordering & Hindi/emoji Hidden Words\n• Pure OLED iOS-style UI, Reels Tutor, DM Folders & Story Segments"
+    notes: "• Clean 10dp bordered Post card UI with subtle shadow & crisp 0.5dp header divider\n• Compact 12dp/9dp header spacing in both Dark & Light themes\n• Keeps Friends & Blend, Post Reorder, Hidden Words, Reels, Stories, DMs, Wallet & Multi-Drive"
   }
 };
 
