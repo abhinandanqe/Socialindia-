@@ -98,7 +98,7 @@ jobs:
           echo "Resolved v${VNAME} (versionCode=${VCODE})"
 
       - name: Run App Crash Audit & Unit Tests
-        run: gradle :app:testDebugUnitTest --tests "com.example.AppCrashAuditTest" --tests "com.example.SocialIndiaFlowsTest" --tests "com.example.ExampleUnitTest" --tests "com.example.InstagramFilterPipelineTest" --tests "com.example.MediaMultiUploadFixTest" --tests "com.example.payments.PaymentVerificationUnitTest" --tests "com.example.Real3DAIFilterEngineTest" --tests "com.example.V117FeaturesTest" --tests "com.example.V118FeaturesTest" --tests "com.example.V119FeaturesTest" --tests "com.example.V120FeaturesTest" --tests "com.example.SecurityAuditV121Test" --tests "com.example.V128DriveEffectsCallsTest" --tests "com.example.V129UploadAndUiFixTest" --tests "com.example.V130PerformanceAndRecoveryTest" --tests "com.example.V131MasterUiAndSecurityTest" --tests "com.example.V132FixesAndMediaSyncTest" --tests "com.example.IosObsidianUpgradeTest" --tests "com.example.utils.FirestoreSafeExtensionsTest" --tests "com.example.repository.CoinErrorMapperTest" --tests "com.example.repository.StoryRingStateEvaluatorTest" --tests "com.example.utils.AudioColorUtilsTest" --stacktrace
+        run: gradle :app:testDebugUnitTest --tests "com.example.AppCrashAuditTest" --tests "com.example.SocialIndiaFlowsTest" --tests "com.example.ExampleUnitTest" --tests "com.example.InstagramFilterPipelineTest" --tests "com.example.MediaMultiUploadFixTest" --tests "com.example.payments.PaymentVerificationUnitTest" --tests "com.example.Real3DAIFilterEngineTest" --tests "com.example.V117FeaturesTest" --tests "com.example.V118FeaturesTest" --tests "com.example.V119FeaturesTest" --tests "com.example.V120FeaturesTest" --tests "com.example.SecurityAuditV121Test" --tests "com.example.V128DriveEffectsCallsTest" --tests "com.example.V129UploadAndUiFixTest" --tests "com.example.V130PerformanceAndRecoveryTest" --tests "com.example.V131MasterUiAndSecurityTest" --tests "com.example.V132FixesAndMediaSyncTest" --tests "com.example.IosObsidianUpgradeTest" --tests "com.example.utils.FirestoreSafeExtensionsTest" --tests "com.example.ui.ChatPowerUpsTest" --tests "com.example.repository.CoinErrorMapperTest" --tests "com.example.repository.StoryRingStateEvaluatorTest" --tests "com.example.utils.AudioColorUtilsTest" --stacktrace
 
       - name: Print Unit Test Failure Details
         if: failure()
@@ -157,11 +157,12 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
-              f"• Social India v{vname} (Build {vcode}) Inbox Timestamp Crash Fix & Home Feed UI Polish\n"
-              "• Fixed 'Field timestamp is not a java.lang.Number' crash in SocialRepository.getInboxMessages & 38 other Firestore readers\n"
-              "• Added coerceTimestampMillis() safe parser handling Number, Timestamp, Date, String & Map values\n"
-              "• Updated Home Feed UI from socialindia.zip: Quick Story/Reel/Follow/3D Map/AI shortcuts, 48dp header targets, borderless full-bleed posts & animated carousel pill dots\n"
-              "• Preserves all Social India features, dark squircle icon, bundled Inter/Plus Jakarta Sans fonts & Performance/Cache card"
+              f"• Social India v{vname} (Build {vcode}) Phase 1: Instagram DM Power-Ups\n"
+              "• Smooth spring Swipe-to-Reply with haptic tick & animated reply arrow behind message bubbles\n"
+              "• Persistent Offline DM Outbox Queue with auto-send on reconnect & Tap-to-Retry\n"
+              "• Per-chat Custom Quick-Reaction Emoji picker (stored locally per conversation)\n"
+              "• In-chat DM Translation ('See translation' / 'See original') using GeminiService\n"
+              "• Also guards DirectChatScreenWrapper lastSeen timestamp read with coerceTimestampMillis"
           )
 
           manifest = {

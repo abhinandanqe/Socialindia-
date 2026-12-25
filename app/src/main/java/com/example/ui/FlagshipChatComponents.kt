@@ -260,6 +260,35 @@ fun FlagshipChatWindow(
     val personalChatState = rememberPersonalChat(currentUserId, otherUser.id, "")
     var showScheduleMessagesDialog by remember { mutableStateOf(false) }
     var showAliasDialog by remember { mutableStateOf(false) }
+    var showQuickReactionDialog by remember { mutableStateOf(false) }
+    var quickReactionEmoji by remember(currentUserId, otherUser.id) {
+        mutableStateOf(ChatQuickReactionStore.get(context, currentUserId, otherUser.id))
+    }
+    var offlineOutboxItems by remember(currentUserId, otherUser.id) {
+        mutableStateOf(OfflineDmOutboxStore.loadForChat(context, currentUserId, otherUser.id))
+    }
+    val isDeviceOnline by com.example.utils.NetworkMonitor.isOnline.collectAsStateWithLifecycle()
+    LaunchedEffect(isDeviceOnline, offlineOutboxItems.size) {
+        if (isDeviceOnline && offlineOutboxItems.isNotEmpty()) {
+            val pending = offlineOutboxItems.toList()
+            pending.forEach { queued ->
+                try {
+                    onSendMessage(
+                        queued.text,
+                        null,
+                        null,
+                        0,
+                        queued.replyToId,
+                        queued.replyToText,
+                        null
+                    )
+                    offlineOutboxItems = OfflineDmOutboxStore.remove(context, queued.id, currentUserId, otherUser.id)
+                } catch (_: Throwable) {
+                    offlineOutboxItems = OfflineDmOutboxStore.markFailed(context, queued.id, true, currentUserId, otherUser.id)
+                }
+            }
+        }
+    }
     val listState = rememberLazyListState()
 
     // Attach menu sheet state
@@ -754,6 +783,16 @@ fun FlagshipChatWindow(
                             }
                         )
                         DropdownMenuItem(
+                            text = { Text("Quick Reaction ($quickReactionEmoji)") },
+                            leadingIcon = {
+                                Text(text = quickReactionEmoji, fontSize = 18.sp)
+                            },
+                            onClick = {
+                                showHeaderOverflowMenu = false
+                                showQuickReactionDialog = true
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text(if (personalChatState.alias.isNotBlank()) "Edit Nickname (${personalChatState.alias})" else "Private Nickname") },
                             leadingIcon = {
                                 Icon(
@@ -935,6 +974,19 @@ fun FlagshipChatWindow(
             ScheduleMessages(
                 peer = otherUser.id,
                 close = { showScheduleMessagesDialog = false }
+            )
+        }
+        if (showQuickReactionDialog) {
+            QuickReactionPickerDialog(
+                selectedEmoji = quickReactionEmoji,
+                peerName = resolvedOtherUser.username.ifBlank { "this chat" },
+                onSelect = { emoji ->
+                    quickReactionEmoji = emoji
+                    ChatQuickReactionStore.set(context, currentUserId, otherUser.id, emoji)
+                    triggerCrispMicroHaptic(context)
+                    showQuickReactionDialog = false
+                },
+                onDismiss = { showQuickReactionDialog = false }
             )
         }
         if (showAliasDialog) {
@@ -1205,6 +1257,7 @@ fun FlagshipChatWindow(
                             isMine = isMine,
                             showPeerAvatar = showPeerAvatar,
                             currentUserId = currentUserId,
+                            quickReactionEmoji = quickReactionEmoji,
                             otherUser = resolvedOtherUser,
                             filteredReason = filteredReason,
                             onPeerAvatarClick = { onViewProfile(resolvedOtherUser.id) },
@@ -1297,6 +1350,28 @@ fun FlagshipChatWindow(
                     isFailed = true,
                     onRetry = {
                         startUpload(failed)
+                    }
+                )
+            }
+
+            // Offline DM Outbox Queue Bubbles (auto-retried when reconnected)
+            items(offlineOutboxItems, key = { "outbox_${it.id}" }) { queued ->
+                OfflineDmOutboxBubble(
+                    item = queued,
+                    onRetry = {
+                        if (!isDeviceOnline) {
+                            Toast.makeText(context, "Still offline — queued to send automatically", Toast.LENGTH_SHORT).show()
+                        } else {
+                            try {
+                                onSendMessage(queued.text, null, null, 0, queued.replyToId, queued.replyToText, null)
+                                offlineOutboxItems = OfflineDmOutboxStore.remove(context, queued.id, currentUserId, otherUser.id)
+                            } catch (_: Throwable) {
+                                offlineOutboxItems = OfflineDmOutboxStore.markFailed(context, queued.id, true, currentUserId, otherUser.id)
+                            }
+                        }
+                    },
+                    onDelete = {
+                        offlineOutboxItems = OfflineDmOutboxStore.remove(context, queued.id, currentUserId, otherUser.id)
                     }
                 )
             }
@@ -1615,15 +1690,30 @@ fun FlagshipChatWindow(
                                             messageText = ""
                                             val withVanish = if (isVanishModeActive) "[VANISH] $text" else text
                                             val outbound = if (isSpoilerModeActive) "[SPOILER] $withVanish" else withVanish
-                                            onSendMessage(
-                                                outbound,
-                                                null,
-                                                null,
-                                                0,
-                                                rep?.id,
-                                                rep?.message?.ifEmpty { rep.mediaType },
-                                                null
-                                            )
+                                            if (!isDeviceOnline) {
+                                                val convKey = ChatQuickReactionStore.conversationKey(currentUserId, otherUser.id)
+                                                offlineOutboxItems = OfflineDmOutboxStore.enqueue(
+                                                    context,
+                                                    OfflineDmItem(
+                                                        conversationKey = convKey,
+                                                        text = outbound,
+                                                        replyToId = rep?.id,
+                                                        replyToText = rep?.message?.ifEmpty { rep.mediaType },
+                                                        failed = true
+                                                    )
+                                                )
+                                                Toast.makeText(context, "Offline — message queued to send automatically", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                onSendMessage(
+                                                    outbound,
+                                                    null,
+                                                    null,
+                                                    0,
+                                                    rep?.id,
+                                                    rep?.message?.ifEmpty { rep.mediaType },
+                                                    null
+                                                )
+                                            }
                                         }
                                     }
                             ) {
@@ -1987,6 +2077,7 @@ fun FlagshipMessageBubble(
     onViewProfile: (String) -> Unit = {},
     onCallBackClick: (Boolean) -> Unit = {},
     currentUserId: String = "",
+    quickReactionEmoji: String = ChatQuickReactionStore.DEFAULT_EMOJI,
     onNavigateRoute: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -1996,14 +2087,45 @@ fun FlagshipMessageBubble(
     var showDeleteDialog by remember { mutableStateOf(false) }
     var editedText by remember(message.message) { mutableStateOf(message.message) }
     var swipeOffsetX by remember { mutableFloatStateOf(0f) }
+    var swipeThresholdHapticFired by remember(message.id) { mutableStateOf(false) }
+    val animatedSwipeX by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = swipeOffsetX / 3f,
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.65f, stiffness = 500f),
+        label = "dm_swipe_reply_x"
+    )
+    var translatedMsgText by remember(message.id) { mutableStateOf<String?>(null) }
+    var isTranslatingMsg by remember(message.id) { mutableStateOf(false) }
+    var showTranslatedMsg by remember(message.id) { mutableStateOf(false) }
     var revealFilteredMessage by remember(message.id) { mutableStateOf(false) }
     val isSpoilerMsg = remember(message.message) { message.message.contains("[SPOILER]") }
     var isSpoilerRevealed by remember(message.id) { mutableStateOf(false) }
 
+    Box(modifier = Modifier.fillMaxWidth()) {
+        val replyProgress = (kotlin.math.abs(swipeOffsetX) / 90f).coerceIn(0f, 1f)
+        if (replyProgress > 0.08f) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(if (isMine) Alignment.CenterEnd else Alignment.CenterStart)
+                    .padding(horizontal = 8.dp)
+                    .size((28f * (0.6f + 0.4f * replyProgress)).dp)
+                    .clip(CircleShape)
+                    .background(
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f + 0.18f * replyProgress)
+                    )
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Reply,
+                    contentDescription = "Swipe to reply",
+                    tint = MaterialTheme.colorScheme.primary.copy(alpha = replyProgress),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .offset(x = (swipeOffsetX / 3f).dp)
+            .offset(x = animatedSwipeX.dp)
             .pointerInput(message.id) {
                 detectHorizontalDragGestures(
                     onDragEnd = {
@@ -2011,10 +2133,21 @@ fun FlagshipMessageBubble(
                             onReply()
                         }
                         swipeOffsetX = 0f
+                        swipeThresholdHapticFired = false
                     },
-                    onDragCancel = { swipeOffsetX = 0f },
+                    onDragCancel = {
+                        swipeOffsetX = 0f
+                        swipeThresholdHapticFired = false
+                    },
                     onHorizontalDrag = { _, dragAmount ->
-                        swipeOffsetX = (swipeOffsetX + dragAmount).coerceIn(-160f, 160f)
+                        val next = (swipeOffsetX + dragAmount).coerceIn(-160f, 160f)
+                        swipeOffsetX = next
+                        if (kotlin.math.abs(next) >= 90f && !swipeThresholdHapticFired) {
+                            swipeThresholdHapticFired = true
+                            triggerCrispMicroHaptic(context)
+                        } else if (kotlin.math.abs(next) < 70f) {
+                            swipeThresholdHapticFired = false
+                        }
                     }
                 )
             },
@@ -2055,7 +2188,9 @@ fun FlagshipMessageBubble(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val emojis = listOf("❤️", "😂", "🔥", "👍", "😮", "😢")
+                        val emojis = remember(quickReactionEmoji) {
+                            (listOf(quickReactionEmoji) + listOf("❤️", "😂", "🔥", "👍", "😮", "😢")).distinct().take(6)
+                        }
                         emojis.forEach { emoji ->
                             Text(
                                 text = emoji,
@@ -2067,6 +2202,34 @@ fun FlagshipMessageBubble(
                                     }
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             )
+                        }
+                        if (!message.isDeleted && message.message.isNotBlank() && message.mediaType == null) {
+                            IconButton(
+                                onClick = {
+                                    showReactionMenu = false
+                                    if (showTranslatedMsg) {
+                                        showTranslatedMsg = false
+                                    } else if (translatedMsgText != null) {
+                                        showTranslatedMsg = true
+                                    } else if (!isTranslatingMsg) {
+                                        isTranslatingMsg = true
+                                        scope.launch {
+                                            val clean = ChatUpgradeCatalog.stripSystemTags(message.message).trim()
+                                            translatedMsgText = com.example.model.GeminiService.translateText(clean, "Hindi")
+                                            isTranslatingMsg = false
+                                            showTranslatedMsg = true
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Translate,
+                                    contentDescription = "Translate",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
                         }
                         IconButton(
                             onClick = {
@@ -2830,6 +2993,24 @@ fun FlagshipMessageBubble(
                 }
             }
 
+            // Optional In-Chat DM Translation Pill (reuses GeminiService)
+            AnimatedVisibility(visible = isTranslatingMsg || (showTranslatedMsg && !translatedMsgText.isNullOrBlank())) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f),
+                    modifier = Modifier
+                        .padding(top = 3.dp)
+                        .clickable { showTranslatedMsg = !showTranslatedMsg }
+                ) {
+                    Text(
+                        text = if (isTranslatingMsg) "Translating…" else "Translated: ${translatedMsgText.orEmpty()} (tap to hide)",
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
             // Attached Reaction Badge
             if (!message.reaction.isNullOrEmpty()) {
                 Box(
@@ -2902,6 +3083,7 @@ fun FlagshipMessageBubble(
                 }
             }
         }
+    }
     }
 
     // Edit Dialog

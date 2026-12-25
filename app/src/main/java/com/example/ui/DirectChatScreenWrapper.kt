@@ -80,7 +80,7 @@ fun DirectChatScreenWrapper(
                     isVerified = doc.getBoolean("isVerified") ?: false,
                     verificationBadgeUrl = doc.getString("verificationBadgeUrl") ?: "",
                     status = doc.visiblePresence().status,
-                    lastSeen = doc.getLong("lastSeen") ?: 0L
+                    lastSeen = com.example.utils.coerceTimestampMillis(doc.get("lastSeen")) ?: 0L
                 )
             } else {
                 User(id = targetUserId, username = "User_${targetUserId.take(5)}", avatarUrl = "")
