@@ -482,7 +482,7 @@ SettingsActionRow(icon = Icons.Outlined.Category, title = "Creator Category", su
 
             SettingsGroupTitle("Account Security & Management")
             if (currentUid.isNotBlank()) {
-                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     AccountActions(uid = currentUid)
                 }
             }

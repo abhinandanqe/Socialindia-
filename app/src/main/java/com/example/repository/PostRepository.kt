@@ -538,11 +538,15 @@ class PostRepository {
 
     suspend fun addLike(postId: String, userId: String) {
         if (postId.isEmpty() || userId.isEmpty()) return
-        db.collection("posts").document(postId)
-            .collection("likes").document(userId)
-            .set(mapOf("timestamp" to FieldValue.serverTimestamp())).await()
-        db.collection("posts").document(postId)
-            .update("likesCount", FieldValue.increment(1)).await()
+        val postRef = db.collection("posts").document(postId)
+        val likeRef = postRef.collection("likes").document(userId)
+        db.runTransaction { tx ->
+            val likeSnap = tx.get(likeRef)
+            if (!likeSnap.exists()) {
+                tx.set(likeRef, mapOf("timestamp" to FieldValue.serverTimestamp()))
+                tx.update(postRef, "likesCount", FieldValue.increment(1))
+            }
+        }.await()
     }
 
     suspend fun addComment(postId: String, comment: Comment) {

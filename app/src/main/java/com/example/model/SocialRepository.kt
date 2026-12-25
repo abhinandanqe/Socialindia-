@@ -1097,6 +1097,33 @@ class SocialRepository(context: Context) {
         awaitClose { listener.remove() }
     }
 
+    /**
+     * Records a unique post share per user so repeated share taps cannot inflate sharesCount infinitely.
+     * Returns true if this user's share was newly counted.
+     */
+    suspend fun recordUniquePostShare(postId: String, userId: String): Boolean = withContext(Dispatchers.IO) {
+        val cleanPostId = postId.trim()
+        val cleanUserId = userId.trim()
+        if (cleanPostId.isEmpty() || cleanUserId.isEmpty()) return@withContext false
+        val postRef = firestore.collection("posts").document(cleanPostId)
+        val shareRef = postRef.collection("shares").document(cleanUserId)
+        return@withContext try {
+            var newlyShared = false
+            firestore.runTransaction { tx ->
+                val snap = tx.get(shareRef)
+                if (!snap.exists()) {
+                    tx.set(shareRef, mapOf("timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp()))
+                    tx.update(postRef, "sharesCount", com.google.firebase.firestore.FieldValue.increment(1))
+                    newlyShared = true
+                }
+            }.await()
+            newlyShared
+        } catch (e: Exception) {
+            Log.w("SocialRepository", "recordUniquePostShare failed for $cleanPostId: ${e.message}")
+            false
+        }
+    }
+
     suspend fun toggleSave(userId: String, videoId: String): Boolean = withContext(Dispatchers.IO) {
         if (userId.isEmpty() || videoId.isEmpty()) return@withContext false
         val previousSaved = RepositoryManager.isPostSavedCached(videoId)

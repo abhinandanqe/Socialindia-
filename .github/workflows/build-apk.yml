@@ -157,12 +157,12 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
-              f"• Social India v{vname} (Build {vcode}) Phase 1: Instagram DM Power-Ups\n"
-              "• Smooth spring Swipe-to-Reply with haptic tick & animated reply arrow behind message bubbles\n"
-              "• Persistent Offline DM Outbox Queue with auto-send on reconnect & Tap-to-Retry\n"
-              "• Per-chat Custom Quick-Reaction Emoji picker (stored locally per conversation)\n"
-              "• In-chat DM Translation ('See translation' / 'See original') using GeminiService\n"
-              "• Also guards DirectChatScreenWrapper lastSeen timestamp read with coerceTimestampMillis"
+              f"• Social India v{vname} (Build {vcode}) Overlap Fix, Simple QR Screenshot Pay & Unique Like/Share/Save\n"
+              "• Fixed overlapping Email/Phone Verification & Follow Requests text in Settings (AccountActions Column fix)\n"
+              "• Simplified Payment UI: opens directly on QR Code with Upload Payment Screenshot + preview; renamed Meta Verified to Social India Verified\n"
+              "• Enforced 1 like / 1 save / 1 share per user per post via Firestore transactions (addLike, recordUniquePostShare, toggleSave + in-flight lock)\n"
+              "• Updated ReelActionRail spacing (48dp wide, 28dp icons, 6dp gap, 13sp/18sp counts, 18dp bottom padding, end=7dp)\n"
+              "• Confirmed zero artificial video duration upload limits (long videos stream directly via content:// URI)"
           )
 
           manifest = {

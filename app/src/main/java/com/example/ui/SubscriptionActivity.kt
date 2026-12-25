@@ -79,9 +79,14 @@ class SubscriptionActivity : AppCompatActivity() {
     private lateinit var tvActiveUpiIdText: TextView
     private lateinit var btnCopyUpiId: Button
 
-    // UTR Fallback Views
+    // UTR & Screenshot Proof Views
     private lateinit var etUtrNumber: EditText
     private lateinit var btnVerifyUtr: Button
+    private lateinit var btnUploadScreenshot: Button
+    private lateinit var ivScreenshotPreview: ImageView
+    private lateinit var tvScreenshotStatus: TextView
+    private var selectedScreenshotUri: Uri? = null
+    private lateinit var screenshotPickerLauncher: ActivityResultLauncher<String>
 
     // Intent parameters
     private var targetCreatorId: String = ""
@@ -104,9 +109,11 @@ class SubscriptionActivity : AppCompatActivity() {
         initViews()
         setupDualAccountSelection()
         setupTabSwitching()
+        setupScreenshotPickerLauncher()
         setupUpiResultLauncher()
         setupClickListeners()
         populateOrderDetails()
+        selectTab(1)
         generateAndDisplayQrCode()
     }
 
@@ -171,6 +178,9 @@ class SubscriptionActivity : AppCompatActivity() {
 
         etUtrNumber = findViewById(R.id.etUtrNumber)
         btnVerifyUtr = findViewById(R.id.btnVerifyUtr)
+        btnUploadScreenshot = findViewById(R.id.btnUploadScreenshot)
+        ivScreenshotPreview = findViewById(R.id.ivScreenshotPreview)
+        tvScreenshotStatus = findViewById(R.id.tvScreenshotStatus)
     }
 
     private fun populateOrderDetails() {
@@ -184,9 +194,9 @@ class SubscriptionActivity : AppCompatActivity() {
         when (paymentPurpose) {
             "BLUE_TICK_VERIFICATION" -> {
                 tvProductEmoji.text = "🛡️"
-                tvOrderTitle.text = "Meta Verified / Blue Tick Badge"
-                tvOrderSubtitle.text = "Authentic identity badge • KYC verification unlocked • VIP support"
-                btnPayViaUpi.text = "Pay ₹$displayInt for Verification Badge"
+                tvOrderTitle.text = "Social India Verified Badge"
+                tvOrderSubtitle.text = "Pay via QR code & upload payment screenshot for KYC unlock"
+                btnPayViaUpi.text = "Pay ₹$displayInt via UPI App"
             }
             "INDIVIDUAL_POST" -> {
                 tvProductEmoji.text = "🔒"
@@ -306,11 +316,32 @@ class SubscriptionActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupScreenshotPickerLauncher() {
+        screenshotPickerLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+            if (uri != null) {
+                selectedScreenshotUri = uri
+                ivScreenshotPreview.setImageURI(uri)
+                ivScreenshotPreview.visibility = View.VISIBLE
+                tvScreenshotStatus.text = "Screenshot attached • Ready to submit"
+                tvScreenshotStatus.visibility = View.VISIBLE
+                btnUploadScreenshot.text = "Change Payment Screenshot"
+            }
+        }
+    }
+
     private fun setupClickListeners() {
         btnBack.setOnClickListener { finish() }
 
         btnPayViaUpi.setOnClickListener {
             initiateOrderAndPayment()
+        }
+
+        btnUploadScreenshot.setOnClickListener {
+            try {
+                screenshotPickerLauncher.launch("image/*")
+            } catch (_: Exception) {
+                Toast.makeText(this, "Unable to open image picker", Toast.LENGTH_SHORT).show()
+            }
         }
 
         btnCopyUpiId.setOnClickListener {
@@ -387,10 +418,28 @@ class SubscriptionActivity : AppCompatActivity() {
                     payeeUpi = UpiPaymentManager.getAdminUpiId(),
                     appUsed = SocialIndiaPayConfig.GATEWAY_DISPLAY_NAME
                 )
+                var uploadedScreenshotUrl = ""
+                val localShot = selectedScreenshotUri
+                if (localShot != null) {
+                    tvScreenshotStatus.text = "Uploading screenshot proof…"
+                    tvScreenshotStatus.visibility = View.VISIBLE
+                    uploadedScreenshotUrl = try {
+                        com.example.model.RepositoryManager.mediaRepository.uploadMedia(localShot).orEmpty()
+                    } catch (_: Exception) {
+                        ""
+                    }
+                    if (uploadedScreenshotUrl.isBlank()) {
+                        tvScreenshotStatus.text = "Screenshot upload failed — UTR will still be submitted"
+                    } else {
+                        tvScreenshotStatus.text = "Screenshot uploaded"
+                    }
+                }
+
                 val submitRes = SocialIndiaPaymentOrchestrator.submitUtrForVerification(
                     order = order,
                     utrNumber = utr,
                     upiIdUsed = UpiPaymentManager.getAdminUpiId(),
+                    screenshotUrl = uploadedScreenshotUrl,
                     customNote = tvOrderTitle.text.toString()
                 )
 

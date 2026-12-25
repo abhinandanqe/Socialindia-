@@ -49,7 +49,7 @@
                         android:layout_height="wrap_content"
                         android:fontFamily="sans-serif-black"
                         android:letterSpacing="0.02"
-                        android:text="NPCI FAST PAY"
+                        android:text="UPI QR PAY"
                         android:textColor="#FFFFFF"
                         android:textSize="15sp" />
 
@@ -298,22 +298,22 @@
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:background="#222538"
                     android:gravity="center"
                     android:text="⚡ Pay via App"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:textColor="#8E90A6"
+                    android:textSize="12sp" />
 
                 <TextView
                     android:id="@+id/tabShowQr"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
+                    android:background="#222538"
                     android:gravity="center"
-                    android:text="📱 Show QR Code"
-                    android:textColor="#8E90A6"
-                    android:textSize="12sp" />
+                    android:text="📱 QR Code"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tabCopyUpi"
@@ -333,7 +333,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
                 android:orientation="vertical"
-                android:visibility="visible">
+                android:visibility="gone">
 
                 <!-- Primary CTA Button -->
                 <FrameLayout
@@ -381,7 +381,7 @@
                 android:gravity="center"
                 android:orientation="vertical"
                 android:padding="20dp"
-                android:visibility="gone">
+                android:visibility="visible">
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -526,9 +526,40 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="If payment succeeded in PhonePe/GPay but didn't return automatically, enter 12-digit UTR/Ref number:"
+                        android:text="Pay via QR above, upload payment screenshot, and enter 12-digit UTR/Ref number:"
                         android:textColor="#8E90A6"
-                        android:textSize="11sp" />
+                        android:textSize="12sp" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnUploadScreenshot"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="12dp"
+                        android:background="#1E2235"
+                        android:fontFamily="sans-serif-bold"
+                        android:text="📷 Upload Payment Screenshot"
+                        android:textAllCaps="false"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp" />
+
+                    <ImageView
+                        android:id="@+id/ivScreenshotPreview"
+                        android:layout_width="match_parent"
+                        android:layout_height="150dp"
+                        android:layout_marginTop="10dp"
+                        android:background="#0D0F18"
+                        android:contentDescription="Payment Screenshot Preview"
+                        android:scaleType="centerCrop"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/tvScreenshotStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textColor="#00E676"
+                        android:textSize="11.5sp"
+                        android:visibility="gone" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -557,10 +588,10 @@
                             android:layout_height="44dp"
                             android:background="@drawable/btn_gradient_subscribe"
                             android:fontFamily="sans-serif-bold"
-                            android:text="Verify Now"
+                            android:text="Submit"
                             android:textAllCaps="false"
                             android:textColor="#FFFFFF"
-                            android:textSize="12sp" />
+                            android:textSize="13sp" />
                     </LinearLayout>
                 </LinearLayout>
             </androidx.cardview.widget.CardView>

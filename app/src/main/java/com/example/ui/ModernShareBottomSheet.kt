@@ -1418,13 +1418,15 @@ private fun InlineGroupCreationDialog(
  */
 private fun recordShareCount(contentId: String) {
     if (contentId.isBlank()) return
-    try {
-        val cleanId = contentId.replace("reels://", "").replace("story://", "").replace("post://", "").trim()
-        RepositoryManager.firestore.collection("posts")
-            .document(cleanId)
-            .update("sharesCount", FieldValue.increment(1))
-    } catch (e: Exception) {
-        // Silently ignore if post doc doesn't exist
+    val currentUid = RepositoryManager.getCurrentUserId()
+    if (currentUid.isBlank()) return
+    val cleanId = contentId.replace("reels://", "").replace("story://", "").replace("post://", "").trim()
+    if (cleanId.isBlank()) return
+    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        try {
+            RepositoryManager.socialRepository.recordUniquePostShare(cleanId, currentUid)
+        } catch (_: Exception) {
+        }
     }
 }
 

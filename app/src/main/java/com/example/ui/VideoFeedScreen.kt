@@ -3271,6 +3271,7 @@ fun VideoOverlay(
     var isReelRepostedLocal by remember(video.id, video.isReposted) { mutableStateOf(video.isReposted) }
     var localRepostNote by remember(video.id) { mutableStateOf(video.repostThought.orEmpty()) }
     var isRepostWriteInFlight by remember(video.id) { mutableStateOf(false) }
+    var isLikeWriteInFlight by remember(video.id) { mutableStateOf(false) }
     var showReelRepostPill by remember(video.id) { mutableStateOf(false) }
     var showRepostThoughtOverlay by remember(video.id) { mutableStateOf(false) }
     val currentUserRealtime by com.example.model.RepositoryManager.currentUserState.collectAsStateWithLifecycle()
@@ -3664,18 +3665,33 @@ fun VideoOverlay(
                 savesCount = realTimeSavesCount,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 8.dp, bottom = aboveFloatingNavBottom + 20.dp),
+                    .padding(end = 7.dp, bottom = aboveFloatingNavBottom + 20.dp),
                 onLikeClick = {
                     com.example.utils.SoundManager.playClickSound()
                     if (!isRealUser) {
                         Toast.makeText(context, "Please login first to like videos!", Toast.LENGTH_SHORT).show()
-                    } else {
-                        if (!isRealTimeLiked) {
+                    } else if (!isLikeWriteInFlight) {
+                        isLikeWriteInFlight = true
+                        val prevLiked = isRealTimeLiked
+                        val prevCount = realTimeLikesCount
+                        val nextLiked = !prevLiked
+                        if (nextLiked) {
                             onShowHeart()
                         }
-                        isRealTimeLiked = !isRealTimeLiked
-                        if (isRealTimeLiked) realTimeLikesCount++ else realTimeLikesCount--
-                        onLike()
+                        isRealTimeLiked = nextLiked
+                        realTimeLikesCount = if (nextLiked) prevCount + 1 else (prevCount - 1).coerceAtLeast(0)
+                        scope.launch {
+                            try {
+                                val actualLiked = com.example.model.RepositoryManager.socialRepository.toggleVideoLike(video.id, currentUserId)
+                                isRealTimeLiked = actualLiked
+                                onLike()
+                            } catch (_: Exception) {
+                                isRealTimeLiked = prevLiked
+                                realTimeLikesCount = prevCount
+                            } finally {
+                                isLikeWriteInFlight = false
+                            }
+                        }
                     }
                 },
                 onLikesCountClick = { onShowLikesList() },
@@ -3737,11 +3753,12 @@ fun VideoOverlay(
                     }
                 },
                 onShareClick = {
-                    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                        try {
-                            com.example.model.RepositoryManager.firestore.collection("posts").document(video.id)
-                                .update("sharesCount", com.google.firebase.firestore.FieldValue.increment(1))
-                        } catch (_: Exception) {}
+                    if (isRealUser && currentUserId.isNotEmpty()) {
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            try {
+                                com.example.model.RepositoryManager.socialRepository.recordUniquePostShare(video.id, currentUserId)
+                            } catch (_: Exception) {}
+                        }
                     }
                     onShareClick()
                 },
@@ -4169,14 +4186,13 @@ fun MoreOptionsBottomSheet(
                             } else {
                                 scope.launch {
                                     try {
-                                        com.example.model.RepositoryManager.firestore.collection("users")
-                                            .document(currentUserId)
-                                            .collection("savedPosts")
-                                            .document(video.id)
-                                            .set(mapOf("timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp()))
-                                        com.example.model.RepositoryManager.firestore.collection("posts").document(video.id).update("savesCount", com.google.firebase.firestore.FieldValue.increment(1))
-                                        Toast.makeText(context, "Saved to your profile", Toast.LENGTH_SHORT).show()
-                                    } catch (e: Exception) {}
+                                        val savedNow = com.example.model.RepositoryManager.socialRepository.toggleSave(currentUserId, video.id)
+                                        Toast.makeText(
+                                            context,
+                                            if (savedNow) "Saved to your profile" else "Removed from saved",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } catch (_: Exception) {}
                                 }
                             }
                             onDismiss()
@@ -6192,10 +6208,14 @@ fun ReelActionRail(
 ) {
     Column(
         modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .width(48.dp)
+                .padding(bottom = 18.dp)
+        ) {
             AnimatedLikeButton(
                 isLiked = isLiked,
                 animationTrigger = doubleTapTrigger,
@@ -6203,7 +6223,7 @@ fun ReelActionRail(
                 unlikedColor = Color.White,
                 onClick = onLikeClick
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Box(
                 modifier = Modifier
                     .clickable(
@@ -6211,12 +6231,12 @@ fun ReelActionRail(
                         indication = null,
                         onClick = onLikesCountClick
                     )
-                    .padding(2.dp)
             ) {
                 Text(
                     text = com.example.utils.NumberFormatUtils.formatCount(likesCount),
                     color = Color.White,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1
                 )
@@ -6226,71 +6246,87 @@ fun ReelActionRail(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
+                .width(48.dp)
                 .bounceClick(enableHaptics = false)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onCommentClick
                 )
+                .padding(bottom = 18.dp)
         ) {
             Icon(
                 imageVector = InstagramIcons.CommentOutline,
                 contentDescription = "Comment",
                 tint = Color.White,
-                modifier = Modifier.size(27.dp)
+                modifier = Modifier.size(28.dp)
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = com.example.utils.NumberFormatUtils.formatCount(commentsCount),
                 color = Color.White,
-                fontSize = 12.sp,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1
             )
         }
 
-        InstagramRepostButton(
-            isReposted = isReposted,
-            repostCount = repostsCount,
-            enabled = !isRepostBusy,
-            iconSize = 27.dp,
-            inactiveTint = Color.White,
-            activeTint = Color(0xFF00E676),
-            isVerticalLayout = true,
-            formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
-            onClick = onRepostClick
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.width(48.dp).padding(bottom = 18.dp)
+        ) {
+            InstagramRepostButton(
+                isReposted = isReposted,
+                repostCount = repostsCount,
+                enabled = !isRepostBusy,
+                iconSize = 28.dp,
+                inactiveTint = Color.White,
+                activeTint = Color(0xFF00E676),
+                isVerticalLayout = true,
+                formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
+                onClick = onRepostClick
+            )
+        }
 
-        InstagramShareButton(
-            shareCount = sharesCount,
-            iconSize = 26.dp,
-            tint = Color.White,
-            isVerticalLayout = true,
-            formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
-            onClick = onShareClick
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.width(48.dp).padding(bottom = 18.dp)
+        ) {
+            InstagramShareButton(
+                shareCount = sharesCount,
+                iconSize = 28.dp,
+                tint = Color.White,
+                isVerticalLayout = true,
+                formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
+                onClick = onShareClick
+            )
+        }
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
+                .width(48.dp)
                 .bounceClick(enableHaptics = false)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onSaveClick
                 )
+                .padding(bottom = 18.dp)
         ) {
             Icon(
                 imageVector = if (isSaved) InstagramIcons.BookmarkFilled else InstagramIcons.BookmarkOutline,
                 contentDescription = "Save",
                 tint = Color.White,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.size(28.dp)
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = com.example.utils.NumberFormatUtils.formatCount(savesCount),
                 color = Color.White,
-                fontSize = 12.sp,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1
             )

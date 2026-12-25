@@ -513,7 +513,7 @@ fun VerificationOverviewContent(
                             Icon(if (isPaid) Icons.Default.AssignmentInd else Icons.Default.Verified, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                if (isPaid) "Complete Identity KYC Details" else "Get Meta Verified Badge (₹99/mo)",
+                                if (isPaid) "Complete Identity KYC Details" else "Get Social India Verified Badge (₹99/mo)",
                                 fontWeight = FontWeight.Bold
                             )
                         }

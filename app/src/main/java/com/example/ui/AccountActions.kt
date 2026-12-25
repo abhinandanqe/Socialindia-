@@ -155,19 +155,21 @@ fun AccountActions(uid: String) {
     val user = FirebaseAuth.getInstance().currentUser
     if (uid.isBlank() || user == null || user.uid != uid || user.isAnonymous) return
 
-    if (!user.email.isNullOrBlank()) {
-        val firebaseEmail = remember(user) { FirebaseEmail(uid) }
-        EmailVerificationRow(firebaseEmail)
-    }
-    PhoneVerificationRow(user)
-
     var open by remember(uid) { mutableStateOf(false) }
-    SettingsActionRow(
-        icon = Icons.Outlined.Group,
-        title = "Follow requests",
-        subtitle = "Review requests to follow your account",
-        onClick = { open = true }
-    )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (!user.email.isNullOrBlank()) {
+            val firebaseEmail = remember(user) { FirebaseEmail(uid) }
+            EmailVerificationRow(firebaseEmail)
+        }
+        PhoneVerificationRow(user)
+
+        SettingsActionRow(
+            icon = Icons.Outlined.Group,
+            title = "Follow requests",
+            subtitle = "Review requests to follow your account",
+            onClick = { open = true }
+        )
+    }
     if (open) {
         FollowRequests(uid = uid, close = { open = false })
     }
