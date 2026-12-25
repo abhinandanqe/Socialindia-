@@ -55,7 +55,8 @@ class V120FeaturesTest {
         assertTrue(html.contains("maplibreTilesPainted"))
         assertTrue(html.contains("startLeafletFallback"))
         assertTrue(html.contains("mt1.google.com/vt/lyrs=y"))
-        assertTrue(html.contains("mt1.google.com/vt/lyrs=m"))
+        assertTrue(html.contains("basemaps.cartocdn.com/rastertiles/voyager"))
+        assertTrue(html.contains("tile.openstreetmap.org"))
         assertTrue(html.contains("World_Imagery/MapServer/tile"))
     }
 
