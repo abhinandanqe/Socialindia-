@@ -333,7 +333,9 @@ object SocialIndiaZegoConfig {
         val activeAppId = (data["appId"] as? Number)?.toLong()
             ?: (data["appId"] as? String)?.toLongOrNull()
             ?: fallbackAppId()
-        val activeAppSign = (data["appSign"] as? String)?.takeIf { it.length >= 32 } ?: fallbackAppSign()
+        val activeAppSign = (data["appSign"] as? String)
+            ?.replace(Regex("\\s+"), "")
+            ?.takeIf { it.length >= 32 } ?: fallbackAppSign()
         val activeProfileId = (data["activeProfileId"] as? String)?.ifBlank { "primary" } ?: "primary"
         val rawProfiles = data["keyProfiles"] as? List<*>
         val parsedProfiles = rawProfiles?.mapNotNull { item ->
@@ -342,7 +344,9 @@ object SocialIndiaZegoConfig {
             val appIdNum = (m["appId"] as? Number)?.toLong()
                 ?: (m["appId"] as? String)?.toLongOrNull()
                 ?: return@mapNotNull null
-            val signStr = (m["appSign"] as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val signStr = (m["appSign"] as? String)
+                ?.replace(Regex("\\s+"), "")
+                ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             ZegoKeyProfile(
                 id = id,
                 label = (m["label"] as? String)?.ifBlank { "ZEGO Account" } ?: "ZEGO Account",

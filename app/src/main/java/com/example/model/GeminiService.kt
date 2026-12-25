@@ -142,7 +142,7 @@ object GeminiService {
                 conn.doOutput = true
 
                 val body = org.json.JSONObject()
-                body.put("model", "meta/llama-3.2-11b-vision-instruct")
+                body.put("model", "meta/llama-3.3-70b-instruct")
                 val messages = org.json.JSONArray()
                 val msg = org.json.JSONObject()
                 msg.put("role", "user")

@@ -480,7 +480,7 @@ fun AdminZegoCloudTab(
                 }
                 OutlinedTextField(
                     value = appSignInput,
-                    onValueChange = { appSignInput = it.trim() },
+                    onValueChange = { appSignInput = it.replace(Regex("\\s+"), "") },
                     label = { Text("ZEGO App Sign (64-char hex key)") },
                     maxLines = 2,
                     modifier = Modifier
@@ -492,7 +492,7 @@ fun AdminZegoCloudTab(
                 Button(
                     onClick = {
                         val parsedId = appIdInput.trim().toLongOrNull()
-                        val cleanedSign = appSignInput.trim()
+                        val cleanedSign = appSignInput.replace(Regex("\\s+"), "")
                         val parsedQuota = quotaMinsInput.trim().toIntOrNull()?.coerceAtLeast(100) ?: 10000
                         if (parsedId == null || parsedId <= 0L) {
                             Toast.makeText(context, "Enter a valid numeric ZEGO App ID", Toast.LENGTH_SHORT).show()

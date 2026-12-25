@@ -368,6 +368,24 @@ class LiveActivity : AppCompatActivity() {
 
     private fun mountZegoLiveFragment(cfg: DynamicZegoLiveConfig, asHost: Boolean) {
         try {
+            val cleanAppSign = cfg.appSign.replace(Regex("\\s+"), "")
+            if (cfg.appId <= 0L || cleanAppSign.length < 32) {
+                Toast.makeText(
+                    this,
+                    "ZEGO App ID / App Sign is not configured or invalid. Please activate a key in Admin Panel → ZEGO Cloud.",
+                    Toast.LENGTH_LONG
+                ).show()
+                return
+            }
+
+            if (asHost) {
+                val hasCam = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                if (!hasCam || !hasMic) {
+                    requestPermissions(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO), 9012)
+                }
+            }
+
             val zegoConfig = if (asHost) {
                 ZegoUIKitPrebuiltLiveStreamingConfig.host(cfg.allowCoHosting).apply {
                     turnOnCameraWhenJoining = true
@@ -383,7 +401,7 @@ class LiveActivity : AppCompatActivity() {
             val zegoUid = SocialIndiaZegoConfig.mapToZegoUserId(rawUserId)
             val fragment = ZegoUIKitPrebuiltLiveStreamingFragment.newInstance(
                 cfg.appId,
-                cfg.appSign,
+                cleanAppSign,
                 zegoUid,
                 userName.ifBlank { "User" },
                 liveId,

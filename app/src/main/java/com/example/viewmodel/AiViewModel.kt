@@ -58,7 +58,7 @@ class AiViewModel : ViewModel() {
                         description = feat.description,
                         category = feat.category,
                         status = if (isAvailable) "Active" else "Disabled",
-                        modelIdentifier = "meta/llama-3.2-11b-vision-instruct",
+                        modelIdentifier = "meta/llama-3.3-70b-instruct",
                         supportedInput = if (feat.requiredCapabilities.contains(com.example.ai.AICapability.IMAGE_INPUT)) "image" else "text",
                         supportedOutput = "text",
                         requiresKey = true
@@ -84,7 +84,7 @@ class AiViewModel : ViewModel() {
                         description = feat.description,
                         category = feat.category,
                         status = "Active",
-                        modelIdentifier = "meta/llama-3.2-11b-vision-instruct"
+                        modelIdentifier = "meta/llama-3.3-70b-instruct"
                     )
                 }
                 _aiTools.value = fallbackTools
@@ -208,59 +208,75 @@ class AiViewModel : ViewModel() {
     }
 
     private fun callNvidiaApi(tool: AiTool, input: String, apiKey: String): String {
-        val model = when {
-            tool.modelIdentifier.isNotBlank() && !tool.modelIdentifier.contains("gemini") -> tool.modelIdentifier
-            else -> "meta/llama-3.2-11b-vision-instruct"
+        val preferredModel = when {
+            tool.modelIdentifier.isNotBlank() &&
+                !tool.modelIdentifier.contains("gemini") &&
+                !tool.modelIdentifier.contains("llama-3.2-11b-vision-instruct") -> tool.modelIdentifier
+            else -> "meta/llama-3.3-70b-instruct"
         }
+        val candidateModels = listOf(
+            preferredModel,
+            "meta/llama-3.3-70b-instruct",
+            "meta/llama-3.1-8b-instruct",
+            "nvidia/llama-3.1-nemotron-70b-instruct"
+        ).distinct()
+
         val endpoint = if (tool.apiEndpoint.isNotBlank() && tool.apiEndpoint.contains("http")) {
             tool.apiEndpoint
         } else {
             "https://integrate.api.nvidia.com/v1/chat/completions"
         }
 
-        val url = URL(endpoint)
-        val conn = url.openConnection() as HttpURLConnection
-        conn.requestMethod = "POST"
-        conn.setRequestProperty("Content-Type", "application/json")
-        conn.setRequestProperty("Authorization", "Bearer $apiKey")
-        conn.connectTimeout = 60000
-        conn.readTimeout = 60000
-        conn.doOutput = true
+        var lastCode = 0
+        var lastError = ""
+        for (model in candidateModels) {
+            val url = URL(endpoint)
+            val conn = url.openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("Authorization", "Bearer $apiKey")
+            conn.connectTimeout = 60000
+            conn.readTimeout = 60000
+            conn.doOutput = true
 
-        val requestBody = JSONObject()
-        requestBody.put("model", model)
-        val messagesArray = org.json.JSONArray()
-        val userMsg = JSONObject()
-        userMsg.put("role", "user")
-        userMsg.put("content", input)
-        messagesArray.put(userMsg)
-        requestBody.put("messages", messagesArray)
-        requestBody.put("max_tokens", 1024)
-        requestBody.put("temperature", 0.7)
+            val requestBody = JSONObject()
+            requestBody.put("model", model)
+            val messagesArray = org.json.JSONArray()
+            val userMsg = JSONObject()
+            userMsg.put("role", "user")
+            userMsg.put("content", input)
+            messagesArray.put(userMsg)
+            requestBody.put("messages", messagesArray)
+            requestBody.put("max_tokens", 1024)
+            requestBody.put("temperature", 0.7)
 
-        OutputStreamWriter(conn.outputStream).use { writer ->
-            writer.write(requestBody.toString())
-            writer.flush()
-        }
-
-        val responseCode = conn.responseCode
-        if (responseCode == HttpURLConnection.HTTP_OK) {
-            val responseString = conn.inputStream.bufferedReader().use { it.readText() }
-            val json = JSONObject(responseString)
-            val choices = json.optJSONArray("choices")
-            if (choices != null && choices.length() > 0) {
-                val message = choices.getJSONObject(0).optJSONObject("message")
-                var content = message?.optString("content", "") ?: ""
-                if (content.isBlank() || content == "null") {
-                    content = message?.optString("reasoning_content", "") ?: ""
-                }
-                if (content.isNotBlank() && content != "null") return content
+            OutputStreamWriter(conn.outputStream).use { writer ->
+                writer.write(requestBody.toString())
+                writer.flush()
             }
-            return "No response generated."
-        } else {
-            val errorString = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
-            throw Exception("NVIDIA API Error ($responseCode): $errorString")
+
+            val responseCode = conn.responseCode
+            if (responseCode == HttpURLConnection.HTTP_OK) {
+                val responseString = conn.inputStream.bufferedReader().use { it.readText() }
+                val json = JSONObject(responseString)
+                val choices = json.optJSONArray("choices")
+                if (choices != null && choices.length() > 0) {
+                    val message = choices.getJSONObject(0).optJSONObject("message")
+                    var content = message?.optString("content", "") ?: ""
+                    if (content.isBlank() || content == "null") {
+                        content = message?.optString("reasoning_content", "") ?: ""
+                    }
+                    if (content.isNotBlank() && content != "null") return content
+                }
+                return "No response generated."
+            } else {
+                lastCode = responseCode
+                lastError = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
+                if (responseCode == 410 || responseCode == 404) continue
+                break
+            }
         }
+        throw Exception("NVIDIA API Error ($lastCode): $lastError")
     }
 
     private fun callGeminiApi(tool: AiTool, input: String, apiKey: String): String {

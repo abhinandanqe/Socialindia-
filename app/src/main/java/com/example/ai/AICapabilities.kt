@@ -89,23 +89,36 @@ object AIModelRegistry {
     private val models = mutableMapOf<String, AIModel>()
 
     init {
-        // Register verified default NVIDIA NIM models
+        // Register verified active NVIDIA NIM models
         register(
             AIModel(
-                id = "meta/llama-3.2-11b-vision-instruct",
-                name = "Llama 3.2 11B Vision (NVIDIA NIM)",
+                id = "meta/llama-3.3-70b-instruct",
+                name = "Llama 3.3 70B Instruct (NVIDIA NIM)",
                 provider = "NVIDIA",
                 capabilities = setOf(
                     AICapability.TEXT,
-                    AICapability.VISION,
-                    AICapability.IMAGE_INPUT,
                     AICapability.STREAMING,
+                    AICapability.TOOL_CALLING,
                     AICapability.STRUCTURED_OUTPUT,
                     AICapability.TRANSLATION
                 ),
                 contextLength = 128000,
                 isDefaultText = true,
-                isDefaultVision = true
+                isDefaultVision = false
+            )
+        )
+        register(
+            AIModel(
+                id = "meta/llama-3.1-8b-instruct",
+                name = "Llama 3.1 8B Instruct (NVIDIA NIM)",
+                provider = "NVIDIA",
+                capabilities = setOf(
+                    AICapability.TEXT,
+                    AICapability.STREAMING,
+                    AICapability.STRUCTURED_OUTPUT,
+                    AICapability.TRANSLATION
+                ),
+                contextLength = 128000
             )
         )
         register(
@@ -158,7 +171,7 @@ object AIModelRegistry {
     fun getDefaultTextModel(): AIModel {
         return models.values.firstOrNull { it.isDefaultText && it.isAvailable }
             ?: models.values.firstOrNull { it.capabilities.contains(AICapability.TEXT) && it.isAvailable }
-            ?: AIModel("meta/llama-3.2-11b-vision-instruct", "Llama 3.2 11B Vision", "NVIDIA")
+            ?: AIModel("meta/llama-3.3-70b-instruct", "Llama 3.3 70B Instruct", "NVIDIA")
     }
 
     fun getDefaultVisionModel(): AIModel? {

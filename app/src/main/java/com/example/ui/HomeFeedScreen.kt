@@ -2,6 +2,12 @@ package com.example.ui
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
@@ -2165,9 +2171,10 @@ fun HomeVideoPostItem(
     onAudioClick: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     feedPositions: com.example.utils.FeedPositions? = null
 ) {
-    var isRealTimeLiked by remember { mutableStateOf(video.isLiked) }
-    var realTimeLikesCount by remember { mutableStateOf(video.likesCount) }
-    var isRealTimeSaved by remember { mutableStateOf(video.isSaved) }
+    var isRealTimeLiked by remember(video.id) { mutableStateOf(video.isLiked) }
+    var realTimeLikesCount by remember(video.id) { mutableIntStateOf(video.likesCount) }
+    var isRealTimeSaved by remember(video.id) { mutableStateOf(video.isSaved) }
+    var lastLocalLikeMs by remember(video.id) { mutableLongStateOf(0L) }
     
     val currentUid = remember { com.example.model.RepositoryManager.getCurrentUserId() }
     val coroutineScope = rememberCoroutineScope()
@@ -2178,8 +2185,15 @@ fun HomeVideoPostItem(
         mutableStateOf(video.collaboratorIds.contains(currentUid))
     }
     
-    LaunchedEffect(video.isLiked) {
-        isRealTimeLiked = video.isLiked
+    // Keep optimistic like state stable while Firestore write + listener catches up (prevents auto-unlike glitch)
+    LaunchedEffect(video.isLiked, video.likesCount) {
+        val elapsed = System.currentTimeMillis() - lastLocalLikeMs
+        if (lastLocalLikeMs == 0L || elapsed > 4000L || video.isLiked == isRealTimeLiked) {
+            isRealTimeLiked = video.isLiked
+            if (lastLocalLikeMs == 0L || elapsed > 4000L) {
+                realTimeLikesCount = video.likesCount
+            }
+        }
     }
     LaunchedEffect(video.isSaved) {
         isRealTimeSaved = video.isSaved
@@ -3602,107 +3616,7 @@ fun HomeVideoPostItem(
                     )
                 }
 
-                // Product Tagging ("View Products") Pill
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color.Black.copy(alpha = 0.65f),
-                    modifier = Modifier
-                        .bounceClick()
-                        .clickable { showProductTagsPopover = !showProductTagsPopover }
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ShoppingBag,
-                            contentDescription = "View Products",
-                            tint = Color.White,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "View products",
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-
-                // Aspect Ratio Cycle Pill (Original -> 4:5 -> 1:1 -> 16:9)
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color.Black.copy(alpha = 0.6f),
-                    modifier = Modifier
-                        .bounceClick()
-                        .clickable {
-                            selectedAspectMode = when (selectedAspectMode) {
-                                "Original" -> "4:5"
-                                "4:5" -> "1:1"
-                                "1:1" -> "16:9"
-                                else -> "Original"
-                            }
-                        }
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AspectRatio,
-                            contentDescription = "Aspect Ratio",
-                            tint = Color.White,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = selectedAspectMode,
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-
-                // Floating PiP Mini-Player Pill for Videos (only when unlocked)
-                if (!isImage && activeMediaUrl.isNotBlank() && (!isExclusivePaidPost || isUnlockedExclusive)) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color.Black.copy(alpha = 0.65f),
-                        modifier = Modifier
-                            .bounceClick()
-                            .clickable {
-                                exoPlayer?.pause()
-                                GlobalPipController.startVideoPip(
-                                    id = video.id,
-                                    title = video.description.ifBlank { "Social India Video" },
-                                    authorName = video.user.username.ifBlank { "Creator" },
-                                    videoUrl = com.example.utils.MediaResolver.resolveVideoUrl(activeMediaUrl),
-                                    thumbnailUrl = activeThumbUrl
-                                )
-                            }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PictureInPictureAlt,
-                                contentDescription = "Mini Player PiP",
-                                tint = Color(0xFF00E5FF),
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "PiP",
-                                color = Color.White,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
+                // Clean Instagram-style overlay: only tagged users icon (removed cluttered View products / Original / PiP pills)
             }
             }
 
@@ -3884,6 +3798,8 @@ fun HomeVideoPostItem(
                 userAvatarUrl = liveUserForHome?.avatarUrl ?: RepositoryManager.currentUserAvatar,
                 username = liveUserForHome?.username?.ifBlank { RepositoryManager.currentUsername } ?: RepositoryManager.currentUsername,
                 thoughtNote = localRepostNote,
+                extraReposterUserIds = emptyList(),
+                postId = video.id,
                 onClick = {
                     if (isRealTimeReposted && !isRepostWriteInFlight) {
                         showPostRepostOverlay = true
@@ -4140,6 +4056,7 @@ fun HomeVideoPostItem(
                     unlikedTint = actionIconColor,
                     reducedMotion = homeReducedMotion,
                     onClick = {
+                        lastLocalLikeMs = System.currentTimeMillis()
                         isRealTimeLiked = !isRealTimeLiked
                         if (isRealTimeLiked) realTimeLikesCount++ else realTimeLikesCount = (realTimeLikesCount - 1).coerceAtLeast(0)
                         onLike()
@@ -5173,6 +5090,21 @@ private fun InstagramFeedLikeButton(
     }
 
     val heartTint = if (isLiked) Color(0xFFFF3040) else unlikedTint
+    val likeShimmerOffset = if (isLiked && !reducedMotion) {
+        val inf = rememberInfiniteTransition(label = "feed_like_glass_shimmer")
+        val anim by inf.animateFloat(
+            initialValue = -1.2f,
+            targetValue = 2.2f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "feed_like_shimmer_offset"
+        )
+        anim
+    } else {
+        -2f
+    }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
@@ -5184,7 +5116,29 @@ private fun InstagramFeedLikeButton(
                 .graphicsLayer {
                     scaleX = scaleAnim.value
                     scaleY = scaleAnim.value
+                    if (isLiked && !reducedMotion) {
+                        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                    }
                 }
+                .then(
+                    if (isLiked && !reducedMotion) {
+                        Modifier.drawWithContent {
+                            drawContent()
+                            val startX = size.width * likeShimmerOffset
+                            val brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color(0xFFFFE4EC).copy(alpha = 0.72f),
+                                    Color.White.copy(alpha = 0.88f),
+                                    Color.Transparent
+                                ),
+                                start = Offset(startX - size.width * 0.45f, 0f),
+                                end = Offset(startX + size.width * 0.45f, size.height)
+                            )
+                            drawRect(brush = brush, blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop)
+                        }
+                    } else Modifier
+                )
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null
@@ -5192,9 +5146,9 @@ private fun InstagramFeedLikeButton(
                     com.example.utils.SoundManager.playClickSound()
                     if (!reducedMotion && !isLiked) {
                         scope.launch {
-                            scaleAnim.snapTo(0.82f)
-                            scaleAnim.animateTo(1.20f, tween(90))
-                            scaleAnim.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium))
+                            scaleAnim.snapTo(0.75f)
+                            scaleAnim.animateTo(1.30f, tween(95))
+                            scaleAnim.animateTo(1f, spring(dampingRatio = 0.50f, stiffness = Spring.StiffnessMedium))
                         }
                     }
                     onClick()

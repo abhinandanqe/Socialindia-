@@ -24,7 +24,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -589,7 +591,8 @@ fun RepostFloatingPill(
 }
 
 /**
- * Screenshot 9: Floating Repost Avatar with purple badge & white thought bubble on bottom-left of Reel.
+ * Floating Repost Avatar with purple badge, white thought bubble, continuous gentle float animation,
+ * interactive drag & drop with elastic spring snap-back, and up to 6 overlapping reposter profile bubbles.
  */
 @Composable
 fun RepostBubbleAvatarBadge(
@@ -599,9 +602,53 @@ fun RepostBubbleAvatarBadge(
     username: String,
     thoughtNote: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    postId: String = "",
+    extraReposterUserIds: List<String> = emptyList()
 ) {
     val reducedMotion = rememberReducedMotionEnabled()
+    val scope = rememberCoroutineScope()
+    val dragOffset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    var fetchedPeerIds by remember(postId) { mutableStateOf<List<String>>(emptyList()) }
+
+    LaunchedEffect(visible, postId) {
+        if (visible && postId.isNotBlank() && extraReposterUserIds.isEmpty()) {
+            try {
+                val doc = com.example.model.RepositoryManager.firestore
+                    .collection("posts")
+                    .document(postId)
+                    .get()
+                    .await()
+                val raw = doc.get("repostedByUserIds") as? List<*>
+                fetchedPeerIds = raw?.filterIsInstance<String>().orEmpty()
+            } catch (_: Throwable) {
+                // Keep primary reposter bubble
+            }
+        }
+    }
+
+    val floatOffsetY = if (!reducedMotion) {
+        val inf = rememberInfiniteTransition(label = "repost_bubble_float")
+        val anim by inf.animateFloat(
+            initialValue = 0f,
+            targetValue = -5f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "repost_float_y"
+        )
+        anim
+    } else 0f
+
+    val combinedPeers = remember(extraReposterUserIds, fetchedPeerIds, userId) {
+        (extraReposterUserIds.ifEmpty { fetchedPeerIds })
+            .filter { it.isNotBlank() && it != userId }
+            .distinct()
+            .take(5) // max 6 total bubbles including primary avatar
+    }
+    val extraPeerIds = combinedPeers
+
     AnimatedVisibility(
         visible = visible,
         enter = if (reducedMotion) fadeIn(tween(120)) else scaleIn(
@@ -612,8 +659,48 @@ fun RepostBubbleAvatarBadge(
         modifier = modifier
     ) {
         Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
+            horizontalAlignment = Alignment.Start,
             modifier = Modifier
+                .graphicsLayer {
+                    translationX = dragOffset.value.x
+                    translationY = dragOffset.value.y + floatOffsetY
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragEnd = {
+                            scope.launch {
+                                dragOffset.animateTo(
+                                    targetValue = Offset.Zero,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                )
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch {
+                                dragOffset.animateTo(
+                                    targetValue = Offset.Zero,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                )
+                            }
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            scope.launch {
+                                val next = Offset(
+                                    x = (dragOffset.value.x + dragAmount.x).coerceIn(-180f, 180f),
+                                    y = (dragOffset.value.y + dragAmount.y).coerceIn(-220f, 120f)
+                                )
+                                dragOffset.snapTo(next)
+                            }
+                        }
+                    )
+                }
                 .bounceClick(pressedScale = 0.92f)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -634,39 +721,60 @@ fun RepostBubbleAvatarBadge(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .widthIn(max = 120.dp)
+                        .widthIn(max = 130.dp)
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 )
             }
             Box(
                 modifier = Modifier
+                    .padding(start = 16.dp)
                     .offset(y = (-2).dp)
                     .size(7.dp)
                     .clip(CircleShape)
                     .background(Color.White)
             )
-            Box(contentAlignment = Alignment.BottomEnd) {
-                com.example.ui.components.StoryAvatar(
-                    userId = userId,
-                    size = 42.dp,
-                    avatarUrl = userAvatarUrl,
-                    username = username,
-                    enableStoryTap = false
-                )
-                Box(
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF7C3AED))
-                        .border(1.5.dp, Color.White, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Repeat,
-                        contentDescription = "Reposted",
-                        tint = Color.White,
-                        modifier = Modifier.size(11.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy((-10).dp)
+            ) {
+                Box(contentAlignment = Alignment.BottomEnd) {
+                    com.example.ui.components.StoryAvatar(
+                        userId = userId,
+                        size = 42.dp,
+                        avatarUrl = userAvatarUrl,
+                        username = username,
+                        enableStoryTap = false
                     )
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF7C3AED))
+                            .border(1.5.dp, Color.White, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Repeat,
+                            contentDescription = "Reposted",
+                            tint = Color.White,
+                            modifier = Modifier.size(11.dp)
+                        )
+                    }
+                }
+                extraPeerIds.forEach { peerId ->
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .border(1.5.dp, Color.White, CircleShape)
+                    ) {
+                        com.example.ui.components.StoryAvatar(
+                            userId = peerId,
+                            size = 32.dp,
+                            avatarUrl = "",
+                            username = "",
+                            enableStoryTap = false
+                        )
+                    }
                 }
             }
         }

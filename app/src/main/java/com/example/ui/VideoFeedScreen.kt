@@ -3352,6 +3352,8 @@ fun VideoOverlay(
                     userAvatarUrl = currentUserRealtime?.avatarUrl ?: com.example.model.RepositoryManager.currentUserAvatar,
                     username = com.example.model.RepositoryManager.currentUsername,
                     thoughtNote = localRepostNote,
+                    extraReposterUserIds = emptyList(),
+                    postId = video.id,
                     onClick = {
                         if (isReelRepostedLocal && !isRepostWriteInFlight) {
                             showRepostThoughtOverlay = true

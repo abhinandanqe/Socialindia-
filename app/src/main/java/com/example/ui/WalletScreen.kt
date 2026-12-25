@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -554,6 +555,12 @@ fun WalletScreen(
         }
     }
 
+    val walletBg = MaterialTheme.colorScheme.background
+    val walletSurface = MaterialTheme.colorScheme.surface
+    val walletOnSurface = MaterialTheme.colorScheme.onSurface
+    val walletMuted = MaterialTheme.colorScheme.onSurfaceVariant
+    val isWalletDark = walletBg.luminance() < 0.5f
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -563,20 +570,26 @@ fun WalletScreen(
                             Text(
                                 "Balance & Coins",
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
-                                fontSize = 19.sp
+                                color = walletOnSurface,
+                                fontSize = 18.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
-                                color = Color(0xFFFE2C55).copy(alpha = 0.22f)
+                                color = Color(0xFFFE2C55).copy(alpha = if (isWalletDark) 0.22f else 0.14f)
                             ) {
                                 Text(
                                     text = "LIVE",
                                     color = Color(0xFFFE2C55),
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
                         }
@@ -584,14 +597,16 @@ fun WalletScreen(
                             Icon(
                                 imageVector = Icons.Default.VerifiedUser,
                                 contentDescription = null,
-                                tint = Color(0xFF25F4EE),
+                                tint = if (isWalletDark) Color(0xFF25F4EE) else Color(0xFF0095F6),
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 "Server-Protected Ledger • Creator Rewards",
-                                color = Color(0xFF94A3B8),
-                                fontSize = 11.sp
+                                color = walletMuted,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -601,28 +616,30 @@ fun WalletScreen(
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
-                            tint = Color.White
+                            tint = walletOnSurface
                         )
                     }
                 },
                 actions = {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF1E293B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFFD700).copy(alpha = 0.65f)),
-                        modifier = Modifier.padding(end = 4.dp)
+                        color = if (isWalletDark) Color(0xFF1E293B) else Color(0xFFFFF8E1),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFFC107).copy(alpha = 0.7f)),
+                        modifier = Modifier.padding(end = 2.dp)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            com.example.ui.components.SocialIndia3DCoin(size = 16.dp)
-                            Spacer(modifier = Modifier.width(5.dp))
+                            com.example.ui.components.SocialIndia3DCoin(size = 15.dp)
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = com.example.utils.NumberFormatUtils.formatCount(coinsBalance.toInt()),
-                                color = Color(0xFFFFD700),
+                                color = if (isWalletDark) Color(0xFFFFD700) else Color(0xFFB45309),
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -638,14 +655,14 @@ fun WalletScreen(
                         Icon(
                             Icons.Default.Refresh,
                             contentDescription = "Refresh",
-                            tint = Color(0xFF00E5FF)
+                            tint = if (isWalletDark) Color(0xFF00E5FF) else Color(0xFF0095F6)
                         )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0E0F14))
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = walletBg)
             )
         },
-        containerColor = Color(0xFF0E0F14)
+        containerColor = walletBg
     ) { padding ->
         if (isLoading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -709,29 +726,45 @@ fun WalletScreen(
                         Card(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF17181F)),
-                            border = androidx.compose.foundation.BorderStroke(1.2.dp, Color(0xFF25F4EE).copy(alpha = 0.45f))
+                            colors = CardDefaults.cardColors(containerColor = walletSurface),
+                            elevation = CardDefaults.cardElevation(defaultElevation = if (isWalletDark) 0.dp else 2.dp),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.2.dp,
+                                if (isWalletDark) Color(0xFF25F4EE).copy(alpha = 0.45f) else Color(0xFF0095F6).copy(alpha = 0.28f)
+                            )
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         Icons.Default.AccountBalanceWallet,
                                         contentDescription = null,
-                                        tint = Color(0xFF25F4EE),
+                                        tint = if (isWalletDark) Color(0xFF25F4EE) else Color(0xFF0095F6),
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Creator Rewards", color = Color(0xFF9CA3AF), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        "Creator Rewards",
+                                        color = walletMuted,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
                                     text = "₹${String.format(Locale.US, "%.2f", inrBalance)}",
-                                    color = Color.White,
+                                    color = walletOnSurface,
                                     fontSize = 24.sp,
-                                    fontWeight = FontWeight.ExtraBold
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Text("Withdrawable INR • Encrypted", color = Color(0xFF25F4EE), fontSize = 10.sp)
+                                Text(
+                                    "Withdrawable INR • Encrypted",
+                                    color = if (isWalletDark) Color(0xFF25F4EE) else Color(0xFF0284C7),
+                                    fontSize = 10.sp
+                                )
                             }
                         }
 
@@ -739,22 +772,33 @@ fun WalletScreen(
                         Card(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF17181F)),
-                            border = androidx.compose.foundation.BorderStroke(1.2.dp, Color(0xFFFFD700).copy(alpha = 0.6f))
+                            colors = CardDefaults.cardColors(containerColor = walletSurface),
+                            elevation = CardDefaults.cardElevation(defaultElevation = if (isWalletDark) 0.dp else 2.dp),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.2.dp,
+                                Color(0xFFFFC107).copy(alpha = if (isWalletDark) 0.6f else 0.75f)
+                            )
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     com.example.ui.components.SocialIndia3DCoin(size = 18.dp)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Coins Balance", color = Color(0xFFFFD700), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "Coins Balance",
+                                        color = if (isWalletDark) Color(0xFFFFD700) else Color(0xFFB45309),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    com.example.ui.components.SocialIndia3DCoin(size = 26.dp)
+                                    com.example.ui.components.SocialIndia3DCoin(size = 24.dp)
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = com.example.utils.NumberFormatUtils.formatCount(coinsBalance.toInt()),
-                                        color = Color(0xFFFFD700),
+                                        color = if (isWalletDark) Color(0xFFFFD700) else Color(0xFF92400E),
                                         fontSize = 24.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
@@ -764,7 +808,7 @@ fun WalletScreen(
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
                                     text = "Value: ₹${String.format(Locale.US, "%.2f", coinsBalance * monetizationSettings.coinsToInrRate)}",
-                                    color = Color(0xFFFDE047),
+                                    color = if (isWalletDark) Color(0xFFFDE047) else Color(0xFFB45309),
                                     fontSize = 10.sp
                                 )
                             }
@@ -782,7 +826,7 @@ fun WalletScreen(
                                 onNavigateToExclusiveRequests()
                             },
                         shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF261C06),
+                        color = if (isWalletDark) Color(0xFF261C06) else Color(0xFFFFFBEB),
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.55f))
                     ) {
                         Row(
@@ -791,13 +835,13 @@ fun WalletScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Default.HourglassTop, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(22.dp))
+                                Icon(Icons.Default.HourglassTop, contentDescription = null, tint = Color(0xFFD97706), modifier = Modifier.size(22.dp))
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
-                                    Text("Pending Balance (Admin Review)", color = Color(0xFFFBBF24), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("Pending Balance (Admin Review)", color = if (isWalletDark) Color(0xFFFBBF24) else Color(0xFFB45309), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     Text(
                                         text = "Paid Unlocks • Credited to Available on Admin Approval",
-                                        color = Color(0xFFCBD5E1),
+                                        color = if (isWalletDark) Color(0xFFCBD5E1) else Color(0xFF78350F),
                                         fontSize = 11.sp
                                     )
                                 }
@@ -805,7 +849,7 @@ fun WalletScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = "₹${String.format(Locale.US, "%.2f", pendingBalance)}",
-                                    color = Color.White,
+                                    color = walletOnSurface,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.ExtraBold
                                 )
