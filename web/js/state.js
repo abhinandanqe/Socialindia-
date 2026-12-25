@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.37.0",
-    versionCode: 162,
-    fileSizeMb: 92.62,
+    versionName: "12.38.0",
+    versionCode: 163,
+    fileSizeMb: 92.63,
     releaseDate: "2026-12-25",
-    apkName: "SocialIndia-v12.37.0-code162.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.37.0-c162-b122/SocialIndia-v12.37.0-code162.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.37.0-c162-b122",
+    apkName: "SocialIndia-v12.38.0-code163.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.38.0-c163-b125/SocialIndia-v12.38.0-code163.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.38.0-c163-b125",
     popupBannerUrl: "",
-    notes: "• Fixed old notifications replaying on launch & notification sound buzz/stutter (1200ms cooldown + single MediaPlayer)\n• Glass Shimmer Blue & Gold ('Sunhera') Verification Badges + Gold Tier Perks dialog\n• Admin Payout in-app Video Preview player ('Play & Review Video Before Paying')\n• 16 MB fast-network Drive resumable uploads & inline Home Feed 'Quick Reels for you' strip"
+    notes: "• Free real-world Map (CartoDB Voyager + OpenStreetMap fallback — ₹0, no Google Maps API key)\n• Admin Panel + Add / − Sub (clamped >= 0) for Followers, Likes, Views, Reposts, Shares, Saves & Comments\n• 'Change App Icon' (6 Glass Editions) & 'Social India Plus' sheet in Home Feed top wordmark menu\n• Reduced lag on low-RAM phones (pauses continuous VerificationBadge shimmer) & pull-to-refresh mix algorithm"
   }
 };
 
