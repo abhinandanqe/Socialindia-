@@ -822,7 +822,7 @@ fun StoryPlayerOverlay(
                                 ?: postDoc.getString("imageUrl")
                                 ?: ""
                             if (thumb.isNotBlank()) {
-                                origPosterUrl = com.example.utils.MediaResolver.resolveImageUrl(thumb, 720)
+                                origPosterUrl = com.example.utils.MediaResolver.resolveImageUrl(thumb)
                             }
                             if (ownerId.isNotBlank()) {
                                 val userDoc = db.collection("users").document(ownerId).get().await()
@@ -846,7 +846,7 @@ fun StoryPlayerOverlay(
                             }
                             origCreatorUsername = uname
                             origCreatorAvatar = if (avatar.isNotBlank()) {
-                                com.example.utils.MediaResolver.resolveImageUrl(avatar, 160)
+                                com.example.utils.MediaResolver.resolveImageUrl(avatar)
                             } else ""
                             origCreatorVerified = verified
                             origCreatorBadgeUrl = badgeUrl

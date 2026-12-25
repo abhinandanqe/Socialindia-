@@ -23,6 +23,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
@@ -4438,7 +4440,7 @@ private fun ZoomableProfilePhotoDialog(
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     val resolvedUrl = remember(avatarUrl) {
-        if (avatarUrl.isNotBlank()) com.example.utils.MediaResolver.resolveImageUrl(avatarUrl, 1080) else ""
+        if (avatarUrl.isNotBlank()) com.example.utils.MediaResolver.resolveImageUrl(avatarUrl) else ""
     }
 
     androidx.compose.ui.window.Dialog(
@@ -4453,7 +4455,7 @@ private fun ZoomableProfilePhotoDialog(
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.94f))
                 .pointerInput(Unit) {
-                    androidx.compose.foundation.gestures.detectTapGestures(
+                    detectTapGestures(
                         onDoubleTap = {
                             if (scale > 1.2f) {
                                 scale = 1f
@@ -4468,7 +4470,7 @@ private fun ZoomableProfilePhotoDialog(
                     )
                 }
                 .pointerInput(Unit) {
-                    androidx.compose.foundation.gestures.detectTransformGestures { _, pan, zoom, _ ->
+                    detectTransformGestures { _, pan, zoom, _ ->
                         val nextScale = (scale * zoom).coerceIn(1f, 4f)
                         scale = nextScale
                         offset = if (nextScale > 1f) {

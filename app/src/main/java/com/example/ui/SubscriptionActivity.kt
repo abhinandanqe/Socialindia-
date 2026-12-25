@@ -305,7 +305,7 @@ class SubscriptionActivity : AppCompatActivity() {
         val adminQrUrl = UpiPaymentManager.getCustomQrUrl().trim()
 
         if (adminQrUrl.isNotBlank()) {
-            val resolvedQrUrl = com.example.utils.MediaResolver.resolveImageUrl(adminQrUrl, 800)
+            val resolvedQrUrl = com.example.utils.MediaResolver.resolveImageUrl(adminQrUrl)
                 .ifBlank { adminQrUrl }
             ivQrCode.load(resolvedQrUrl) {
                 crossfade(true)
