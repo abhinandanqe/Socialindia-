@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.35.0",
-    versionCode: 160,
+    versionName: "12.36.0",
+    versionCode: 161,
     fileSizeMb: 92.59,
     releaseDate: "2026-12-25",
-    apkName: "SocialIndia-v12.35.0-code160.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.35.0-c160-b120/SocialIndia-v12.35.0-code160.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.35.0-c160-b120",
+    apkName: "SocialIndia-v12.36.0-code161.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.36.0-c161-b121/SocialIndia-v12.36.0-code161.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.36.0-c161-b121",
     popupBannerUrl: "",
-    notes: "• Phase 1 DM Power-Ups: smooth spring Swipe-to-Reply with haptic tick & animated reply arrow\n• Persistent Offline DM Outbox Queue with auto-send on reconnect & Tap-to-Retry\n• Per-chat Custom Quick-Reaction Emoji picker & in-chat DM Translation (GeminiService)\n• Also guards DirectChatScreenWrapper lastSeen timestamp read with coerceTimestampMillis"
+    notes: "• Fixed overlapping text in Settings (Email/Phone Verification & Follow Requests wrapped in Column)\n• Simplified UPI QR Pay screen: opens QR directly + Upload Payment Screenshot proof; renamed Meta Verified\n• Enforced 1 like / 1 save / 1 share per user per post via Firestore transactions + in-flight lock\n• Updated ReelActionRail spacing (48dp wide, 28dp icons, 6dp gap, 13sp/18sp counts, end=7dp)"
   }
 };
 
