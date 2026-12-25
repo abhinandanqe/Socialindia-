@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.36.0",
-    versionCode: 161,
-    fileSizeMb: 92.59,
+    versionName: "12.37.0",
+    versionCode: 162,
+    fileSizeMb: 92.62,
     releaseDate: "2026-12-25",
-    apkName: "SocialIndia-v12.36.0-code161.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.36.0-c161-b121/SocialIndia-v12.36.0-code161.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.36.0-c161-b121",
+    apkName: "SocialIndia-v12.37.0-code162.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.37.0-c162-b122/SocialIndia-v12.37.0-code162.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.37.0-c162-b122",
     popupBannerUrl: "",
-    notes: "• Fixed overlapping text in Settings (Email/Phone Verification & Follow Requests wrapped in Column)\n• Simplified UPI QR Pay screen: opens QR directly + Upload Payment Screenshot proof; renamed Meta Verified\n• Enforced 1 like / 1 save / 1 share per user per post via Firestore transactions + in-flight lock\n• Updated ReelActionRail spacing (48dp wide, 28dp icons, 6dp gap, 13sp/18sp counts, end=7dp)"
+    notes: "• Fixed old notifications replaying on launch & notification sound buzz/stutter (1200ms cooldown + single MediaPlayer)\n• Glass Shimmer Blue & Gold ('Sunhera') Verification Badges + Gold Tier Perks dialog\n• Admin Payout in-app Video Preview player ('Play & Review Video Before Paying')\n• 16 MB fast-network Drive resumable uploads & inline Home Feed 'Quick Reels for you' strip"
   }
 };
 
