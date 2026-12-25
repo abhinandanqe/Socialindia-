@@ -1,0 +1,2624 @@
+rules_version = '2';
+
+// =============================================================================
+// Social India — Hardened / Advanced Cloud Firestore Security Rules (v2)
+// =============================================================================
+//
+// NOTE:
+// - This is a SEPARATE hardened ruleset saved as `firestore.advanced.rules`.
+// - The original `firestore.rules` file is preserved untouched.
+// - Treat this file as a production-hardening prototype: verify every flow
+//   (Auth, Signup, Profile Edit, Posts/Reels, Stories, DMs, Groups, Live,
+//   AI Studio, Exclusive Content, Payments/UTR, Admin Panel) in the Firebase
+//   Rules Simulator / Emulator before deploying to production.
+// - Cloud Functions using the Firebase Admin SDK bypass Security Rules and
+//   remain the sole authoritative writer for immutable financial ledgers.
+//
+// =============================================================================
+// Assumed Data Model (Summary)
+// =============================================================================
+//
+// /admin_secrets/{secretId}         - Private keys/OAuth (drive_pool_credentials: server-only)
+// /admin_drive_accounts/{accountId} - Admin Drive pool OAuth accounts (admin-only)
+// /admin_settings/{settingId}       - Non-secret platform config (UPI payee, fees, referral cfg)
+// /admin_banks/{bankId}             - Admin payout bank configs (signed-in read, admin write)
+// /admin_gifts/{giftId}             - Virtual gift catalog (signed-in read, admin write)
+// /admin_logs/{logId}               - Immutable payment review audit logs
+// /admin/ai_logs/events/{eventId}   - AI audit telemetry events (create signed-in, read admin)
+// /app_config/{configId}            - App config (update_info pre-login; zego_live_config signed-in)
+// /app_update_history/{historyId}   - App update release history
+// /user_update_status/{uid}         - Per-user update status
+//
+// /users/{userId}                   - User profile (owner edits non-privileged fields only;
+//                                     privileged role/badge/ban/monetary fields blocked!)
+//   /notifications/{notificationId} - Owner notifications
+//   /mentions/{mentionId}           - Per-user mentions
+//   /followers/{followerId}         - Followers edge list
+//   /following/{followingId}        - Following edge list
+//   /followRequests/{requesterId}   - Private-account follow requests
+//   /sessions/{sessionId}           - Owner auth sessions
+//   /audit_logs/{logId}             - Owner audit logs
+//   /security/{docId}               - Owner account security settings
+//   /security_identity/{docId}      - Owner security identity state
+//   /security_sessions/{sessionId}  - Owner security sessions
+//   /trusted_devices/{deviceId}     - Owner trusted devices
+//   /passkeys/{passkeyId}           - Owner passkeys metadata
+//   /security_audit_logs/{logId}    - Owner security audit logs (append-only)
+//   /savedPosts/{postId}            - Owner saved posts
+//   /savedSounds/{soundId}          - Owner saved sounds
+//   /saved_audio/{audioId}          - Owner saved audio
+//   /saved_collections/{colId}      - Owner saved collections
+//   /saved_items/{itemId}           - Owner saved items
+//   /blockedUsers/{blockedId}       - Owner blocklist
+//   /blocked_users/{blockedId}      - Owner blocklist (alt)
+//   /hidden_creators/{creatorId}    - Owner hidden creators
+//   /hiddenSuggestions/{targetId}   - Owner dismissed suggestions
+//   /not_interested/{videoId}       - Owner not-interested markers
+//   /close_friends/{friendId}       - Owner close friends list
+//   /favoriteStickers/{stickerId}   - Owner favorite stickers
+//   /recentStickers/{stickerId}     - Owner recent stickers
+//   /fcmTokens/{tokenId}            - Owner push notification tokens
+//   /settings/{settingId}           - Owner app/privacy/feed settings
+//   /privacy/{docId}                - Owner privacy doc
+//   /chat_preferences/{prefId}      - Owner chat preferences
+//   /chats/{peerId}                 - Owner DM inbox unread summary
+//   /daily_missions/{missionId}     - Owner daily missions state
+//   /brand_kit/{kitId}              - Owner creator brand kit
+//   /aiUsage/{dayId}                - Owner daily AI usage tracker
+//   /call_history/{callId}          - Owner/peer call history (strictly validated)
+//
+// /usernames/{normalizedUsername}   - Case-insensitive username uniqueness registry
+// /follows/{followId}               - Global follows edge index
+// /posts/{postId}                   - Posts & Reels (+ likes, comments, shares, comment_typing, comment_polls)
+// /videos/{videoId}                 - Legacy videos collection
+// /stories/{storyId}                - Stories (+ likes, comments, sticker_interactions)
+// /storyIndex/{ownerId}             - Per-owner active story ring index
+// /storySeen/{viewerId}             - Per-viewer seen timestamps map
+// /highlights/{highlightId}         - Profile story highlights
+// /user_notes/{noteId}              - Short ephemeral user notes (+ reactions, viewers)
+// /comments/{commentId}             - Top-level comments
+// /mentions/{mentionId}             - Top-level mentions
+// /reposts/{repostId}               - Repost records
+// /add_yours_prompts/{promptId}     - Add-Yours prompts (+ participants)
+// /feed_polls/{pollId}              - Interactive feed polls/quizzes
+// /drafts/{draftId}                 - Creator drafts (+ subcollections, owner-only)
+// /scheduled/{scheduledId}          - Scheduled posts (+ subcollections, owner-only)
+// /templates/{templateId}           - Reusable templates
+// /savedTemplates/{savedId}         - Owner saved templates
+// /templateUsage/{usageId}          - Template usage analytics
+// /audio_library/{audioId}          - Audio library catalog
+//
+// /chats/{chatId}                   - Flat DM messages (participant-scoped!) + /messages, /typing
+// /conversations/{convId}           - Multi-participant conversations + /messages
+// /groups/{groupId}                 - Group chats + /messages, /typing
+// /group_chats/{groupId}            - Alt group chats + subcollections
+// /chat_preferences/{prefKey}       - Chat preference records
+// /public_chat/{msgId}              - Global public chat (strict length cap)
+// /broadcast_channels/{channelId}   - Creator broadcast channels (+ messages, members)
+// /channels/{channelId}             - Channels (+ subcollections)
+// /liveSessions/{sessionId}         - Live streams (signed-in read; host/admin write; bounded viewer counters)
+// /liveAudioRooms/{roomId}          - Live audio rooms (+ subcollections)
+// /calls/{callId}                   - Active call signaling
+// /call_rooms/{roomId}              - WebRTC call rooms (+ subcollections)
+// /watch_parties/{partyId}          - Watch parties (+ subcollections)
+// /cowatch_rooms/{roomId}           - Co-watch rooms (+ subcollections)
+//
+// /ai_history/{historyId}           - Owner AI generation history
+// /ai_tools/{toolId}                - AI tools catalog (signed-in read, admin write)
+// /ai_safety_audit/{auditId}        - AI safety audit trail
+// /user_ai_signals/{userId}         - Owner recommendation signals
+//
+// /exclusive_media_vault/{id}       - Unblurred exclusive media (creator/admin/entitled buyer)
+// /exclusive_purchases/{id}         - Exclusive purchase ledger (admin/server writes)
+// /exclusive_reports/{reportId}     - Exclusive moderation reports
+// /content_entitlements/{id}        - Server/admin authoritative entitlements
+// /content_purchases/{id}           - Immutable server-only purchase ledger
+// /creator_earnings_ledger/{id}     - Immutable server-only earnings ledger
+// /earning_transactions/{id}        - Immutable server-only earning txns
+// /authoritative_subscriptions/{id} - Immutable server-only subscriptions
+// /subscriptions/{id}               - Immutable server-only subscriptions
+// /creator_monetizations/{docId}    - Creator monetization config (admin write)
+// /authoritative_monetization/{id}  - Authoritative monetization status (admin write)
+// /content_monetization/{docId}     - Per-content monetization flags
+// /creator_subscription_plans/{uid} - Creator subscription plan pricing
+// /monetization_requests/{id}       - Creator monetization applications
+// /monetization_audit_logs/{id}     - Monetization audit logs
+// /fraud_audits/{id}                - Fraud audit records
+//
+// /wallets/{userId}                 - Wallets (owner/admin read; admin/server write)
+// /wallet_transactions/{txnId}      - Immutable wallet transactions
+// /wallet_audit_logs/{logId}        - Immutable wallet audit logs
+// /wallet_conversions/{convId}      - Immutable coin/INR conversions (server-only)
+// /idempotency_keys/{key}           - Immutable admin/server idempotency keys
+// /creator_payouts/{payoutId}       - Payout records (admin/server write)
+// /withdrawals/{withdrawalId}       - Pending user requests; admin/server settlement
+// /super_tips/{tipId}               - Server-only super tips
+// /gifts/{giftId}                   - Server-only live gift transactions
+// /lucky_boxes/{boxId}              - Server-only lucky boxes
+// /brand_collabs/{bookingId}        - Server-only brand collabs
+// /referral_codes/{code}            - Referral code registry
+// /referral_claims/{claimId}        - Server-only referral claims
+//
+// /payments/{paymentId}             - AI + Rule Engine payment verification state machine
+// /utrs/{utr}                       - 12-digit unique UTR deduplication ledger
+// /payment_orders/{orderId}         - Pending order submissions
+// /payment_transactions/{txnId}     - Pending txn submissions
+// /deposit_requests/{reqId}         - Legacy pending deposit submissions
+// /pending_utr_verifications/{utr}  - Legacy pending UTR submissions
+//
+// /verification_requests/{id}       - Blue-tick verification requests
+// /verification_plans/{id}          - Verification pricing plans
+// /verification_settings/{id}       - Verification global settings
+// /verification_audit_logs/{id}     - Verification audit logs
+// /verification_support_tickets/{id}- Verification support tickets
+// /support_tickets/{ticketId}       - Support appeal tickets
+//
+// /business_profiles/{userId}       - Advertiser business profile
+// /ads/{adId}                       - Ad creatives
+// /ad_campaigns/{id}                - Ad campaigns
+// /ad_sets/{id}                     - Ad sets
+// /ad_impressions/{id}              - Ad impression events
+// /ad_clicks/{id}                   - Ad click events
+// /ad_reports/{id}                  - Ad moderation reports
+// /billing_transactions/{id}        - Ad billing ledger
+// /platform_revenue/{id}            - Platform revenue ledger (admin-only)
+// /store_products/{productId}       - In-app store catalog
+// /store_orders/{orderId}           - Store orders
+// /stickerPacks/{packId}            - Sticker packs catalog
+// /stickers/{stickerId}             - Stickers catalog
+// /stickerReports/{reportId}        - Sticker moderation reports
+// /reports/{reportId}               - General moderation reports
+// /moderation_logs/{logId}          - Moderation audit logs (admin-only)
+// /security_policies/{policyId}     - App security policies (signed-in read, admin write)
+//
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // 1. CORE AUTH, ROLE & ACCOUNT-STATE HELPERS
+    // =========================================================================
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid is string && request.auth.uid.size() > 0;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isDocOwner(field) {
+      return isSignedIn() &&
+             field in resource.data &&
+             resource.data[field] is string &&
+             resource.data[field] == request.auth.uid;
+    }
+
+    // Trusted Admin check:
+    // 1) Firebase Auth custom claim `admin == true` (strongly preferred — zero extra reads).
+    // 2) Verified bootstrap owner email (`email_verified == true`).
+    // 3) Protected legacy `users/{uid}` flag (`isAdmin == true` or `role == 'admin'`),
+    //    safe ONLY because clients are strictly prohibited from writing those fields.
+    // Once all admins receive custom claims, remove branch (3) to save 1 read per admin op.
+    function isAdmin() {
+      return isSignedIn() && (
+        ('admin' in request.auth.token && request.auth.token.admin == true) ||
+        (
+          'email' in request.auth.token &&
+          'email_verified' in request.auth.token &&
+          request.auth.token.email == 'abhinandankumar7867@gmail.com' &&
+          request.auth.token.email_verified == true
+        ) ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          (
+            ('isAdmin' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true) ||
+            ('role' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
+          )
+        )
+      );
+    }
+
+    // Safe ban/suspension gate for content writes.
+    // Allows brand-new users whose /users/{uid} doc does not yet exist to avoid onboarding deadlocks.
+    function isNotBanned() {
+      return isSignedIn() && (
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        (
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isBanned', false) != true &&
+          !(
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('accountStatus', 'ACTIVE')
+              in ['BANNED', 'SUSPENDED', 'DISABLED', 'TERMINATED']
+          )
+        )
+      );
+    }
+
+    // =========================================================================
+    // 2. TYPE, FORMAT, SIZE, TIMESTAMP & SCHEMA HELPERS
+    // =========================================================================
+
+    function isValidDocId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUtrId(utr) {
+      return utr is string && utr.size() == 12 && utr.matches('^[0-9]{12}$');
+    }
+
+    function isValidNormalizedUsername(uname) {
+      return uname is string &&
+             uname.size() >= 3 &&
+             uname.size() <= 30 &&
+             uname.matches('^[a-z0-9._]+$');
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNonEmptyString(data, field, maxLen) {
+      return !(field in data) ||
+             (data[field] is string && data[field].size() >= 1 && data[field].size() <= maxLen);
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+             url.size() <= 2048 &&
+             (url == '' || url.matches('^https://.*') || url.matches('^http://.*'));
+    }
+
+    function isValidOptionalUrl(data, field) {
+      return !(field in data) || data[field] == null || isValidUrl(data[field]);
+    }
+
+    // Accepts Firestore Timestamp OR positive epoch milliseconds (for Android System.currentTimeMillis() compatibility).
+    function isValidTimestamp(val) {
+      return val is timestamp || (val is int && val >= 0 && val <= 4102444800000);
+    }
+
+    function isValidOptionalTimestamp(data, field) {
+      return !(field in data) || data[field] == null || isValidTimestamp(data[field]);
+    }
+
+    function isValidPastOrNowTimestamp(val) {
+      return (val is timestamp && val <= request.time) ||
+             (val is int && val > 0 && val <= request.time.toMillis() + 300000);
+    }
+
+    function isPositiveNumber(val) {
+      return val is number && val > 0;
+    }
+
+    function isNonNegativeNumber(val) {
+      return val is number && val >= 0;
+    }
+
+    function isBoundedNumber(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    function isOptionalBoundedNumber(data, field, minVal, maxVal) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidList(val, maxSize) {
+      return val is list && val.size() <= maxSize;
+    }
+
+    function isValidOptionalList(data, field, maxSize) {
+      return !(field in data) || data[field] == null || isValidList(data[field], maxSize);
+    }
+
+    function isValidMap(val, maxKeys) {
+      return val is map && val.size() <= maxKeys;
+    }
+
+    function isValidOptionalMap(data, field, maxKeys) {
+      return !(field in data) || data[field] == null || isValidMap(data[field], maxKeys);
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function onlyAffects(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
+    }
+
+    function doesNotAffect(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function unchangedField(field) {
+      return !(field in resource.data) ||
+             (field in request.resource.data && request.resource.data[field] == resource.data[field]);
+    }
+
+    function isOptionalCounterBounded(oldData, newData, field, maxVal) {
+      return !(field in newData) ||
+             (newData[field] is number && newData[field] >= 0 && newData[field] <= maxVal);
+    }
+
+    function isOptionalCounterStepOne(oldData, newData, field, maxVal) {
+      return !(field in newData) ||
+             (
+               newData[field] is number &&
+               newData[field] >= 0 &&
+               newData[field] <= maxVal &&
+               math.abs(newData[field] - oldData.get(field, 0)) <= 1
+             );
+    }
+
+    // Safe participant helper for DM/chat docs supporting flat (senderId/receiverId) and array styles.
+    function isChatParticipant(data) {
+      return isSignedIn() && (
+        (data.get('senderId', '') == request.auth.uid) ||
+        (data.get('receiverId', '') == request.auth.uid) ||
+        ('participantIds' in data && data.participantIds is list && request.auth.uid in data.participantIds) ||
+        ('participants' in data && data.participants is list && request.auth.uid in data.participants) ||
+        ('members' in data && data.members is list && request.auth.uid in data.members) ||
+        ('memberIds' in data && data.memberIds is list && request.auth.uid in data.memberIds)
+      );
+    }
+
+    // Safe check for sorted chatId format `{uidA}_{uidB}` used by /chats/{chatId}/typing/{uid}
+    function isInChatIdPair(chatId) {
+      return isSignedIn() && (
+        chatId.matches('^' + request.auth.uid + '_.*') ||
+        chatId.matches('^.*_' + request.auth.uid + '$')
+      );
+    }
+
+    // =========================================================================
+    // 3. DOMAIN VALIDATORS (Validator Function Pattern — create & update)
+    // =========================================================================
+
+    // Privileged user, verification, ban, monetization, monetary, spin & referral fields
+    // that NO client (not even the profile owner) may self-assign or alter.
+    function touchesPrivilegedUserFields() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasAny([
+        'isAdmin',
+        'role',
+        'isVerified',
+        'verified',
+        'blueTick',
+        'verificationStatus',
+        'verificationExpiryTimestamp',
+        'verificationBadgeUrl',
+        'verificationSuspended',
+        'verificationPaid',
+        'verificationTxnId',
+        'verifiedAt',
+        'isMonetized',
+        'monetizationEnabled',
+        'monetizationStatus',
+        'isPremium',
+        'subscriptionTier',
+        'subscriptionActive',
+        'subscriptionExpiry',
+        'isBanned',
+        'accountStatus',
+        'restrictionType',
+        'suspendedUntil',
+        'suspensionDate',
+        'suspensionReason',
+        'isShadowbanned',
+        'strikesCount',
+        'liveAccessOverride',
+        'kycVideoVerified',
+        'reviewStatus',
+        'walletBalance',
+        'availableBalance',
+        'pendingBalance',
+        'earnings',
+        'totalEarnings',
+        'coins',
+        'coinsBalance',
+        'coinBalance',
+        'inrBalance',
+        'cashBalance',
+        'totalCreatorRevenue',
+        'walletLocked',
+        'walletLockReason',
+        'lastWalletAdminAdjustmentAt',
+        'lastSpinDate',
+        'lastCheckInDate',
+        'streakDay',
+        'totalStreakClaims',
+        'lastLeaderboardRewardWeek',
+        'referralCoinsEarned',
+        'totalReferrals',
+        'claimedReferralMilestones',
+        'referredByCode',
+        'referredByUserId',
+        'ownedCosmetics',
+        'collabCompletedDeals'
+      ]);
+    }
+
+    function isValidUserEditableFields(data) {
+      return data.keys().size() <= 140 &&
+             isOptionalString(data, 'username', 64) &&
+             isOptionalString(data, 'normalizedUsername', 64) &&
+             isOptionalString(data, 'fullName', 120) &&
+             isOptionalString(data, 'normalizedFullName', 120) &&
+             isOptionalString(data, 'name', 120) &&
+             isOptionalString(data, 'displayName', 120) &&
+             isOptionalString(data, 'bio', 600) &&
+             isOptionalString(data, 'category', 80) &&
+             isOptionalString(data, 'website', 512) &&
+             isOptionalString(data, 'location', 160) &&
+             isOptionalString(data, 'gender', 40) &&
+             isOptionalString(data, 'pronouns', 40) &&
+             isOptionalString(data, 'email', 254) &&
+             isOptionalString(data, 'phone', 32) &&
+             isOptionalString(data, 'phoneNumber', 32) &&
+             isOptionalString(data, 'fcmToken', 1024) &&
+             isOptionalString(data, 'currentLiveId', 128) &&
+             isOptionalString(data, 'accountType', 40) &&
+             isOptionalString(data, 'securityLevel', 40) &&
+             isValidOptionalUrl(data, 'profilePicUrl') &&
+             isValidOptionalUrl(data, 'photoUrl') &&
+             isValidOptionalUrl(data, 'avatarUrl') &&
+             isValidOptionalUrl(data, 'bannerUrl') &&
+             isValidOptionalUrl(data, 'coverPhotoUrl') &&
+             isValidOptionalList(data, 'links', 20) &&
+             isValidOptionalList(data, 'interests', 50) &&
+             isValidOptionalList(data, 'fcmTokens', 30) &&
+             (!('isPrivate' in data) || data.isPrivate is bool) &&
+             (!('isOnline' in data) || data.isOnline is bool) &&
+             (!('isLive' in data) || data.isLive is bool) &&
+             (!('isDeactivated' in data) || data.isDeactivated is bool) &&
+             (!('isProfessionalAccount' in data) || data.isProfessionalAccount is bool) &&
+             isValidOptionalTimestamp(data, 'createdAt') &&
+             isValidOptionalTimestamp(data, 'updatedAt') &&
+             isValidOptionalTimestamp(data, 'lastSeen');
+    }
+
+    function isValidUserCreate(data, userId) {
+      return isValidUserEditableFields(data) &&
+             (!('uid' in data) || data.uid == userId) &&
+             (!('walletBalance' in data) || data.walletBalance == 0) &&
+             (!('availableBalance' in data) || data.availableBalance == 0) &&
+             (!('pendingBalance' in data) || data.pendingBalance == 0) &&
+             (!('earnings' in data) || data.earnings == 0) &&
+             (!('totalEarnings' in data) || data.totalEarnings == 0) &&
+             (!('coins' in data) || data.coins == 0) &&
+             (!('coinsBalance' in data) || data.coinsBalance == 0) &&
+             (!('coinBalance' in data) || data.coinBalance == 0) &&
+             (!('inrBalance' in data) || data.inrBalance == 0) &&
+             (!('cashBalance' in data) || data.cashBalance == 0) &&
+             (!('totalCreatorRevenue' in data) || data.totalCreatorRevenue == 0) &&
+             (!('isAdmin' in data) || data.isAdmin == false) &&
+             (!('role' in data) || data.role != 'admin') &&
+             (!('isVerified' in data) || data.isVerified == false) &&
+             (!('verified' in data) || data.verified == false) &&
+             (!('blueTick' in data) || data.blueTick == false) &&
+             (!('verificationPaid' in data) || data.verificationPaid == false) &&
+             (!('verificationSuspended' in data) || data.verificationSuspended == false) &&
+             (!('verificationExpiryTimestamp' in data) || data.verificationExpiryTimestamp == 0) &&
+             (!('isMonetized' in data) || data.isMonetized == false) &&
+             (!('monetizationEnabled' in data) || data.monetizationEnabled == false) &&
+             (!('isPremium' in data) || data.isPremium == false) &&
+             (!('subscriptionActive' in data) || data.subscriptionActive == false) &&
+             (!('isBanned' in data) || data.isBanned == false) &&
+             (!('accountStatus' in data) || data.accountStatus == 'ACTIVE') &&
+             (!('walletLocked' in data) || data.walletLocked == false) &&
+             (!('streakDay' in data) || data.streakDay == 0) &&
+             (!('totalStreakClaims' in data) || data.totalStreakClaims == 0) &&
+             (!('totalReferrals' in data) || data.totalReferrals == 0) &&
+             (!('referralCoinsEarned' in data) || data.referralCoinsEarned == 0) &&
+             (!('collabCompletedDeals' in data) || data.collabCompletedDeals == 0) &&
+             (!('strikesCount' in data) || data.strikesCount == 0) &&
+             (!('kycVideoVerified' in data) || data.kycVideoVerified == false) &&
+             (!('liveAccessOverride' in data) || data.liveAccessOverride == false) &&
+             (!('ownedCosmetics' in data) || (data.ownedCosmetics is list && data.ownedCosmetics.size() == 0)) &&
+             (!('claimedReferralMilestones' in data) || (data.claimedReferralMilestones is list && data.claimedReferralMilestones.size() == 0));
+    }
+
+    function isValidUserUpdate(newData, oldData, userId) {
+      return isValidUserEditableFields(newData) &&
+             !touchesPrivilegedUserFields() &&
+             (!('uid' in newData) || newData.uid == userId) &&
+             unchangedField('createdAt');
+    }
+
+    function isValidAdminUserUpdate(newData) {
+      return isOptionalBoundedNumber(newData, 'walletBalance', 0, 100000000) &&
+             isOptionalBoundedNumber(newData, 'availableBalance', 0, 100000000) &&
+             isOptionalBoundedNumber(newData, 'pendingBalance', 0, 100000000) &&
+             isOptionalBoundedNumber(newData, 'coins', 0, 1000000000) &&
+             isOptionalBoundedNumber(newData, 'coinsBalance', 0, 1000000000) &&
+             isOptionalBoundedNumber(newData, 'coinBalance', 0, 1000000000) &&
+             isOptionalBoundedNumber(newData, 'inrBalance', 0, 100000000);
+    }
+
+    function isValidUsernameClaim(data, normalizedUsername) {
+      return hasRequiredFields(data, ['userId']) &&
+             hasOnlyAllowedFields(data, ['userId', 'username', 'normalizedUsername', 'createdAt']) &&
+             isNonEmptyString(data.userId, 128) &&
+             data.userId == request.auth.uid &&
+             (!('username' in data) || (
+               data.username is string &&
+               data.username.size() >= 3 &&
+               data.username.size() <= 30 &&
+               data.username.matches('^[a-zA-Z0-9._]+$')
+             )) &&
+             (!('normalizedUsername' in data) || data.normalizedUsername == normalizedUsername) &&
+             isValidOptionalTimestamp(data, 'createdAt');
+    }
+
+    function isValidPostPayload(data) {
+      return data.keys().size() <= 100 &&
+             isNonEmptyString(data.userId, 128) &&
+             data.userId != 'anonymous_user' &&
+             isOptionalString(data, 'caption', 4000) &&
+             isOptionalString(data, 'description', 4000) &&
+             isOptionalString(data, 'title', 300) &&
+             isOptionalString(data, 'username', 64) &&
+             isOptionalString(data, 'location', 200) &&
+             isOptionalString(data, 'musicTitle', 200) &&
+             isOptionalString(data, 'audioName', 200) &&
+             isOptionalString(data, 'visibility', 32) &&
+             isOptionalString(data, 'category', 80) &&
+             isValidOptionalUrl(data, 'videoUrl') &&
+             isValidOptionalUrl(data, 'imageUrl') &&
+             isValidOptionalUrl(data, 'mediaUrl') &&
+             isValidOptionalUrl(data, 'thumbnailUrl') &&
+             isValidOptionalUrl(data, 'userProfilePic') &&
+             isValidOptionalList(data, 'postUrls', 30) &&
+             isValidOptionalList(data, 'mediaUrls', 30) &&
+             isValidOptionalList(data, 'hashtags', 50) &&
+             isValidOptionalList(data, 'tags', 50) &&
+             isValidOptionalList(data, 'mentions', 50) &&
+             isValidOptionalList(data, 'collaboratorIds', 20) &&
+             isValidOptionalList(data, 'pendingCollaboratorIds', 20) &&
+             isOptionalBoundedNumber(data, 'exclusivePrice', 0, 500000) &&
+             isOptionalBoundedNumber(data, 'likesCount', 0, 1000000000) &&
+             isOptionalBoundedNumber(data, 'commentsCount', 0, 1000000000) &&
+             isOptionalBoundedNumber(data, 'viewsCount', 0, 10000000000) &&
+             isValidOptionalTimestamp(data, 'createdAt') &&
+             isValidOptionalTimestamp(data, 'timestamp');
+    }
+
+    function isValidStoryPayload(data) {
+      return data.keys().size() <= 80 &&
+             isNonEmptyString(data.userId, 128) &&
+             data.userId != 'anonymous_user' &&
+             isOptionalString(data, 'caption', 2000) &&
+             isOptionalString(data, 'text', 2000) &&
+             isOptionalString(data, 'username', 64) &&
+             isOptionalString(data, 'musicTitle', 200) &&
+             isOptionalString(data, 'visibility', 32) &&
+             isValidOptionalUrl(data, 'mediaUrl') &&
+             isValidOptionalUrl(data, 'imageUrl') &&
+             isValidOptionalUrl(data, 'videoUrl') &&
+             isValidOptionalUrl(data, 'thumbnailUrl') &&
+             isValidOptionalUrl(data, 'blurredUrl') &&
+             isValidOptionalUrl(data, 'userProfilePic') &&
+             isValidOptionalList(data, 'stickers', 40) &&
+             isValidOptionalList(data, 'mentions', 40) &&
+             isValidOptionalList(data, 'viewers', 5000) &&
+             isOptionalBoundedNumber(data, 'viewCount', 0, 1000000000) &&
+             isOptionalBoundedNumber(data, 'viewsCount', 0, 1000000000) &&
+             isOptionalBoundedNumber(data, 'likesCount', 0, 1000000000) &&
+             isOptionalBoundedNumber(data, 'commentsCount', 0, 1000000000) &&
+             isValidOptionalTimestamp(data, 'createdAt') &&
+             isValidOptionalTimestamp(data, 'timestamp') &&
+             isValidOptionalTimestamp(data, 'expiresAt');
+    }
+
+    function isValidCommentPayload(data) {
+      return data.keys().size() <= 40 &&
+             isNonEmptyString(data.userId, 128) &&
+             isOptionalString(data, 'text', 500) &&
+             isOptionalString(data, 'comment', 500) &&
+             isOptionalString(data, 'username', 64) &&
+             isOptionalString(data, 'parentId', 128) &&
+             isOptionalString(data, 'replyToId', 128) &&
+             isValidOptionalUrl(data, 'mediaUrl') &&
+             isValidOptionalUrl(data, 'stickerUrl') &&
+             isValidOptionalUrl(data, 'gifUrl') &&
+             isValidOptionalUrl(data, 'userProfilePic') &&
+             isValidOptionalList(data, 'likedBy', 10000) &&
+             isOptionalBoundedNumber(data, 'likesCount', 0, 1000000000) &&
+             isValidOptionalTimestamp(data, 'timestamp') &&
+             isValidOptionalTimestamp(data, 'createdAt');
+    }
+
+    function isValidMessagePayload(data) {
+      return data.keys().size() <= 60 &&
+             isOptionalString(data, 'message', 5000) &&
+             isOptionalString(data, 'text', 5000) &&
+             isOptionalString(data, 'caption', 2000) &&
+             isOptionalString(data, 'senderId', 128) &&
+             isOptionalString(data, 'receiverId', 128) &&
+             isOptionalString(data, 'type', 40) &&
+             isOptionalString(data, 'messageType', 40) &&
+             isOptionalString(data, 'status', 32) &&
+             isOptionalString(data, 'replyToId', 128) &&
+             isOptionalString(data, 'replyText', 1000) &&
+             isValidOptionalUrl(data, 'mediaUrl') &&
+             isValidOptionalUrl(data, 'thumbnailUrl') &&
+             isValidOptionalUrl(data, 'audioUrl') &&
+             isValidOptionalList(data, 'deletedFor', 500) &&
+             isValidOptionalMap(data, 'reactions', 500) &&
+             isValidOptionalTimestamp(data, 'timestamp') &&
+             isValidOptionalTimestamp(data, 'createdAt');
+    }
+
+    function isValidLiveSessionPayload(data) {
+      return data.keys().size() <= 60 &&
+             isOptionalString(data, 'liveId', 128) &&
+             isNonEmptyString(data.hostUid, 128) &&
+             isOptionalString(data, 'userId', 128) &&
+             isOptionalString(data, 'hostUsername', 64) &&
+             isOptionalString(data, 'username', 64) &&
+             isOptionalString(data, 'title', 200) &&
+             isOptionalString(data, 'category', 80) &&
+             isOptionalString(data, 'streamQuality', 32) &&
+             (!('status' in data) || data.status in ['LIVE', 'ENDED', 'SCHEDULED', 'PAUSED', 'STARTING']) &&
+             isValidOptionalUrl(data, 'hostAvatar') &&
+             isValidOptionalUrl(data, 'avatarUrl') &&
+             isValidOptionalUrl(data, 'thumbnailUrl') &&
+             isOptionalBoundedNumber(data, 'viewerCount', 0, 10000000) &&
+             isOptionalBoundedNumber(data, 'peakViewers', 0, 10000000) &&
+             isOptionalBoundedNumber(data, 'likesCount', 0, 1000000000) &&
+             isValidOptionalTimestamp(data, 'startedAt') &&
+             isValidOptionalTimestamp(data, 'startedAtMs') &&
+             isValidOptionalTimestamp(data, 'lastHeartbeatMs') &&
+             isValidOptionalTimestamp(data, 'endedAt');
+    }
+
+    function isValidUserNotePayload(data) {
+      return data.keys().size() <= 40 &&
+             isNonEmptyString(data.userId, 128) &&
+             isOptionalString(data, 'text', 280) &&
+             isOptionalString(data, 'note', 280) &&
+             isOptionalString(data, 'emoji', 32) &&
+             isOptionalString(data, 'musicTitle', 200) &&
+             isOptionalString(data, 'status', 32) &&
+             isValidOptionalList(data, 'viewers', 5000) &&
+             isValidOptionalMap(data, 'reactions', 5000) &&
+             isValidOptionalMap(data, 'viewerDetails', 5000) &&
+             isValidOptionalTimestamp(data, 'createdAt') &&
+             isValidOptionalTimestamp(data, 'expiresAt');
+    }
+
+    function isValidHighlightPayload(data) {
+      return data.keys().size() <= 30 &&
+             isNonEmptyString(data.userId, 128) &&
+             isOptionalString(data, 'title', 100) &&
+             isOptionalString(data, 'name', 100) &&
+             isValidOptionalUrl(data, 'coverUrl') &&
+             isValidOptionalUrl(data, 'thumbnailUrl') &&
+             isValidOptionalList(data, 'storyIds', 200) &&
+             isValidOptionalTimestamp(data, 'createdAt') &&
+             isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidReportPayload(data) {
+      return data.keys().size() <= 30 &&
+             (
+               ('reporterId' in data && data.reporterId == request.auth.uid) ||
+               ('reporterUserId' in data && data.reporterUserId == request.auth.uid)
+             ) &&
+             isOptionalString(data, 'reason', 500) &&
+             isOptionalString(data, 'details', 2000) &&
+             isOptionalString(data, 'description', 2000) &&
+             isOptionalString(data, 'type', 64) &&
+             isOptionalString(data, 'contentType', 64) &&
+             isOptionalString(data, 'targetId', 128) &&
+             isOptionalString(data, 'contentId', 128) &&
+             isOptionalString(data, 'reportedUserId', 128) &&
+             isOptionalString(data, 'targetCommentText', 600) &&
+             (!('status' in data) || data.status in ['PENDING', 'pending', 'OPEN', 'open']) &&
+             isValidOptionalTimestamp(data, 'timestamp') &&
+             isValidOptionalTimestamp(data, 'createdAt');
+    }
+
+    function isValidAiHistoryPayload(data) {
+      return data.keys().size() <= 25 &&
+             isNonEmptyString(data.userId, 128) &&
+             data.userId == request.auth.uid &&
+             isOptionalString(data, 'id', 128) &&
+             isOptionalString(data, 'aiId', 128) &&
+             isOptionalString(data, 'aiName', 120) &&
+             isOptionalString(data, 'prompt', 8000) &&
+             isOptionalString(data, 'resultText', 32000) &&
+             isValidOptionalUrl(data, 'resultMediaUrl') &&
+             isValidOptionalTimestamp(data, 'timestamp') &&
+             isValidOptionalTimestamp(data, 'createdAt');
+    }
+
+    function isValidAiToolPayload(data) {
+      return data.keys().size() <= 40 &&
+             isOptionalString(data, 'id', 128) &&
+             isOptionalString(data, 'name', 120) &&
+             isOptionalString(data, 'description', 2000) &&
+             isOptionalString(data, 'category', 64) &&
+             isOptionalString(data, 'status', 32) &&
+             isOptionalString(data, 'api_endpoint', 512) &&
+             isOptionalString(data, 'http_method', 16) &&
+             isOptionalString(data, 'model_identifier', 128) &&
+             isOptionalString(data, 'accessControl', 40) &&
+             isOptionalString(data, 'supported_input', 40) &&
+             isOptionalString(data, 'supported_output', 40) &&
+             isValidOptionalUrl(data, 'iconUrl') &&
+             isOptionalBoundedNumber(data, 'daily_limit', 0, 100000) &&
+             isOptionalBoundedNumber(data, 'order', 0, 100000) &&
+             (!('requires_key' in data) || data.requires_key is bool);
+    }
+
+    function isValidCallHistoryEntry(data) {
+      return hasRequiredFields(data, ['status']) &&
+             hasOnlyAllowedFields(data, [
+               'callId', 'callerId', 'receiverId', 'callerUid', 'receiverUid',
+               'peerUid', 'peerUsername', 'peerPhotoUrl', 'isVideo', 'isOutgoing',
+               'callType', 'status', 'timestamp', 'duration', 'createdAt', 'endedAt'
+             ]) &&
+             data.status is string &&
+             data.status in [
+               'calling', 'ringing', 'connected', 'active', 'ended', 'missed',
+               'declined', 'rejected', 'busy', 'failed', 'cancelled'
+             ] &&
+             isOptionalNonEmptyString(data, 'callId', 128) &&
+             isOptionalNonEmptyString(data, 'callerId', 128) &&
+             isOptionalNonEmptyString(data, 'receiverId', 128) &&
+             isOptionalNonEmptyString(data, 'callerUid', 128) &&
+             isOptionalNonEmptyString(data, 'receiverUid', 128) &&
+             isOptionalString(data, 'peerUid', 128) &&
+             isOptionalString(data, 'peerUsername', 120) &&
+             isOptionalString(data, 'peerPhotoUrl', 1024) &&
+             (!('isVideo' in data) || data.isVideo is bool) &&
+             (!('isOutgoing' in data) || data.isOutgoing is bool) &&
+             (!('callType' in data) || data.callType in ['VOICE', 'VIDEO', 'AUDIO', 'voice', 'video', 'audio']) &&
+             isOptionalBoundedNumber(data, 'duration', 0, 864000) &&
+             isValidOptionalTimestamp(data, 'timestamp') &&
+             isValidOptionalTimestamp(data, 'createdAt') &&
+             isValidOptionalTimestamp(data, 'endedAt');
+    }
+
+    function isValidPaymentVerificationCreate(data) {
+      return hasRequiredFields(data, [
+               'userId', 'orderId', 'productType', 'expectedAmount',
+               'expectedPayeeUpi', 'status', 'createdAt', 'paymentDeadline'
+             ]) &&
+             !data.keys().hasAny([
+               'aiResponse', 'decision', 'decisionReason', 'confidence',
+               'ruleChecks', 'verifiedAt', 'reviewedBy', 'reviewedAt', 'reviewNote'
+             ]) &&
+             isNonEmptyString(data.userId, 128) &&
+             data.userId == request.auth.uid &&
+             data.orderId is string && data.orderId.size() >= 3 && data.orderId.size() <= 128 &&
+             data.productType is string && data.productType.size() >= 2 && data.productType.size() <= 64 &&
+             isBoundedNumber(data.expectedAmount, 0.01, 500000) &&
+             data.expectedPayeeUpi is string && data.expectedPayeeUpi.size() >= 3 && data.expectedPayeeUpi.size() <= 120 &&
+             data.status in ['PENDING_UPLOAD', 'VERIFYING'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.paymentDeadline is timestamp &&
+             isOptionalString(data, 'userName', 120) &&
+             isOptionalString(data, 'contentId', 128) &&
+             isOptionalString(data, 'creatorId', 128) &&
+             isOptionalString(data, 'expectedPayeeName', 120) &&
+             isOptionalString(data, 'screenshotStoragePath', 512) &&
+             isOptionalString(data, 'screenshotUrl', 1024) &&
+             isOptionalString(data, 'ocrFallbackText', 4000) &&
+             isOptionalString(data, 'clientSubmittedUtr', 32) &&
+             (!('uploadedAt' in data) || (data.uploadedAt is timestamp && data.uploadedAt <= request.time));
+    }
+
+    function isValidPaymentVerificationClientUpdate(newData, oldData) {
+      return oldData.status in ['PENDING_UPLOAD', 'VERIFYING'] &&
+             newData.status == 'VERIFYING' &&
+             newData.userId == oldData.userId &&
+             newData.orderId == oldData.orderId &&
+             newData.productType == oldData.productType &&
+             newData.expectedAmount == oldData.expectedAmount &&
+             newData.expectedPayeeUpi == oldData.expectedPayeeUpi &&
+             newData.createdAt == oldData.createdAt &&
+             newData.paymentDeadline == oldData.paymentDeadline &&
+             onlyAffects([
+               'screenshotStoragePath', 'screenshotUrl', 'ocrFallbackText',
+               'clientSubmittedUtr', 'uploadedAt', 'updatedAt', 'status'
+             ]) &&
+             isOptionalString(newData, 'screenshotStoragePath', 512) &&
+             isOptionalString(newData, 'screenshotUrl', 1024) &&
+             isOptionalString(newData, 'ocrFallbackText', 4000) &&
+             isOptionalString(newData, 'clientSubmittedUtr', 32) &&
+             (!('uploadedAt' in newData) || (newData.uploadedAt is timestamp && newData.uploadedAt <= request.time)) &&
+             (!('updatedAt' in newData) || (newData.updatedAt is timestamp && newData.updatedAt <= request.time));
+    }
+
+    function isValidPaymentVerificationAdminUpdate(newData, oldData) {
+      return newData.userId == oldData.userId &&
+             newData.orderId == oldData.orderId &&
+             newData.expectedAmount == oldData.expectedAmount &&
+             newData.expectedPayeeUpi == oldData.expectedPayeeUpi &&
+             newData.createdAt == oldData.createdAt &&
+             newData.paymentDeadline == oldData.paymentDeadline &&
+             newData.status in ['APPROVED', 'REJECTED', 'MANUAL_REVIEW'] &&
+             newData.decision in ['APPROVED', 'REJECTED', 'MANUAL_REVIEW'] &&
+             onlyAffects([
+               'status', 'decision', 'decisionReason', 'reviewedBy',
+               'reviewedAt', 'reviewNote', 'updatedAt', 'extractedUtr'
+             ]) &&
+             isOptionalString(newData, 'decisionReason', 500) &&
+             isOptionalString(newData, 'reviewNote', 500) &&
+             isOptionalString(newData, 'extractedUtr', 32) &&
+             (!('reviewedBy' in newData) || newData.reviewedBy == request.auth.uid) &&
+             (!('reviewedAt' in newData) || (newData.reviewedAt is timestamp && newData.reviewedAt <= request.time));
+    }
+
+    function isValidAdminAuditLog(data) {
+      return hasRequiredFields(data, [
+               'paymentId', 'userId', 'amount', 'previousStatus',
+               'newStatus', 'action', 'reason', 'adminId', 'createdAt'
+             ]) &&
+             isNonEmptyString(data.paymentId, 128) &&
+             isNonEmptyString(data.userId, 128) &&
+             isNonNegativeNumber(data.amount) &&
+             data.previousStatus is string && data.previousStatus.size() <= 32 &&
+             data.newStatus in ['APPROVED', 'REJECTED'] &&
+             data.action in ['APPROVE_MANUAL_PAYMENT', 'REJECT_MANUAL_PAYMENT'] &&
+             isNonEmptyString(data.reason, 500) &&
+             data.adminId == request.auth.uid &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             isOptionalString(data, 'orderId', 128) &&
+             isOptionalString(data, 'utr', 32) &&
+             isOptionalBoundedNumber(data, 'aiConfidence', 0, 1) &&
+             isOptionalString(data, 'adminEmail', 200);
+    }
+
+    function isValidPendingPaymentSubmission(data) {
+      let hasPositiveAmount =
+        (('amount' in data) && isBoundedNumber(data.amount, 0.01, 500000)) ||
+        (('amountRupees' in data) && isBoundedNumber(data.amountRupees, 0.01, 500000));
+      let notApprovedStatus =
+        !('status' in data) ||
+        (
+          data.status is string &&
+          !(data.status in [
+            'VERIFIED', 'verified', 'APPROVED', 'Approved', 'approved',
+            'Completed', 'COMPLETED', 'completed', 'SUCCESS', 'success', 'PAID', 'paid'
+          ])
+        );
+      return data.keys().size() <= 40 &&
+             hasPositiveAmount &&
+             notApprovedStatus &&
+             isOptionalString(data, 'utr', 32) &&
+             isOptionalString(data, 'note', 500) &&
+             isValidOptionalUrl(data, 'screenshotUrl') &&
+             isOptionalString(data, 'screenshotStoragePath', 512);
+    }
+
+    // =========================================================================
+    // 4. SECRETS, CONFIG & ADMIN INFRASTRUCTURE
+    // =========================================================================
+
+    // Server-Only Google Drive Pool Credentials (Cloud Functions Admin SDK ONLY)
+    match /admin_secrets/drive_pool_credentials {
+      allow read, write: if false;
+    }
+
+    // Admin-Only Secrets (Merchant keys, AI provider keys) — NEVER readable by regular users
+    match /admin_secrets/{secretId} {
+      allow read, write: if secretId != 'drive_pool_credentials' && isAdmin();
+    }
+
+    // Admin Google Drive Storage Pool Accounts (OAuth tokens — Admin-only)
+    match /admin_drive_accounts/{accountId} {
+      allow read, write: if isAdmin();
+    }
+
+    // AI Audit Telemetry Events under /admin/ai_logs/events
+    match /admin/ai_logs/events/{eventId} {
+      allow read, update, delete: if isAdmin();
+      allow create: if isSignedIn() &&
+                    request.resource.data.keys().size() <= 20 &&
+                    isOptionalString(request.resource.data, 'event', 120) &&
+                    isOptionalString(request.resource.data, 'featureId', 120) &&
+                    isOptionalString(request.resource.data, 'details', 4000) &&
+                    request.resource.data.get('userId', request.auth.uid) == request.auth.uid;
+    }
+
+    // Admin-only root docs fallback
+    match /admin/{docId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Non-secret Admin Settings (UPI payee, monetization %, referral config)
+    match /admin_settings/{settingId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /admin_banks/{bankId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /admin_gifts/{giftId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // App Configuration
+    // - `zego_live_config`, `sound_settings`, `spin_config`: signed-in read, admin write.
+    // - `update_info`: public read for pre-login forced-update checks, admin write.
+    match /app_config/zego_live_config {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /app_config/update_info {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /app_config/{configId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /app_update_history/{historyId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /user_update_status/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create, update: if (isOwner(uid) || isAdmin()) && request.resource.data.keys().size() <= 30;
+      allow delete: if isAdmin();
+    }
+
+    match /security_policies/{policyId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // =========================================================================
+    // 5. USERS & OWNER-SCOPED SUBCOLLECTIONS
+    // =========================================================================
+
+    // NOTE: Public read retained for Social India profile discovery, search, and
+    // feed author lookup compatibility. Long-term hardening recommendation: split
+    // PII (email, phone, device metadata) into /users/{uid}/private/profile.
+    match /users/{userId} {
+      allow read: if true;
+      allow create: if isOwner(userId) && isValidUserCreate(request.resource.data, userId);
+      allow update: if (isAdmin() && isValidAdminUserUpdate(request.resource.data)) ||
+                    (isOwner(userId) && isValidUserUpdate(request.resource.data, resource.data, userId)) ||
+                    (
+                      isSignedIn() &&
+                      isNotBanned() &&
+                      onlyAffects(['followerCount', 'followersCount', 'followingCount']) &&
+                      !touchesPrivilegedUserFields() &&
+                      isOptionalCounterStepOne(resource.data, request.resource.data, 'followerCount', 1000000000) &&
+                      isOptionalCounterStepOne(resource.data, request.resource.data, 'followersCount', 1000000000) &&
+                      isOptionalCounterStepOne(resource.data, request.resource.data, 'followingCount', 1000000000)
+                    );
+      allow delete: if isAdmin();
+
+      // Notifications (owner reads/deletes/updates; signed-in non-banned actors can send)
+      match /notifications/{notificationId} {
+        allow read, delete: if isOwner(userId) || isAdmin();
+        allow create: if isSignedIn() &&
+                      isNotBanned() &&
+                      request.resource.data.keys().size() <= 35 &&
+                      isOptionalString(request.resource.data, 'title', 200) &&
+                      isOptionalString(request.resource.data, 'message', 1000) &&
+                      isOptionalString(request.resource.data, 'body', 1000) &&
+                      (!('senderId' in request.resource.data) || request.resource.data.senderId == request.auth.uid) &&
+                      (!('fromUserId' in request.resource.data) || request.resource.data.fromUserId == request.auth.uid);
+        allow update: if (isOwner(userId) && onlyAffects(['isRead', 'read', 'readAt', 'seen'])) || isAdmin();
+      }
+
+      // Mentions Subcollection
+      match /mentions/{mentionId} {
+        allow read: if true;
+        allow create: if isSignedIn() && isNotBanned() && request.resource.data.keys().size() <= 25;
+        allow update, delete: if isOwner(userId) || isAdmin();
+      }
+
+      // Followers / Following / Follow Requests
+      match /followers/{followerId} {
+        allow read: if true;
+        allow create, update: if isOwner(followerId) || isOwner(userId) || isAdmin();
+        allow delete: if isOwner(followerId) || isOwner(userId) || isAdmin();
+      }
+
+      match /following/{followingId} {
+        allow read: if true;
+        allow create, update, delete: if isOwner(userId) || isAdmin();
+      }
+
+      match /followRequests/{requesterId} {
+        allow read: if isOwner(userId) || isOwner(requesterId) || isAdmin();
+        allow create: if isOwner(requesterId) && isNotBanned() && request.resource.data.keys().size() <= 20;
+        allow delete: if isOwner(userId) || isOwner(requesterId) || isAdmin();
+        allow update: if isOwner(userId) || isAdmin();
+      }
+
+      // Owner-Scoped DM Inbox Unread Summary (/users/{uid}/chats/{peerId})
+      match /chats/{peerId} {
+        allow read, delete: if isOwner(userId) || isAdmin();
+        allow create, update: if (isOwner(userId) || isOwner(peerId) || isAdmin()) &&
+                              request.resource.data.keys().size() <= 35 &&
+                              isOptionalString(request.resource.data, 'lastMessage', 1000);
+      }
+
+      // Owner-Scoped Private Security, Device & Session Subcollections
+      match /sessions/{sessionId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+
+      match /audit_logs/{logId} {
+        allow read, create: if isOwner(userId) || isAdmin();
+        allow update, delete: if isAdmin();
+      }
+
+      match /security/{docId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+
+      match /security_identity/{docId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+
+      match /security_sessions/{sessionId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+
+      match /trusted_devices/{deviceId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+
+      match /passkeys/{passkeyId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+
+      match /security_audit_logs/{logId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if (isOwner(userId) || isAdmin()) && request.resource.data.keys().size() <= 30;
+        allow update, delete: if false;
+      }
+
+      // Owner-Scoped Settings, Preferences, Tokens & Library Subcollections
+      match /settings/{settingId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+
+      match /privacy/{docId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+
+      match /chat_preferences/{prefId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+
+      match /fcmTokens/{tokenId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+
+      match /savedPosts/{postId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /savedSounds/{soundId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /saved_audio/{audioId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /saved_collections/{collectionId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /saved_items/{itemId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /blockedUsers/{blockedId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /blocked_users/{blockedId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /hidden_creators/{creatorId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /hiddenSuggestions/{targetId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /not_interested/{videoId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /close_friends/{friendId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /favoriteStickers/{stickerId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /recentStickers/{stickerId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /brand_kit/{kitId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+
+      match /daily_missions/{missionId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create, update: if isOwner(userId) && request.resource.data.keys().size() <= 25;
+        allow delete: if isAdmin();
+      }
+
+      match /aiUsage/{dayId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create, update: if isOwner(userId) &&
+                              request.resource.data.keys().size() <= 15 &&
+                              isOptionalBoundedNumber(request.resource.data, 'count', 0, 5000);
+        allow delete: if isAdmin();
+      }
+
+      // Call History (owner reads/updates/deletes; authenticated caller may log peer call)
+      match /call_history/{callId} {
+        allow read, delete: if isOwner(userId) || isAdmin();
+        allow create: if isValidCallHistoryEntry(request.resource.data) && (
+                        isOwner(userId) ||
+                        (
+                          isSignedIn() &&
+                          'callerId' in request.resource.data &&
+                          'receiverId' in request.resource.data &&
+                          request.resource.data.callerId == request.auth.uid &&
+                          request.resource.data.receiverId == userId
+                        )
+                      );
+        allow update: if isOwner(userId) &&
+                      isValidCallHistoryEntry(request.resource.data) &&
+                      unchangedField('callerId') &&
+                      unchangedField('receiverId');
+      }
+    }
+
+    // Global Case-Insensitive @username Uniqueness Registry
+    match /usernames/{normalizedUsername} {
+      allow read: if true;
+      allow create: if isSignedIn() &&
+                    isValidNormalizedUsername(normalizedUsername) &&
+                    !exists(/databases/$(database)/documents/usernames/$(normalizedUsername)) &&
+                    isValidUsernameClaim(request.resource.data, normalizedUsername);
+      allow update: if false;
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    // Global Follows Index
+    match /follows/{followId} {
+      allow read: if true;
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    request.resource.data.followerId == request.auth.uid &&
+                    request.resource.data.keys().size() <= 15;
+      allow delete: if isSignedIn() && (resource.data.followerId == request.auth.uid || isAdmin());
+      allow update: if isAdmin();
+    }
+
+    // =========================================================================
+    // 6. CONTENT: POSTS, VIDEOS, STORIES, NOTES, HIGHLIGHTS & COMMENTS
+    // =========================================================================
+
+    match /posts/{postId} {
+      allow read: if !('visibility' in resource.data)
+                  || resource.data.visibility == 'PUBLIC'
+                  || resource.data.visibility == 'FOLLOWERS_ONLY'
+                  || (isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin()));
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    isValidPostPayload(request.resource.data) &&
+                    request.resource.data.userId == request.auth.uid &&
+                    (!('unlockCount' in request.resource.data) || request.resource.data.unlockCount == 0) &&
+                    (!('exclusiveRevenue' in request.resource.data) || request.resource.data.exclusiveRevenue == 0);
+      allow update: if isSignedIn() && (
+                      isAdmin() ||
+                      (
+                        isNotBanned() &&
+                        resource.data.userId == request.auth.uid &&
+                        request.resource.data.userId == resource.data.userId &&
+                        unchangedField('createdAt') &&
+                        doesNotAffect(['unlockCount', 'exclusiveRevenue']) &&
+                        isValidPostPayload(request.resource.data)
+                      ) ||
+                      (
+                        isNotBanned() &&
+                        onlyAffects([
+                          'likesCount', 'likedByUserIds', 'likes', 'commentsCount',
+                          'viewsCount', 'savesCount', 'sharesCount', 'repostsCount',
+                          'repostedByUserIds', 'repostThoughts', 'reportsCount',
+                          'notInterestedCount', 'collaboratorIds', 'pendingCollaboratorIds'
+                        ]) &&
+                        isOptionalCounterBounded(resource.data, request.resource.data, 'likesCount', 1000000000) &&
+                        isOptionalCounterBounded(resource.data, request.resource.data, 'commentsCount', 1000000000) &&
+                        isOptionalCounterBounded(resource.data, request.resource.data, 'viewsCount', 10000000000) &&
+                        isOptionalCounterBounded(resource.data, request.resource.data, 'reportsCount', 10000000)
+                      )
+                    );
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      match /likes/{likeUserId} {
+        allow read: if true;
+        allow create, delete: if isOwner(likeUserId) && isNotBanned();
+        allow update: if false;
+      }
+
+      match /shares/{shareUserId} {
+        allow read: if isSignedIn();
+        allow create, update: if isOwner(shareUserId) && isNotBanned() && request.resource.data.keys().size() <= 15;
+        allow delete: if isOwner(shareUserId) || isAdmin();
+      }
+
+      match /comment_typing/{typingUserId} {
+        allow read: if isSignedIn();
+        allow create, update: if isOwner(typingUserId) && request.resource.data.keys().size() <= 10;
+        allow delete: if isOwner(typingUserId) || isAdmin();
+      }
+
+      match /comment_polls/{pollId} {
+        allow read: if true;
+        allow create: if isSignedIn() && isNotBanned() && request.resource.data.keys().size() <= 25;
+        allow update: if isSignedIn() && isNotBanned() && request.resource.data.keys().size() <= 25;
+        allow delete: if isSignedIn() && (resource.data.get('userId', '') == request.auth.uid || isAdmin());
+      }
+
+      match /comments/{commentId} {
+        allow read: if true;
+        allow create: if isSignedIn() &&
+                      isNotBanned() &&
+                      isValidCommentPayload(request.resource.data) &&
+                      request.resource.data.userId == request.auth.uid;
+        allow update: if isSignedIn() && (
+                        isAdmin() ||
+                        (
+                          isNotBanned() &&
+                          resource.data.userId == request.auth.uid &&
+                          request.resource.data.userId == resource.data.userId &&
+                          isValidCommentPayload(request.resource.data)
+                        ) ||
+                        (
+                          get(/databases/$(database)/documents/posts/$(postId)).data.userId == request.auth.uid &&
+                          onlyAffects(['isPinned', 'pinned', 'hidden', 'isHidden'])
+                        ) ||
+                        (
+                          isNotBanned() &&
+                          onlyAffects(['likedBy', 'likesCount']) &&
+                          isValidOptionalList(request.resource.data, 'likedBy', 10000) &&
+                          isOptionalCounterBounded(resource.data, request.resource.data, 'likesCount', 1000000000)
+                        )
+                      );
+        allow delete: if isSignedIn() && (
+                        resource.data.userId == request.auth.uid ||
+                        get(/databases/$(database)/documents/posts/$(postId)).data.userId == request.auth.uid ||
+                        isAdmin()
+                      );
+      }
+    }
+
+    // Legacy videos collection
+    match /videos/{videoId} {
+      allow read: if true;
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    isValidPostPayload(request.resource.data) &&
+                    request.resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn() && (
+                      isAdmin() ||
+                      (
+                        isNotBanned() &&
+                        resource.data.userId == request.auth.uid &&
+                        request.resource.data.userId == resource.data.userId &&
+                        isValidPostPayload(request.resource.data)
+                      )
+                    );
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    // Stories (unblurred exclusive media NEVER stored here — lives in /exclusive_media_vault)
+    // SECURITY FIX vs original rules: removed `unlockCount` & `exclusiveRevenue` from non-owner updates!
+    match /stories/{storyId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    isValidStoryPayload(request.resource.data) &&
+                    request.resource.data.userId == request.auth.uid &&
+                    (!('unlockCount' in request.resource.data) || request.resource.data.unlockCount == 0) &&
+                    (!('exclusiveRevenue' in request.resource.data) || request.resource.data.exclusiveRevenue == 0);
+      allow update: if isSignedIn() && (
+                      isAdmin() ||
+                      (
+                        isNotBanned() &&
+                        resource.data.userId == request.auth.uid &&
+                        request.resource.data.userId == resource.data.userId &&
+                        doesNotAffect(['unlockCount', 'exclusiveRevenue']) &&
+                        isValidStoryPayload(request.resource.data)
+                      ) ||
+                      (
+                        isNotBanned() &&
+                        onlyAffects(['viewers', 'viewCount', 'viewsCount', 'likesCount', 'commentsCount']) &&
+                        isValidOptionalList(request.resource.data, 'viewers', 5000) &&
+                        isOptionalCounterBounded(resource.data, request.resource.data, 'viewCount', 1000000000) &&
+                        isOptionalCounterBounded(resource.data, request.resource.data, 'viewsCount', 1000000000) &&
+                        isOptionalCounterBounded(resource.data, request.resource.data, 'likesCount', 1000000000) &&
+                        isOptionalCounterBounded(resource.data, request.resource.data, 'commentsCount', 1000000000)
+                      )
+                    );
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      match /likes/{likeUserId} {
+        allow read: if isSignedIn();
+        allow write: if isOwner(likeUserId) && isNotBanned();
+      }
+
+      match /comments/{commentId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() &&
+                      isNotBanned() &&
+                      isValidCommentPayload(request.resource.data) &&
+                      request.resource.data.userId == request.auth.uid;
+        allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      }
+
+      match /sticker_interactions/{interactionUserId} {
+        allow read: if isSignedIn();
+        allow create, update: if isOwner(interactionUserId) &&
+                              isNotBanned() &&
+                              request.resource.data.keys().size() <= 20;
+        allow delete: if isOwner(interactionUserId) || isAdmin();
+      }
+    }
+
+    // Story Index (per-owner active story ring summary)
+    match /storyIndex/{ownerId} {
+      allow read: if isSignedIn();
+      allow create, update: if isOwner(ownerId) &&
+                            request.resource.data.keys().size() <= 20 &&
+                            request.resource.data.ownerId == ownerId &&
+                            request.resource.data.latestStoryAt is int &&
+                            request.resource.data.latestStoryAt >= 0 &&
+                            request.resource.data.activeCount is int &&
+                            request.resource.data.activeCount >= 0 &&
+                            request.resource.data.activeCount <= 1000;
+      allow delete: if isOwner(ownerId) || isAdmin();
+    }
+
+    // Story Seen State (strictly owner-only, bounded map to prevent 1MB bloat)
+    match /storySeen/{viewerId} {
+      allow read, delete: if isOwner(viewerId);
+      allow create, update: if isOwner(viewerId) &&
+                            request.resource.data.keys().size() <= 10 &&
+                            isValidOptionalMap(request.resource.data, 'seenAt', 5000);
+    }
+
+    // Story Highlights
+    match /highlights/{highlightId} {
+      allow read: if true;
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    isValidHighlightPayload(request.resource.data) &&
+                    request.resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn() && (
+                      isAdmin() ||
+                      (
+                        resource.data.userId == request.auth.uid &&
+                        request.resource.data.userId == resource.data.userId &&
+                        isValidHighlightPayload(request.resource.data)
+                      )
+                    );
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    // Ephemeral User Notes (owner edits; signed-in viewers react / record view)
+    match /user_notes/{noteId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    isValidUserNotePayload(request.resource.data) &&
+                    request.resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn() && (
+                      isAdmin() ||
+                      (
+                        isNotBanned() &&
+                        resource.data.userId == request.auth.uid &&
+                        request.resource.data.userId == resource.data.userId &&
+                        isValidUserNotePayload(request.resource.data)
+                      ) ||
+                      (
+                        isNotBanned() &&
+                        onlyAffects(['reactions', 'viewers', 'viewerDetails']) &&
+                        isValidOptionalList(request.resource.data, 'viewers', 5000) &&
+                        isValidOptionalMap(request.resource.data, 'reactions', 5000) &&
+                        isValidOptionalMap(request.resource.data, 'viewerDetails', 5000)
+                      )
+                    );
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    // Top-level Comments
+    match /comments/{commentId} {
+      allow read: if true;
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    isValidCommentPayload(request.resource.data) &&
+                    request.resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn() && (
+                      isAdmin() ||
+                      (
+                        isNotBanned() &&
+                        resource.data.userId == request.auth.uid &&
+                        request.resource.data.userId == resource.data.userId &&
+                        isValidCommentPayload(request.resource.data)
+                      ) ||
+                      (
+                        isNotBanned() &&
+                        onlyAffects(['likedBy', 'likesCount']) &&
+                        isValidOptionalList(request.resource.data, 'likedBy', 10000) &&
+                        isOptionalCounterBounded(resource.data, request.resource.data, 'likesCount', 1000000000)
+                      )
+                    );
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    // Top-level Mentions & Reposts
+    match /mentions/{mentionId} {
+      allow read: if true;
+      allow create: if isSignedIn() && isNotBanned() && request.resource.data.keys().size() <= 25;
+      allow update, delete: if isSignedIn() && (
+                              resource.data.get('mentionedUserId', '') == request.auth.uid ||
+                              resource.data.get('actorId', '') == request.auth.uid ||
+                              isAdmin()
+                            );
+    }
+
+    match /reposts/{repostId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    request.resource.data.keys().size() <= 25 &&
+                    (
+                      request.resource.data.get('userId', '') == request.auth.uid ||
+                      request.resource.data.get('reposterId', '') == request.auth.uid
+                    );
+      allow update, delete: if isSignedIn() && (
+                              resource.data.get('userId', '') == request.auth.uid ||
+                              resource.data.get('reposterId', '') == request.auth.uid ||
+                              isAdmin()
+                            );
+    }
+
+    // Add-Yours Prompts
+    match /add_yours_prompts/{promptId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    request.resource.data.keys().size() <= 30 &&
+                    isOptionalString(request.resource.data, 'promptText', 300) &&
+                    request.resource.data.get('creatorId', request.auth.uid) == request.auth.uid;
+      allow update: if isSignedIn() && (
+                      isAdmin() ||
+                      resource.data.get('creatorId', '') == request.auth.uid ||
+                      onlyAffects(['participantsCount', 'participantIds', 'responsesCount'])
+                    );
+      allow delete: if isSignedIn() && (resource.data.get('creatorId', '') == request.auth.uid || isAdmin());
+
+      match /participants/{participantId} {
+        allow read: if isSignedIn();
+        allow create, update: if isOwner(participantId) && isNotBanned() && request.resource.data.keys().size() <= 20;
+        allow delete: if isOwner(participantId) || isAdmin();
+      }
+    }
+
+    // Feed Polls & Quizzes
+    match /feed_polls/{pollId} {
+      allow read: if true;
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    request.resource.data.userId == request.auth.uid &&
+                    request.resource.data.keys().size() <= 30;
+      allow update: if isSignedIn() && (
+                      isAdmin() ||
+                      resource.data.userId == request.auth.uid ||
+                      (isNotBanned() && onlyAffects(['options', 'votes', 'voters', 'totalVotes', 'votedUserIds']))
+                    );
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    // Creator Drafts & Scheduled Content (strictly owner-scoped)
+    match /drafts/{draftId} {
+      allow read, delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+                    request.resource.data.userId == request.auth.uid &&
+                    request.resource.data.keys().size() <= 80;
+      allow update: if isSignedIn() &&
+                    resource.data.userId == request.auth.uid &&
+                    request.resource.data.userId == resource.data.userId &&
+                    request.resource.data.keys().size() <= 80;
+
+      match /{sub=**} {
+        allow read, write: if isSignedIn() && (
+                             get(/databases/$(database)/documents/drafts/$(draftId)).data.userId == request.auth.uid ||
+                             isAdmin()
+                           );
+      }
+    }
+
+    match /scheduled/{scheduledId} {
+      allow read, delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+                    request.resource.data.userId == request.auth.uid &&
+                    request.resource.data.keys().size() <= 80;
+      allow update: if isSignedIn() &&
+                    resource.data.userId == request.auth.uid &&
+                    request.resource.data.userId == resource.data.userId &&
+                    request.resource.data.keys().size() <= 80;
+
+      match /{sub=**} {
+        allow read, write: if isSignedIn() && (
+                             get(/databases/$(database)/documents/scheduled/$(scheduledId)).data.userId == request.auth.uid ||
+                             isAdmin()
+                           );
+      }
+    }
+
+    // Templates & Audio Library
+    match /templates/{templateId} {
+      allow read: if true;
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    request.resource.data.creatorId == request.auth.uid &&
+                    request.resource.data.keys().size() <= 50;
+      allow update: if isSignedIn() && (
+                      isAdmin() ||
+                      (
+                        resource.data.creatorId == request.auth.uid &&
+                        request.resource.data.creatorId == resource.data.creatorId &&
+                        request.resource.data.keys().size() <= 50
+                      ) ||
+                      (isNotBanned() && onlyAffects(['usageCount', 'likesCount']))
+                    );
+      allow delete: if isSignedIn() && (resource.data.creatorId == request.auth.uid || isAdmin());
+    }
+
+    match /savedTemplates/{savedId} {
+      allow read, delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid && request.resource.data.userId == resource.data.userId;
+    }
+
+    match /templateUsage/{usageId} {
+      allow read: if true;
+      allow create: if isSignedIn() && request.resource.data.keys().size() <= 20;
+      allow update, delete: if isAdmin();
+    }
+
+    match /audio_library/{audioId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // =========================================================================
+    // 7. MESSAGING, GROUPS, BROADCAST CHANNELS, LIVE & CALLS
+    // =========================================================================
+
+    // SECURITY FIX vs original rules: flat DM messages in /chats/{chatId} are now
+    // strictly participant-scoped (senderId, receiverId, or participant array).
+    match /chats/{chatId} {
+      allow read: if isAdmin() || isChatParticipant(resource.data);
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    isValidMessagePayload(request.resource.data) &&
+                    isChatParticipant(request.resource.data) &&
+                    (!('senderId' in request.resource.data) || request.resource.data.senderId == request.auth.uid);
+      allow update: if isAdmin() || (
+                      isSignedIn() &&
+                      isChatParticipant(resource.data) && (
+                        (
+                          resource.data.get('senderId', '') == request.auth.uid &&
+                          isValidMessagePayload(request.resource.data) &&
+                          unchangedField('senderId') &&
+                          unchangedField('receiverId')
+                        ) ||
+                        (
+                          onlyAffects(['status', 'isRead', 'readAt', 'seen', 'deletedFor', 'reactions']) &&
+                          isValidOptionalList(request.resource.data, 'deletedFor', 500) &&
+                          isValidOptionalMap(request.resource.data, 'reactions', 500)
+                        )
+                      )
+                    );
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.get('senderId', '') == request.auth.uid);
+
+      match /messages/{msgId} {
+        allow read: if isAdmin() || isInChatIdPair(chatId) || isChatParticipant(resource.data);
+        allow create: if isSignedIn() &&
+                      isNotBanned() &&
+                      isValidMessagePayload(request.resource.data) &&
+                      (isInChatIdPair(chatId) || isChatParticipant(request.resource.data)) &&
+                      (!('senderId' in request.resource.data) || request.resource.data.senderId == request.auth.uid);
+        allow update: if isAdmin() || (
+                        isSignedIn() && (
+                          (resource.data.get('senderId', '') == request.auth.uid && isValidMessagePayload(request.resource.data)) ||
+                          onlyAffects(['status', 'isRead', 'readAt', 'seen', 'deletedFor', 'reactions'])
+                        )
+                      );
+        allow delete: if isAdmin() || (isSignedIn() && resource.data.get('senderId', '') == request.auth.uid);
+      }
+
+      match /typing/{typingUid} {
+        allow read: if isSignedIn() && (isInChatIdPair(chatId) || isOwner(typingUid) || isAdmin());
+        allow create, update: if isOwner(typingUid) &&
+                              request.resource.data.keys().size() <= 10 &&
+                              (!('isTyping' in request.resource.data) || request.resource.data.isTyping is bool);
+        allow delete: if isOwner(typingUid) || isAdmin();
+      }
+    }
+
+    match /conversations/{convId} {
+      allow read: if isAdmin() || isChatParticipant(resource.data);
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    isChatParticipant(request.resource.data) &&
+                    request.resource.data.keys().size() <= 50;
+      allow update: if isAdmin() || (
+                      isSignedIn() &&
+                      isChatParticipant(resource.data) &&
+                      request.resource.data.keys().size() <= 50
+                    );
+      allow delete: if isAdmin() || isDocOwner('ownerId') || isDocOwner('creatorId');
+
+      match /messages/{msgId} {
+        allow read: if isAdmin() ||
+                    isChatParticipant(get(/databases/$(database)/documents/conversations/$(convId)).data);
+        allow create: if isSignedIn() &&
+                      isNotBanned() &&
+                      isValidMessagePayload(request.resource.data) &&
+                      isChatParticipant(get(/databases/$(database)/documents/conversations/$(convId)).data) &&
+                      (!('senderId' in request.resource.data) || request.resource.data.senderId == request.auth.uid);
+        allow update: if isAdmin() || (isSignedIn() && resource.data.get('senderId', '') == request.auth.uid);
+        allow delete: if isAdmin() || (isSignedIn() && resource.data.get('senderId', '') == request.auth.uid);
+      }
+    }
+
+    match /groups/{groupId} {
+      // GroupChatRepository lists groups client-side; keep signed-in read for compatibility.
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isNotBanned() && request.resource.data.keys().size() <= 60;
+      allow update: if isSignedIn() && isNotBanned() && request.resource.data.keys().size() <= 60;
+      allow delete: if isSignedIn() && (
+                      resource.data.get('ownerId', '') == request.auth.uid ||
+                      resource.data.get('creatorId', '') == request.auth.uid ||
+                      isAdmin()
+                    );
+
+      match /messages/{msgId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() &&
+                      isNotBanned() &&
+                      isValidMessagePayload(request.resource.data) &&
+                      (!('senderId' in request.resource.data) || request.resource.data.senderId == request.auth.uid);
+        allow update: if isSignedIn() && (
+                        isAdmin() ||
+                        resource.data.get('senderId', '') == request.auth.uid ||
+                        onlyAffects(['reactions', 'seenBy', 'readBy', 'deletedFor'])
+                      );
+        allow delete: if isSignedIn() && (resource.data.get('senderId', '') == request.auth.uid || isAdmin());
+      }
+
+      match /typing/{typingUid} {
+        allow read: if isSignedIn();
+        allow create, update: if isOwner(typingUid) && request.resource.data.keys().size() <= 10;
+        allow delete: if isOwner(typingUid) || isAdmin();
+      }
+    }
+
+    match /group_chats/{groupId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && isNotBanned() && request.resource.data.keys().size() <= 60;
+      allow delete: if isSignedIn() && (resource.data.get('ownerId', '') == request.auth.uid || isAdmin());
+
+      match /messages/{msgId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() && isNotBanned() && isValidMessagePayload(request.resource.data);
+        allow update: if isSignedIn() && (resource.data.get('senderId', '') == request.auth.uid || isAdmin());
+        allow delete: if isSignedIn() && (resource.data.get('senderId', '') == request.auth.uid || isAdmin());
+      }
+    }
+
+    match /chat_preferences/{prefKey} {
+      allow read: if isSignedIn() && (
+                    isAdmin() ||
+                    prefKey.matches('^' + request.auth.uid + '_.*') ||
+                    prefKey.matches('^.*_' + request.auth.uid + '$') ||
+                    resource.data.get('userId', '') == request.auth.uid
+                  );
+      allow create, update: if isSignedIn() &&
+                            request.resource.data.keys().size() <= 40 &&
+                            (
+                              prefKey.matches('^' + request.auth.uid + '_.*') ||
+                              prefKey.matches('^.*_' + request.auth.uid + '$') ||
+                              request.resource.data.get('userId', '') == request.auth.uid
+                            );
+      allow delete: if isAdmin() || resource.data.get('userId', '') == request.auth.uid;
+    }
+
+    match /public_chat/{msgId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    request.resource.data.userId == request.auth.uid &&
+                    isNonEmptyString(request.resource.data.text, 2000) &&
+                    request.resource.data.keys().size() <= 20;
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow update: if isAdmin();
+    }
+
+    // Creator Broadcast Channels (+ messages, members)
+    match /broadcast_channels/{channelId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    request.resource.data.keys().size() <= 40 &&
+                    request.resource.data.get('creatorId', request.auth.uid) == request.auth.uid;
+      allow update: if isSignedIn() && (
+                      isAdmin() ||
+                      (
+                        resource.data.get('creatorId', '') == request.auth.uid &&
+                        unchangedField('creatorId') &&
+                        request.resource.data.keys().size() <= 40
+                      ) ||
+                      (
+                        isNotBanned() &&
+                        onlyAffects(['membersCount', 'subscribersCount']) &&
+                        isOptionalCounterStepOne(resource.data, request.resource.data, 'membersCount', 100000000) &&
+                        isOptionalCounterStepOne(resource.data, request.resource.data, 'subscribersCount', 100000000)
+                      )
+                    );
+      allow delete: if isSignedIn() && (resource.data.get('creatorId', '') == request.auth.uid || isAdmin());
+
+      match /messages/{msgId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() &&
+                      isNotBanned() &&
+                      isValidMessagePayload(request.resource.data) &&
+                      (
+                        get(/databases/$(database)/documents/broadcast_channels/$(channelId)).data.get('creatorId', '') == request.auth.uid ||
+                        isAdmin()
+                      );
+        allow update: if isSignedIn() && (
+                        isAdmin() ||
+                        get(/databases/$(database)/documents/broadcast_channels/$(channelId)).data.get('creatorId', '') == request.auth.uid ||
+                        (isNotBanned() && onlyAffects(['reactions', 'viewsCount']))
+                      );
+        allow delete: if isSignedIn() && (
+                        isAdmin() ||
+                        get(/databases/$(database)/documents/broadcast_channels/$(channelId)).data.get('creatorId', '') == request.auth.uid
+                      );
+      }
+
+      match /members/{memberUid} {
+        allow read: if isSignedIn();
+        allow create, update: if isOwner(memberUid) && request.resource.data.keys().size() <= 15;
+        allow delete: if isOwner(memberUid) || isAdmin();
+      }
+    }
+
+    match /channels/{channelId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    request.resource.data.keys().size() <= 40 &&
+                    request.resource.data.get('creatorId', request.auth.uid) == request.auth.uid;
+      allow update: if isSignedIn() && (
+                      isAdmin() ||
+                      resource.data.get('creatorId', '') == request.auth.uid ||
+                      (isNotBanned() && onlyAffects(['membersCount', 'subscribersCount']))
+                    );
+      allow delete: if isSignedIn() && (resource.data.get('creatorId', '') == request.auth.uid || isAdmin());
+
+      match /messages/{msgId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() && isNotBanned() && isValidMessagePayload(request.resource.data);
+        allow update, delete: if isSignedIn() && (resource.data.get('senderId', '') == request.auth.uid || isAdmin());
+      }
+
+      match /members/{memberUid} {
+        allow read: if isSignedIn();
+        allow write: if isOwner(memberUid) || isAdmin();
+      }
+    }
+
+    // Live Sessions — signed-in read; host/admin write; bounded viewer counter updates
+    match /liveSessions/{sessionId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    isValidLiveSessionPayload(request.resource.data) &&
+                    request.resource.data.hostUid == request.auth.uid &&
+                    (!('userId' in request.resource.data) || request.resource.data.userId == request.auth.uid);
+      allow update: if isSignedIn() && (
+                      isAdmin() ||
+                      (
+                        (resource.data.hostUid == request.auth.uid || resource.data.get('userId', '') == request.auth.uid) &&
+                        request.resource.data.hostUid == resource.data.hostUid &&
+                        isValidLiveSessionPayload(request.resource.data)
+                      ) ||
+                      (
+                        isNotBanned() &&
+                        onlyAffects(['viewerCount', 'likesCount', 'peakViewers']) &&
+                        isOptionalCounterBounded(resource.data, request.resource.data, 'viewerCount', 10000000) &&
+                        isOptionalCounterBounded(resource.data, request.resource.data, 'peakViewers', 10000000) &&
+                        isOptionalCounterBounded(resource.data, request.resource.data, 'likesCount', 1000000000)
+                      )
+                    );
+      allow delete: if isSignedIn() && (
+                      resource.data.hostUid == request.auth.uid ||
+                      resource.data.get('userId', '') == request.auth.uid ||
+                      isAdmin()
+                    );
+
+      match /{sub=**} {
+        allow read: if isSignedIn();
+        allow create, update: if isSignedIn() && isNotBanned() && request.resource.data.keys().size() <= 30;
+        allow delete: if isSignedIn() && (
+                        get(/databases/$(database)/documents/liveSessions/$(sessionId)).data.hostUid == request.auth.uid ||
+                        isAdmin()
+                      );
+      }
+    }
+
+    match /liveAudioRooms/{roomId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && isNotBanned() && request.resource.data.keys().size() <= 60;
+      allow delete: if isSignedIn() && (
+                      resource.data.get('hostUid', '') == request.auth.uid ||
+                      resource.data.get('hostId', '') == request.auth.uid ||
+                      isAdmin()
+                    );
+
+      match /{sub=**} {
+        allow read: if isSignedIn();
+        allow write: if isSignedIn() && isNotBanned();
+      }
+    }
+
+    match /calls/{callId} {
+      allow read: if isSignedIn() && (
+                    isAdmin() ||
+                    callId == request.auth.uid ||
+                    resource.data.get('callerId', '') == request.auth.uid ||
+                    resource.data.get('receiverId', '') == request.auth.uid ||
+                    resource.data.get('callerUid', '') == request.auth.uid ||
+                    resource.data.get('receiverUid', '') == request.auth.uid
+                  );
+      allow create, update: if isSignedIn() && request.resource.data.keys().size() <= 40;
+      allow delete: if isSignedIn() && (
+                      isAdmin() ||
+                      callId == request.auth.uid ||
+                      resource.data.get('callerId', '') == request.auth.uid ||
+                      resource.data.get('receiverId', '') == request.auth.uid ||
+                      resource.data.get('callerUid', '') == request.auth.uid ||
+                      resource.data.get('receiverUid', '') == request.auth.uid
+                    );
+    }
+
+    match /call_rooms/{roomId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && request.resource.data.keys().size() <= 40;
+      allow delete: if isSignedIn() && (
+                      resource.data.get('callerId', '') == request.auth.uid ||
+                      resource.data.get('receiverId', '') == request.auth.uid ||
+                      isAdmin()
+                    );
+
+      match /{sub=**} {
+        allow read, write: if isSignedIn();
+      }
+    }
+
+    match /watch_parties/{partyId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && isNotBanned() && request.resource.data.keys().size() <= 50;
+      allow delete: if isSignedIn() && (resource.data.get('hostId', '') == request.auth.uid || isAdmin());
+
+      match /{sub=**} {
+        allow read, write: if isSignedIn() && isNotBanned();
+      }
+    }
+
+    match /cowatch_rooms/{roomId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && isNotBanned() && request.resource.data.keys().size() <= 50;
+      allow delete: if isSignedIn() && (resource.data.get('hostId', '') == request.auth.uid || isAdmin());
+
+      match /{sub=**} {
+        allow read, write: if isSignedIn() && isNotBanned();
+      }
+    }
+
+    // =========================================================================
+    // 8. AI STUDIO & RECOMMENDATION SIGNALS
+    // =========================================================================
+
+    match /ai_history/{historyId} {
+      allow read, delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isNotBanned() && isValidAiHistoryPayload(request.resource.data);
+      allow update: if isSignedIn() &&
+                    resource.data.userId == request.auth.uid &&
+                    isValidAiHistoryPayload(request.resource.data);
+    }
+
+    match /ai_tools/{toolId} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin() && isValidAiToolPayload(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /ai_safety_audit/{auditId} {
+      allow read, update, delete: if isAdmin();
+      allow create: if isSignedIn() &&
+                    request.resource.data.keys().size() <= 25 &&
+                    request.resource.data.get('userId', request.auth.uid) == request.auth.uid;
+    }
+
+    match /user_ai_signals/{userId} {
+      allow read, delete: if isOwner(userId) || isAdmin();
+      allow create, update: if (isOwner(userId) || isAdmin()) &&
+                            request.resource.data.keys().size() <= 60;
+    }
+
+    // =========================================================================
+    // 9. EXCLUSIVE CONTENT, MONETIZATION, WALLETS & IMMUTABLE LEDGERS
+    // =========================================================================
+
+    // Private Exclusive Media Vault — unblurred originals ONLY accessible to creator,
+    // admin, or buyer with active entitlement AND approved/completed purchase.
+    match /exclusive_media_vault/{contentId} {
+      allow read: if isSignedIn() && (
+                    resource.data.creatorId == request.auth.uid ||
+                    isAdmin() ||
+                    (
+                      exists(/databases/$(database)/documents/content_entitlements/$(request.auth.uid + '_' + contentId)) &&
+                      get(/databases/$(database)/documents/content_entitlements/$(request.auth.uid + '_' + contentId)).data.active == true &&
+                      exists(/databases/$(database)/documents/exclusive_purchases/$(request.auth.uid + '_' + contentId)) &&
+                      get(/databases/$(database)/documents/exclusive_purchases/$(request.auth.uid + '_' + contentId)).data.status in ['approved', 'COMPLETED']
+                    )
+                  );
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    request.resource.data.creatorId == request.auth.uid &&
+                    request.resource.data.keys().size() <= 40;
+      allow update: if isSignedIn() && (
+                      isAdmin() ||
+                      (
+                        resource.data.creatorId == request.auth.uid &&
+                        request.resource.data.creatorId == resource.data.creatorId &&
+                        request.resource.data.keys().size() <= 40
+                      )
+                    );
+      allow delete: if isSignedIn() && (resource.data.creatorId == request.auth.uid || isAdmin());
+    }
+
+    match /exclusive_purchases/{purchaseId} {
+      allow read: if isSignedIn() && (
+                    isAdmin() ||
+                    resource.data.buyerId == request.auth.uid ||
+                    resource.data.creatorId == request.auth.uid
+                  );
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /exclusive_reports/{reportId} {
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    request.resource.data.reporterId == request.auth.uid &&
+                    request.resource.data.keys().size() <= 30;
+      allow read: if isSignedIn() && (resource.data.reporterId == request.auth.uid || isAdmin());
+      allow update, delete: if isAdmin();
+    }
+
+    match /content_entitlements/{entitlementId} {
+      allow read: if isSignedIn() && (
+                    isAdmin() ||
+                    resource.data.userId == request.auth.uid ||
+                    resource.data.creatorId == request.auth.uid
+                  );
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 100% Server Admin SDK Managed Immutable Ledgers & Virtual Economy
+    // Normal clients AND Admin panel clients cannot mutate these directly.
+    match /content_purchases/{purchaseId} {
+      allow read: if isSignedIn() && (
+                    resource.data.buyerId == request.auth.uid ||
+                    resource.data.userId == request.auth.uid ||
+                    resource.data.creatorId == request.auth.uid ||
+                    isAdmin()
+                  );
+      allow create, update, delete: if false;
+    }
+
+    match /creator_earnings_ledger/{ledgerId} {
+      allow read: if isSignedIn() && (
+                    isAdmin() ||
+                    resource.data.creatorId == request.auth.uid ||
+                    resource.data.buyerId == request.auth.uid
+                  );
+      allow create, update, delete: if false;
+    }
+
+    match /earning_transactions/{txnId} {
+      allow read: if isSignedIn() && (
+                    isAdmin() ||
+                    resource.data.creatorUid == request.auth.uid ||
+                    resource.data.creatorId == request.auth.uid ||
+                    resource.data.userId == request.auth.uid
+                  );
+      allow create, update, delete: if false;
+    }
+
+    match /authoritative_subscriptions/{subId} {
+      allow read: if isSignedIn() && (
+                    isAdmin() ||
+                    resource.data.subscriberId == request.auth.uid ||
+                    resource.data.creatorId == request.auth.uid
+                  );
+      allow create, update, delete: if false;
+    }
+
+    match /subscriptions/{subId} {
+      allow read: if isSignedIn() && (
+                    resource.data.subscriberId == request.auth.uid ||
+                    resource.data.creatorId == request.auth.uid ||
+                    isAdmin()
+                  );
+      allow create, update, delete: if false;
+    }
+
+    match /wallet_conversions/{convId} {
+      allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    match /super_tips/{tipId} {
+      allow read: if isSignedIn() && (
+                    isAdmin() ||
+                    resource.data.senderId == request.auth.uid ||
+                    resource.data.creatorId == request.auth.uid
+                  );
+      allow create, update, delete: if false;
+    }
+
+    match /gifts/{giftId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if false;
+    }
+
+    match /lucky_boxes/{boxId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if false;
+    }
+
+    match /brand_collabs/{bookingId} {
+      allow read: if isSignedIn() && (
+                    isAdmin() ||
+                    resource.data.creatorId == request.auth.uid ||
+                    resource.data.brandUserId == request.auth.uid
+                  );
+      allow create, update, delete: if false;
+    }
+
+    match /referral_claims/{claimId} {
+      allow read: if isSignedIn() && (
+                    isAdmin() ||
+                    resource.data.referrerId == request.auth.uid ||
+                    resource.data.refereeId == request.auth.uid
+                  );
+      allow create, update, delete: if false;
+    }
+
+    // Unified Wallets & Admin-Bridged Financial Ledgers (zero client self-writes)
+    match /wallets/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create, update: if isAdmin() &&
+                            isOptionalBoundedNumber(request.resource.data, 'inrBalance', 0, 100000000) &&
+                            isOptionalBoundedNumber(request.resource.data, 'walletBalance', 0, 100000000) &&
+                            isOptionalBoundedNumber(request.resource.data, 'coinsBalance', 0, 1000000000);
+      allow delete: if false;
+    }
+
+    match /wallet_transactions/{txnId} {
+      allow read: if isSignedIn() && (
+                    isAdmin() ||
+                    resource.data.userId == request.auth.uid ||
+                    resource.data.counterpartyId == request.auth.uid
+                  );
+      allow create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    match /wallet_audit_logs/{logId} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    match /idempotency_keys/{key} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    match /creator_payouts/{payoutId} {
+      allow read: if isSignedIn() && (
+                    isAdmin() ||
+                    resource.data.userId == request.auth.uid ||
+                    resource.data.creatorId == request.auth.uid
+                  );
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /withdrawals/{withdrawalId} {
+      allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isAdmin() || (
+                      isSignedIn() &&
+                      isNotBanned() &&
+                      request.resource.data.userId == request.auth.uid &&
+                      request.resource.data.status == 'Pending' &&
+                      request.resource.data.get('deductedAtRequest', false) == false &&
+                      isBoundedNumber(request.resource.data.amount, 1, 500000) &&
+                      exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                      !get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('walletLocked', false) &&
+                      request.resource.data.amount <= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('walletBalance', 0)
+                    );
+      allow update, delete: if isAdmin();
+    }
+
+    // Monetization Management & Fraud Audits
+    match /monetization_requests/{requestId} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    request.resource.data.userId == request.auth.uid &&
+                    request.resource.data.keys().size() <= 40;
+      allow update, delete: if isAdmin();
+    }
+
+    match /creator_monetizations/{docId} {
+      allow read: if isSignedIn() && (docId == request.auth.uid || isAdmin());
+      allow write: if isAdmin();
+    }
+
+    match /authoritative_monetization/{docId} {
+      allow read: if isSignedIn() && (docId == request.auth.uid || resource.data.userId == request.auth.uid || isAdmin());
+      allow write: if isAdmin();
+    }
+
+    match /content_monetization/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /creator_subscription_plans/{creatorUid} {
+      allow read: if isSignedIn();
+      allow create, update: if (isOwner(creatorUid) || isAdmin()) &&
+                            request.resource.data.keys().size() <= 30 &&
+                            isOptionalBoundedNumber(request.resource.data, 'price', 0, 500000) &&
+                            isOptionalBoundedNumber(request.resource.data, 'monthlyPrice', 0, 500000);
+      allow delete: if isOwner(creatorUid) || isAdmin();
+    }
+
+    match /monetization_audit_logs/{logId} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    match /fraud_audits/{auditId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() || (
+                      isSignedIn() &&
+                      request.resource.data.keys().size() <= 30 &&
+                      request.resource.data.get('userId', request.auth.uid) == request.auth.uid
+                    );
+      allow update, delete: if isAdmin();
+    }
+
+    match /referral_codes/{code} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    request.resource.data.userId == request.auth.uid &&
+                    request.resource.data.keys().size() <= 15;
+      allow update, delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // 10. PAYMENT VERIFICATION, UTR DEDUPLICATION & DEPOSIT QUEUES
+    // =========================================================================
+
+    match /payments/{paymentId} {
+      allow get: if isSignedIn() && isValidDocId(paymentId) && (
+                   resource.data.userId == request.auth.uid ||
+                   resource.data.creatorId == request.auth.uid ||
+                   isAdmin()
+                 );
+      allow list: if isSignedIn() && (
+                    resource.data.userId == request.auth.uid ||
+                    resource.data.creatorId == request.auth.uid ||
+                    isAdmin()
+                  );
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    isValidDocId(paymentId) &&
+                    isValidPaymentVerificationCreate(request.resource.data);
+      allow update: if isSignedIn() &&
+                    isValidDocId(paymentId) && (
+                      (
+                        resource.data.userId == request.auth.uid &&
+                        isValidPaymentVerificationClientUpdate(request.resource.data, resource.data)
+                      ) ||
+                      (
+                        isAdmin() &&
+                        isValidPaymentVerificationAdminUpdate(request.resource.data, resource.data)
+                      )
+                    );
+      allow delete: if isAdmin();
+    }
+
+    match /utrs/{utr} {
+      allow get: if isSignedIn() && isValidUtrId(utr) && (
+                   resource.data.userId == request.auth.uid ||
+                   isAdmin()
+                 );
+      allow list: if isSignedIn() && (
+                    resource.data.userId == request.auth.uid ||
+                    isAdmin()
+                  );
+      allow create: if isAdmin() &&
+                    isValidUtrId(utr) &&
+                    request.resource.data.utr == utr &&
+                    request.resource.data.paymentId is string &&
+                    request.resource.data.userId is string &&
+                    isNonNegativeNumber(request.resource.data.amount) &&
+                    request.resource.data.status in ['CLAIMED', 'APPROVED', 'REJECTED'] &&
+                    request.resource.data.createdAt is timestamp &&
+                    request.resource.data.createdAt <= request.time;
+      allow update, delete: if isAdmin();
+    }
+
+    match /admin_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+                    isValidDocId(logId) &&
+                    isValidAdminAuditLog(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    match /payment_orders/{orderId} {
+      allow read: if isSignedIn() && (
+                    isAdmin() ||
+                    resource.data.userId == request.auth.uid ||
+                    resource.data.buyerId == request.auth.uid
+                  );
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    (
+                      request.resource.data.get('userId', '') == request.auth.uid ||
+                      request.resource.data.get('buyerId', '') == request.auth.uid
+                    ) &&
+                    isValidPendingPaymentSubmission(request.resource.data);
+      allow update, delete: if isAdmin();
+    }
+
+    match /payment_transactions/{txnId} {
+      allow read: if isSignedIn() && (
+                    isAdmin() ||
+                    resource.data.userId == request.auth.uid ||
+                    resource.data.buyerId == request.auth.uid ||
+                    resource.data.creatorId == request.auth.uid
+                  );
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    (
+                      request.resource.data.get('userId', '') == request.auth.uid ||
+                      request.resource.data.get('buyerId', '') == request.auth.uid
+                    ) &&
+                    isValidPendingPaymentSubmission(request.resource.data);
+      allow update, delete: if isAdmin();
+    }
+
+    match /deposit_requests/{reqId} {
+      allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    request.resource.data.userId == request.auth.uid &&
+                    isValidPendingPaymentSubmission(request.resource.data);
+      allow update, delete: if isAdmin();
+    }
+
+    match /pending_utr_verifications/{utr} {
+      allow read: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    isValidUtrId(utr) &&
+                    request.resource.data.userId == request.auth.uid &&
+                    isValidPendingPaymentSubmission(request.resource.data);
+      allow update, delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // 11. VERIFICATION, SUPPORT, REPORTS, MODERATION & NOTIFICATIONS
+    // =========================================================================
+
+    match /verification_requests/{requestId} {
+      allow create: if isSignedIn() &&
+                    request.resource.data.userId == request.auth.uid &&
+                    request.resource.data.keys().size() <= 50 &&
+                    (!('status' in request.resource.data) || request.resource.data.status in [
+                      'PENDING', 'Pending', 'SUBMITTED', 'UNDER_REVIEW',
+                      'AWAITING_PAYMENT', 'APPLICATION_SUBMITTED', 'PAYMENT_PENDING'
+                    ]);
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow update, delete: if isAdmin();
+    }
+
+    match /verification_plans/{planId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /verification_settings/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /verification_audit_logs/{logId} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    match /verification_support_tickets/{ticketId} {
+      allow create: if isSignedIn() &&
+                    request.resource.data.userId == request.auth.uid &&
+                    request.resource.data.keys().size() <= 35;
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow update, delete: if isAdmin();
+    }
+
+    match /support_tickets/{ticketId} {
+      allow create: if isSignedIn() &&
+                    request.resource.data.userId == request.auth.uid &&
+                    request.resource.data.keys().size() <= 35;
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow update, delete: if isAdmin();
+    }
+
+    match /notifications/{notifId} {
+      allow read, delete: if isSignedIn() && (
+                            resource.data.get('recipientId', '') == request.auth.uid ||
+                            resource.data.get('userId', '') == request.auth.uid ||
+                            isAdmin()
+                          );
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    request.resource.data.keys().size() <= 35 &&
+                    isOptionalString(request.resource.data, 'title', 200) &&
+                    isOptionalString(request.resource.data, 'message', 1000) &&
+                    isOptionalString(request.resource.data, 'body', 1000);
+      allow update: if isSignedIn() && (
+                      isAdmin() ||
+                      (
+                        (resource.data.get('recipientId', '') == request.auth.uid || resource.data.get('userId', '') == request.auth.uid) &&
+                        onlyAffects(['isRead', 'read', 'readAt', 'seen'])
+                      )
+                    );
+    }
+
+    match /reports/{reportId} {
+      allow create: if isSignedIn() && isValidReportPayload(request.resource.data);
+      allow read, update, delete: if isAdmin();
+    }
+
+    match /moderation_logs/{logId} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // 12. ADVERTISING, STORE, STICKERS & BUSINESS PROFILES
+    // =========================================================================
+
+    match /business_profiles/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin() || (
+                      isOwner(userId) &&
+                      request.resource.data.keys().size() <= 50 &&
+                      !request.resource.data.keys().hasAny([
+                        'isVerified', 'verificationStatus', 'blueTick', 'verificationExpiryTimestamp'
+                      ])
+                    );
+      allow update: if isAdmin() || (
+                      isOwner(userId) &&
+                      request.resource.data.keys().size() <= 50 &&
+                      doesNotAffect([
+                        'isVerified', 'verificationStatus', 'blueTick', 'verificationExpiryTimestamp'
+                      ])
+                    );
+      allow delete: if isAdmin();
+    }
+
+    match /ads/{adId} {
+      allow read: if true;
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    request.resource.data.advertiserId == request.auth.uid &&
+                    request.resource.data.keys().size() <= 50;
+      allow update: if isAdmin() || (
+                      isSignedIn() && (
+                        (resource.data.advertiserId == request.auth.uid && request.resource.data.advertiserId == resource.data.advertiserId) ||
+                        (isNotBanned() && onlyAffects(['impressions', 'clicks', 'spentBudget']))
+                      )
+                    );
+      allow delete: if isAdmin();
+    }
+
+    match /ad_campaigns/{campaignId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    request.resource.data.get('advertiserId', request.auth.uid) == request.auth.uid &&
+                    request.resource.data.keys().size() <= 50;
+      allow update: if isAdmin() || (
+                      isSignedIn() &&
+                      resource.data.get('advertiserId', '') == request.auth.uid &&
+                      unchangedField('advertiserId') &&
+                      request.resource.data.keys().size() <= 50
+                    );
+      allow delete: if isAdmin();
+    }
+
+    match /ad_sets/{setId} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin() || (
+                      isSignedIn() &&
+                      isNotBanned() &&
+                      request.resource.data.get('advertiserId', request.auth.uid) == request.auth.uid &&
+                      request.resource.data.keys().size() <= 50
+                    );
+      allow update: if isAdmin() || (
+                      isSignedIn() &&
+                      resource.data.get('advertiserId', '') == request.auth.uid &&
+                      unchangedField('advertiserId') &&
+                      request.resource.data.keys().size() <= 50
+                    );
+      allow delete: if isAdmin();
+    }
+
+    match /ad_impressions/{eventId} {
+      allow read: if isAdmin();
+      allow create: if isSignedIn() && request.resource.data.keys().size() <= 20;
+      allow update, delete: if false;
+    }
+
+    match /ad_clicks/{eventId} {
+      allow read: if isAdmin();
+      allow create: if isSignedIn() && request.resource.data.keys().size() <= 20;
+      allow update, delete: if false;
+    }
+
+    match /ad_reports/{reportId} {
+      allow read: if isSignedIn() && (resource.data.get('reporterId', '') == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+                    request.resource.data.get('reporterId', request.auth.uid) == request.auth.uid &&
+                    request.resource.data.keys().size() <= 25;
+      allow update, delete: if isAdmin();
+    }
+
+    match /billing_transactions/{txnId} {
+      allow read: if isSignedIn() && (
+                    isAdmin() ||
+                    resource.data.get('userId', '') == request.auth.uid ||
+                    resource.data.get('advertiserId', '') == request.auth.uid
+                  );
+      allow create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    match /platform_revenue/{recordId} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    match /store_products/{productId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /store_orders/{orderId} {
+      allow read: if isSignedIn() && (
+                    isAdmin() ||
+                    resource.data.get('userId', '') == request.auth.uid ||
+                    resource.data.get('buyerId', '') == request.auth.uid
+                  );
+      allow create: if isSignedIn() &&
+                    isNotBanned() &&
+                    (
+                      request.resource.data.get('userId', '') == request.auth.uid ||
+                      request.resource.data.get('buyerId', '') == request.auth.uid
+                    ) &&
+                    request.resource.data.keys().size() <= 40 &&
+                    (
+                      isValidPendingPaymentSubmission(request.resource.data) ||
+                      (
+                        'productPrice' in request.resource.data &&
+                        isBoundedNumber(request.resource.data.productPrice, 0.01, 500000) &&
+                        !(request.resource.data.get('status', 'PENDING') in [
+                          'VERIFIED', 'verified', 'APPROVED', 'Approved', 'approved',
+                          'Completed', 'COMPLETED', 'completed', 'SUCCESS', 'success', 'PAID', 'paid'
+                        ])
+                      )
+                    );
+      allow update, delete: if isAdmin();
+    }
+
+    match /stickerPacks/{packId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /stickers/{stickerId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /stickerReports/{reportId} {
+      allow read: if isAdmin();
+      allow create: if isSignedIn() &&
+                    request.resource.data.get('reporterId', request.auth.uid) == request.auth.uid &&
+                    request.resource.data.keys().size() <= 25;
+      allow update, delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // 13. DEFAULT DENY — Block all unlisted collections & subcollections
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
