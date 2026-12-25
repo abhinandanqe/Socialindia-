@@ -72,16 +72,7 @@ fun VerificationBadge(
     val badgeTint = if (isGold) Color(0xFFFFC400) else Color(0xFF0095F6)
     val shimmerHighlight = if (isGold) Color(0xFFFFF8D6) else Color(0xFFE0F7FF)
 
-    val infiniteTransition = rememberInfiniteTransition(label = "badge_glass_shimmer")
-    val shimmerOffset by infiniteTransition.animateFloat(
-        initialValue = -1.2f,
-        targetValue = 2.2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isGold) 2100 else 2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmer_offset"
-    )
+    val shimmerOffset by com.example.ui.motion.rememberSharedShimmerOffset(active = true)
 
     Box(
         modifier = (if (showDialogOnClick) modifier.clickable { showInfoDialog = true } else modifier)

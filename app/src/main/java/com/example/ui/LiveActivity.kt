@@ -85,6 +85,7 @@ import kotlin.random.Random
 
 private enum class LiveActivityStage {
     LOADING,
+    ERROR,
     COMING_SOON_PAUSED,
     ELIGIBILITY_LOCKED,
     HOST_PRE_LIVE_STUDIO,
@@ -111,6 +112,8 @@ class LiveActivity : AppCompatActivity() {
     var practiceOnly: Boolean = false
 
     private var stageState = mutableStateOf(LiveActivityStage.LOADING)
+    private var errorMessageState = mutableStateOf("")
+    private var pendingZegoMount: Pair<DynamicZegoLiveConfig, Boolean>? = null
     private var configState = mutableStateOf(SocialIndiaZegoConfig.liveConfig.value)
     private var eligibilityState = mutableStateOf<LiveEligibilityResult?>(null)
     private var activeLiveTitleState = mutableStateOf("Live Stream 🔴")
@@ -179,6 +182,7 @@ class LiveActivity : AppCompatActivity() {
                 MaterialTheme {
                     LiveActivityComposeRoot(
                         stage = stageState.value,
+                        errorMessage = errorMessageState.value,
                         config = configState.value,
                         eligibility = eligibilityState.value,
                         isHost = isHost,
@@ -193,6 +197,11 @@ class LiveActivity : AppCompatActivity() {
                         viewersCount = liveViewersCountState.value,
                         likesCount = liveLikesCountState.value,
                         onBack = { endSessionAndFinish() },
+                        onRetry = {
+                            stageState.value = LiveActivityStage.LOADING
+                            errorMessageState.value = ""
+                            bootstrapLiveSession()
+                        },
                         onGoLiveConfirmed = { title, category ->
                             startRealPublicBroadcast(title, category)
                         },
@@ -260,8 +269,8 @@ class LiveActivity : AppCompatActivity() {
                 throw ce
             } catch (e: Exception) {
                 Log.e(TAG, "bootstrapLiveSession error", e)
-                Toast.makeText(this@LiveActivity, "Live Studio error: ${e.message}", Toast.LENGTH_SHORT).show()
-                finish()
+                errorMessageState.value = e.message ?: "Unable to connect to Live Studio. Check internet & ZEGO key."
+                stageState.value = LiveActivityStage.ERROR
             }
         }
     }
@@ -366,15 +375,42 @@ class LiveActivity : AppCompatActivity() {
         }
     }
 
+    private fun releaseCameraXBeforeZego() {
+        try {
+            val future = ProcessCameraProvider.getInstance(this)
+            if (future.isDone) {
+                future.get().unbindAll()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 9012) {
+            val pending = pendingZegoMount
+            pendingZegoMount = null
+            val allGranted = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+            if (allGranted && pending != null) {
+                mountZegoLiveFragment(pending.first, pending.second)
+            } else if (!allGranted) {
+                errorMessageState.value = "Camera & Microphone permissions are required to start Live streaming."
+                stageState.value = LiveActivityStage.ERROR
+            }
+        }
+    }
+
     private fun mountZegoLiveFragment(cfg: DynamicZegoLiveConfig, asHost: Boolean) {
         try {
             val cleanAppSign = cfg.appSign.replace(Regex("\\s+"), "")
             if (cfg.appId <= 0L || cleanAppSign.length < 32) {
-                Toast.makeText(
-                    this,
-                    "ZEGO App ID / App Sign is not configured or invalid. Please activate a key in Admin Panel → ZEGO Cloud.",
-                    Toast.LENGTH_LONG
-                ).show()
+                errorMessageState.value = "ZEGO App ID / App Sign is not configured or invalid. Open Admin Panel → ZEGO Cloud to activate a key."
+                stageState.value = LiveActivityStage.ERROR
                 return
             }
 
@@ -382,9 +418,14 @@ class LiveActivity : AppCompatActivity() {
                 val hasCam = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                 val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                 if (!hasCam || !hasMic) {
+                    pendingZegoMount = Pair(cfg, asHost)
                     requestPermissions(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO), 9012)
+                    return
                 }
             }
+
+            // CRITICAL: release CameraX hardware lock so ZEGO Express Engine can open the camera cleanly
+            releaseCameraXBeforeZego()
 
             val zegoConfig = if (asHost) {
                 ZegoUIKitPrebuiltLiveStreamingConfig.host(cfg.allowCoHosting).apply {
@@ -413,11 +454,8 @@ class LiveActivity : AppCompatActivity() {
                 .commitAllowingStateLoss()
         } catch (e: Exception) {
             Log.e(TAG, "Failed mounting ZegoUIKitPrebuiltLiveStreamingFragment", e)
-            Toast.makeText(
-                this,
-                "Could not initialize ZEGO Live (AppID ${cfg.appId}): ${e.message}",
-                Toast.LENGTH_LONG
-            ).show()
+            errorMessageState.value = "Could not initialize ZEGO Live (AppID ${cfg.appId}): ${e.message}"
+            stageState.value = LiveActivityStage.ERROR
         }
     }
 
@@ -583,6 +621,7 @@ class LiveActivity : AppCompatActivity() {
 @Composable
 private fun LiveActivityComposeRoot(
     stage: LiveActivityStage,
+    errorMessage: String,
     config: DynamicZegoLiveConfig,
     eligibility: LiveEligibilityResult?,
     isHost: Boolean,
@@ -597,10 +636,56 @@ private fun LiveActivityComposeRoot(
     viewersCount: Int,
     likesCount: Long,
     onBack: () -> Unit,
+    onRetry: () -> Unit,
     onGoLiveConfirmed: (String, String) -> Unit,
     onSendReaction: () -> Unit
 ) {
     when (stage) {
+        LiveActivityStage.ERROR -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF0A0A14))
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ErrorOutline,
+                        contentDescription = null,
+                        tint = Color(0xFFFF5252),
+                        modifier = Modifier.size(52.dp)
+                    )
+                    Text(
+                        text = "Live Studio Couldn't Start",
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 18.sp
+                    )
+                    Text(
+                        text = errorMessage.ifBlank { "Please verify your ZEGO App ID & App Sign in Admin Panel and grant Camera/Mic permissions." },
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedButton(onClick = onBack, border = BorderStroke(1.dp, Color.White.copy(alpha = 0.4f))) {
+                            Text("Go Back", color = Color.White)
+                        }
+                        Button(
+                            onClick = onRetry,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF2A6D))
+                        ) {
+                            Text("Retry", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
         LiveActivityStage.LOADING -> {
             Box(
                 modifier = Modifier
@@ -933,28 +1018,39 @@ private fun HostPreLiveStudioScreen(
     var isStarting by remember { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        // Real CameraX Backdrop Preview
+        // Real CameraX Backdrop Preview (binds ONLY when camera flips & releases hardware cleanly before ZEGO starts)
         if (hasPermissions) {
+            val previewView = remember {
+                PreviewView(context).apply {
+                    scaleType = PreviewView.ScaleType.FILL_CENTER
+                }
+            }
+            LaunchedEffect(useFrontCamera) {
+                val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+                cameraProviderFuture.addListener({
+                    try {
+                        val cameraProvider = cameraProviderFuture.get()
+                        val preview = Preview.Builder().build().also {
+                            it.setSurfaceProvider(previewView.surfaceProvider)
+                        }
+                        val selector = if (useFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                        cameraProvider.unbindAll()
+                        cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview)
+                    } catch (_: Exception) {}
+                }, ContextCompat.getMainExecutor(context))
+            }
+            DisposableEffect(Unit) {
+                onDispose {
+                    try {
+                        val future = ProcessCameraProvider.getInstance(context)
+                        if (future.isDone) {
+                            future.get().unbindAll()
+                        }
+                    } catch (_: Throwable) {}
+                }
+            }
             AndroidView(
-                factory = { ctx ->
-                    PreviewView(ctx).apply {
-                        scaleType = PreviewView.ScaleType.FILL_CENTER
-                    }
-                },
-                update = { previewView ->
-                    val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
-                    cameraProviderFuture.addListener({
-                        try {
-                            val cameraProvider = cameraProviderFuture.get()
-                            val preview = Preview.Builder().build().also {
-                                it.setSurfaceProvider(previewView.surfaceProvider)
-                            }
-                            val selector = if (useFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
-                            cameraProvider.unbindAll()
-                            cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview)
-                        } catch (_: Exception) {}
-                    }, ContextCompat.getMainExecutor(context))
-                },
+                factory = { previewView },
                 modifier = Modifier.fillMaxSize()
             )
         } else {

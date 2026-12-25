@@ -66,21 +66,7 @@ fun AnimatedLikeButton(
         }
     }
 
-    val shimmerOffset = if (isLiked) {
-        val infiniteTransition = rememberInfiniteTransition(label = "like_glass_shimmer")
-        val animated by infiniteTransition.animateFloat(
-            initialValue = -1.2f,
-            targetValue = 2.2f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "like_shimmer_offset"
-        )
-        animated
-    } else {
-        -2f
-    }
+    val shimmerOffset by com.example.ui.motion.rememberSharedShimmerOffset(active = isLiked)
 
     Box(
         contentAlignment = Alignment.Center,

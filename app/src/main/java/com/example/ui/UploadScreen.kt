@@ -1088,7 +1088,7 @@ fun UploadScreen(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = selectedMusicName ?: "Add Background Music",
+                                text = selectedMusicName ?: "Original Video Audio",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 maxLines = 1,
@@ -1096,7 +1096,7 @@ fun UploadScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = if (selectedMusicName != null) "Trending Audio • Tap Shuffle 🔀 to change" else "Select trending audio or custom track",
+                                text = if (selectedMusicName != null) "Custom track attached • Tap × to use original audio" else "Keeps real video sound • Optional: tap + or 🔀 to add music",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                             )

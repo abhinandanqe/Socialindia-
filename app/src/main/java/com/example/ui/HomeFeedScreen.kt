@@ -5090,21 +5090,7 @@ private fun InstagramFeedLikeButton(
     }
 
     val heartTint = if (isLiked) Color(0xFFFF3040) else unlikedTint
-    val likeShimmerOffset = if (isLiked && !reducedMotion) {
-        val inf = rememberInfiniteTransition(label = "feed_like_glass_shimmer")
-        val anim by inf.animateFloat(
-            initialValue = -1.2f,
-            targetValue = 2.2f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "feed_like_shimmer_offset"
-        )
-        anim
-    } else {
-        -2f
-    }
+    val likeShimmerOffset by com.example.ui.motion.rememberSharedShimmerOffset(active = isLiked && !reducedMotion)
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(

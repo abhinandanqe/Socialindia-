@@ -3361,6 +3361,37 @@ fun VideoOverlay(
                     },
                     modifier = Modifier.padding(bottom = 2.dp)
                 )
+                // Compact animated Category / Audio badge (keeps original audio clear & distinct from custom music)
+                val hasCustomTrack = !video.musicTrack.isNullOrBlank() &&
+                    !video.musicTrack.equals("Original Audio", ignoreCase = true)
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color.Black.copy(alpha = 0.45f),
+                    border = BorderStroke(
+                        0.75.dp,
+                        if (hasCustomTrack) Color(0xFFFE2C55).copy(alpha = 0.7f) else Color.White.copy(alpha = 0.25f)
+                    )
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (hasCustomTrack) Icons.Default.MusicNote else Icons.Default.GraphicEq,
+                            contentDescription = null,
+                            tint = if (hasCustomTrack) Color(0xFFFE2C55) else Color(0xFF25F4EE),
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (hasCustomTrack) "Music" else "Original Audio",
+                            color = Color.White,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
                 if (!video.reposterUsername.isNullOrBlank()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
