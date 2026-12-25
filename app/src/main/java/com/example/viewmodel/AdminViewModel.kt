@@ -633,13 +633,87 @@ class AdminViewModel : ViewModel() {
     }
 
     fun addFollowers(userId: String, amount: Int) {
+        adjustFollowers(userId, amount)
+    }
+
+    /**
+     * Safely increases or decreases a user's followerCount, clamped >= 0.
+     */
+    fun adjustFollowers(userId: String, delta: Int) {
+        if (userId.isBlank() || delta == 0) return
         viewModelScope.launch {
             try {
-                firestore.collection("users").document(userId)
-                    .update("followerCount", com.google.firebase.firestore.FieldValue.increment(amount.toLong())).await()
+                val ref = firestore.collection("users").document(userId)
+                firestore.runTransaction { tx ->
+                    val snap = tx.get(ref)
+                    val cur = (snap.get("followerCount") as? Number)?.toLong() ?: 0L
+                    val next = (cur + delta.toLong()).coerceAtLeast(0L)
+                    tx.update(ref, "followerCount", next)
+                }.await()
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (e: Exception) {
-                Log.e("AdminViewModel", "Error adding followers", e)
-                viewModelScope.launch { _errorMessages.emit("Failed: ${e.message ?: "Permission Denied"}") }
+                Log.e("AdminViewModel", "Error adjusting followers", e)
+                _errorMessages.emit("Failed: ${e.message ?: "Permission Denied"}")
+            }
+        }
+    }
+
+    /**
+     * Safely increases or decreases any engagement counter on a single post (clamped >= 0).
+     * Supported fields: likesCount, viewsCount, repostsCount, sharesCount, savesCount, commentsCount.
+     */
+    fun adjustPostMetric(videoId: String, field: String, delta: Int) {
+        if (videoId.isBlank() || field.isBlank() || delta == 0) return
+        viewModelScope.launch {
+            try {
+                val ref = firestore.collection("posts").document(videoId)
+                var updatedValue = 0L
+                firestore.runTransaction { tx ->
+                    val snap = tx.get(ref)
+                    val cur = (snap.get(field) as? Number)?.toLong() ?: 0L
+                    val next = (cur + delta.toLong()).coerceAtLeast(0L)
+                    tx.update(ref, field, next)
+                    updatedValue = next
+                }.await()
+                _userVideos.value = _userVideos.value.map {
+                    if (it.id != videoId) it else when (field) {
+                        "likesCount" -> it.copy(likesCount = updatedValue.toInt())
+                        "viewsCount" -> it.copy(viewsCount = updatedValue.toInt())
+                        "commentsCount" -> it.copy(commentsCount = updatedValue.toInt())
+                        "sharesCount" -> it.copy(sharesCount = updatedValue.toInt())
+                        "savesCount" -> it.copy(savesCount = updatedValue.toInt())
+                        "repostsCount" -> it.copy(repostsCount = updatedValue.toInt())
+                        else -> it
+                    }
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.e("AdminViewModel", "Error adjusting $field", e)
+                _errorMessages.emit("Failed: ${e.message ?: "Permission Denied"}")
+            }
+        }
+    }
+
+    /**
+     * Safely increases or decreases any engagement counter across all posts of a creator (clamped >= 0).
+     */
+    fun adjustAllUserPostMetric(userId: String, field: String, delta: Int) {
+        if (userId.isBlank() || field.isBlank() || delta == 0) return
+        viewModelScope.launch {
+            try {
+                val snapshot = firestore.collection("posts").whereEqualTo("userId", userId).limit(100).get().await()
+                for (doc in snapshot.documents) {
+                    val cur = (doc.get(field) as? Number)?.toLong() ?: 0L
+                    val next = (cur + delta.toLong()).coerceAtLeast(0L)
+                    doc.reference.update(field, next).await()
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.e("AdminViewModel", "Error adjusting $field for all posts", e)
+                _errorMessages.emit("Failed: ${e.message ?: "Permission Denied"}")
             }
         }
     }

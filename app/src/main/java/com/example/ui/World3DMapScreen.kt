@@ -1199,13 +1199,22 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
         if (typeof L === 'undefined') { AndroidMapBridge.onMapError(); return; }
         document.getElementById('map').innerHTML = '';
         const lMap = L.map('map', { zoomControl: false, attributionControl: false, worldCopyJump: true }).setView([20.59, 78.96], 3);
-        const satLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', { maxZoom: 20 });
-        const esriSatFallback = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
+        const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
+        const esriSatFallback = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', { maxZoom: 20 });
         const refLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
-        const streetLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', { maxZoom: 20 });
+        const streetLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { subdomains: 'abcd', maxZoom: 19 });
+        const osmStreetFallback = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 });
         let tileErrCount = 0;
+        let streetErrCount = 0;
         satLayer.on('tileload', notifyReadyOnce);
         streetLayer.on('tileload', notifyReadyOnce);
+        osmStreetFallback.on('tileload', notifyReadyOnce);
+        streetLayer.on('tileerror', () => {
+          streetErrCount++;
+          if (streetErrCount > 3 && !isSatState && !lMap.hasLayer(osmStreetFallback)) {
+            osmStreetFallback.addTo(lMap);
+          }
+        });
         satLayer.on('tileerror', () => {
           tileErrCount++;
           if (tileErrCount > 3 && !lMap.hasLayer(esriSatFallback)) {
@@ -1214,14 +1223,16 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
           }
         });
         esriSatFallback.on('tileload', notifyReadyOnce);
-        if (isSatState) { satLayer.addTo(lMap); } else { streetLayer.addTo(lMap); }
+        if (isSatState) { satLayer.addTo(lMap); refLayer.addTo(lMap); } else { streetLayer.addTo(lMap); }
 
         let lMarkers = [];
         window.setMapStyle = function(isSat) {
           isSatState = !!isSat;
           if (isSatState) {
             if (lMap.hasLayer(streetLayer)) lMap.removeLayer(streetLayer);
+            if (lMap.hasLayer(osmStreetFallback)) lMap.removeLayer(osmStreetFallback);
             if (!lMap.hasLayer(satLayer)) satLayer.addTo(lMap);
+            if (!lMap.hasLayer(refLayer)) refLayer.addTo(lMap);
           } else {
             if (lMap.hasLayer(satLayer)) lMap.removeLayer(satLayer);
             if (lMap.hasLayer(esriSatFallback)) lMap.removeLayer(esriSatFallback);

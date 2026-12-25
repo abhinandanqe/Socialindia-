@@ -1829,23 +1829,23 @@ fun AdminUserCard(
                     Spacer(modifier = Modifier.height(12.dp))
                     Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.1f)))
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text("Custom Boost Amount", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    Text("Custom Metric Adjust (+ / −)", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                     Spacer(modifier = Modifier.height(6.dp))
                     
-                    Row(
+                    val metricTabs = listOf("Followers", "Likes", "Views", "Reposts", "Shares", "Saves", "Comments")
+                    androidx.compose.foundation.lazy.LazyRow(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf("Followers", "Likes", "Views").forEach { tabName ->
+                        items(metricTabs.size) { mIdx ->
+                            val tabName = metricTabs[mIdx]
                             val isTabSelected = selectedMetricType == tabName
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(if (isTabSelected) Color(0xFFEE1D52) else Color(0xFF2E2E2E))
                                     .clickable { selectedMetricType = tabName }
-                                    .padding(vertical = 6.dp),
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(tabName, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -1882,25 +1882,52 @@ fun AdminUserCard(
                             )
                         )
                         
-                        Button(
-                            onClick = {
-                                val amount = customAmountText.toIntOrNull() ?: 0
-                                if (amount > 0) {
-                                    val currentSelectedVid = selectedVideo
-                                    when (selectedMetricType) {
-                                        "Followers" -> adminViewModel.addFollowers(user.id, amount)
-                                        "Likes" -> if (currentSelectedVid != null) adminViewModel.addLikesToVideo(currentSelectedVid.id, amount) else adminViewModel.addLikesToAllVideos(user.id, amount)
-                                        "Views" -> if (currentSelectedVid != null) adminViewModel.addViewsToVideo(currentSelectedVid.id, amount) else adminViewModel.addViewsToAllVideos(user.id, amount)
-                                    }
-                                    customAmountText = ""
-                                    com.example.utils.SoundManager.playClickSound()
+                        val applyMetricDelta: (Int) -> Unit = { sign ->
+                            val amount = customAmountText.toIntOrNull() ?: 0
+                            if (amount > 0) {
+                                val delta = amount * sign
+                                val currentSelectedVid = selectedVideo
+                                val fieldName = when (selectedMetricType) {
+                                    "Likes" -> "likesCount"
+                                    "Views" -> "viewsCount"
+                                    "Reposts" -> "repostsCount"
+                                    "Shares" -> "sharesCount"
+                                    "Saves" -> "savesCount"
+                                    "Comments" -> "commentsCount"
+                                    else -> ""
                                 }
-                            },
-                            modifier = Modifier.weight(1f).height(48.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEE1D52)),
+                                if (selectedMetricType == "Followers") {
+                                    adminViewModel.adjustFollowers(user.id, delta)
+                                } else if (fieldName.isNotEmpty()) {
+                                    if (currentSelectedVid != null) {
+                                        adminViewModel.adjustPostMetric(currentSelectedVid.id, fieldName, delta)
+                                    } else {
+                                        adminViewModel.adjustAllUserPostMetric(user.id, fieldName, delta)
+                                    }
+                                }
+                                customAmountText = ""
+                                com.example.utils.SoundManager.playClickSound()
+                            }
+                        }
+
+                        Button(
+                            onClick = { applyMetricDelta(+1) },
+                            modifier = Modifier.weight(0.8f).height(48.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text("Apply", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("+ Add", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+
+                        Button(
+                            onClick = { applyMetricDelta(-1) },
+                            modifier = Modifier.weight(0.8f).height(48.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("− Sub", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

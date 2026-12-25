@@ -272,7 +272,7 @@ fun HomeFeedScreen(
             try {
                 listState.animateScrollToItem(0)
             } catch (_: Exception) {}
-            viewModel.refreshVideos(randomize = false)
+            viewModel.refreshVideos(randomize = true)
             storyViewModel.refreshStories()
         }
     }
@@ -1463,6 +1463,8 @@ fun HomeFeedScreen(
 
                     // Center: Brand Logo / Title with Quick Switcher & Refresh (Social India ⌄)
                     var showFeedSwitcherMenu by remember { mutableStateOf(false) }
+                    var showAppIconChooser by remember { mutableStateOf(false) }
+                    var showSocialIndiaPlusDialog by remember { mutableStateOf(false) }
                     Box {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1593,6 +1595,62 @@ fun HomeFeedScreen(
                                 onClick = {
                                     showFeedSwitcherMenu = false
                                     onNavigate("store")
+                                }
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            DropdownMenuItem(
+                                text = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.Palette, contentDescription = null, tint = Color(0xFF7C3AED), modifier = Modifier.size(20.dp))
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column {
+                                            Text(
+                                                "Change App Icon",
+                                                fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 14.sp,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                "Social India Plus • 6 Glass Editions",
+                                                fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                                            )
+                                        }
+                                    }
+                                },
+                                onClick = {
+                                    showFeedSwitcherMenu = false
+                                    showAppIconChooser = true
+                                }
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            DropdownMenuItem(
+                                text = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color(0xFFFFB300), modifier = Modifier.size(20.dp))
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column {
+                                            Text(
+                                                "Social India Plus",
+                                                fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 14.sp,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                "₹99/mo • Exclusive icons & controls",
+                                                fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                                            )
+                                        }
+                                    }
+                                },
+                                onClick = {
+                                    showFeedSwitcherMenu = false
+                                    showSocialIndiaPlusDialog = true
                                 }
                             )
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -1729,6 +1787,100 @@ fun HomeFeedScreen(
                                     ).show()
                                 }
                             )
+                        }
+                    }
+
+                    if (showAppIconChooser) {
+                        val me = com.example.model.RepositoryManager.currentUserState.collectAsStateWithLifecycle().value
+                        AppIconChooserDialog(
+                            isVerifiedUser = me?.isVerified == true,
+                            hasProSubscription = me?.accountType == "VIP_PRO" || me?.isVerified == true,
+                            onUpgradeToPro = { showSocialIndiaPlusDialog = true },
+                            onDismiss = { showAppIconChooser = false }
+                        )
+                    }
+                    if (showSocialIndiaPlusDialog) {
+                        val myName = currentUsername.ifBlank { "Creator" }
+                        androidx.compose.ui.window.Dialog(
+                            onDismissRequest = { showSocialIndiaPlusDialog = false }
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = Color.White,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(22.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        IconButton(onClick = { showSocialIndiaPlusDialog = false }, modifier = Modifier.size(28.dp)) {
+                                            Icon(Icons.Default.Close, contentDescription = "Close", tint = Color(0xFF111827))
+                                        }
+                                    }
+                                    androidx.compose.foundation.Image(
+                                        painter = painterResource(id = com.example.R.drawable.ic_launcher_glass_classic),
+                                        contentDescription = "Social India Plus",
+                                        modifier = Modifier.size(64.dp).clip(RoundedCornerShape(16.dp))
+                                    )
+                                    Text(
+                                        text = "$myName, try\nSocial India Plus",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 24.sp,
+                                        lineHeight = 30.sp,
+                                        color = Color(0xFF111827),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                    Text(
+                                        text = "Advanced controls. Exclusive features.\n₹99.00/month • Pay via QR & Screenshot",
+                                        fontSize = 13.sp,
+                                        color = Color(0xFF6B7280),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = Color(0xFFF3F4F6),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            listOf(
+                                                "Unlock all 6 Glass App Icons (Royal Gold & more)",
+                                                "Golden Shimmer Badge perks & 48h Stories",
+                                                "See story rewatch counts & advanced insights",
+                                                "QR Code + Payment Screenshot manual approval"
+                                            ).forEach { perk ->
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF0095F6), modifier = Modifier.size(18.dp))
+                                                    Text(perk, fontSize = 13.sp, color = Color(0xFF111827))
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Button(
+                                        onClick = {
+                                            showSocialIndiaPlusDialog = false
+                                            val intent = android.content.Intent(context, SubscriptionActivity::class.java).apply {
+                                                putExtra("purpose", "VIP_SUBSCRIPTION")
+                                                putExtra("amount", "99")
+                                            }
+                                            context.startActivity(intent)
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
+                                        shape = RoundedCornerShape(24.dp),
+                                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                                    ) {
+                                        Text("Continue with QR Pay (₹99/mo)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    }
+                                    Text("Cancel anytime • Admin verified access", fontSize = 11.5.sp, color = Color(0xFF6B7280))
+                                }
+                            }
                         }
                     }
 

@@ -157,12 +157,12 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
-              f"• Social India v{vname} (Build {vcode}) Notification Replay/Buzz Fix, Glass Shimmer Badges & Admin Video Review\n"
-              "• Fixed old notifications replaying on startup (initial snapshot baseline + stale-event guard)\n"
-              "• Fixed notification sound buzzing/stuttering (1200ms cooldown + single active one-shot MediaPlayer)\n"
-              "• Upgraded Blue & Gold ('Sunhera') Verification Badges with glossy diagonal glass shimmer + Gold Tier Perks dialog\n"
-              "• Added Admin Payout in-app Video Preview player ('Play & Review Video Before Paying')\n"
-              "• Boosted Google Drive resumable upload chunk size to 16 MB on fast networks with connection pooling"
+              f"• Social India v{vname} (Build {vcode}) Free Real-World Map, Admin +/- 7 Metrics, App Icon Picker & Lag Fix\n"
+              "• Upgraded World Map to ₹0 free CartoDB Voyager + OpenStreetMap fallback tiles (no Google Maps API key needed)\n"
+              "• Admin Panel now supports + Add AND − Sub (clamped >= 0) for Followers, Likes, Views, Reposts, Shares, Saves & Comments\n"
+              "• Added 'Change App Icon' (6 Glass Editions) & 'Social India Plus' sheet directly in Home Feed top wordmark menu\n"
+              "• Reduced lag on low-RAM phones by pausing continuous VerificationBadge shimmer on constrained devices\n"
+              "• Enabled pull-to-refresh mix algorithm so older videos resurface alongside new posts on refresh"
           )
 
           manifest = {
