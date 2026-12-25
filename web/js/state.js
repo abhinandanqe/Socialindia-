@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.39.0",
-    versionCode: 164,
-    fileSizeMb: 92.65,
+    versionName: "12.40.0",
+    versionCode: 165,
+    fileSizeMb: 92.66,
     releaseDate: "2026-12-25",
-    apkName: "SocialIndia-v12.39.0-code164.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.39.0-c164-b127/SocialIndia-v12.39.0-code164.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.39.0-c164-b127",
+    apkName: "SocialIndia-v12.40.0-code165.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.40.0-c165-b128/SocialIndia-v12.40.0-code165.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.40.0-c165-b128",
     popupBannerUrl: "",
-    notes: "• Restored always-on diagonal glass shimmer on BOTH Blue & Gold (Sunhera) Verification Badges\n• Added diagonal glass shimmer sweep on liked Heart button\n• Upgraded reshared Reel Story card with original creator avatar, username, shimmering verification badge & tap-to-open Reels\n• Active Home Feed video stall & frozen-position auto-recovery watchdog (3x backoff retries)\n• Added pinch-to-zoom & drag Profile Photo viewer (long-press avatar or tap non-story peer avatar)\n• Admin-uploaded custom UPI QR image now loads directly in Subscription/Payment screen"
+    notes: "• Fixed AI Universal Assistant NVIDIA 410 EOL error (switched to meta/llama-3.3-70b-instruct with auto-fallback)\n• Removed cluttered View products / Original / PiP overlay pills from Home Feed videos\n• Fixed Home Feed auto-unlike race condition & added diagonal glass shimmer + spring pop on Feed Heart\n• Fixed Wallet top bar vertical LIVE wrap bug & switched Wallet to dynamic Light/Dark theme\n• Sanitized ZegoCloud AppSign whitespace/newlines + added CAMERA/RECORD_AUDIO pre-join checks\n• Upgraded Repost Bubbles: floating animation, drag & drop with spring snap-back, and up to 6 reposter avatars"
   }
 };
 
