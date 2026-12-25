@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.40.0",
-    versionCode: 165,
-    fileSizeMb: 92.66,
+    versionName: "12.41.0",
+    versionCode: 166,
+    fileSizeMb: 92.67,
     releaseDate: "2026-12-25",
-    apkName: "SocialIndia-v12.40.0-code165.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.40.0-c165-b128/SocialIndia-v12.40.0-code165.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.40.0-c165-b128",
+    apkName: "SocialIndia-v12.41.0-code166.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.41.0-c166-b129/SocialIndia-v12.41.0-code166.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.41.0-c166-b129",
     popupBannerUrl: "",
-    notes: "• Fixed AI Universal Assistant NVIDIA 410 EOL error (switched to meta/llama-3.3-70b-instruct with auto-fallback)\n• Removed cluttered View products / Original / PiP overlay pills from Home Feed videos\n• Fixed Home Feed auto-unlike race condition & added diagonal glass shimmer + spring pop on Feed Heart\n• Fixed Wallet top bar vertical LIVE wrap bug & switched Wallet to dynamic Light/Dark theme\n• Sanitized ZegoCloud AppSign whitespace/newlines + added CAMERA/RECORD_AUDIO pre-join checks\n• Upgraded Repost Bubbles: floating animation, drag & drop with spring snap-back, and up to 6 reposter avatars"
+    notes: "• Fixed ZegoCloud Live instant-back bug: released CameraX hardware lock before ZEGO start, waited for CAMERA/MIC permissions before mounting fragment, and added Error/Retry screen\n• Major GPU/RAM/Heat optimization: replaced dozens of per-item InfiniteTransitions with ONE shared 30fps SharedShimmerClock powering all Blue/Gold badges & liked hearts (zero visual features removed)\n• Clarified Original Video Audio as upload default (music is optional only)\n• Added compact Music vs Original Audio badge on Reels"
   }
 };
 
