@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import coil.load
 import com.example.R
 import com.example.model.PaymentOrder
 import com.example.model.PaymentOrderStatus
@@ -300,13 +301,40 @@ class SubscriptionActivity : AppCompatActivity() {
             note = note,
             txnRefId = cleanTr
         )
-        val bitmap = QrCodeGenerator.generateQrBitmap(uri.toString(), 512)
-        if (bitmap != null) {
-            ivQrCode.setImageBitmap(bitmap)
+        val fallbackBitmap = QrCodeGenerator.generateQrBitmap(uri.toString(), 512)
+        val adminQrUrl = UpiPaymentManager.getCustomQrUrl().trim()
+
+        if (adminQrUrl.isNotBlank()) {
+            val resolvedQrUrl = com.example.utils.MediaResolver.resolveImageUrl(adminQrUrl, 800)
+                .ifBlank { adminQrUrl }
+            ivQrCode.load(resolvedQrUrl) {
+                crossfade(true)
+                if (fallbackBitmap != null) {
+                    placeholder(android.graphics.drawable.BitmapDrawable(resources, fallbackBitmap))
+                    error(android.graphics.drawable.BitmapDrawable(resources, fallbackBitmap))
+                }
+            }
+            ivQrCode.setOnClickListener {
+                if (fallbackBitmap != null) {
+                    val saved = QrCodeGenerator.saveQrBitmapToGallery(
+                        this,
+                        fallbackBitmap,
+                        "SocialIndia_QR_${effectiveAmount.toInt()}"
+                    )
+                    if (saved) {
+                        Toast.makeText(this, "QR Code downloaded to Gallery (Pictures/SocialIndia)!", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            return
+        }
+
+        if (fallbackBitmap != null) {
+            ivQrCode.setImageBitmap(fallbackBitmap)
             ivQrCode.setOnClickListener {
                 val saved = QrCodeGenerator.saveQrBitmapToGallery(
                     this,
-                    bitmap,
+                    fallbackBitmap,
                     "SocialIndia_QR_${effectiveAmount.toInt()}"
                 )
                 if (saved) {

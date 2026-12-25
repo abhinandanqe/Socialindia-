@@ -2594,21 +2594,41 @@ fun HomeVideoPostItem(
             }
         }
 
-        // 8-second playback stall watchdog (3x backoff retries) so Drive/network stalls never hang forever
-        LaunchedEffect(effectiveIsPlaying, exoPlayer, playerState, isManuallyPaused, isPlayerError, isExclusiveLocked, isImage) {
+        // Active stall & frozen-position watchdog (3x backoff retries) so Drive/network/decoder stalls auto-recover
+        LaunchedEffect(effectiveIsPlaying, exoPlayer, isManuallyPaused, isPlayerError, isExclusiveLocked, isImage) {
             val activePlayer = exoPlayer
-            if (!isImage && activePlayer != null && effectiveIsPlaying && !isExclusiveLocked && !isManuallyPaused && !isPlayerError && playerState != androidx.media3.common.Player.STATE_READY) {
-                kotlinx.coroutines.delay(8_000L)
-                if (exoPlayer === activePlayer && playerState != androidx.media3.common.Player.STATE_READY && !isManuallyPaused && !isPlayerError) {
-                    android.util.Log.w("HomeFeedScreen", "Video stalled >8s url=$activeMediaUrl (attempt ${autoRetryCount + 1}/3)")
-                    com.example.utils.MediaResolver.clearDeadUrl(activeMediaUrl)
-                    com.example.utils.VideoCacheManager.evictFromCache(context, activeMediaUrl)
-                    if (autoRetryCount < 3) {
-                        autoRetryCount++
-                        isAutoRetrying = true
-                    } else {
-                        isAutoRetrying = false
-                        isPlayerError = true
+            if (!isImage && activePlayer != null && effectiveIsPlaying && !isExclusiveLocked && !isManuallyPaused && !isPlayerError) {
+                var lastPosition = -1L
+                var stalledMs = 0L
+                while (exoPlayer === activePlayer && effectiveIsPlaying && !isExclusiveLocked && !isManuallyPaused && !isPlayerError) {
+                    kotlinx.coroutines.delay(2_000L)
+                    val curState = activePlayer.playbackState
+                    val curPos = activePlayer.currentPosition
+                    val isAdvancing = curPos > 0L && curPos != lastPosition
+                    if (isAdvancing) {
+                        lastPosition = curPos
+                        stalledMs = 0L
+                    } else if (curState == androidx.media3.common.Player.STATE_BUFFERING ||
+                        curState == androidx.media3.common.Player.STATE_IDLE ||
+                        (curState == androidx.media3.common.Player.STATE_READY && activePlayer.playWhenReady)
+                    ) {
+                        stalledMs += 2_000L
+                    }
+                    if (stalledMs >= 6_000L) {
+                        android.util.Log.w(
+                            "HomeFeedScreen",
+                            "Video stall auto-recovery state=$curState pos=$curPos url=$activeMediaUrl (attempt ${autoRetryCount + 1}/3)"
+                        )
+                        com.example.utils.MediaResolver.clearDeadUrl(activeMediaUrl)
+                        com.example.utils.VideoCacheManager.evictFromCache(context, activeMediaUrl)
+                        if (autoRetryCount < 3) {
+                            autoRetryCount++
+                            isAutoRetrying = true
+                        } else {
+                            isAutoRetrying = false
+                            isPlayerError = true
+                        }
+                        break
                     }
                 }
             }

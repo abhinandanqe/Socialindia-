@@ -72,47 +72,35 @@ fun VerificationBadge(
     val badgeTint = if (isGold) Color(0xFFFFC400) else Color(0xFF0095F6)
     val shimmerHighlight = if (isGold) Color(0xFFFFF8D6) else Color(0xFFE0F7FF)
 
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val isLowPowerDevice = remember(context) {
-        com.example.utils.DevicePerformanceManager.isConstrained(context)
-    }
-    val shimmerOffset = if (isLowPowerDevice) {
-        -1.5f
-    } else {
-        val infiniteTransition = rememberInfiniteTransition(label = "badge_glass_shimmer")
-        val animated by infiniteTransition.animateFloat(
-            initialValue = -1.2f,
-            targetValue = 2.2f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = if (isGold) 2100 else 2800, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "shimmer_offset"
-        )
-        animated
-    }
+    val infiniteTransition = rememberInfiniteTransition(label = "badge_glass_shimmer")
+    val shimmerOffset by infiniteTransition.animateFloat(
+        initialValue = -1.2f,
+        targetValue = 2.2f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = if (isGold) 2100 else 2800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmer_offset"
+    )
 
     Box(
         modifier = (if (showDialogOnClick) modifier.clickable { showInfoDialog = true } else modifier)
-            .then(
-                if (isLowPowerDevice) Modifier else Modifier
-                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                    .drawWithContent {
-                        drawContent()
-                        val startX = size.width * shimmerOffset
-                        val shimmerBrush = Brush.linearGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                shimmerHighlight.copy(alpha = if (isGold) 0.85f else 0.65f),
-                                Color.White.copy(alpha = if (isGold) 0.92f else 0.7f),
-                                Color.Transparent
-                            ),
-                            start = Offset(startX - size.width * 0.45f, 0f),
-                            end = Offset(startX + size.width * 0.45f, size.height)
-                        )
-                        drawRect(brush = shimmerBrush, blendMode = BlendMode.SrcAtop)
-                    }
-            ),
+            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+            .drawWithContent {
+                drawContent()
+                val startX = size.width * shimmerOffset
+                val shimmerBrush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        shimmerHighlight.copy(alpha = if (isGold) 0.85f else 0.65f),
+                        Color.White.copy(alpha = if (isGold) 0.92f else 0.72f),
+                        Color.Transparent
+                    ),
+                    start = Offset(startX - size.width * 0.45f, 0f),
+                    end = Offset(startX + size.width * 0.45f, size.height)
+                )
+                drawRect(brush = shimmerBrush, blendMode = BlendMode.SrcAtop)
+            },
         contentAlignment = Alignment.Center
     ) {
         Icon(

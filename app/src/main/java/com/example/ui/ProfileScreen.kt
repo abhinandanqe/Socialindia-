@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -245,6 +246,7 @@ fun ProfileScreen(
     var showProfileNoteComposer by remember { mutableStateOf(false) }
     var showProfileMyNoteOptions by remember { mutableStateOf(false) }
     var showProfileFriendNoteSheet by remember { mutableStateOf(false) }
+    var showZoomableProfilePhoto by remember { mutableStateOf(false) }
     HideBottomNavWhileActive(
         key = "profile_overlays",
         active = showStoryCreator ||
@@ -252,7 +254,8 @@ fun ProfileScreen(
             showHighlightViewer ||
             showProfileNoteComposer ||
             showProfileMyNoteOptions ||
-            showProfileFriendNoteSheet
+            showProfileFriendNoteSheet ||
+            showZoomableProfilePhoto
     )
     val scope = rememberCoroutineScope()
 
@@ -922,44 +925,49 @@ fun ProfileScreen(
                                             .size(92.dp)
                                             .clip(CircleShape)
                                             .bounceClick(pressedScale = 0.92f)
-                                            .clickable(
+                                            .combinedClickable(
                                                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                                indication = null
-                                            ) {
-                                                when {
-                                                    isProfileLiveNow && profileLiveSession != null -> {
-                                                        try {
-                                                            val intent = android.content.Intent(context, com.example.ui.LiveActivity::class.java).apply {
-                                                                putExtra("liveID", profileLiveSession.storyId)
-                                                                putExtra("userID", activeAccountUid)
-                                                                putExtra("userName", RepositoryManager.currentUserState.value?.username?.ifBlank { "Viewer" } ?: "Viewer")
-                                                                putExtra("isHost", targetProfileUid == activeAccountUid)
-                                                                putExtra("hostUid", targetProfileUid)
-                                                                putExtra("hostUsername", profileUser?.username ?: profileLiveSession.username)
-                                                                putExtra("hostAvatar", profileUser?.avatarUrl ?: profileLiveSession.avatarUrl)
+                                                indication = null,
+                                                onLongClick = { showZoomableProfilePhoto = true },
+                                                onClick = {
+                                                    when {
+                                                        isProfileLiveNow && profileLiveSession != null -> {
+                                                            try {
+                                                                val intent = android.content.Intent(context, com.example.ui.LiveActivity::class.java).apply {
+                                                                    putExtra("liveID", profileLiveSession.storyId)
+                                                                    putExtra("userID", activeAccountUid)
+                                                                    putExtra("userName", RepositoryManager.currentUserState.value?.username?.ifBlank { "Viewer" } ?: "Viewer")
+                                                                    putExtra("isHost", targetProfileUid == activeAccountUid)
+                                                                    putExtra("hostUid", targetProfileUid)
+                                                                    putExtra("hostUsername", profileUser?.username ?: profileLiveSession.username)
+                                                                    putExtra("hostAvatar", profileUser?.avatarUrl ?: profileLiveSession.avatarUrl)
+                                                                }
+                                                                context.startActivity(intent)
+                                                            } catch (_: Exception) {
+                                                                Toast.makeText(context, "Unable to open live stream", Toast.LENGTH_SHORT).show()
                                                             }
-                                                            context.startActivity(intent)
-                                                        } catch (_: Exception) {
-                                                            Toast.makeText(context, "Unable to open live stream", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                        hasActiveProfileStories -> {
+                                                            com.example.repository.StoryRingIndexManager.markStorySeen(
+                                                                currentUserId,
+                                                                targetProfileUid,
+                                                                profileUserStories.maxOfOrNull { it.timestamp } ?: System.currentTimeMillis()
+                                                            )
+                                                            com.example.utils.GlobalMediaSessionManager.requestFocus(
+                                                                com.example.utils.MediaSource.STORY,
+                                                                context
+                                                            )
+                                                            showProfileStoryViewer = true
+                                                        }
+                                                        !isCurrentUser -> {
+                                                            showZoomableProfilePhoto = true
+                                                        }
+                                                        else -> {
+                                                            showStoryCreator = true
                                                         }
                                                     }
-                                                    hasActiveProfileStories -> {
-                                                        com.example.repository.StoryRingIndexManager.markStorySeen(
-                                                            currentUserId,
-                                                            targetProfileUid,
-                                                            profileUserStories.maxOfOrNull { it.timestamp } ?: System.currentTimeMillis()
-                                                        )
-                                                        com.example.utils.GlobalMediaSessionManager.requestFocus(
-                                                            com.example.utils.MediaSource.STORY,
-                                                            context
-                                                        )
-                                                        showProfileStoryViewer = true
-                                                    }
-                                                    isCurrentUser -> {
-                                                        showStoryCreator = true
-                                                    }
                                                 }
-                                            },
+                                            ),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (isProfileLiveNow) {
@@ -2888,7 +2896,15 @@ fun ProfileScreen(
             }
         }
 
-        if (showProfileStoryViewer && profileUserStories.isNotEmpty()) {
+        if (showZoomableProfilePhoto) {
+        ZoomableProfilePhotoDialog(
+            avatarUrl = profileUser?.avatarUrl.orEmpty(),
+            username = profileUser?.username?.ifBlank { profileUser?.displayName.orEmpty() }.orEmpty(),
+            onDismiss = { showZoomableProfilePhoto = false }
+        )
+    }
+
+    if (showProfileStoryViewer && profileUserStories.isNotEmpty()) {
             StoryPlayerOverlay(
                 stories = profileUserStories,
                 initialIndex = 0,
@@ -4409,6 +4425,130 @@ private fun ProfileQrScannerDialog(
                 Spacer(Modifier.width(8.dp))
                 Text("Scan from Gallery", color = Color.White, fontWeight = FontWeight.SemiBold)
             }
+        }
+    }
+}
+
+@Composable
+private fun ZoomableProfilePhotoDialog(
+    avatarUrl: String,
+    username: String,
+    onDismiss: () -> Unit
+) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    val resolvedUrl = remember(avatarUrl) {
+        if (avatarUrl.isNotBlank()) com.example.utils.MediaResolver.resolveImageUrl(avatarUrl, 1080) else ""
+    }
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.94f))
+                .pointerInput(Unit) {
+                    androidx.compose.foundation.gestures.detectTapGestures(
+                        onDoubleTap = {
+                            if (scale > 1.2f) {
+                                scale = 1f
+                                offset = Offset.Zero
+                            } else {
+                                scale = 2.5f
+                            }
+                        },
+                        onTap = {
+                            if (scale <= 1.05f) onDismiss()
+                        }
+                    )
+                }
+                .pointerInput(Unit) {
+                    androidx.compose.foundation.gestures.detectTransformGestures { _, pan, zoom, _ ->
+                        val nextScale = (scale * zoom).coerceIn(1f, 4f)
+                        scale = nextScale
+                        offset = if (nextScale > 1f) {
+                            Offset(
+                                x = (offset.x + pan.x).coerceIn(-600f * (nextScale - 1f), 600f * (nextScale - 1f)),
+                                y = (offset.y + pan.y).coerceIn(-600f * (nextScale - 1f), 600f * (nextScale - 1f))
+                            )
+                        } else {
+                            Offset.Zero
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(300.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offset.x
+                        translationY = offset.y
+                    }
+                    .clip(CircleShape)
+                    .background(Color(0xFF1E1F24))
+                    .border(2.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (resolvedUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = resolvedUrl,
+                        contentDescription = "$username profile photo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Text(
+                        text = username.take(1).uppercase().ifBlank { "U" },
+                        color = Color.White,
+                        fontSize = 96.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (username.isNotBlank()) "@$username" else "Profile photo",
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.16f))
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                }
+            }
+
+            Text(
+                text = "Pinch or double-tap to zoom • Drag to pan",
+                color = Color.White.copy(alpha = 0.65f),
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 28.dp)
+            )
         }
     }
 }

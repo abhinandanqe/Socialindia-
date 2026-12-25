@@ -790,34 +790,196 @@ fun StoryPlayerOverlay(
 
             val previewRepostedId = pageStory.repostedPostId
             if (pageStory.isReback && !previewRepostedId.isNullOrEmpty() && (!isExclusiveStory || isStoryUnlocked)) {
+                var origCreatorUsername by remember(previewRepostedId) { mutableStateOf("") }
+                var origCreatorAvatar by remember(previewRepostedId) { mutableStateOf("") }
+                var origCreatorVerified by remember(previewRepostedId) { mutableStateOf(false) }
+                var origCreatorBadgeUrl by remember(previewRepostedId) { mutableStateOf("") }
+                var origPosterUrl by remember(previewRepostedId) { mutableStateOf("") }
+
+                LaunchedEffect(previewRepostedId) {
+                    try {
+                        val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                        var postDoc = db.collection("videos").document(previewRepostedId).get().await()
+                        if (!postDoc.exists()) {
+                            postDoc = db.collection("posts").document(previewRepostedId).get().await()
+                        }
+                        if (postDoc.exists()) {
+                            val ownerId = postDoc.getString("userId")
+                                ?: postDoc.getString("ownerId")
+                                ?: postDoc.getString("authorId")
+                                ?: ""
+                            var uname = postDoc.getString("username")
+                                ?: postDoc.getString("authorName")
+                                ?: ""
+                            var avatar = postDoc.getString("avatarUrl")
+                                ?: postDoc.getString("userAvatarUrl")
+                                ?: postDoc.getString("profilePhotoUrl")
+                                ?: ""
+                            var verified = postDoc.getBoolean("isVerified") ?: false
+                            var badgeUrl = postDoc.getString("verificationBadgeUrl").orEmpty()
+                            val thumb = postDoc.getString("thumbnailUrl")
+                                ?: postDoc.getString("posterUrl")
+                                ?: postDoc.getString("imageUrl")
+                                ?: ""
+                            if (thumb.isNotBlank()) {
+                                origPosterUrl = com.example.utils.MediaResolver.resolveImageUrl(thumb, 720)
+                            }
+                            if (ownerId.isNotBlank()) {
+                                val userDoc = db.collection("users").document(ownerId).get().await()
+                                if (userDoc.exists()) {
+                                    if (uname.isBlank()) {
+                                        uname = userDoc.getString("username")
+                                            ?: userDoc.getString("displayName")
+                                            ?: ""
+                                    }
+                                    val userAvatar = userDoc.getString("avatarUrl")
+                                        ?: userDoc.getString("profilePhotoUrl")
+                                        ?: userDoc.getString("photoUrl")
+                                        ?: ""
+                                    if (userAvatar.isNotBlank()) avatar = userAvatar
+                                    verified = userDoc.getBoolean("isVerified") ?: verified
+                                    val userBadge = userDoc.getString("verificationBadgeUrl").orEmpty()
+                                    if (userBadge.isNotBlank()) badgeUrl = userBadge
+                                    val suspended = userDoc.getBoolean("verificationSuspended") ?: false
+                                    if (suspended) verified = false
+                                }
+                            }
+                            origCreatorUsername = uname
+                            origCreatorAvatar = if (avatar.isNotBlank()) {
+                                com.example.utils.MediaResolver.resolveImageUrl(avatar, 160)
+                            } else ""
+                            origCreatorVerified = verified
+                            origCreatorBadgeUrl = badgeUrl
+                        }
+                    } catch (_: Throwable) {
+                        // Safe fallback: keep displaying story's resolved media card
+                    }
+                }
+
+                val cardThumb = origPosterUrl.ifBlank { resolvedMediaUrl }
+                val cardCreator = origCreatorUsername.ifBlank { pageStory.mentionedUsername.orEmpty() }
+                val cardAvatar = origCreatorAvatar
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.5f))
+                        .background(Color.Black.copy(alpha = 0.32f))
                 )
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .padding(32.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White)
+                        .fillMaxWidth(0.68f)
+                        .aspectRatio(0.68f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xFF141418))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(20.dp))
+                        .bounceClick(pressedScale = 0.96f)
                         .clickable {
                             onDismiss()
                             onNavigateToReel(previewRepostedId)
                         }
                 ) {
-                    Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        AsyncImage(
-                            model = resolvedMediaUrl,
-                            contentDescription = "Post Preview",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(1f)
-                                .clip(RoundedCornerShape(12.dp))
+                    AsyncImage(
+                        model = cardThumb,
+                        contentDescription = "Shared Reel Preview",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    // Top-left small Reel icon pill
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(10.dp)
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.55f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Movie,
+                            contentDescription = "Reel",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text("View Post", fontWeight = FontWeight.Bold, color = Color.Black)
+                    }
+                    // Bottom dark gradient scrim with original creator avatar, username & verification badge
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color.Black.copy(alpha = 0.72f),
+                                        Color.Black.copy(alpha = 0.88f)
+                                    )
+                                )
+                            )
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (cardCreator.isNotBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF2B2C32))
+                                        .border(1.dp, Color.White.copy(alpha = 0.75f), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (cardAvatar.isNotBlank()) {
+                                        AsyncImage(
+                                            model = cardAvatar,
+                                            contentDescription = "$cardCreator avatar",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Text(
+                                            text = cardCreator.take(1).uppercase(),
+                                            color = Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = cardCreator,
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (origCreatorVerified) {
+                                    VerificationBadge(
+                                        isVerified = true,
+                                        badgeUrl = origCreatorBadgeUrl,
+                                        modifier = Modifier.size(14.dp),
+                                        showDialogOnClick = false
+                                    )
+                                }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = 0.18f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "Tap to watch reel",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }

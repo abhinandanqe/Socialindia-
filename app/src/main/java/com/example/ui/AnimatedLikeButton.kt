@@ -1,7 +1,12 @@
 package com.example.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -17,7 +22,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -56,6 +66,22 @@ fun AnimatedLikeButton(
         }
     }
 
+    val shimmerOffset = if (isLiked) {
+        val infiniteTransition = rememberInfiniteTransition(label = "like_glass_shimmer")
+        val animated by infiniteTransition.animateFloat(
+            initialValue = -1.2f,
+            targetValue = 2.2f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "like_shimmer_offset"
+        )
+        animated
+    } else {
+        -2f
+    }
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -77,7 +103,31 @@ fun AnimatedLikeButton(
                 .graphicsLayer {
                     scaleX = scale.value
                     scaleY = scale.value
+                    if (isLiked) {
+                        compositingStrategy = CompositingStrategy.Offscreen
+                    }
                 }
+                .then(
+                    if (isLiked) {
+                        Modifier.drawWithContent {
+                            drawContent()
+                            val startX = size.width * shimmerOffset
+                            val shimmerBrush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color(0xFFFFE4EC).copy(alpha = 0.72f),
+                                    Color.White.copy(alpha = 0.88f),
+                                    Color.Transparent
+                                ),
+                                start = Offset(startX - size.width * 0.45f, 0f),
+                                end = Offset(startX + size.width * 0.45f, size.height)
+                            )
+                            drawRect(brush = shimmerBrush, blendMode = BlendMode.SrcAtop)
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
         )
     }
 }
