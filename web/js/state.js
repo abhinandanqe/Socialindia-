@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.38.0",
-    versionCode: 163,
-    fileSizeMb: 92.63,
+    versionName: "12.39.0",
+    versionCode: 164,
+    fileSizeMb: 92.65,
     releaseDate: "2026-12-25",
-    apkName: "SocialIndia-v12.38.0-code163.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.38.0-c163-b125/SocialIndia-v12.38.0-code163.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.38.0-c163-b125",
+    apkName: "SocialIndia-v12.39.0-code164.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.39.0-c164-b127/SocialIndia-v12.39.0-code164.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.39.0-c164-b127",
     popupBannerUrl: "",
-    notes: "• Free real-world Map (CartoDB Voyager + OpenStreetMap fallback — ₹0, no Google Maps API key)\n• Admin Panel + Add / − Sub (clamped >= 0) for Followers, Likes, Views, Reposts, Shares, Saves & Comments\n• 'Change App Icon' (6 Glass Editions) & 'Social India Plus' sheet in Home Feed top wordmark menu\n• Reduced lag on low-RAM phones (pauses continuous VerificationBadge shimmer) & pull-to-refresh mix algorithm"
+    notes: "• Restored always-on diagonal glass shimmer on BOTH Blue & Gold (Sunhera) Verification Badges\n• Added diagonal glass shimmer sweep on liked Heart button\n• Upgraded reshared Reel Story card with original creator avatar, username, shimmering verification badge & tap-to-open Reels\n• Active Home Feed video stall & frozen-position auto-recovery watchdog (3x backoff retries)\n• Added pinch-to-zoom & drag Profile Photo viewer (long-press avatar or tap non-story peer avatar)\n• Admin-uploaded custom UPI QR image now loads directly in Subscription/Payment screen"
   }
 };
 
