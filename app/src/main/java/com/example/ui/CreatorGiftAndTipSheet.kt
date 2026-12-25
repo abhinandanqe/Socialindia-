@@ -439,7 +439,7 @@ fun CreatorGiftBottomSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(210.dp)
+                    .height(232.dp)
             ) {
                 items(GiftRepository.DEFAULT_GIFTS.take(8), key = { it.id }) { gift ->
                     val isSelected = selectedGift.id == gift.id
@@ -475,9 +475,11 @@ fun CreatorGiftBottomSheet(
                             Text(
                                 text = gift.name,
                                 color = palette.primaryText,
-                                fontSize = 10.5.sp,
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(

@@ -219,7 +219,7 @@ fun CreatorLeaderboardScreen(
                         .testTag("leaderboard_spin_shortcut")
                 ) {
                     Text(
-                        text = "🎁 Daily Spin",
+                        text = "🎁 Coin Boxes",
                         color = Color(0xFF00F0FF),
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,

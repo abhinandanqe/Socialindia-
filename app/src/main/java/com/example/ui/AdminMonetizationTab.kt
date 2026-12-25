@@ -148,54 +148,6 @@ fun AdminMonetizationTab() {
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "Lucky Spin Wheel",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        )
-                        Text(
-                            if (isSpinEnabled) "ON — Visible in app & accepted by server" else "OFF — Hidden in app & blocked on server",
-                            color = if (isSpinEnabled) Color(0xFF4ADE80) else Color(0xFFF87171),
-                            fontSize = 11.sp
-                        )
-                    }
-                    Switch(
-                        checked = isSpinEnabled,
-                        enabled = !isUpdatingSpinToggle,
-                        onCheckedChange = { targetState ->
-                            if (isUpdatingSpinToggle) return@Switch
-                            isUpdatingSpinToggle = true
-                            scope.launch {
-                                val res = com.example.repository.ProCreatorSuiteRepository.setSpinEnabled(targetState)
-                                isUpdatingSpinToggle = false
-                                res.onSuccess {
-                                    Toast.makeText(
-                                        context,
-                                        if (targetState) "Spin Wheel enabled on server" else "Spin Wheel turned OFF on server",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }.onFailure { err ->
-                                    Toast.makeText(
-                                        context,
-                                        err.message ?: "Failed to update Spin setting",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
-                            }
-                        },
-                        modifier = Modifier.testTag("admin_spin_toggle_switch")
-                    )
-                }
-
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
                             "Wallet Balance Audit (Read-Only)",
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
