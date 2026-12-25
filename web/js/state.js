@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.34.0",
-    versionCode: 159,
-    fileSizeMb: 92.56,
+    versionName: "12.35.0",
+    versionCode: 160,
+    fileSizeMb: 92.59,
     releaseDate: "2026-12-25",
-    apkName: "SocialIndia-v12.34.0-code159.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.34.0-c159-b117/SocialIndia-v12.34.0-code159.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.34.0-c159-b117",
+    apkName: "SocialIndia-v12.35.0-code160.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.35.0-c160-b120/SocialIndia-v12.35.0-code160.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.35.0-c160-b120",
     popupBannerUrl: "",
-    notes: "• Fixed 'Field timestamp is not a java.lang.Number' crash in Inbox & 43 other Firestore readers\n• Home Feed UI polish: Quick Story/Reel/Follow/3D Map/AI shortcuts, 48dp targets, full-bleed posts & animated carousel pill dots\n• Keeps dark squircle icon, Inter + Plus Jakarta Sans fonts, Performance/Cache card & all Social India features"
+    notes: "• Phase 1 DM Power-Ups: smooth spring Swipe-to-Reply with haptic tick & animated reply arrow\n• Persistent Offline DM Outbox Queue with auto-send on reconnect & Tap-to-Retry\n• Per-chat Custom Quick-Reaction Emoji picker & in-chat DM Translation (GeminiService)\n• Also guards DirectChatScreenWrapper lastSeen timestamp read with coerceTimestampMillis"
   }
 };
 
