@@ -461,16 +461,29 @@ class AppCrashAuditTest {
             }
         }
         composeTestRule.mainClock.advanceTimeBy(1500)
+        composeTestRule.waitForIdle()
 
         // Switch across profile tabs (Reels, Mentions, Posts)
+        composeTestRule.waitUntil(timeoutMillis = 5000) {
+            composeTestRule.onAllNodes(androidx.compose.ui.test.hasTestTag("profile_tab_reels")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeTestRule.onNode(androidx.compose.ui.test.hasTestTag("profile_tab_reels")).performClick()
-        composeTestRule.mainClock.advanceTimeBy(500)
+        composeTestRule.mainClock.advanceTimeBy(600)
+        composeTestRule.waitForIdle()
 
+        composeTestRule.waitUntil(timeoutMillis = 5000) {
+            composeTestRule.onAllNodes(androidx.compose.ui.test.hasTestTag("profile_tab_mentions")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeTestRule.onNode(androidx.compose.ui.test.hasTestTag("profile_tab_mentions")).performClick()
-        composeTestRule.mainClock.advanceTimeBy(500)
+        composeTestRule.mainClock.advanceTimeBy(600)
+        composeTestRule.waitForIdle()
 
+        composeTestRule.waitUntil(timeoutMillis = 5000) {
+            composeTestRule.onAllNodes(androidx.compose.ui.test.hasTestTag("profile_tab_posts")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeTestRule.onNode(androidx.compose.ui.test.hasTestTag("profile_tab_posts")).performClick()
-        composeTestRule.mainClock.advanceTimeBy(500)
+        composeTestRule.mainClock.advanceTimeBy(600)
+        composeTestRule.waitForIdle()
     }
 }
 
