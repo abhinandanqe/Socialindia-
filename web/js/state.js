@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.41.0",
-    versionCode: 166,
-    fileSizeMb: 92.67,
+    versionName: "12.42.0",
+    versionCode: 167,
+    fileSizeMb: 92.64,
     releaseDate: "2026-12-25",
-    apkName: "SocialIndia-v12.41.0-code166.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.41.0-c166-b129/SocialIndia-v12.41.0-code166.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.41.0-c166-b129",
+    apkName: "SocialIndia-v12.42.0-code167.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.42.0-c167-b130/SocialIndia-v12.42.0-code167.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.42.0-c167-b130",
     popupBannerUrl: "",
-    notes: "• Fixed ZegoCloud Live instant-back bug: released CameraX hardware lock before ZEGO start, waited for CAMERA/MIC permissions before mounting fragment, and added Error/Retry screen\n• Major GPU/RAM/Heat optimization: replaced dozens of per-item InfiniteTransitions with ONE shared 30fps SharedShimmerClock powering all Blue/Gold badges & liked hearts (zero visual features removed)\n• Clarified Original Video Audio as upload default (music is optional only)\n• Added compact Music vs Original Audio badge on Reels"
+    notes: "• Removed Spin Wheel & 7-Day Daily Check-In Streak UI, Admin Spin toggle, and Leaderboard Daily Spin shortcut\n• Kept Gifts, Coins & Lucky Coin Boxes intact\n• Fixed truncated Super Gift card labels ('Sparkle Heart', 'Galaxy Rocket') with clean 2-line centered wrapping\n• Diagnosed live HTTP 404 on Cloud Functions (sendGiftOrTip / walletConvertCurrency not yet deployed on socialindia-2cdf0)"
   }
 };
 
