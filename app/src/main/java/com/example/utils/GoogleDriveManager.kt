@@ -37,9 +37,11 @@ class DriveAuthException(val intent: Intent?) : Exception("Needs Drive Auth") {
 object GoogleDriveManager {
     private const val TAG = "GoogleDriveManager"
     private val client = OkHttpClient.Builder()
-        .connectTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(180, TimeUnit.SECONDS)
-        .readTimeout(180, TimeUnit.SECONDS)
+        .connectTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(240, TimeUnit.SECONDS)
+        .readTimeout(240, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .connectionPool(okhttp3.ConnectionPool(4, 5, TimeUnit.MINUTES))
         .build()
 
     data class UploadedDriveMeta(
@@ -61,7 +63,8 @@ object GoogleDriveManager {
     ): JSONObject? = withContext(Dispatchers.IO) {
         val totalSize = file.length()
         if (totalSize <= 0L || sessionUri.isBlank()) return@withContext null
-        val chunkSize = 8 * 1024 * 1024 // 8 MB multiple of 256 KB
+        val isLite = com.example.utils.NetworkMonitor.isLiteModeActive()
+        val chunkSize = if (isLite || totalSize < 16L * 1024L * 1024L) 8 * 1024 * 1024 else 16 * 1024 * 1024 // 16 MB on fast network for faster uploads (multiple of 256 KB)
         var offset = 0L
         val buffer = ByteArray(chunkSize)
 

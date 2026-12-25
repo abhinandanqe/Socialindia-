@@ -186,6 +186,9 @@ object AppSoundConfigRepository {
         return Uri.fromFile(cached)
     }
 
+    @Volatile
+    private var activeOneShotPlayer: MediaPlayer? = null
+
     fun playConfiguredSound(
         context: Context,
         slot: String,
@@ -202,6 +205,13 @@ object AppSoundConfigRepository {
             return null
         }
         return try {
+            if (!looping) {
+                activeOneShotPlayer?.let { old ->
+                    runCatching { if (old.isPlaying) old.stop() }
+                    runCatching { old.release() }
+                }
+                activeOneShotPlayer = null
+            }
             val mp = MediaPlayer().apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
@@ -220,15 +230,20 @@ object AppSoundConfigRepository {
                 prepare()
                 if (!looping) {
                     setOnCompletionListener { player ->
+                        if (activeOneShotPlayer === player) activeOneShotPlayer = null
                         runCatching { player.release() }
                     }
                 }
                 setOnErrorListener { player, _, _ ->
+                    if (activeOneShotPlayer === player) activeOneShotPlayer = null
                     runCatching { player.release() }
                     onFallback()
                     true
                 }
                 start()
+            }
+            if (!looping) {
+                activeOneShotPlayer = mp
             }
             mp
         } catch (e: Exception) {

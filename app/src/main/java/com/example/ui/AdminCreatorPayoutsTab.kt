@@ -58,6 +58,8 @@ data class AdminCreatorPostItem(
     val postId: String,
     val title: String,
     val mediaUrl: String,
+    val videoUrl: String = "",
+    val isVideo: Boolean = false,
     val views: Long,
     val likes: Long,
     val earningsInr: Double,
@@ -83,6 +85,7 @@ fun AdminCreatorPayoutsTab() {
     var selectedPostForPayout by remember { mutableStateOf<AdminCreatorPostItem?>(null) }
     var postPayoutAmountText by remember { mutableStateOf("") }
     var isProcessingPostPayout by remember { mutableStateOf(false) }
+    var previewVideoPost by remember { mutableStateOf<AdminCreatorPostItem?>(null) }
 
     // Dialog for overall creator payout
     var showManualCreditDialog by remember { mutableStateOf<CreatorPayoutSummary?>(null) }
@@ -281,7 +284,9 @@ fun AdminCreatorPayoutsTab() {
                                                 AdminCreatorPostItem(
                                                     postId = pDoc.id,
                                                     title = ((pDoc.get("caption") as? String) ?: "Creator Content").take(45),
-                                                    mediaUrl = (pDoc.get("thumbnailUrl") as? String) ?: (pDoc.get("postUrl") as? String) ?: "",
+                                                    mediaUrl = (pDoc.get("thumbnailUrl") as? String) ?: postUrlStr,
+                                                    videoUrl = postUrlStr,
+                                                    isVideo = isReel || mediaTypeStr.equals("video", ignoreCase = true) || !com.example.utils.MediaResolver.isImage(postUrlStr),
                                                     views = views,
                                                     likes = likes,
                                                     earningsInr = calculatedEarning,
@@ -510,19 +515,31 @@ fun AdminCreatorPayoutsTab() {
                                         Column(horizontalAlignment = Alignment.End) {
                                             Text("₹${String.format(Locale.US, "%.2f", post.earningsInr)}", color = Color(0xFF4ADE80), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                             Spacer(modifier = Modifier.height(4.dp))
-                                            Button(
-                                                onClick = {
-                                                    selectedPostForPayout = post
-                                                    postPayoutAmountText = String.format(Locale.US, "%.2f", post.earningsInr)
-                                                },
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = if (post.isPaid) Color(0xFF334155) else Color(0xFF16A34A)
-                                                ),
-                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                                shape = RoundedCornerShape(6.dp),
-                                                modifier = Modifier.height(28.dp)
-                                            ) {
-                                                Text(if (post.isPaid) "Re-pay" else "Pay Video", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                if (post.videoUrl.isNotBlank()) {
+                                                    OutlinedButton(
+                                                        onClick = { previewVideoPost = post },
+                                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        modifier = Modifier.height(28.dp)
+                                                    ) {
+                                                        Text("Play", fontSize = 10.sp, color = Color(0xFF38BDF8))
+                                                    }
+                                                }
+                                                Button(
+                                                    onClick = {
+                                                        selectedPostForPayout = post
+                                                        postPayoutAmountText = String.format(Locale.US, "%.2f", post.earningsInr)
+                                                    },
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = if (post.isPaid) Color(0xFF334155) else Color(0xFF16A34A)
+                                                    ),
+                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    modifier = Modifier.height(28.dp)
+                                                ) {
+                                                    Text(if (post.isPaid) "Re-pay" else "Pay Video", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                                }
                                             }
                                         }
                                     }
@@ -559,6 +576,14 @@ fun AdminCreatorPayoutsTab() {
                 ) {
                     Text("Creator: @${creator.username}", fontWeight = FontWeight.SemiBold, color = Color.White)
                     Text("Video: ${post.title}", color = Color(0xFF94A3B8), fontSize = 12.sp)
+                    if (post.videoUrl.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = { previewVideoPost = post },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("▶ Play & Review Video Before Paying", color = Color(0xFF38BDF8), fontSize = 12.sp)
+                        }
+                    }
                     Text("Bank: ${creator.bankName}\nA/C: ${creator.bankAccountNumber}\nIFSC: ${creator.bankIfscCode}", color = Color(0xFF00E5FF), fontSize = 11.sp)
 
                     OutlinedTextField(
@@ -623,6 +648,67 @@ fun AdminCreatorPayoutsTab() {
             },
             containerColor = Color(0xFF1E293B)
         )
+    }
+
+    // Modal 2b: Admin In-App Video Preview Player (verify creator content before payout)
+    previewVideoPost?.let { vidPost ->
+        val resolvedPlayUrl = remember(vidPost.videoUrl) {
+            com.example.utils.MediaResolver.resolveVideoUrl(vidPost.videoUrl).ifBlank { vidPost.videoUrl }
+        }
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { previewVideoPost = null },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                color = Color(0xFF0B0F1A),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth(0.94f)
+                    .wrapContentHeight()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(vidPost.title.ifBlank { "Creator Video" }, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+                            Text("${vidPost.views} views • ${vidPost.likes} likes • ₹${String.format(Locale.US, "%.2f", vidPost.earningsInr)}", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                        }
+                        TextButton(onClick = { previewVideoPost = null }) {
+                            Text("Close", color = Color(0xFFF87171))
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(340.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.Black),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        androidx.compose.ui.viewinterop.AndroidView(
+                            factory = { ctx ->
+                                android.widget.VideoView(ctx).apply {
+                                    setMediaController(android.widget.MediaController(ctx).also { it.setAnchorView(this) })
+                                    setVideoURI(android.net.Uri.parse(resolvedPlayUrl))
+                                    setOnPreparedListener { mp ->
+                                        mp.isLooping = true
+                                        start()
+                                    }
+                                    setOnErrorListener { _, _, _ ->
+                                        Toast.makeText(ctx, "Unable to play video stream", Toast.LENGTH_SHORT).show()
+                                        true
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+            }
+        }
     }
 
     // Modal 3: Admin Manual Overall Creator Payout Trigger

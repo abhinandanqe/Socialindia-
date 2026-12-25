@@ -1178,6 +1178,127 @@ fun HomeFeedScreen(
                                 )
                             }
 
+                            if ((index + 1) % 6 == 0) {
+                                val inlineReels = remember(displayedVideos, index) {
+                                    val vids = displayedVideos.filter { it.videoUrl.isNotBlank() && !it.isExclusiveContent && !it.isPaidPost }
+                                    if (vids.size <= 3) vids else vids.drop((index / 2) % (vids.size - 2)).take(6)
+                                }
+                                if (inlineReels.isNotEmpty()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 10.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Movie,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Text(
+                                                    text = "Quick Reels for you",
+                                                    fontSize = 14.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onBackground
+                                                )
+                                            }
+                                            Text(
+                                                text = "Watch all",
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color(0xFF0095F6),
+                                                modifier = Modifier.clickable { onNavigate("reels") }
+                                            )
+                                        }
+                                        androidx.compose.foundation.lazy.LazyRow(
+                                            contentPadding = PaddingValues(horizontal = 14.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            items(inlineReels.size, key = { "inl_reel_${index}_${inlineReels[it].id}" }) { rIdx ->
+                                                val reel = inlineReels[rIdx]
+                                                val thumb = reel.thumbnailUrl.ifBlank { reel.user.avatarUrl }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(128.dp)
+                                                        .height(210.dp)
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .background(Color(0xFF14151B))
+                                                        .bounceClick()
+                                                        .clickable {
+                                                            com.example.viewmodel.VideoViewModel.selectedVideoIdToPlay = reel.id
+                                                            onNavigate("reels")
+                                                        }
+                                                ) {
+                                                    AsyncImage(
+                                                        model = thumb,
+                                                        contentDescription = reel.description.take(40),
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .background(
+                                                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                                                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f))
+                                                                )
+                                                            )
+                                                    )
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .align(Alignment.BottomStart)
+                                                            .fillMaxWidth()
+                                                            .padding(8.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                    ) {
+                                                        com.example.ui.components.StoryAvatar(
+                                                            userId = reel.userId.ifBlank { reel.user.id },
+                                                            size = 24.dp,
+                                                            avatarUrl = reel.user.avatarUrl,
+                                                            username = reel.user.username,
+                                                            onOpenProfile = {
+                                                                val uid = reel.userId.ifBlank { reel.user.id }
+                                                                if (uid.isNotBlank()) onNavigate("profile/${android.net.Uri.encode(uid)}")
+                                                            },
+                                                            onOpenStory = { _ ->
+                                                                val uid = reel.userId.ifBlank { reel.user.id }
+                                                                if (uid.isNotBlank()) onNavigate("profile/${android.net.Uri.encode(uid)}")
+                                                            }
+                                                        )
+                                                        Text(
+                                                            text = reel.user.username.ifBlank { "Creator" },
+                                                            color = Color.White,
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        VerificationBadge(
+                                                            user = reel.user,
+                                                            modifier = Modifier.size(12.dp),
+                                                            showDialogOnClick = false
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             if (activeHomeAds.isNotEmpty() && (index + 1) % 4 == 0) {
                                 val adIdx = ((index + 1) / 4 - 1) % activeHomeAds.size
                                 val ad = activeHomeAds[adIdx]

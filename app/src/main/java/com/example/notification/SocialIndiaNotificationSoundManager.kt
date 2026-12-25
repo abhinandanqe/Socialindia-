@@ -17,6 +17,8 @@ import com.example.repository.AppSoundConfigRepository
 object SocialIndiaNotificationSoundManager {
     private const val PREFS_NAME = "social_india_sound_settings"
     private const val KEY_SOUND_ENABLED = "key_social_india_sound_enabled"
+    private const val SOUND_COOLDOWN_MS = 1200L
+    private val lastPlayedAtMs = java.util.concurrent.atomic.AtomicLong(0L)
 
     private fun getPrefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -35,6 +37,12 @@ object SocialIndiaNotificationSoundManager {
         ) {
             return
         }
+
+        // Prevent overlapping buzzing/stuttering when multiple events arrive together
+        val now = android.os.SystemClock.elapsedRealtime()
+        val prev = lastPlayedAtMs.get()
+        if (now - prev < SOUND_COOLDOWN_MS) return
+        if (!lastPlayedAtMs.compareAndSet(prev, now)) return
 
         val audio = context.getSystemService(AudioManager::class.java) ?: return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return

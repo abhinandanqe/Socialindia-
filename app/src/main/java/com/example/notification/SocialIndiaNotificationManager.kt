@@ -312,6 +312,8 @@ object SocialIndiaNotificationManager {
         registerFcmToken(context)
         refreshBlockedUsersCache(uid)
 
+        val listenerStartMs = System.currentTimeMillis()
+        val isInitialSnapshot = java.util.concurrent.atomic.AtomicBoolean(true)
         try {
             activeListener = RepositoryManager.firestore
                 .collection("users")
@@ -322,6 +324,14 @@ object SocialIndiaNotificationManager {
                 .addSnapshotListener { snapshot, error ->
                     if (error != null || snapshot == null) return@addSnapshotListener
                     try {
+                        val firstLoad = isInitialSnapshot.getAndSet(false)
+                        if (firstLoad) {
+                            // Baseline existing notifications so old/historical alerts never replay on launch
+                            snapshot.documents.forEach { doc ->
+                                markEventHandled(doc.id)
+                            }
+                            return@addSnapshotListener
+                        }
                         for (change in snapshot.documentChanges) {
                             if (change.type == com.google.firebase.firestore.DocumentChange.Type.ADDED) {
                                 val doc = change.document
@@ -332,6 +342,11 @@ object SocialIndiaNotificationManager {
                                 } catch (_: Exception) {
                                     null
                                 } ?: continue
+                                // Drop stale historical documents arriving after initial attach
+                                if (notif.createdAt > 0L && notif.createdAt < listenerStartMs - 15_000L) {
+                                    markEventHandled(notif.id)
+                                    continue
+                                }
                                 if (SocialIndiaNotificationPreferences.isPushEnabled(context)) {
                                     dispatchSystemNotification(context.applicationContext, notif)
                                 }

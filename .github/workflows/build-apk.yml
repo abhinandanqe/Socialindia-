@@ -157,12 +157,12 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
-              f"• Social India v{vname} (Build {vcode}) Overlap Fix, Simple QR Screenshot Pay & Unique Like/Share/Save\n"
-              "• Fixed overlapping Email/Phone Verification & Follow Requests text in Settings (AccountActions Column fix)\n"
-              "• Simplified Payment UI: opens directly on QR Code with Upload Payment Screenshot + preview; renamed Meta Verified to Social India Verified\n"
-              "• Enforced 1 like / 1 save / 1 share per user per post via Firestore transactions (addLike, recordUniquePostShare, toggleSave + in-flight lock)\n"
-              "• Updated ReelActionRail spacing (48dp wide, 28dp icons, 6dp gap, 13sp/18sp counts, 18dp bottom padding, end=7dp)\n"
-              "• Confirmed zero artificial video duration upload limits (long videos stream directly via content:// URI)"
+              f"• Social India v{vname} (Build {vcode}) Notification Replay/Buzz Fix, Glass Shimmer Badges & Admin Video Review\n"
+              "• Fixed old notifications replaying on startup (initial snapshot baseline + stale-event guard)\n"
+              "• Fixed notification sound buzzing/stuttering (1200ms cooldown + single active one-shot MediaPlayer)\n"
+              "• Upgraded Blue & Gold ('Sunhera') Verification Badges with glossy diagonal glass shimmer + Gold Tier Perks dialog\n"
+              "• Added Admin Payout in-app Video Preview player ('Play & Review Video Before Paying')\n"
+              "• Boosted Google Drive resumable upload chunk size to 16 MB on fast networks with connection pooling"
           )
 
           manifest = {
