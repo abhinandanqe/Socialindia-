@@ -59,7 +59,9 @@
   <script type="module">
     import { fetchLatestApkRelease } from "./js/api.js";
     fetchLatestApkRelease().then((info) => {
-      if (!info) return;
+      // The API may return a legacy fallback when GitHub is offline or rate limited.
+      const publishedBuild = Number(document.getElementById("siApkMeta").textContent.match(/Build\s+(\d+)/)?.[1]);
+      if (!info?.downloadUrl || !(Number(info.versionCode) > publishedBuild)) return;
       document.getElementById("siApkTitle").textContent = `Social India v${info.versionName}`;
       document.getElementById("siApkMeta").textContent = `Build ${info.versionCode} • ${info.fileSizeMb} MB APK • Released ${info.releaseDate}`;
       const btn = document.getElementById("siApkBtn");
