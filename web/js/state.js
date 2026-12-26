@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.43.0",
-    versionCode: 168,
-    fileSizeMb: 92.65,
+    versionName: "12.44.0",
+    versionCode: 170,
+    fileSizeMb: 93.18,
     releaseDate: "2026-12-26",
-    apkName: "SocialIndia-v12.43.0-code168.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.43.0-c168-b132/SocialIndia-v12.43.0-code168.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.43.0-c168-b132",
+    apkName: "SocialIndia-v12.44.0-code170.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.44.0-c170-b133/SocialIndia-v12.44.0-code170.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.44.0-c170-b133",
     popupBannerUrl: "",
-    notes: "• Added ₹0 free standalone Wallet & Gift HTTPS server (functions/server.js + render.yaml) reusing tested walletSecurity.js handlers (8/8 unit tests PASS)\n• Zero Firebase Blaze plan / credit card needed — deploy free on Render.com\n• ServerWalletClient reads live HTTPS baseUrl from Firestore app_config/wallet_server (no APK rebuild needed when changing server URL)\n• Preserved separate hardened firestore.advanced.rules (zero expiry dates, default deny)"
+    notes: "• Animated Note hearts and more reliable reaction counts\n• First-time Reels swipe hint and playback recovery\n• Background audio controls for songs started from the audio page or Reels music sheet",
   }
 };
 
