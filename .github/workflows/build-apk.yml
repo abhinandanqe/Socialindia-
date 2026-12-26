@@ -98,7 +98,9 @@ jobs:
           echo "Resolved v${VNAME} (versionCode=${VCODE})"
 
       - name: Run App Crash Audit & Unit Tests
-        run: gradle :app:testDebugUnitTest --tests "com.example.AppCrashAuditTest" --tests "com.example.SocialIndiaFlowsTest" --tests "com.example.ExampleUnitTest" --tests "com.example.InstagramFilterPipelineTest" --tests "com.example.MediaMultiUploadFixTest" --tests "com.example.payments.PaymentVerificationUnitTest" --tests "com.example.Real3DAIFilterEngineTest" --tests "com.example.V117FeaturesTest" --tests "com.example.V118FeaturesTest" --tests "com.example.V119FeaturesTest" --tests "com.example.V120FeaturesTest" --tests "com.example.SecurityAuditV121Test" --tests "com.example.V128DriveEffectsCallsTest" --tests "com.example.V129UploadAndUiFixTest" --tests "com.example.V130PerformanceAndRecoveryTest" --tests "com.example.V131MasterUiAndSecurityTest" --tests "com.example.V132FixesAndMediaSyncTest" --tests "com.example.IosObsidianUpgradeTest" --tests "com.example.utils.FirestoreSafeExtensionsTest" --tests "com.example.ui.ChatPowerUpsTest" --tests "com.example.repository.CoinErrorMapperTest" --tests "com.example.repository.StoryRingStateEvaluatorTest" --tests "com.example.utils.AudioColorUtilsTest" --stacktrace
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_release_site.py'
+          gradle :app:testDebugUnitTest --tests "com.example.AppCrashAuditTest" --tests "com.example.SocialIndiaFlowsTest" --tests "com.example.ExampleUnitTest" --tests "com.example.InstagramFilterPipelineTest" --tests "com.example.MediaMultiUploadFixTest" --tests "com.example.payments.PaymentVerificationUnitTest" --tests "com.example.Real3DAIFilterEngineTest" --tests "com.example.V117FeaturesTest" --tests "com.example.V118FeaturesTest" --tests "com.example.V119FeaturesTest" --tests "com.example.V120FeaturesTest" --tests "com.example.SecurityAuditV121Test" --tests "com.example.V128DriveEffectsCallsTest" --tests "com.example.V129UploadAndUiFixTest" --tests "com.example.V130PerformanceAndRecoveryTest" --tests "com.example.V131MasterUiAndSecurityTest" --tests "com.example.V132FixesAndMediaSyncTest" --tests "com.example.IosObsidianUpgradeTest" --tests "com.example.utils.FirestoreSafeExtensionsTest" --tests "com.example.ui.ChatPowerUpsTest" --tests "com.example.repository.CoinErrorMapperTest" --tests "com.example.repository.StoryRingStateEvaluatorTest" --tests "com.example.utils.AudioColorUtilsTest" --tests "com.example.FeedRecoveryTest" --tests "com.example.ProfileTrialsTest" --tests "com.example.Social170Test" --stacktrace
 
       - name: Print Unit Test Failure Details
         if: failure()
@@ -157,12 +159,10 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
-              f"• Social India v{vname} (Build {vcode}) Free Real-World Map, Admin +/- 7 Metrics, App Icon Picker & Lag Fix\n"
-              "• Upgraded World Map to ₹0 free CartoDB Voyager + OpenStreetMap fallback tiles (no Google Maps API key needed)\n"
-              "• Admin Panel now supports + Add AND − Sub (clamped >= 0) for Followers, Likes, Views, Reposts, Shares, Saves & Comments\n"
-              "• Added 'Change App Icon' (6 Glass Editions) & 'Social India Plus' sheet directly in Home Feed top wordmark menu\n"
-              "• Reduced lag on low-RAM phones by pausing continuous VerificationBadge shimmer on constrained devices\n"
-              "• Enabled pull-to-refresh mix algorithm so older videos resurface alongside new posts on refresh"
+              "• Animated Note hearts and more reliable reaction counts\n"
+              "• First-time Reels swipe hint and playback recovery\n"
+              "• Background audio controls for songs started from the audio page or Reels music sheet"
+              if vcode == 170 else f"Social India v{vname} (Build {vcode})"
           )
 
           manifest = {
@@ -223,3 +223,58 @@ jobs:
             release-output/update-manifest.json
             release-output/*-playstore.aab
           retention-days: 30
+
+      - name: Verify published assets and prepare download page
+        if: github.ref == 'refs/heads/main'
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_TAG: v${{ steps.app_meta.outputs.version_name }}-c${{ steps.app_meta.outputs.version_code }}-b${{ github.run_number }}
+          PAGES_TOKEN: ${{ secrets.SOCIAL_INDIA_PAGES_TOKEN }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/release.json"
+          test "$(jq -r .tag_name "$RUNNER_TEMP/release.json")" = "$EXPECTED_TAG"
+          python3 scripts/release_site.py "$RUNNER_TEMP/release.json" release-output web
+          if [ -n "$PAGES_TOKEN" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Pages write access is not configured. Download the site artifact."
+          fi
+
+      - name: Save verified site files
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SocialIndia-Download-Page
+          path: |
+            web/apk.html
+            web/js/state.js
+
+      - name: Update main download files
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git add -- web/apk.html web/js/state.js
+          git diff --cached --quiet && exit 0
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Sync verified APK download page for build ${{ steps.app_meta.outputs.version_code }}"
+          git push origin HEAD:main
+
+      - name: Check out download site
+        if: steps.pages.outputs.configured == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: SocialIndia-l/SocialIndia-l.github.io
+          ref: main
+          path: download-site
+          token: ${{ secrets.SOCIAL_INDIA_PAGES_TOKEN }}
+
+      - name: Sync verified release to Pages without overwriting unrelated site changes
+        if: steps.pages.outputs.configured == 'true'
+        run: |
+          python3 scripts/release_site.py "$RUNNER_TEMP/release.json" release-output download-site
+          cmp web/apk.html download-site/apk.html
+          cmp web/js/state.js download-site/js/state.js
+          cd download-site
+          git add -- apk.html js/state.js
+          git diff --cached --quiet && exit 0
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Update Social India download for build ${{ steps.app_meta.outputs.version_code }}"
+          git push origin HEAD:main

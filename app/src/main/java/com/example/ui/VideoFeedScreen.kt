@@ -784,6 +784,15 @@ fun VideoFeedScreen(
                     }
                 }
             }
+            ReelSwipeHint(
+                viewer = currentUserId,
+                pager = pagerState,
+                unobstructed = !isBreakResting && !showCommentsForPager && !showCreateStoryDialog &&
+                    !isRefreshing && selectedStoryGroup == null && selectedCreatorProfile == null &&
+                    activeChatUser == null && selectedVideoForShare == null && selectedVideoForComments == null &&
+                    selectedVideoForStoryEditor == null && selectedMusicForVideos == null,
+                modifier = Modifier.align(Alignment.Center).padding(top = 112.dp)
+            )
             if (showCommentsForPager && commentSheetHeightFrac < 0.78f) {
                 // Round 27dp mute button at the right end of the 219x291dp card's bottom edge
                 val cardEndMuteX = ((safePagerWidth / 2) + 22.dp)

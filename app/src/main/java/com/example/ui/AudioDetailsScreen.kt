@@ -37,9 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
+import com.example.audio.rememberSongPlayback
 import coil.compose.AsyncImage
 import com.example.api.ITunesTrack
 import com.example.model.AudioSound
@@ -78,12 +76,13 @@ fun AudioDetailsScreen(
     var isSaved by remember { mutableStateOf(false) }
     var showShareSheet by remember { mutableStateOf(false) }
 
-    // Audio Playback State
-    var isPlayingAudio by remember { mutableStateOf(false) }
-    var playbackPositionMs by remember { mutableLongStateOf(0L) }
-    var totalDurationMs by remember { mutableLongStateOf(30000L) }
-    var audioPlayer by remember { mutableStateOf<ExoPlayer?>(null) }
-
+    val song = rememberSongPlayback(
+        soundDetails?.audioUrl.orEmpty(), soundDetails?.title ?: trackName, soundDetails?.artist ?: artistName
+    )
+    val isPlayingAudio = song.playing
+    val audioPlayer = song.controller
+    var playbackPositionMs by remember(song) { mutableLongStateOf(0L) }
+    var totalDurationMs by remember(song) { mutableLongStateOf(30000L) }
     // Vinyl Rotation Animation
     val infiniteTransition = rememberInfiniteTransition(label = "vinyl")
     val vinylRotation by infiniteTransition.animateFloat(
@@ -123,63 +122,16 @@ fun AudioDetailsScreen(
         }
     }
 
-    // Audio Player Lifecycle & Progress Tracker
-    LaunchedEffect(soundDetails?.audioUrl) {
-        val audioUrl = soundDetails?.audioUrl ?: ""
-        if (audioUrl.isNotEmpty()) {
-            try {
-                val player = com.example.utils.ExoPlayerUtils.createExoPlayer(context, isMusic = true).apply {
-                    val resolved = com.example.utils.MediaResolver.resolveVideoUrl(audioUrl)
-                    setMediaItem(MediaItem.fromUri(resolved))
-                    prepare()
-                    addListener(object : Player.Listener {
-                        override fun onIsPlayingChanged(isPlaying: Boolean) {
-                            isPlayingAudio = isPlaying
-                        }
-                        override fun onPlaybackStateChanged(playbackState: Int) {
-                            if (playbackState == Player.STATE_READY) {
-                                totalDurationMs = duration.coerceAtLeast(1000L)
-                            } else if (playbackState == Player.STATE_ENDED) {
-                                isPlayingAudio = false
-                                seekTo(0)
-                                pause()
-                            }
-                        }
-                    })
-                }
-                audioPlayer = player
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-    }
-
-    // Progress Polling loop
-    LaunchedEffect(isPlayingAudio) {
-        while (isPlayingAudio) {
-            audioPlayer?.let { p ->
-                playbackPositionMs = p.currentPosition
-                if (p.duration > 0) totalDurationMs = p.duration
-            }
+    val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
+    LaunchedEffect(audioPlayer, isPlayingAudio, lifecycleState) {
+        if (audioPlayer == null || lifecycleState != androidx.lifecycle.Lifecycle.State.RESUMED) return@LaunchedEffect
+        do {
+            if (audioPlayer.duration > 0) totalDurationMs = audioPlayer.duration
+            playbackPositionMs = audioPlayer.currentPosition.coerceIn(0L, totalDurationMs)
+            if (!isPlayingAudio) break
             delay(200)
-        }
+        } while (true)
     }
-
-    // Cleanup Audio Player on screen exit or lifecycle pause
-    DisposableEffect(lifecycleOwner) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
-                audioPlayer?.pause()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            com.example.utils.ExoPlayerUtils.safeRelease(audioPlayer)
-            audioPlayer = null
-        }
-    }
-
     val currentSound = soundDetails ?: AudioSound(
         id = trackId,
         title = trackName.ifEmpty { "Original Audio" },
@@ -286,9 +238,7 @@ fun AudioDetailsScreen(
                             .background(Color(0xFF1E1E1E))
                             .border(2.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
                             .clickable {
-                                if (audioPlayer != null) {
-                                    if (isPlayingAudio) audioPlayer?.pause() else audioPlayer?.play()
-                                }
+                                song.toggle()
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -710,9 +660,7 @@ fun AudioDetailsScreen(
                 ),
                 isPlaying = isPlayingAudio,
                 onTogglePlayPause = {
-                    if (audioPlayer != null) {
-                        if (isPlayingAudio) audioPlayer?.pause() else audioPlayer?.play()
-                    }
+                    song.toggle()
                 },
                 onUseAudio = {
                     audioPlayer?.pause()

@@ -1,0 +1,43 @@
+name: Social playback checks
+on:
+  push:
+    branches: ['features/social-playback-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: social-playback-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - name: Test download page generation
+        run: python3 -m unittest discover -s scripts -p 'test_release_site.py'
+      - name: Assemble app and check playback, profile, story and chat regressions
+        run: |
+          gradle :app:assembleDebug :app:testDebugUnitTest \
+            --tests com.example.Social170Test \
+            --tests com.example.FeedRecoveryTest \
+            --tests com.example.ProfileTrialsTest \
+            --tests com.example.repository.StoryRingStateEvaluatorTest \
+            --tests com.example.ui.ChatPowerUpsTest \
+            --tests com.example.utils.FirestoreSafeExtensionsTest
+      - name: Verify APK
+        run: |
+          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          "$signer" verify app/build/outputs/apk/debug/app-debug.apk

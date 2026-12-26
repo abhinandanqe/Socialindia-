@@ -21,8 +21,8 @@ android {
     applicationId = "com.socialindia"
     minSdk = 26
     targetSdk = 35
-    versionCode = 169
-    versionName = "12.43.1"
+    versionCode = 170
+    versionName = "12.44.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -186,6 +186,7 @@ dependencies {
   implementation(libs.retrofit)
   implementation(libs.converter.kotlinx.serialization)
   implementation(libs.androidx.media3.exoplayer)
+  implementation(libs.androidx.media3.session)
   implementation(libs.androidx.media3.ui)
   implementation(libs.androidx.media3.common)
   implementation(libs.androidx.media3.transformer)

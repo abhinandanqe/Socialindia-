@@ -1341,7 +1341,10 @@ fun FriendNoteViewerSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var replyText by remember { mutableStateOf("") }
-    var activeReactions by remember { mutableStateOf(note.reactions) }
+    var selectedReaction by remember(note.userId, note.expiresAt, currentUserId, note.reactions[currentUserId]) {
+        mutableStateOf(note.reactions[currentUserId].orEmpty())
+    }
+    var savingReaction by remember(note.userId, note.expiresAt, currentUserId) { mutableStateOf(false) }
 
     val isPlaying by GlobalAudioPreviewManager.isPlaying.collectAsState()
     val isBuffering by GlobalAudioPreviewManager.isLoading.collectAsState()
@@ -1350,7 +1353,6 @@ fun FriendNoteViewerSheet(
     val isThisNoteBuffering = isBuffering && currentUrl == note.musicTrackUrl
 
     val reactionEmojis = listOf("❤️", "😂", "🔥", "👏", "😮", "😢", "💯", "🙌")
-    val currentUserReaction = activeReactions[currentUserId]
 
     DisposableEffect(Unit) {
         onDispose {
@@ -1563,24 +1565,31 @@ fun FriendNoteViewerSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(reactionEmojis) { emoji ->
-                            val isSelected = currentUserReaction == emoji
+                            val isSelected = selectedReaction == emoji
                             Surface(
+                                enabled = !savingReaction,
                                 onClick = {
-                                    val newEmoji = if (isSelected) "" else emoji
-                                    activeReactions = activeReactions.toMutableMap().apply {
-                                        if (newEmoji.isEmpty()) remove(currentUserId) else put(currentUserId, newEmoji)
-                                    }
+                                    if (savingReaction) return@Surface
+                                    val previous = selectedReaction
+                                    val newEmoji = toggleNoteReaction(previous, emoji)
+                                    selectedReaction = newEmoji
+                                    savingReaction = true
                                     scope.launch {
-                                        FlagshipFeaturesRepository.reactToNote(note.userId, currentUserId, newEmoji)
+                                        try {
+                                            if (!FlagshipFeaturesRepository.reactToNote(note, currentUserId, newEmoji)) {
+                                                selectedReaction = previous
+                                                Toast.makeText(context, "Couldn’t save reaction. Reopen the note and try again.", Toast.LENGTH_SHORT).show()
+                                            }
+                                        } finally { savingReaction = false }
                                     }
                                 },
                                 shape = CircleShape,
                                 color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                                 border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                                modifier = Modifier.size(38.dp)
+                                modifier = Modifier.size(44.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Text(emoji, fontSize = 16.sp)
+                                    if (emoji == "❤️") NoteHeart(isSelected) else Text(emoji, fontSize = 18.sp)
                                 }
                             }
                         }
@@ -1788,14 +1797,15 @@ fun MyNoteOptionsDialog(
                 }
 
                 // Reactions received summary
-                if (note.reactions.isNotEmpty()) {
+                val received = note.reactions.values.filter { it.isNotBlank() }
+                if (received.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text("Reactions received (${note.reactions.size})", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    Text("Reactions received (${received.size})", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        note.reactions.values.distinct().take(6).forEach { emo ->
+                        received.distinct().take(6).forEach { emo ->
                             Surface(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.surfaceVariant,

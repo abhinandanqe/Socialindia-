@@ -75,11 +75,17 @@ fun MusicExploreBottomSheet(
     val savedKeys by SavedAudioRepository.savedKeys.collectAsStateWithLifecycle()
     val isTrackSaved = savedKeys.contains(AudioColorUtils.trackStableKey(featuredTrack))
 
-    val isPlayingGlobal by GlobalAudioPreviewManager.isPlaying.collectAsStateWithLifecycle()
+    val previewPlaying by GlobalAudioPreviewManager.isPlaying.collectAsStateWithLifecycle()
     val currentUrlGlobal by GlobalAudioPreviewManager.currentUrl.collectAsStateWithLifecycle()
     val playUrl = featuredTrack.previewUrl.orEmpty()
-    val isPreviewActive = currentUrlGlobal == playUrl && playUrl.isNotBlank()
-
+    val song = if (!video.musicTrackUrl.isNullOrBlank()) {
+        com.example.audio.rememberSongPlayback(playUrl, featuredTrack.name.orEmpty(), featuredTrack.artistName.orEmpty())
+    } else null
+    val isPreviewActive = song?.active ?: (currentUrlGlobal == playUrl && playUrl.isNotBlank())
+    val isPlayingGlobal = song?.playing ?: previewPlaying
+    fun togglePlayback() {
+        if (song != null) song.toggle() else GlobalAudioPreviewManager.playOrToggle(context, playUrl)
+    }
     DisposableEffect(Unit) {
         onDispose {
             GlobalAudioPreviewManager.stop()
@@ -243,7 +249,7 @@ fun MusicExploreBottomSheet(
                     onClick = {
                         SoundManager.playClickSound()
                         if (playUrl.isNotBlank()) {
-                            GlobalAudioPreviewManager.playOrToggle(context, playUrl)
+                            togglePlayback()
                         } else {
                             Toast.makeText(context, "Audio preview unavailable", Toast.LENGTH_SHORT).show()
                         }
@@ -334,7 +340,7 @@ fun MusicExploreBottomSheet(
                 isPlaying = isPreviewActive && isPlayingGlobal,
                 onTogglePlayPause = {
                     if (playUrl.isNotBlank()) {
-                        GlobalAudioPreviewManager.playOrToggle(context, playUrl)
+                        togglePlayback()
                     }
                 },
                 onUseAudio = {

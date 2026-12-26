@@ -15,6 +15,10 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
+// Notes reuse the owner's document. An old sheet must never react to a replacement.
+internal fun noteAcceptsReaction(note: UserNote, owner: String?, expires: Long?, status: String?, now: Long) =
+    note.userId == owner && note.expiresAt == expires && note.expiresAt > now && status == "active"
+
 object FlagshipFeaturesRepository {
     private val firestore: FirebaseFirestore
         get() = FirebaseFirestore.getInstance()
@@ -618,14 +622,25 @@ object FlagshipFeaturesRepository {
         }
     }
 
-    suspend fun reactToNote(noteOwnerId: String, currentUserId: String, emoji: String): Boolean = withContext(Dispatchers.IO) {
-        if (noteOwnerId.isEmpty() || currentUserId.isEmpty()) return@withContext false
+    suspend fun reactToNote(note: UserNote, currentUserId: String, emoji: String): Boolean = withContext(Dispatchers.IO) {
+        if (note.userId.isBlank() || currentUserId.isBlank() || currentUserId == "anonymous_user" ||
+            currentUserId != RepositoryManager.getCurrentUserId()) return@withContext false
         try {
-            val docRef = firestore.collection("user_notes").document(noteOwnerId)
-            docRef.update("reactions.$currentUserId", emoji).await()
-            true
+            val docRef = firestore.collection("user_notes").document(note.userId)
+            firestore.runTransaction { tx ->
+                val snapshot = tx.get(docRef)
+                if (!noteAcceptsReaction(note, snapshot.getString("userId"), snapshot.getLong("expiresAt"),
+                        snapshot.getString("status"), System.currentTimeMillis()) ||
+                    currentUserId != RepositoryManager.getCurrentUserId()) return@runTransaction false
+                val field = com.google.firebase.firestore.FieldPath.of("reactions", currentUserId)
+                val value: Any = if (emoji.isBlank()) com.google.firebase.firestore.FieldValue.delete() else emoji
+                tx.update(docRef, field, value)
+                true
+            }.await()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.w("FlagshipRepo", "Failed to react to note: ${e.message}")
+            Log.w("FlagshipRepo", "Note reaction failed")
             false
         }
     }
