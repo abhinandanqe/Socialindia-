@@ -3,6 +3,10 @@
   "version": "2.0.0",
   "description": "Firebase Cloud Functions (2nd Gen, asia-south1) for In-House NVIDIA Vision AI Payment Verification",
   "main": "index.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node walletSecurity.test.js"
+  },
   "engines": {
     "node": "20"
   },

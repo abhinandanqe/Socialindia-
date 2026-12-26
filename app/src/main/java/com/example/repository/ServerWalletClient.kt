@@ -2,6 +2,7 @@ package com.example.repository
 
 import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
 import kotlinx.coroutines.CancellationException
@@ -11,6 +12,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -52,9 +55,93 @@ object ServerWalletClient {
 
     private const val TAG = "ServerWalletClient"
     private const val DEFAULT_REGION = "us-central1"
+    private const val SERVER_CONFIG_TTL_MS = 120_000L
+
+    @Volatile
+    private var cachedServerBaseUrl: String = ""
+    @Volatile
+    private var cachedServerFetchedAtMs: Long = 0L
 
     fun newTransactionId(prefix: String): String =
         "${prefix}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().replace("-", "").take(10).uppercase()}"
+
+    private suspend fun resolveCustomServerBaseUrl(): String {
+        val now = System.currentTimeMillis()
+        if (now - cachedServerFetchedAtMs < SERVER_CONFIG_TTL_MS) {
+            return cachedServerBaseUrl
+        }
+        return try {
+            val doc = FirebaseFirestore.getInstance()
+                .collection("app_config")
+                .document("wallet_server")
+                .get()
+                .await()
+            val raw = (doc.getString("baseUrl") ?: "").trim().trimEnd('/')
+            val valid = if (raw.startsWith("https://")) raw else ""
+            cachedServerBaseUrl = valid
+            cachedServerFetchedAtMs = now
+            valid
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            cachedServerFetchedAtMs = now
+            cachedServerBaseUrl
+        }
+    }
+
+    private fun callCustomHttpsServer(
+        baseUrl: String,
+        functionName: String,
+        idToken: String,
+        payload: JSONObject
+    ): Result<JSONObject> {
+        val endpoint = "$baseUrl/api/$functionName"
+        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 20_000
+            readTimeout = 35_000 // Render free tier cold-start safe
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("Authorization", "Bearer $idToken")
+        }
+        return try {
+            val bodyBytes = JSONObject().put("data", payload).toString().toByteArray(Charsets.UTF_8)
+            conn.outputStream.use { it.write(bodyBytes) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val json = try { if (text.isNotBlank()) JSONObject(text) else JSONObject() } catch (_: Exception) { JSONObject() }
+            if (code in 200..299) {
+                val dataObj = json.optJSONObject("data") ?: json
+                Result.success(dataObj)
+            } else {
+                val errObj = json.optJSONObject("error")
+                val errCode = errObj?.optString("code")?.takeIf { it.isNotBlank() }
+                val errMsg = errObj?.optString("message")?.takeIf { it.isNotBlank() } ?: text.take(180)
+                Log.w(TAG, "Custom wallet server '$functionName' HTTP $code [$errCode]: $errMsg")
+                val friendly = CoinErrorMapper.classify(
+                    functionName = functionName,
+                    codeName = errCode,
+                    rawMessage = errMsg,
+                    isNetworkIssue = false
+                )
+                Result.failure(
+                    if (code == 404) CloudFunctionNotDeployedException(functionName, friendly)
+                    else IllegalStateException(friendly)
+                )
+            }
+        } catch (e: IOException) {
+            Log.w(TAG, "Custom wallet server network error '$functionName': ${e.message}", e)
+            Result.failure(
+                IllegalStateException(
+                    CoinErrorMapper.classify(functionName, "UNAVAILABLE", e.message, isNetworkIssue = true),
+                    e
+                )
+            )
+        } finally {
+            conn.disconnect()
+        }
+    }
 
     suspend fun callFunction(
         functionName: String,
@@ -64,8 +151,26 @@ object ServerWalletClient {
         try {
             val currentUser = FirebaseAuth.getInstance().currentUser
                 ?: return@withContext Result.failure(IllegalStateException("Please log in again"))
-            currentUser.getIdToken(false).await()
+            val tokenResult = currentUser.getIdToken(false).await()
+            val idToken = tokenResult.token.orEmpty()
 
+            // 1. Prefer free HTTPS wallet server configured live in Firestore `app_config/wallet_server`
+            val customBaseUrl = resolveCustomServerBaseUrl()
+            if (customBaseUrl.isNotBlank() && idToken.isNotBlank()) {
+                val firstTry = callCustomHttpsServer(customBaseUrl, functionName, idToken, payload)
+                if (firstTry.isSuccess) return@withContext firstTry
+                // Retry once with refreshed ID token on auth failure
+                val errMsg = firstTry.exceptionOrNull()?.message.orEmpty()
+                if (errMsg.contains("log in", ignoreCase = true)) {
+                    val freshToken = currentUser.getIdToken(true).await().token.orEmpty()
+                    if (freshToken.isNotBlank()) {
+                        return@withContext callCustomHttpsServer(customBaseUrl, functionName, freshToken, payload)
+                    }
+                }
+                return@withContext firstTry
+            }
+
+            // 2. Fallback to Firebase Cloud Functions SDK (Blaze plan)
             val callable = FirebaseFunctions.getInstance(region)
                 .getHttpsCallable(functionName)
                 .withTimeout(25L, TimeUnit.SECONDS)
