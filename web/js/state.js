@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.42.0",
-    versionCode: 167,
-    fileSizeMb: 92.64,
-    releaseDate: "2026-12-25",
-    apkName: "SocialIndia-v12.42.0-code167.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.42.0-c167-b130/SocialIndia-v12.42.0-code167.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.42.0-c167-b130",
+    versionName: "12.43.0",
+    versionCode: 168,
+    fileSizeMb: 92.65,
+    releaseDate: "2026-12-26",
+    apkName: "SocialIndia-v12.43.0-code168.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.43.0-c168-b132/SocialIndia-v12.43.0-code168.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.43.0-c168-b132",
     popupBannerUrl: "",
-    notes: "• Removed Spin Wheel & 7-Day Daily Check-In Streak UI, Admin Spin toggle, and Leaderboard Daily Spin shortcut\n• Kept Gifts, Coins & Lucky Coin Boxes intact\n• Fixed truncated Super Gift card labels ('Sparkle Heart', 'Galaxy Rocket') with clean 2-line centered wrapping\n• Diagnosed live HTTP 404 on Cloud Functions (sendGiftOrTip / walletConvertCurrency not yet deployed on socialindia-2cdf0)"
+    notes: "• Added ₹0 free standalone Wallet & Gift HTTPS server (functions/server.js + render.yaml) reusing tested walletSecurity.js handlers (8/8 unit tests PASS)\n• Zero Firebase Blaze plan / credit card needed — deploy free on Render.com\n• ServerWalletClient reads live HTTPS baseUrl from Firestore app_config/wallet_server (no APK rebuild needed when changing server URL)\n• Preserved separate hardened firestore.advanced.rules (zero expiry dates, default deny)"
   }
 };
 
