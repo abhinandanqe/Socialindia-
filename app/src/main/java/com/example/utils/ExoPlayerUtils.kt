@@ -705,7 +705,7 @@ object ExoPlayerUtils {
         val maxRetries = 1
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                android.util.Log.w("ExoPlayerError", "Error playing media: ${error.message}")
+                android.util.Log.w("ExoPlayerError", "Error playing media: ${error.errorCodeName}")
                 if (retryCount < maxRetries && (
                     error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED || 
                     error.message?.contains("AudioSink") == true ||

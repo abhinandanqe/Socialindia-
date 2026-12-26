@@ -76,6 +76,8 @@ import coil.request.ImageRequest
 import com.example.model.FirebasePost
 import com.example.model.RepositoryManager
 import com.example.repository.FlagshipFeaturesRepository
+import com.example.model.canManageTrials
+import com.example.model.profileTrials
 import com.example.repository.MentionRepository
 import com.example.repository.MonetizationRepository
 import com.example.utils.GlobalAudioPreviewManager
@@ -228,7 +230,16 @@ fun ProfileScreen(
     var postForMentionDetails by remember { mutableStateOf<FirebasePost?>(null) }
     var selectedTaggedPostForOptions by remember { mutableStateOf<FirebasePost?>(null) }
 
-    var selectedTabIndex by remember { mutableIntStateOf(0) }
+    val ownerTrialsFlow = remember(currentUserId, activeAccountUid, targetProfileUid) {
+        if (canManageTrials(currentUserId, activeAccountUid, targetProfileUid)) {
+            FlagshipFeaturesRepository.listenUserTrialReels(currentUserId)
+        } else kotlinx.coroutines.flow.flowOf(emptyList<FirebasePost>())
+    }
+    val ownerTrials by ownerTrialsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val trialPosts = remember(currentUserId, activeAccountUid, targetProfileUid, ownerTrials) {
+        profileTrials(currentUserId, activeAccountUid, targetProfileUid, ownerTrials)
+    }
+    var selectedTabIndex by remember(currentUserId, activeAccountUid, targetProfileUid) { mutableIntStateOf(0) }
     var showSuggestedPeople by remember { mutableStateOf(false) }
     var showShareSheet by remember { mutableStateOf(false) }
     var showStoryCreator by remember { mutableStateOf(false) }
@@ -853,13 +864,16 @@ fun ProfileScreen(
                 }
             }
 
-            val tabs = remember(isCurrentUser) {
+            val tabs = remember(trialPosts.isNotEmpty()) {
                 listOf(
                     ProfileTabItem(0, Icons.Default.GridOn, "Posts"),
                     ProfileTabItem(1, Icons.Default.Movie, "Reels"),
                     ProfileTabItem(5, Icons.Default.Repeat, "Reposts"),
                     ProfileTabItem(2, Icons.Default.AccountBox, "Mentions")
-                )
+                ) + if (trialPosts.isNotEmpty()) listOf(ProfileTabItem(7, Icons.Default.Science, "Trial Reels")) else emptyList()
+            }
+            LaunchedEffect(tabs.size) {
+                if (selectedTabIndex !in tabs.indices) selectedTabIndex = 0
             }
 
             val activeTabId = tabs.getOrNull(selectedTabIndex.coerceIn(0, tabs.lastIndex))?.id ?: 0
@@ -1166,7 +1180,7 @@ fun ProfileScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     ProfileScreenStat(
-                                        count = com.example.utils.NumberFormatUtils.formatCount(userPosts.size),
+                                        count = com.example.utils.NumberFormatUtils.formatCount(userPosts.count { !it.isTrialReel }),
                                         label = "Posts",
                                         textColor = profilePrimaryText,
                                         labelColor = profileSecondaryText,
@@ -2632,7 +2646,7 @@ fun ProfileScreen(
                             }
                         )
                         2 -> profilePostsGridItems(
-                            posts = taggedPosts,
+                            posts = taggedPosts.filterNot { it.isTrialReel },
                             isCurrentUser = isCurrentUser,
                             viewerId = currentUserId,
                             onNavigateToPost = { postId, authorId ->
@@ -2651,7 +2665,7 @@ fun ProfileScreen(
                             tabKeyPrefix = "mentions"
                         )
                         3 -> profilePostsGridItems(
-                            posts = collabPosts,
+                            posts = collabPosts.filterNot { it.isTrialReel },
                             isCurrentUser = isCurrentUser,
                             viewerId = currentUserId,
                             onNavigateToPost = { postId, authorId ->
@@ -2685,7 +2699,7 @@ fun ProfileScreen(
                             tabKeyPrefix = "liked"
                         )
                         5 -> profilePostsGridItems(
-                            posts = repostedPosts,
+                            posts = repostedPosts.filterNot { it.isTrialReel },
                             isCurrentUser = isCurrentUser,
                             viewerId = currentUserId,
                             onNavigateToPost = { postId, authorId ->
@@ -2719,7 +2733,7 @@ fun ProfileScreen(
                             tabKeyPrefix = "reported"
                         )
                         else -> profilePostsGridItems(
-                            posts = userPosts.filter { it.isTrialReel },
+                            posts = trialPosts,
                             isCurrentUser = isCurrentUser,
                             viewerId = currentUserId,
                             onNavigateToPost = { postId, authorId ->

@@ -2452,39 +2452,12 @@ fun HomeVideoPostItem(
         var isManuallyPaused by remember(video.id) { mutableStateOf(false) }
 
         val toggleSound: () -> Unit = {
-            if (isImage && hasMusic && !effectiveIsPlaying) {
-                manualPlayRequested = true
-            }
-            val newSoundState = com.example.utils.GlobalFeedAudioState.toggleSound()
-            val mix = com.example.api.MusicClient.computeDualAudioMix(
-                isMuted = !newSoundState,
-                hasSelectedMusic = hasMusic && !isImage
-            )
-            exoPlayer?.volume = mix.videoVolume
-            musicOverlayPlayer?.volume = mix.musicVolume
-            if (newSoundState && exoPlayer?.isPlaying == false) {
-                exoPlayer?.play()
-            }
-            if (newSoundState && musicOverlayPlayer?.isPlaying == false && !isManuallyPaused) {
-                musicOverlayPlayer?.play()
-            }
+            if (isImage && hasMusic && !effectiveIsPlaying) manualPlayRequested = true
+            com.example.utils.GlobalFeedAudioState.toggleSound()
             speakerBounceTrigger = !speakerBounceTrigger
             showSoundToast = true
             com.example.utils.SoundManager.playClickSound()
         }
-
-        androidx.compose.runtime.LaunchedEffect(isSoundEnabled, hasMusic, isImage, exoPlayer, musicOverlayPlayer, playerState, effectiveIsPlaying) {
-            com.example.utils.ExoPlayerUtils.syncPlayerAudio(
-                context = context,
-                player = exoPlayer,
-                musicOverlayPlayer = musicOverlayPlayer,
-                isSoundEnabled = isSoundEnabled,
-                hasSelectedMusic = hasMusic,
-                isImagePost = isImage,
-                shouldPlayNow = effectiveIsPlaying && !isManuallyPaused
-            )
-        }
-
         LaunchedEffect(showSoundToast) {
             if (showSoundToast) {
                 kotlinx.coroutines.delay(1000)
@@ -2492,9 +2465,9 @@ fun HomeVideoPostItem(
             }
         }
 
-        var retryAttempt by remember(video.id) { mutableIntStateOf(0) }
-        var autoRetryCount by remember(video.id, video.videoUrl) { mutableIntStateOf(0) }
-        var isAutoRetrying by remember(video.id, video.videoUrl) { mutableStateOf(false) }
+        var retryAttempt by remember(video.id, video.videoUrl, isPlaying) { mutableIntStateOf(0) }
+        var autoRetryCount by remember(video.id, video.videoUrl, isPlaying) { mutableIntStateOf(0) }
+        var isAutoRetrying by remember(video.id, video.videoUrl, isPlaying) { mutableStateOf(false) }
         var detectedVideoRatio by remember(video.id) {
             mutableFloatStateOf(
                 when {
@@ -2608,79 +2581,40 @@ fun HomeVideoPostItem(
             }
         }
 
-        // Active stall & frozen-position watchdog (3x backoff retries) so Drive/network/decoder stalls auto-recover
-        LaunchedEffect(effectiveIsPlaying, exoPlayer, isManuallyPaused, isPlayerError, isExclusiveLocked, isImage) {
-            val activePlayer = exoPlayer
-            if (!isImage && activePlayer != null && effectiveIsPlaying && !isExclusiveLocked && !isManuallyPaused && !isPlayerError) {
-                var lastPosition = -1L
-                var stalledMs = 0L
-                while (exoPlayer === activePlayer && effectiveIsPlaying && !isExclusiveLocked && !isManuallyPaused && !isPlayerError) {
-                    kotlinx.coroutines.delay(2_000L)
-                    val curState = activePlayer.playbackState
-                    val curPos = activePlayer.currentPosition
-                    val isAdvancing = curPos > 0L && curPos != lastPosition
-                    if (isAdvancing) {
-                        lastPosition = curPos
-                        stalledMs = 0L
-                    } else if (curState == androidx.media3.common.Player.STATE_BUFFERING ||
-                        curState == androidx.media3.common.Player.STATE_IDLE ||
-                        (curState == androidx.media3.common.Player.STATE_READY && activePlayer.playWhenReady)
-                    ) {
-                        stalledMs += 2_000L
-                    }
-                    if (stalledMs >= 6_000L) {
-                        android.util.Log.w(
-                            "HomeFeedScreen",
-                            "Video stall auto-recovery state=$curState pos=$curPos url=$activeMediaUrl (attempt ${autoRetryCount + 1}/3)"
-                        )
-                        com.example.utils.MediaResolver.clearDeadUrl(activeMediaUrl)
-                        com.example.utils.VideoCacheManager.evictFromCache(context, activeMediaUrl)
-                        if (autoRetryCount < 3) {
-                            autoRetryCount++
-                            isAutoRetrying = true
-                        } else {
-                            isAutoRetrying = false
-                            isPlayerError = true
-                        }
-                        break
-                    }
-                }
-            }
+        val homeAllowed by com.example.utils.GlobalMediaSessionManager.isHomeFeedPlaybackAllowed.collectAsStateWithLifecycle()
+        val homeLifecycle by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
+        val canPlay = com.example.utils.feedPlaybackAllowed(effectiveIsPlaying,
+            homeLifecycle == androidx.lifecycle.Lifecycle.State.RESUMED, homeAllowed,
+            isManuallyPaused, isExclusiveLocked, isPlayerError)
+        val playNow by rememberUpdatedState(canPlay)
+        val positionKey = remember(activeMediaUrl) {
+            com.example.utils.MediaResolver.resolveVideoUrl(activeMediaUrl).ifBlank { activeMediaUrl }
         }
-
-        LaunchedEffect(exoPlayer, playerState, effectiveIsPlaying, isPlayerError, hasRenderedFirstFrame, isImage) {
-            val player = exoPlayer
-            if (isImage && effectiveIsPlaying && player != null && playerState == androidx.media3.common.Player.STATE_READY && !hasRenderedFirstFrame) {
-                hasRenderedFirstFrame = true
-                isPlayerError = false
-                isAutoRetrying = false
-                autoRetryCount = 0
-            } else if (!isImage && effectiveIsPlaying && !isExclusiveLocked && !isPlayerError && !hasRenderedFirstFrame && player != null && (playerState == androidx.media3.common.Player.STATE_READY || player.isPlaying)) {
-                kotlinx.coroutines.delay(1300L)
-                if (!hasRenderedFirstFrame && exoPlayer === player && !isPlayerError) {
-                    if (retryAttempt == 0) {
-                        // Auto-switch from stalled HW codec/surface to software decoder so video never stays black
-                        isAutoRetrying = false
-                        isPlayerError = false
-                        retryAttempt++
-                    } else if (player.videoSize.width > 0 && player.isPlaying) {
-                        hasRenderedFirstFrame = true
-                        isPlayerError = false
-                    }
-                }
-            }
+        var retryPosition by remember(video.id, activeMediaUrl, effectiveIsPlaying) { mutableLongStateOf(0L) }
+        LaunchedEffect(canPlay, isSoundEnabled, hasMusic, isImage, exoPlayer, musicOverlayPlayer, playerState) {
+            com.example.utils.ExoPlayerUtils.syncPlayerAudio(context, exoPlayer, musicOverlayPlayer,
+                isSoundEnabled && canPlay, hasMusic, isImage, canPlay)
+            exoPlayer?.playWhenReady = canPlay
+            musicOverlayPlayer?.playWhenReady = canPlay
         }
-
-        LaunchedEffect(autoRetryCount, isAutoRetrying, activeMediaUrl, effectiveIsPlaying, isExclusiveLocked) {
-            if (isAutoRetrying && autoRetryCount in 1..3 && effectiveIsPlaying && !isExclusiveLocked && !isImage) {
-                val delayMs = com.example.utils.VideoTranscoder.computeRetryBackoffMs(autoRetryCount)
-                kotlinx.coroutines.delay(delayMs)
+        com.example.utils.WatchFeedPlayback(exoPlayer, canPlay && !isImage && !isAutoRetrying,
+            retryAttempt, hasRenderedFirstFrame) {
+            if (autoRetryCount < 3) {
+                autoRetryCount++
+                isAutoRetrying = true
+            } else isPlayerError = true
+        }
+        LaunchedEffect(autoRetryCount, isAutoRetrying, activeMediaUrl, canPlay) {
+            if (isAutoRetrying && autoRetryCount in 1..3 && canPlay && !isImage) {
+                val waiting = exoPlayer
+                val start = waiting?.currentPosition
+                kotlinx.coroutines.delay(com.example.utils.VideoTranscoder.computeRetryBackoffMs(autoRetryCount))
                 isAutoRetrying = false
-                isPlayerError = false
+                if (waiting != null && waiting === exoPlayer && hasRenderedFirstFrame &&
+                    waiting.isPlaying && waiting.currentPosition != start) return@LaunchedEffect
                 retryAttempt++
             }
         }
-
         LaunchedEffect(effectiveIsPlaying, activeMediaUrl, resolvedMusicUrl, isImage, retryAttempt, isUnlockedExclusive) {
             if (!effectiveIsPlaying || isExclusiveLocked) {
                 showSoundToast = false
@@ -2700,7 +2634,17 @@ fun HomeVideoPostItem(
 
                 if (mediaToPlayUrl != null) {
                     try {
-                        com.example.utils.ExoPlayerUtils.releaseToPool(exoPlayer)
+                        val previous = exoPlayer
+                        if (retryAttempt > 0 && !isImage && previous != null && previous.currentPosition > 0L) {
+                            retryPosition = previous.currentPosition
+                        }
+                        exoPlayer = null
+                        if (isImage) com.example.utils.ExoPlayerUtils.safeRelease(previous)
+                        else com.example.utils.ExoPlayerUtils.releaseToPool(previous)
+                        com.example.utils.ExoPlayerUtils.safeRelease(musicOverlayPlayer)
+                        musicOverlayPlayer = null
+                        hasRenderedFirstFrame = false
+                        playerState = androidx.media3.common.Player.STATE_IDLE
                         if (retryAttempt > 0 && !isImage) {
                             com.example.utils.MediaResolver.clearDeadUrl(mediaToPlayUrl)
                             com.example.utils.VideoCacheManager.evictFromCache(context, mediaToPlayUrl)
@@ -2767,7 +2711,6 @@ fun HomeVideoPostItem(
                                         playerState = state
                                         if (state == androidx.media3.common.Player.STATE_READY) {
                                             isPlayerError = false
-                                            isAutoRetrying = false
                                             com.example.utils.ExoPlayerUtils.syncPlayerAudio(
                                                 context = context,
                                                 player = this@apply,
@@ -2775,7 +2718,7 @@ fun HomeVideoPostItem(
                                                 isSoundEnabled = com.example.utils.GlobalFeedAudioState.isSoundOn(),
                                                 hasSelectedMusic = hasMusic,
                                                 isImagePost = isImage,
-                                                shouldPlayNow = effectiveIsPlaying && !isManuallyPaused
+                                                shouldPlayNow = playNow
                                             )
                                             if (isImage) {
                                                 hasRenderedFirstFrame = true
@@ -2784,7 +2727,7 @@ fun HomeVideoPostItem(
                                         }
                                     }
                                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                                        android.util.Log.w("HomeFeedScreen", "ExoPlayer error: ${error.errorCodeName} - ${error.message}")
+                                        android.util.Log.w("HomeFeedScreen", "ExoPlayer error: ${error.errorCodeName}")
                                         if (com.example.utils.shouldInvalidateVideo(error.errorCode)) {
                                             com.example.utils.VideoCacheManager.evictFromCache(context, playUrl)
                                         }
@@ -2803,7 +2746,7 @@ fun HomeVideoPostItem(
                                                 }
                                                 setMediaSource(com.example.utils.VideoCacheManager.buildUncachedMediaSource(context, nextUrl))
                                                 prepare()
-                                                playWhenReady = !isManuallyPaused
+                                                playWhenReady = playNow
                                                 return
                                             } catch (_: Exception) {}
                                         }
@@ -2830,10 +2773,10 @@ fun HomeVideoPostItem(
                                 }
                                 prepare()
                                 if (!isImage) {
-                                    val savedPos = feedPositions?.read(video.id, playUrl) ?: 0L
+                                    val savedPos = retryPosition.takeIf { it > 0L } ?: feedPositions?.read(video.id, positionKey) ?: 0L
                                     if (savedPos > 0L) seekTo(savedPos)
                                 }
-                                playWhenReady = !isManuallyPaused
+                                playWhenReady = playNow
                             }
                             exoPlayer = player
 
@@ -2867,14 +2810,14 @@ fun HomeVideoPostItem(
                                                             )
                                                         )
                                                         prepare()
-                                                        playWhenReady = !isManuallyPaused
+                                                        playWhenReady = playNow
                                                     }
                                                 }
                                             }
                                         })
                                         setMediaItem(androidx.media3.common.MediaItem.fromUri(android.net.Uri.parse(musicPlayUrl)))
                                         prepare()
-                                        playWhenReady = !isManuallyPaused
+                                        playWhenReady = playNow
                                     }
                                     musicOverlayPlayer = overlayPlayer
                                 }
@@ -2884,13 +2827,14 @@ fun HomeVideoPostItem(
                             }
                         }
                     } catch (e: Throwable) {
-                        android.util.Log.d("HomeFeedScreen", "Handled player create: ${e.message}")
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        isAutoRetrying = false
+                        isPlayerError = true
                     }
                 } else {
                     if (!isImage) {
                         exoPlayer?.let { p ->
-                            val curUrl = if (video.videoUrl.isNotBlank()) com.example.utils.MediaResolver.resolveVideoUrl(video.videoUrl).ifBlank { video.videoUrl } else ""
-                            feedPositions?.store(video.id, curUrl, p.currentPosition, p.duration)
+                            feedPositions?.store(video.id, positionKey, p.currentPosition, p.duration)
                         }
                     }
                     exoPlayer?.pause()
@@ -2903,8 +2847,7 @@ fun HomeVideoPostItem(
             } else {
                 if (!isImage) {
                     exoPlayer?.let { p ->
-                        val curUrl = if (video.videoUrl.isNotBlank()) com.example.utils.MediaResolver.resolveVideoUrl(video.videoUrl).ifBlank { video.videoUrl } else ""
-                        feedPositions?.store(video.id, curUrl, p.currentPosition, p.duration)
+                        feedPositions?.store(video.id, positionKey, p.currentPosition, p.duration)
                     }
                 }
                 exoPlayer?.pause()
@@ -2921,18 +2864,6 @@ fun HomeVideoPostItem(
                 if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
                     exoPlayer?.pause()
                     musicOverlayPlayer?.pause()
-                } else if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && effectiveIsPlaying && !isManuallyPaused && com.example.utils.GlobalMediaSessionManager.isHomeFeedPlaybackAllowed.value) {
-                    exoPlayer?.play()
-                    musicOverlayPlayer?.play()
-                    com.example.utils.ExoPlayerUtils.syncPlayerAudio(
-                        context = context,
-                        player = exoPlayer,
-                        musicOverlayPlayer = musicOverlayPlayer,
-                        isSoundEnabled = com.example.utils.GlobalFeedAudioState.isSoundOn(),
-                        hasSelectedMusic = hasMusic,
-                        isImagePost = isImage,
-                        shouldPlayNow = true
-                    )
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
@@ -2951,12 +2882,11 @@ fun HomeVideoPostItem(
             }
         }
         
-        DisposableEffect(video.videoUrl, resolvedMusicUrl, effectiveIsPlaying) {
+        DisposableEffect(video.id, activeMediaUrl, resolvedMusicUrl, effectiveIsPlaying) {
             onDispose {
                 if (!isImage) {
                     exoPlayer?.let { p ->
-                        val curUrl = if (video.videoUrl.isNotBlank()) com.example.utils.MediaResolver.resolveVideoUrl(video.videoUrl).ifBlank { video.videoUrl } else ""
-                        feedPositions?.store(video.id, curUrl, p.currentPosition, p.duration)
+                        feedPositions?.store(video.id, positionKey, p.currentPosition, p.duration)
                     }
                 }
                 if (isImage) {
@@ -3009,7 +2939,6 @@ fun HomeVideoPostItem(
                 if (!isImage && activeMediaUrl.isNotEmpty()) {
                     manualPlayRequested = true
                     isManuallyPaused = false
-                    exoPlayer?.play()
                 }
             },
             onSingleTap = {
@@ -3064,7 +2993,10 @@ fun HomeVideoPostItem(
                         if (playerView.resizeMode != targetResizeMode) {
                             playerView.resizeMode = targetResizeMode
                         }
-                        if (playerView.player != exoPlayer) {
+                        val binding = Triple(video.id, activeMediaUrl, retryAttempt)
+                        if (playerView.player !== exoPlayer || playerView.tag != binding) {
+                            if (playerView.tag != null && playerView.player === exoPlayer) playerView.player = null
+                            playerView.tag = binding
                             playerView.player = exoPlayer
                             val attached = exoPlayer
                             if (attached != null && attached.playbackState == androidx.media3.common.Player.STATE_READY && !hasRenderedFirstFrame && attached.videoSize.width > 0) {
@@ -3274,7 +3206,7 @@ fun HomeVideoPostItem(
                             if (isSingleImgLoading && !isSingleImgFailed) {
                                 kotlinx.coroutines.delay(9_500L)
                                 if (isSingleImgLoading && !isSingleImgFailed) {
-                                    android.util.Log.w("HomeFeedScreen", "Photo load timeout (>9.5s) url=$currentImgUrl")
+                                    android.util.Log.w("HomeFeedScreen", "Photo load timeout (>9.5s)")
                                     if (urlIndex + 1 < fallbackUrls.size) {
                                         urlIndex++
                                     } else if (singleImgRetryKey < 2) {
@@ -3294,7 +3226,7 @@ fun HomeVideoPostItem(
                                 widthPx = 900,
                                 heightPx = 1125,
                                 onError = {
-                                    android.util.Log.w("HomeFeedScreen", "Photo load error url=$currentImgUrl")
+                                    android.util.Log.w("HomeFeedScreen", "Photo load error")
                                     if (urlIndex + 1 < fallbackUrls.size) {
                                         urlIndex++
                                     } else {
@@ -3745,13 +3677,6 @@ fun HomeVideoPostItem(
                                 .clickable {
                                     manualPlayRequested = true
                                     isManuallyPaused = !isManuallyPaused
-                                    if (isManuallyPaused) {
-                                        exoPlayer?.pause()
-                                        musicOverlayPlayer?.pause()
-                                    } else {
-                                        exoPlayer?.play()
-                                        musicOverlayPlayer?.play()
-                                    }
                                 },
                             contentAlignment = Alignment.Center
                         ) {

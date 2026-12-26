@@ -158,7 +158,7 @@ object VideoCacheManager {
 
                 android.util.Log.w(
                     "VideoCacheManager",
-                    "Media fetch failed [HTTP ${response.code}${if (isHtmlResponse) ", HTML" else ""}] url=$sanitizedUrl"
+                    "Media fetch failed [HTTP ${response.code}${if (isHtmlResponse) ", HTML" else ""}]"
                 )
 
                 // Retry transient 401/403 (refresh token) or 429 (rate-limit backoff) for non-Drive URLs too
@@ -172,7 +172,7 @@ object VideoCacheManager {
                         }
                         android.util.Log.w(
                             "VideoCacheManager",
-                            "Retry #$attempt HTTP ${response.code} url=$sanitizedUrl"
+                            "Retry #$attempt HTTP ${response.code}"
                         )
                     }
                 }
@@ -248,7 +248,7 @@ object VideoCacheManager {
                             if ((candidateResp.code == 401 || candidateResp.code == 403) &&
                                 candidateReq.url.host.contains("googleapis.com", ignoreCase = true)
                             ) {
-                                android.util.Log.w("VideoCacheManager", "Drive API HTTP ${candidateResp.code} for ${candidateReq.url}; refreshing token")
+                                android.util.Log.w("VideoCacheManager", "Refreshing Drive token after HTTP ${candidateResp.code}")
                                 val refreshed = GoogleDrivePermissionRepairManager.invalidateAndRefreshBearerTokenBlocking(
                                     candidateReq.header("Authorization")?.removePrefix("Bearer ")?.trim()
                                 )
@@ -260,7 +260,7 @@ object VideoCacheManager {
                                 }
                             } else if (candidateResp.code == 429) {
                                 backoffStep++
-                                android.util.Log.w("VideoCacheManager", "Drive HTTP 429 rate-limited for ${candidateReq.url}; backing off")
+                                android.util.Log.w("VideoCacheManager", "Backing off after Drive HTTP 429")
                                 try { Thread.sleep((350L * backoffStep).coerceAtMost(1400L)) } catch (_: InterruptedException) {}
                             }
                             val candidateIsHtml = candidateResp.header("Content-Type")?.contains("text/html", ignoreCase = true) == true
@@ -268,7 +268,7 @@ object VideoCacheManager {
                                 return@addInterceptor candidateResp
                             }
                             if (!candidateIsHtml) {
-                                android.util.Log.w("VideoCacheManager", "Fallback candidate HTTP ${candidateResp.code} url=${candidateReq.url}")
+                                android.util.Log.w("VideoCacheManager", "Fallback candidate HTTP ${candidateResp.code}")
                             }
                             if (candidateIsHtml && !isImageReq) {
                                 val htmlBody = try { candidateResp.peekBody(65536).string() } catch (_: Exception) { "" }
@@ -317,7 +317,7 @@ object VideoCacheManager {
                         return@addInterceptor buildSyntheticWavResponse(originalReq)
                     }
                 } else {
-                    throw java.io.IOException("Video stream HTTP ${response.code} for $sanitizedUrl")
+                    throw java.io.IOException("Video stream HTTP ${response.code}")
                 }
             } catch (e: Exception) {
                 if (e is java.io.IOException) {
@@ -561,7 +561,7 @@ object VideoCacheManager {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // Expected when user scrolls past or backgrounded
             } catch (e: Exception) {
-                android.util.Log.w("VideoCacheManager", "Prefetch aborted for: $resolvedUrl - ${e.message}")
+                android.util.Log.w("VideoCacheManager", "Prefetch aborted (${e.javaClass.simpleName})")
             } finally {
                 activePrefetches.remove(resolvedUrl)
             }

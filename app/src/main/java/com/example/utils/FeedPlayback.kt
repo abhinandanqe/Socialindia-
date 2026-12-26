@@ -76,3 +76,54 @@ internal fun shouldInvalidateVideo(errorCode: Int): Boolean =
 
 internal fun needsSoftwareVideo(errorCode: Int): Boolean =
     errorCode == 4003 || errorCode == 4001 || errorCode == 4005
+
+internal fun feedPlaybackAllowed(visible: Boolean, resumed: Boolean, allowed: Boolean,
+                                paused: Boolean, locked: Boolean, failed: Boolean) =
+    visible && resumed && allowed && !paused && !locked && !failed
+
+/** A ready decoder can advance its audio clock before the first image reaches the surface. */
+internal class FeedStallTimer {
+    private var since = -1L
+    private var lastPosition = -1L
+    private var lastState = -1
+    private var waitingForFrame = false
+
+    fun stalled(now: Long, position: Long, state: Int, expected: Boolean, rendered: Boolean): Boolean {
+        val ready = state == androidx.media3.common.Player.STATE_READY
+        if (!expected || state == androidx.media3.common.Player.STATE_ENDED) {
+            since = -1L
+            return false
+        }
+        val missingFrame = ready && !rendered
+        if (since < 0 || state != lastState || missingFrame != waitingForFrame ||
+            (!missingFrame && lastPosition != position)) since = now
+        lastPosition = position
+        lastState = state
+        waitingForFrame = missingFrame
+        val limit = if (missingFrame) 4000L else if (ready) 6000L else 8000L
+        return now - since >= limit
+    }
+}
+
+@androidx.compose.runtime.Composable
+internal fun WatchFeedPlayback(
+    player: androidx.media3.common.Player?, enabled: Boolean, attempt: Int,
+    rendered: Boolean, onStall: () -> Unit
+) {
+    val frame = androidx.compose.runtime.rememberUpdatedState(rendered)
+    val recover = androidx.compose.runtime.rememberUpdatedState(onStall)
+    androidx.compose.runtime.LaunchedEffect(player, enabled, attempt) {
+        if (player == null || !enabled) return@LaunchedEffect
+        val timer = FeedStallTimer()
+        while (true) {
+            val expected = player.playWhenReady && player.playbackSuppressionReason ==
+                androidx.media3.common.Player.PLAYBACK_SUPPRESSION_REASON_NONE
+            if (timer.stalled(android.os.SystemClock.elapsedRealtime(), player.currentPosition,
+                    player.playbackState, expected, frame.value)) {
+                recover.value()
+                return@LaunchedEffect
+            }
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+}

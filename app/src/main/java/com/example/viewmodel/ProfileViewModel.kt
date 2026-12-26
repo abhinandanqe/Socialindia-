@@ -10,6 +10,7 @@ import com.example.model.RepositoryManager
 import com.example.model.User
 import com.example.model.allowsViewer
 import com.example.model.feedRecord
+import com.example.model.visibleOnAuthorProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
@@ -131,7 +132,8 @@ class ProfileViewModel : ViewModel() {
                 }
                 com.example.ui.GlobalState.getCachedProfilePosts(targetId)?.let { cachedPosts ->
                     if (cachedPosts.isNotEmpty()) {
-                        _userPosts.value = cachedPosts
+                        val following = RepositoryManager.isFollowingCached(targetId)
+                        _userPosts.value = cachedPosts.filter { it.isVisibleOnProfile(targetId, currentUserId, following) }
                         _isLoadingProfile.value = false
                     }
                 }
@@ -296,14 +298,7 @@ class ProfileViewModel : ViewModel() {
                                     val filtered = parsed
                                         .distinctBy { it.id }
                                         .filter { post ->
-                                            if (post.isDeleted || post.isArchived) return@filter false
-                                            if (post.postUrl.isBlank() || com.example.utils.MediaResolver.isDummyOrSampleUrl(post.postUrl)) return@filter false
-                                            val vis = post.visibility.uppercase().ifBlank { "PUBLIC" }
-                                            when (vis) {
-                                                "PRIVATE" -> viewerId.isNotEmpty() && post.userId == viewerId
-                                                "FOLLOWERS_ONLY" -> viewerId.isNotEmpty() && (post.userId == viewerId || _isFollowing.value)
-                                                else -> true
-                                            }
+                                            post.isVisibleOnProfile(targetId, viewerId, _isFollowing.value)
                                         }
                                         .sortedWith(
                                             compareByDescending<FirebasePost> {
@@ -383,6 +378,12 @@ class ProfileViewModel : ViewModel() {
         }
     }
 
+    private fun FirebasePost.isVisibleOnProfile(author: String, viewer: String, following: Boolean): Boolean {
+        val profile = _profileUser.value
+        return visibleOnAuthorProfile(author, viewer, following,
+            closeFriend = profile != null && profile.id == author && viewer in profile.closeFriends)
+    }
+
     fun loadMorePosts(userId: String?) {
         if (_isLoadingMore.value || !_hasMorePosts.value) return
         val lastDoc = lastVisiblePostDoc ?: return
@@ -403,9 +404,12 @@ class ProfileViewModel : ViewModel() {
                     .limit(10)
                     .get().await()
 
+                if (currentUserId != RepositoryManager.getCurrentUserId() || lastDoc !== lastVisiblePostDoc) return@launch
                 if (!nextSnap.isEmpty) {
                     val newPosts = nextSnap.documents.mapNotNull { doc ->
-                        try { doc.toObject(FirebasePost::class.java)?.copy(id = doc.id) } catch (_: Exception) { null }
+                        parsePostDocument(doc, targetId)?.takeIf {
+                            it.isVisibleOnProfile(targetId, currentUserId, _isFollowing.value)
+                        }
                     }
                     val currentList = _userPosts.value
                     val combined = (currentList + newPosts).distinctBy { it.id }.sortedByDescending { it.timestamp }
@@ -558,6 +562,7 @@ class ProfileViewModel : ViewModel() {
                 ?: doc.getString("videoUrl")
                 ?: doc.getString("fileUrl")
                 ?: "").ifBlank { mediaIdStr }
+            if (pUrl.isBlank() || com.example.utils.MediaResolver.isDummyOrSampleUrl(pUrl)) return null
             val rawThumb = (doc.getString("thumbnailUrl")
                 ?: doc.getString("coverUrl")
                 ?: doc.getString("imageUrl")

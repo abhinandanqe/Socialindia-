@@ -7,6 +7,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StoryRingStateEvaluatorTest {
+    @Test
+    fun restrictedAccountsAndLegacyBlockListsOverrideFollowing() {
+        val story = com.example.model.Story(userId = "author")
+        val constraints = listOf(
+            mapOf("blockedUserIds" to listOf("viewer")),
+            mapOf("isSuspended" to true),
+            mapOf("isDeleted" to true),
+            mapOf("accountStatus" to " suspended ")
+        )
+        for (fields in constraints) {
+            assertFalse(StoryAudience.from(fields).allows(story, "viewer", true, false))
+        }
+        assertFalse(StoryAudience.from(emptyMap()).allows(story, "anonymous_user", false, false))
+        assertTrue(StoryAudience.from(emptyMap()).allows(story, "viewer", true, false))
+    }
 
     private val now = 1_700_000_000_000L
 

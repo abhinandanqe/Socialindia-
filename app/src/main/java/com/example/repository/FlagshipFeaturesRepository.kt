@@ -1412,8 +1412,7 @@ object FlagshipFeaturesRepository {
     }
 
     fun listenUserTrialReels(userId: String): Flow<List<FirebasePost>> = callbackFlow {
-        if (userId.isEmpty()) {
-            trySend(emptyList())
+        if (userId.isBlank() || userId == "anonymous_user" || userId != RepositoryManager.getCurrentUserId()) {
             close()
             return@callbackFlow
         }
@@ -1421,9 +1420,10 @@ object FlagshipFeaturesRepository {
             .whereEqualTo("userId", userId)
             .whereEqualTo("isTrialReel", true)
             .addSnapshotListener { snap, err ->
-                if (err == null && snap != null) {
-                    val list = snap.documents.mapNotNull { it.toObject(FirebasePost::class.java)?.copy(id = it.id) }
-                    trySend(list.filter { !it.isDeleted && !it.isArchived })
+                if (err != null || snap == null || userId != RepositoryManager.getCurrentUserId()) {
+                    trySend(emptyList())
+                } else {
+                    trySend(snap.documents.mapNotNull { it.feedRecord() })
                 }
             }
         awaitClose { listener.remove() }

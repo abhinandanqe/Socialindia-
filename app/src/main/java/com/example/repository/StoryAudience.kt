@@ -12,7 +12,7 @@ data class StoryAudience(
     val hidden: Set<String>
 ) {
     fun allows(story: Story, viewer: String, following: Boolean, blocked: Boolean): Boolean {
-        if (viewer.isBlank() || unavailable || blocked) return false
+        if (viewer.isBlank() || viewer == "anonymous_user" || unavailable || blocked) return false
         if (viewer == story.userId) return true
         if (hidden.contains(viewer) || (restricted && !following)) return false
         return !story.isCloseFriendsOnly || closeFriends.contains(viewer)
@@ -25,13 +25,16 @@ data class StoryAudience(
 
         fun from(data: Map<String, Any?>): StoryAudience {
             val restricted = data["isPrivate"] == true || data["private"] == true
-            val status = data["accountStatus"] as? String
+            val status = (data["accountStatus"] as? String)?.trim()?.uppercase()
             val unavailable = data["isDeactivated"] == true ||
                 data["isBanned"] == true ||
+                data["isDeleted"] == true || data["isSuspended"] == true ||
+                status == "DELETED" || status == "SUSPENDED" ||
                 status == VerificationStatus.SUSPENDED ||
                 status == "BANNED" ||
                 status == "DEACTIVATED"
             val hidden = members(data, "blockedUsers") +
+                members(data, "blockedUserIds") +
                 members(data, "hiddenFrom") +
                 members(data, "hideStoryFrom")
             return StoryAudience(

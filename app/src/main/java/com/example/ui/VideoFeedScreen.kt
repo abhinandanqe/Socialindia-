@@ -679,6 +679,7 @@ fun VideoFeedScreen(
                 if (page < videos.size) {
                     val video = videos[page]
                     val isVisible = pagerState.currentPage == page &&
+                        !isBreakResting &&
                         selectedStoryGroup == null &&
                         selectedCreatorProfile == null &&
                         activeChatUser == null &&
@@ -1267,19 +1268,7 @@ fun VideoPlayerItem(
     val hasReelMusic = !resolvedReelMusicUrl.isNullOrBlank()
 
     val toggleSound: () -> Unit = {
-        val newSoundState = com.example.utils.GlobalFeedAudioState.toggleSound()
-        com.example.utils.ExoPlayerUtils.syncPlayerAudio(
-            context = context,
-            player = exoPlayer,
-            musicOverlayPlayer = audioPlayer,
-            isSoundEnabled = newSoundState && isVisible,
-            hasSelectedMusic = hasReelMusic,
-            isImagePost = isImage,
-            shouldPlayNow = isVisible && !isManuallyPaused
-        )
-        if (newSoundState && !isManuallyPaused) {
-            if (audioPlayer?.isPlaying == false) audioPlayer?.play()
-        }
+        com.example.utils.GlobalFeedAudioState.toggleSound()
         com.example.utils.SoundManager.playClickSound()
     }
     var showHeart by remember { mutableStateOf(false) }
@@ -1364,15 +1353,30 @@ fun VideoPlayerItem(
             .ifBlank { video.videoUrl }
     }
 
-    var reelRetryAttempt by remember(video.id, effectiveReelMediaUrl) { mutableIntStateOf(0) }
-    var reelAutoRetryCount by remember(video.id, effectiveReelMediaUrl) { mutableIntStateOf(0) }
-    var isReelAutoRetrying by remember(video.id, effectiveReelMediaUrl) { mutableStateOf(false) }
+    var reelRetryAttempt by remember(video.id, effectiveReelMediaUrl, isVisible) { mutableIntStateOf(0) }
+    var reelAutoRetryCount by remember(video.id, effectiveReelMediaUrl, isVisible) { mutableIntStateOf(0) }
+    var isReelAutoRetrying by remember(video.id, effectiveReelMediaUrl, isVisible) { mutableStateOf(false) }
 
+    var retryPosition by remember(video.id, effectiveReelMediaUrl, isVisible) { mutableLongStateOf(0L) }
+    val isReelsAllowed by com.example.utils.GlobalMediaSessionManager.isReelsPlaybackAllowed.collectAsStateWithLifecycle()
+    val reelLifecycle by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
+    val canPlay = com.example.utils.feedPlaybackAllowed(isVisible,
+        reelLifecycle == androidx.lifecycle.Lifecycle.State.RESUMED, isReelsAllowed,
+        isManuallyPaused, isExclusiveReelLocked, isPlayerErrorFallback)
+    val playNow by rememberUpdatedState(canPlay)
+    fun releaseForRetry() {
+        exoPlayer?.let {
+            if (it.currentPosition > 0L) retryPosition = it.currentPosition
+            com.example.utils.ExoPlayerUtils.releaseToPool(it)
+        }
+        exoPlayer = null
+        exoPlayerState = androidx.media3.common.Player.STATE_IDLE
+        hasRenderedFirstFrame = false
+    }
     val reelMediaRecoveryGen by com.example.utils.GlobalFeedAudioState.mediaRecoveryGeneration.collectAsStateWithLifecycle()
     LaunchedEffect(reelMediaRecoveryGen) {
         if (reelMediaRecoveryGen > 0 && isVisible && !isExclusiveReelLocked && !isImage && (isPlayerErrorFallback || !hasRenderedFirstFrame)) {
-            com.example.utils.ExoPlayerUtils.releaseToPool(exoPlayer)
-            exoPlayer = null
+            releaseForRetry()
             isPlayerErrorFallback = false
             isReelAutoRetrying = false
             reelAutoRetryCount = 0
@@ -1380,72 +1384,35 @@ fun VideoPlayerItem(
         }
     }
 
-    // 8-second Reel stall watchdog (3x backoff retries)
-    LaunchedEffect(isVisible, exoPlayer, exoPlayerState, isManuallyPaused, isPlayerErrorFallback, isExclusiveReelLocked, isImage) {
-        val activePlayer = exoPlayer
-        if (!isImage && activePlayer != null && isVisible && !isExclusiveReelLocked && !isManuallyPaused && !isPlayerErrorFallback && exoPlayerState != androidx.media3.common.Player.STATE_READY) {
-            kotlinx.coroutines.delay(8_000L)
-            if (exoPlayer === activePlayer && exoPlayerState != androidx.media3.common.Player.STATE_READY && !isManuallyPaused && !isPlayerErrorFallback) {
-                android.util.Log.w("VideoFeedScreen", "Reel stalled >8s url=$effectiveReelMediaUrl (attempt ${reelAutoRetryCount + 1}/3)")
-                com.example.utils.MediaResolver.clearDeadUrl(effectiveReelMediaUrl)
-                com.example.utils.VideoCacheManager.evictFromCache(context, effectiveReelMediaUrl)
-                if (reelAutoRetryCount < 3) {
-                    reelAutoRetryCount++
-                    isReelAutoRetrying = true
-                } else {
-                    isReelAutoRetrying = false
-                    isPlayerErrorFallback = true
-                }
-            }
-        }
+    com.example.utils.WatchFeedPlayback(exoPlayer, canPlay && !isImage && !isReelAutoRetrying,
+        reelRetryAttempt, hasRenderedFirstFrame) {
+        if (reelAutoRetryCount < 3) {
+            reelAutoRetryCount++
+            isReelAutoRetrying = true
+        } else isPlayerErrorFallback = true
     }
 
-    LaunchedEffect(effectiveReelMediaUrl, isExclusiveReelLocked) {
-        if (isExclusiveReelLocked || effectiveReelMediaUrl.isNotBlank()) {
-            isPlayerErrorFallback = false
-            isReelAutoRetrying = false
-            reelAutoRetryCount = 0
-        }
+    LaunchedEffect(effectiveReelMediaUrl, isExclusiveReelLocked, isVisible) {
+        isPlayerErrorFallback = false
+        isReelAutoRetrying = false
+        reelAutoRetryCount = 0
     }
 
-    LaunchedEffect(reelAutoRetryCount, isReelAutoRetrying, effectiveReelMediaUrl, isVisible, isExclusiveReelLocked) {
-        if (isReelAutoRetrying && reelAutoRetryCount in 1..3 && isVisible && !isExclusiveReelLocked && !isImage) {
-            val delayMs = com.example.utils.VideoTranscoder.computeRetryBackoffMs(reelAutoRetryCount)
-            kotlinx.coroutines.delay(delayMs)
-            com.example.utils.ExoPlayerUtils.releaseToPool(exoPlayer)
-            exoPlayer = null
+    LaunchedEffect(reelAutoRetryCount, isReelAutoRetrying, effectiveReelMediaUrl, canPlay) {
+        if (isReelAutoRetrying && reelAutoRetryCount in 1..3 && canPlay && !isImage) {
+            val waiting = exoPlayer
+            val start = waiting?.currentPosition
+            kotlinx.coroutines.delay(com.example.utils.VideoTranscoder.computeRetryBackoffMs(reelAutoRetryCount))
             isReelAutoRetrying = false
-            isPlayerErrorFallback = false
+            if (waiting != null && waiting === exoPlayer && hasRenderedFirstFrame &&
+                waiting.isPlaying && waiting.currentPosition != start) return@LaunchedEffect
+            releaseForRetry()
             reelRetryAttempt++
         }
     }
-
-    LaunchedEffect(exoPlayer, exoPlayerState, isVisible, isPlayerErrorFallback, hasRenderedFirstFrame, isImage) {
-        val player = exoPlayer
-        if (isImage && isVisible && player != null && exoPlayerState == androidx.media3.common.Player.STATE_READY && !hasRenderedFirstFrame) {
-            hasRenderedFirstFrame = true
-            isPlayerErrorFallback = false
-            isReelAutoRetrying = false
-            reelAutoRetryCount = 0
-        } else if (!isImage && isVisible && !isExclusiveReelLocked && !isPlayerErrorFallback && !hasRenderedFirstFrame && player != null && (exoPlayerState == androidx.media3.common.Player.STATE_READY || player.isPlaying)) {
-            kotlinx.coroutines.delay(1300L)
-            if (!hasRenderedFirstFrame && exoPlayer === player && !isPlayerErrorFallback) {
-                if (reelRetryAttempt == 0) {
-                    com.example.utils.ExoPlayerUtils.releaseToPool(player)
-                    exoPlayer = null
-                    isReelAutoRetrying = false
-                    isPlayerErrorFallback = false
-                    reelRetryAttempt++
-                } else if (player.videoSize.width > 0 && player.isPlaying) {
-                    hasRenderedFirstFrame = true
-                    isPlayerErrorFallback = false
-                }
-            }
-        }
-    }
-
     LaunchedEffect(effectiveReelMediaUrl, video.musicTrackUrl, isVisible, isPrewarm, reelRetryAttempt, isExclusiveReelUnlocked) {
         if (isVisible && !isExclusiveReelLocked) {
+            if (!isImage && exoPlayer == null) hasRenderedFirstFrame = false
             if (reelRetryAttempt == 0) {
                 kotlinx.coroutines.delay(110)
             }
@@ -1504,7 +1471,6 @@ fun VideoPlayerItem(
                                     exoPlayerState = state
                                     if (state == androidx.media3.common.Player.STATE_READY) {
                                         isPlayerErrorFallback = false
-                                        isReelAutoRetrying = false
                                         com.example.utils.ExoPlayerUtils.syncPlayerAudio(
                                             context = context,
                                             player = this@apply,
@@ -1512,7 +1478,7 @@ fun VideoPlayerItem(
                                             isSoundEnabled = com.example.utils.GlobalFeedAudioState.isSoundOn() && isVisible,
                                             hasSelectedMusic = hasReelMusic,
                                             isImagePost = isImage,
-                                            shouldPlayNow = isVisible && !isManuallyPaused
+                                            shouldPlayNow = playNow
                                         )
                                         if (isImage) {
                                             hasRenderedFirstFrame = true
@@ -1526,13 +1492,12 @@ fun VideoPlayerItem(
                                     }
                                 }
                                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                                    android.util.Log.w("VideoFeedScreen", "ExoPlayer error [${error.errorCodeName}] url=$playUrl msg=${error.message}")
+                                    android.util.Log.w("VideoFeedScreen", "ExoPlayer error [${error.errorCodeName}]")
                                     if (com.example.utils.shouldInvalidateVideo(error.errorCode)) {
                                         com.example.utils.VideoCacheManager.evictFromCache(context, playUrl)
                                     }
                                     if (com.example.utils.needsSoftwareVideo(error.errorCode) && reelRetryAttempt == 0) {
-                                        com.example.utils.ExoPlayerUtils.releaseToPool(exoPlayer)
-                                        exoPlayer = null
+                                        releaseForRetry()
                                         isReelAutoRetrying = false
                                         isPlayerErrorFallback = false
                                         reelRetryAttempt++
@@ -1547,7 +1512,7 @@ fun VideoPlayerItem(
                                             }
                                             setMediaSource(com.example.utils.VideoCacheManager.buildUncachedMediaSource(context, nextUrl))
                                             prepare()
-                                            playWhenReady = isVisible && !isManuallyPaused
+                                            playWhenReady = playNow
                                             return
                                         } catch (_: Exception) {}
                                     }
@@ -1572,14 +1537,17 @@ fun VideoPlayerItem(
                                 hasSelectedMusic = hasReelMusic
                             )
                             setMediaSource(videoSource)
+                            if (retryPosition > 0L) seekTo(retryPosition)
                             volume = reelMix.videoVolume
                             prepare()
-                            playWhenReady = isVisible && !isManuallyPaused
+                            playWhenReady = playNow
                         }
                         exoPlayer = player
                     }
                 } catch (e: Throwable) {
-                    android.util.Log.d("VideoFeedScreen", "Handled create exoPlayer: ${e.message}")
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    isReelAutoRetrying = false
+                    isPlayerErrorFallback = true
                 }
             }
             if (!resolvedReelMusicUrl.isNullOrBlank() && audioPlayer == null) {
@@ -1595,7 +1563,7 @@ fun VideoPlayerItem(
                         var audioRetryCount = 0
                         com.example.utils.ExoPlayerUtils.bindItemListener(this, object : androidx.media3.common.Player.Listener {
                             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                                android.util.Log.w("VideoFeedScreen", "Audio player error: ${error.message}")
+                                android.util.Log.w("VideoFeedScreen", "Audio player error: ${error.errorCodeName}")
                                 if (audioRetryCount < 1) {
                                     audioRetryCount++
                                     try {
@@ -1605,7 +1573,7 @@ fun VideoPlayerItem(
                                             )
                                         )
                                         prepare()
-                                        playWhenReady = isVisible && !isManuallyPaused
+                                        playWhenReady = playNow
                                     } catch (_: Exception) {}
                                 }
                             }
@@ -1616,11 +1584,12 @@ fun VideoPlayerItem(
                         setMediaItem(mediaItem)
                         volume = overlayMix.musicVolume
                         prepare()
-                        playWhenReady = isVisible && !isManuallyPaused
+                        playWhenReady = playNow
                     }
                     audioPlayer = player
                 } catch (e: Throwable) {
-                    android.util.Log.d("VideoFeedScreen", "Handled reel audioPlayer create: ${e.message}")
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    android.util.Log.w("VideoFeedScreen", "Music playback unavailable")
                 }
             }
         } else {
@@ -1635,31 +1604,20 @@ fun VideoPlayerItem(
                 audioPlayer = null
             }
             // If adjacent reel (isPrewarm), warm the disk cache only for unlocked content
-            if (isPrewarm && !isImage && effectiveReelMediaUrl.isNotBlank()) {
+            if (isPrewarm && !isExclusiveReelLocked && !isImage && effectiveReelMediaUrl.isNotBlank()) {
                 com.example.utils.VideoCacheManager.prefetchVideo(context, effectiveReelMediaUrl)
             }
         }
     }
 
-    LaunchedEffect(isVisible, isManuallyPaused, isMuted, exoPlayer, audioPlayer, hasReelMusic, exoPlayerState) {
-        com.example.utils.ExoPlayerUtils.syncPlayerAudio(
-            context = context,
-            player = exoPlayer,
-            musicOverlayPlayer = audioPlayer,
-            isSoundEnabled = !isMuted && isVisible,
-            hasSelectedMusic = hasReelMusic,
-            isImagePost = isImage,
-            shouldPlayNow = isVisible && !isManuallyPaused
-        )
-        exoPlayer?.let { player ->
-            player.playWhenReady = isVisible && !isManuallyPaused
-        }
-        audioPlayer?.let { player ->
-            player.playWhenReady = isVisible && !isManuallyPaused
-        }
+    LaunchedEffect(canPlay, isMuted, exoPlayer, audioPlayer, hasReelMusic, exoPlayerState) {
+        com.example.utils.ExoPlayerUtils.syncPlayerAudio(context, exoPlayer, audioPlayer,
+            !isMuted && canPlay, hasReelMusic, isImage, canPlay)
+        exoPlayer?.playWhenReady = canPlay
+        audioPlayer?.playWhenReady = canPlay
     }
-    
-    DisposableEffect(video.videoUrl, video.musicTrackUrl) {
+
+    DisposableEffect(video.id, effectiveReelMediaUrl, video.musicTrackUrl) {
         onDispose {
             com.example.utils.ExoPlayerUtils.releaseToPool(exoPlayer)
             exoPlayer = null
@@ -1667,10 +1625,6 @@ fun VideoPlayerItem(
             audioPlayer = null
         }
     }
-
-
-    val isReelsAllowed by com.example.utils.GlobalMediaSessionManager.isReelsPlaybackAllowed.collectAsStateWithLifecycle()
-
     LaunchedEffect(isVisible, video.id) {
         if (isVisible && video.id.isNotBlank()) {
             com.example.utils.InstagramFeaturesManager.recordWatchedReel(
@@ -1707,21 +1661,6 @@ fun VideoPlayerItem(
                     exoPlayer?.pause()
                     audioPlayer?.pause()
                 }
-                Lifecycle.Event.ON_RESUME -> {
-                    if (isVisible && !isManuallyPaused && com.example.utils.GlobalMediaSessionManager.isReelsPlaybackAllowed.value) {
-                        exoPlayer?.play()
-                        audioPlayer?.play()
-                        com.example.utils.ExoPlayerUtils.syncPlayerAudio(
-                            context = context,
-                            player = exoPlayer,
-                            musicOverlayPlayer = audioPlayer,
-                            isSoundEnabled = com.example.utils.GlobalFeedAudioState.isSoundOn(),
-                            hasSelectedMusic = hasReelMusic,
-                            isImagePost = isImage,
-                            shouldPlayNow = true
-                        )
-                    }
-                }
                 else -> {}
             }
         }
@@ -1739,24 +1678,10 @@ fun VideoPlayerItem(
         }
     }
 
-    LaunchedEffect(isVisible, isManuallyPaused, exoPlayer, audioPlayer, isMuted, isReelsAllowed) {
-        if (isVisible && !isManuallyPaused && isReelsAllowed) {
-            exoPlayer?.volume = if (isMuted) 0f else 1.0f
-            audioPlayer?.volume = if (isMuted) 0f else 1.0f
-            exoPlayer?.play()
-            audioPlayer?.play()
-        } else {
-            exoPlayer?.volume = 0f
-            audioPlayer?.volume = 0f
-            exoPlayer?.pause()
-            audioPlayer?.pause()
-            if (!isVisible) {
-                isManuallyPaused = false // Reset when scrolled away
-            }
-        }
+    LaunchedEffect(isVisible) {
+        if (!isVisible) isManuallyPaused = false
     }
 
-    
     val heartScale by animateFloatAsState(
         targetValue = if (showHeart) 1.5f else 0f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
@@ -1965,7 +1890,10 @@ fun VideoPlayerItem(
                                 }
                             },
                             update = { playerView ->
-                                if (playerView.player != exoPlayer) {
+                                val binding = Triple(video.id, effectiveReelMediaUrl, reelRetryAttempt)
+                                if (playerView.player !== exoPlayer || playerView.tag != binding) {
+                                    if (playerView.tag != null && playerView.player === exoPlayer) playerView.player = null
+                                    playerView.tag = binding
                                     playerView.player = exoPlayer
                                     val attached = exoPlayer
                                     if (attached != null && attached.playbackState == androidx.media3.common.Player.STATE_READY && !hasRenderedFirstFrame && attached.videoSize.width > 0) {
@@ -1989,8 +1917,6 @@ fun VideoPlayerItem(
                                         intensity = video.filterIntensity
                                     )
                                 }
-                                exoPlayer?.playWhenReady = isVisible && !isManuallyPaused
-                                audioPlayer?.playWhenReady = isVisible && !isManuallyPaused
                             },
                             onRelease = { playerView ->
                                 playerView.player = null
@@ -2094,8 +2020,7 @@ fun VideoPlayerItem(
                                         com.example.utils.MediaResolver.extractGoogleDriveFileId(effectiveReelMediaUrl)?.let { fid ->
                                             com.example.utils.GoogleDrivePermissionRepairManager.repairPermissionAsync(fid)
                                         }
-                                        com.example.utils.ExoPlayerUtils.safeRelease(exoPlayer)
-                                        exoPlayer = null
+                                        releaseForRetry()
                                         reelAutoRetryCount = 0
                                         isReelAutoRetrying = false
                                         isPlayerErrorFallback = false
