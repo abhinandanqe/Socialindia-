@@ -1882,7 +1882,7 @@ fun ProfileScreen(
                             var showProfileSuperTipSheet by remember(targetProfileUid) { mutableStateOf(false) }
                             var profileTipConfettiAmt by remember(targetProfileUid) { mutableStateOf<Int?>(null) }
 
-                            // Primary Instagram-style Action Buttons (Clean single-line controls, zero wrapping/clipping)
+                            // Owner actions adapt to available width and the system font scale.
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1891,66 +1891,15 @@ fun ProfileScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (isCurrentUser) {
-                                    Button(
-                                        onClick = onNavigateToEditProfile,
-                                        modifier = Modifier.weight(1f).height(36.dp).bounceClick(),
-                                        colors = ButtonDefaults.buttonColors(containerColor = profileCardBg),
-                                        border = BorderStroke(1.dp, profileCardBorder),
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                                    ) {
-                                        Text(
-                                            "Edit profile",
-                                            color = profilePrimaryText,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.sp,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                    Button(
-                                        onClick = { showQrProfileDialog = true },
-                                        modifier = Modifier.weight(1f).height(36.dp).bounceClick(),
-                                        colors = ButtonDefaults.buttonColors(containerColor = profileCardBg),
-                                        border = BorderStroke(1.dp, profileCardBorder),
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                                    ) {
-                                        Text(
-                                            "Share profile",
-                                            color = profilePrimaryText,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.sp,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                    FilledTonalIconButton(
-                                        onClick = { showQrScannerDialog = true },
-                                        modifier = Modifier.size(36.dp).bounceClick(),
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                            containerColor = profileCardBg,
-                                            contentColor = profilePrimaryText
-                                        )
-                                    ) {
-                                        Icon(Icons.Default.QrCodeScanner, contentDescription = "Scan Profile QR", modifier = Modifier.size(18.dp))
-                                    }
-                                    FilledTonalIconButton(
-                                        onClick = { showSuggestedPeople = !showSuggestedPeople },
-                                        modifier = Modifier.size(36.dp).bounceClick(),
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                            containerColor = if (showSuggestedPeople) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else profileCardBg
-                                        )
-                                    ) {
-                                        Icon(
-                                            Icons.Default.PersonAdd,
-                                            contentDescription = "Discover People",
-                                            tint = if (showSuggestedPeople) MaterialTheme.colorScheme.primary else profilePrimaryText,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
+                                    ProfileOwnerActions(
+                                        ink = profilePrimaryText,
+                                        card = profileCardBg,
+                                        suggesting = showSuggestedPeople,
+                                        edit = onNavigateToEditProfile,
+                                        share = { showQrProfileDialog = true },
+                                        scan = { showQrScannerDialog = true },
+                                        discover = { showSuggestedPeople = !showSuggestedPeople }
+                                    )
                                 } else {
                                     val targetUserObj = profileUser ?: com.example.model.User(id = profileUserId ?: "")
                                     val hasActiveSubscriptionPlan = creatorPlan != null && creatorPlan?.status.equals("ACTIVE", ignoreCase = true) && (creatorPlan?.price ?: 0.0) > 0.0
