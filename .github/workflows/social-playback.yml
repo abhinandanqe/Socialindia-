@@ -55,3 +55,26 @@ jobs:
           name: creator-studio-results
           path: app/build/test-results/testDebugUnitTest/TEST-com.example.StudioTest.xml
           retention-days: 7
+
+  studio-service:
+    if: startsWith(github.ref_name, 'features/social-playback-studio')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check Studio against an isolated Firestore emulator
+        working-directory: studio-api
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          export FIRESTORE_EMULATOR_JAR="$RUNNER_TEMP/firestore.jar"
+          curl -fsSL --retry 2 -o "$FIRESTORE_EMULATOR_JAR" https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.19.8.jar
+          bash verify-emulator.sh

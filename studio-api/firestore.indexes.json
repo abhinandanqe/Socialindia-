@@ -1,5 +1,14 @@
 {
-  "indexes": [],
+  "indexes": [
+    {
+      "collectionGroup": "posts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "userId", "order": "ASCENDING"},
+        {"fieldPath": "viewsCount", "order": "ASCENDING"}
+      ]
+    }
+  ],
   "fieldOverrides": [
     {"collectionGroup": "studioRequests", "fieldPath": "expires", "ttl": true, "indexes": []},
     {"collectionGroup": "studioLimits", "fieldPath": "expires", "ttl": true, "indexes": []},
