@@ -36,6 +36,7 @@ jobs:
             --tests com.example.GalleryControlsTest \
             --tests com.example.FeedRecoveryTest \
             --tests com.example.ProfileTrialsTest \
+            --tests com.example.repository.VideoCreatorRankingTest \
             --tests com.example.repository.StoryRingStateEvaluatorTest \
             --tests com.example.ui.ChatPowerUpsTest \
             --tests com.example.utils.FirestoreSafeExtensionsTest

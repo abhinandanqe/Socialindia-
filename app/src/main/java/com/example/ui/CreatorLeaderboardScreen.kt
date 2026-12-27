@@ -1,6 +1,5 @@
 package com.example.ui
 
-import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -16,7 +15,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.*
@@ -26,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -36,44 +33,47 @@ import androidx.compose.ui.unit.sp
 import com.example.model.LeaderboardEntry
 import com.example.model.RepositoryManager
 import com.example.repository.ProCreatorSuiteRepository
-import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreatorLeaderboardScreen(
     onBack: () -> Unit,
     onNavigateToProfile: (String) -> Unit,
-    onNavigateToDailyRewards: () -> Unit = {}
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val currentUserId = remember { RepositoryManager.getCurrentUserId() }
+    val account by com.example.auth.MultiAccountManager.activeAccount.collectAsStateWithLifecycle(initialValue = null)
+    val currentUserId = RepositoryManager.getCurrentUserId()
 
     var selectedCategory by remember { mutableStateOf("EARNERS") } // EARNERS, SUPPORTERS, TRENDING
     var selectedPeriod by remember { mutableStateOf("WEEKLY") } // WEEKLY, MONTHLY
-    var entries by remember { mutableStateOf<List<LeaderboardEntry>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
-    var isClaimingBonus by remember { mutableStateOf(false) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val viewer = account?.uid ?: currentUserId
+    val period = if (selectedCategory == "EARNERS") "ALL_TIME" else selectedPeriod
+    var entries by remember(viewer, currentUserId, selectedCategory, period) {
+        mutableStateOf<List<LeaderboardEntry>>(emptyList())
+    }
+    var isLoading by remember(viewer, currentUserId, selectedCategory, period) { mutableStateOf(true) }
+    var failed by remember(viewer, currentUserId, selectedCategory, period) { mutableStateOf(false) }
 
-    fun loadData(forceRefresh: Boolean = false) {
-        scope.launch {
-            isLoading = true
-            entries = ProCreatorSuiteRepository.fetchLeaderboard(
-                category = selectedCategory,
-                period = selectedPeriod,
-                forceRefresh = forceRefresh
-            )
+    LaunchedEffect(viewer, currentUserId, selectedCategory, period, refresh) {
+        isLoading = true
+        failed = false
+        try {
+            check(viewer == currentUserId && viewer.isNotBlank() && viewer != "anonymous_user")
+            val result = ProCreatorSuiteRepository.fetchLeaderboard(selectedCategory, period, refresh > 0)
+            check(viewer == RepositoryManager.getCurrentUserId())
+            entries = result
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            entries = emptyList()
+            failed = true
+        } finally {
             isLoading = false
         }
     }
-
-    LaunchedEffect(selectedCategory, selectedPeriod) {
-        loadData(forceRefresh = false)
-    }
-
-    val myEntry = remember(entries, currentUserId) {
-        entries.firstOrNull { it.userId == currentUserId }
-    }
+    val myEntry = remember(entries, currentUserId) { entries.find { it.userId == currentUserId } }
 
     Scaffold(
         containerColor = Color(0xFF090910),
@@ -90,7 +90,7 @@ fun CreatorLeaderboardScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Weekly Crown Badges & Coin Rewards",
+                            text = if (selectedCategory == "EARNERS") "Video & Reel earnings · All time" else "Creator rankings",
                             color = Color(0xFFFFD700),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
@@ -109,7 +109,8 @@ fun CreatorLeaderboardScreen(
                 },
                 actions = {
                     IconButton(
-                        onClick = { loadData(forceRefresh = true) },
+                        onClick = { refresh++ },
+                        enabled = !isLoading,
                         modifier = Modifier.testTag("leaderboard_refresh_btn")
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = Color.White)
@@ -133,7 +134,7 @@ fun CreatorLeaderboardScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 listOf(
-                    Triple("EARNERS", "Top Earners", Icons.Default.MonetizationOn),
+                    Triple("EARNERS", "Top Earners", SocialGlyphs.reels),
                     Triple("SUPPORTERS", "Top Gifters", Icons.Default.CardGiftcard),
                     Triple("TRENDING", "Trending", Icons.Default.LocalFireDepartment)
                 ).forEach { (key, label, icon) ->
@@ -177,61 +178,57 @@ fun CreatorLeaderboardScreen(
                 }
             }
 
-            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-            FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                listOf("WEEKLY" to "This Week", "MONTHLY" to "This Month").forEach { (key, label) ->
-                    val active = selectedPeriod == key
-                    FilterChip(
-                        selected = active,
-                        onClick = { selectedPeriod = key },
-                        label = {
-                            Text(
-                                text = label,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF282040),
-                            selectedLabelColor = Color(0xFFFFD700),
-                            containerColor = Color(0xFF14141F),
-                            labelColor = Color(0xFFB4B4C8)
-                        ),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("leaderboard_period_$key")
-                    )
-                }
-
-                TextButton(
-                    onClick = onNavigateToDailyRewards,
+            if (selectedCategory != "EARNERS") {
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                FlowRow(
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("leaderboard_spin_shortcut")
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = "🎁 Coin Boxes",
-                        color = Color(0xFF00F0FF),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    listOf("WEEKLY" to "This Week", "MONTHLY" to "This Month").forEach { (key, label) ->
+                        val active = selectedPeriod == key
+                        FilterChip(
+                            selected = active,
+                            onClick = { selectedPeriod = key },
+                            label = {
+                                Text(
+                                    text = label,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Color(0xFF282040),
+                                selectedLabelColor = Color(0xFFFFD700),
+                                containerColor = Color(0xFF14141F),
+                                labelColor = Color(0xFFB4B4C8)
+                            ),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("leaderboard_period_$key")
+                        )
+                    }
+
                 }
             }
 
             if (isLoading) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = Color(0xFFFFD700))
+                }
+            } else if (failed) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().weight(1f).padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text("Couldn’t load rankings", color = Color.White)
+                    TextButton(onClick = { refresh++ }) { Text("Try again", color = Color(0xFFFFD700)) }
                 }
             } else if (entries.isEmpty()) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -250,7 +247,8 @@ fun CreatorLeaderboardScreen(
                             fontSize = 16.sp
                         )
                         Text(
-                            text = "New creator rankings will appear here when available.",
+                            text = if (selectedCategory == "EARNERS") "No finalized video or reel earnings to rank yet."
+                            else "New creator rankings will appear here when available.",
                             color = Color(0xFF9A9AB2),
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center,
@@ -272,75 +270,14 @@ fun CreatorLeaderboardScreen(
                         )
                     }
 
-                    // Claim Weekly Bonus Banner
-                    item(key = "claim_reward_card") {
-                        val myRank = myEntry?.rank ?: (entries.size + 1)
-                        val rewardCoins = when (myRank) {
-                            1 -> 50
-                            2 -> 30
-                            3 -> 20
-                            in 4..10 -> 10
-                            else -> 5
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = Color.Transparent,
-                            border = BorderStroke(1.dp, Color(0xFFFFD700).copy(alpha = 0.45f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(Color(0xFF281D07), Color(0xFF1F122B))
-                                    ),
-                                    RoundedCornerShape(20.dp)
-                                )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (myEntry != null) "Your Rank: #${myEntry.rank} 🏆" else "Active Creator Bonus 🪙",
-                                        color = Color(0xFFFFD700),
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 14.sp
-                                    )
-                                    Text(
-                                        text = "Claim +$rewardCoins weekly bonus coins & badge boost",
-                                        color = Color.White.copy(alpha = 0.8f),
-                                        fontSize = 11.sp
-                                    )
-                                }
-                                Button(
-                                    onClick = {
-                                        if (isClaimingBonus) return@Button
-                                        isClaimingBonus = true
-                                        scope.launch {
-                                            val res = ProCreatorSuiteRepository.claimWeeklyLeaderboardBonus(currentUserId, myRank)
-                                            isClaimingBonus = false
-                                            res.onSuccess { bonus ->
-                                                Toast.makeText(context, "🎉 Claimed +$bonus Weekly Coins!", Toast.LENGTH_LONG).show()
-                                                loadData(forceRefresh = true)
-                                            }.onFailure { err ->
-                                                Toast.makeText(context, err.message ?: "Already claimed", Toast.LENGTH_SHORT).show()
-                                            }
-                                        }
-                                    },
-                                    enabled = !isClaimingBonus,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD700)),
-                                    modifier = Modifier.testTag("claim_weekly_bonus_btn")
-                                ) {
-                                    Text(
-                                        text = if (isClaimingBonus) "..." else "Claim +$rewardCoins",
-                                        color = Color.Black,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 12.sp
-                                    )
-                                }
-                            }
+                    myEntry?.let { mine ->
+                        item(key = "your_rank") {
+                            Text(
+                                text = "Your rank  #${mine.rank}",
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("leaderboard_my_rank"),
+                                color = Color(0xFFFFD700),
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
 

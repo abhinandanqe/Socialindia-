@@ -291,6 +291,9 @@ object ProCreatorSuiteRepository {
         period: String,
         forceRefresh: Boolean = false
     ): List<LeaderboardEntry> = withContext(Dispatchers.IO) {
+        if (category == "EARNERS") {
+            return@withContext fetchVideoCreators(db, RepositoryManager.getCurrentUserId(), ::isDocVerified)
+        }
         val cacheKey = "${category}_${period}"
         if (!forceRefresh) {
             leaderboardCache[cacheKey]?.let { (ts, cached) ->
@@ -362,27 +365,24 @@ object ProCreatorSuiteRepository {
                 }
             }
 
-            // EARNERS or TRENDING (or fallback if no gifts yet)
+            // Secondary categories keep their own ranking logic.
             val usersSnap = db.collection("users").limit(80).get().await()
             val mapped = usersSnap.documents.mapNotNull { doc ->
                 val uname = doc.getString("username")?.takeIf { it.isNotBlank() }
                     ?: doc.getString("displayName")?.takeIf { it.isNotBlank() }
                     ?: doc.getString("name")?.takeIf { it.isNotBlank() }
                     ?: return@mapNotNull null
-                val earnings = doc.getDouble("earnings") ?: 0.0
                 val coins = doc.getLong("coins") ?: 0L
                 val followers = (doc.getLong("followersCount") ?: doc.getLong("followerCount") ?: 0L).toInt()
                 val weeklyScore = doc.getLong("weeklyScore") ?: 0L
                 val periodFactor = if (period == "MONTHLY") 1.35 else 1.0
 
                 val score = when (category) {
-                    "EARNERS" -> ((earnings * 10.0) + coins).toLong()
                     "SUPPORTERS" -> coins
                     else -> ((followers * 12L) + weeklyScore + (coins / 2L))
                 }.let { (it * periodFactor).toLong() }
 
                 val label = when (category) {
-                    "EARNERS" -> "₹${earnings.toInt()} • $coins coins"
                     "SUPPORTERS" -> "$coins Coins"
                     else -> "$followers Followers"
                 }
@@ -397,7 +397,6 @@ object ProCreatorSuiteRepository {
                     score = score,
                     metricLabel = label,
                     coins = coins,
-                    earnings = earnings,
                     followersCount = followers,
                     equippedFrameId = doc.getString("equippedFrameId") ?: ""
                 )

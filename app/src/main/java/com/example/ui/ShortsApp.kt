@@ -1807,8 +1807,7 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                         onBack = { navController.safePopBackStack() },
                         onNavigateToProfile = { uid ->
                             if (uid.isNotBlank()) navController.safeNavigate("profile/$uid")
-                        },
-                        onNavigateToDailyRewards = { navController.safeNavigate("daily_rewards") }
+                        }
                     )
                 }
                 composable("daily_rewards") {
