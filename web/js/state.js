@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.47.0",
-    versionCode: 173,
+    versionName: "12.47.1",
+    versionCode: 174,
     fileSizeMb: 93.21,
     releaseDate: "2026-12-27",
-    apkName: "SocialIndia-v12.47.0-code173.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.47.0-c173-b136/SocialIndia-v12.47.0-code173.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.47.0-c173-b136",
+    apkName: "SocialIndia-v12.47.1-code174.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.47.1-c174-b137/SocialIndia-v12.47.1-code174.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.47.1-c174-b137",
     popupBannerUrl: "",
-    notes: "• Go Live shortcut on Home and a clear preview before broadcasting\n• Live rings follow the host stream and viewer counts wait for playback\n• Practice stays local and silent broadcasts skip follower alerts\n• A creator report shows qualified video views, estimates and finalized earnings",
+    notes: "• Fixes a crash when starting or joining Live after opening the app\n• Makes leaving and retrying Live safer if the video engine is unavailable",
   }
 };
 
