@@ -71,4 +71,32 @@ class GalleryControlsTest {
         compose.onNodeWithContentDescription("Forward 10 seconds").performClick()
         compose.runOnIdle { assertEquals(listOf(false, true), requests) }
     }
+
+    @Test fun fastPlaybackCanReturnToNormalAtNarrowWidth() {
+        var rate by mutableFloatStateOf(1f)
+        compose.setContent {
+            MaterialTheme {
+                Column(Modifier.width(280.dp)) {
+                    ReelSpeedPicker(rate) { rate = it }
+                }
+            }
+        }
+        compose.onNodeWithText("10×").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(10f, rate, 0f) }
+        compose.onNodeWithText("1×").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1f, rate, 0f) }
+    }
+
+    @Test fun cameraOnlyOffersWorkingGridTool() {
+        var grid by mutableStateOf(false)
+        compose.setContent {
+            MaterialTheme {
+                FlagshipCameraSideToolbar(onToggleGrid = { grid = !grid }, isGridOn = grid)
+            }
+        }
+        compose.onNodeWithText("Beauty").assertDoesNotExist()
+        compose.onNodeWithText("Filters").assertDoesNotExist()
+        compose.onNodeWithText("Grid").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(true, grid) }
+    }
 }

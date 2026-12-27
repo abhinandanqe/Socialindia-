@@ -76,7 +76,7 @@ fun DiscoverScreen(
     var categories by remember {
         mutableStateOf(
             GlobalState.cachedDiscoverCategories.ifEmpty {
-                listOf("For You", "Trending", "Reels", "Comedy", "Music", "Dance", "Food")
+                listOf("For You", "Trending", "Reels")
             }
         )
     }
@@ -170,15 +170,13 @@ fun DiscoverScreen(
                 }.sortedByDescending { it.viewsCount }
 
                 val trending = hashtags.entries.sortedByDescending { it.value }.take(8).map { it.key }
-                val cats = if (trending.isNotEmpty()) listOf("For You", "Trending", "Reels") + trending else emptyList()
+                val cats = listOf("For You", "Trending", "Reels") + trending
                 posts to cats
             }
 
-            if (sortedPosts.isNotEmpty()) {
-                explorePosts = sortedPosts
-                GlobalState.cachedDiscoverPosts = sortedPosts
-                GlobalState.lastDiscoverFetchMs = System.currentTimeMillis()
-            }
+            explorePosts = sortedPosts
+            GlobalState.cachedDiscoverPosts = sortedPosts
+            GlobalState.lastDiscoverFetchMs = System.currentTimeMillis()
             if (resolvedCategories.isNotEmpty()) {
                 categories = resolvedCategories
                 GlobalState.cachedDiscoverCategories = resolvedCategories
@@ -281,14 +279,25 @@ fun DiscoverScreen(
         }
         
         val context = LocalContext.current
-        val searchPrefs = remember { context.getSharedPreferences("search_history_prefs", android.content.Context.MODE_PRIVATE) }
+        val viewer = RepositoryManager.getCurrentUserId()
+        val searchPrefs = remember(viewer) {
+            context.getSharedPreferences("explore_history_$viewer", android.content.Context.MODE_PRIVATE)
+        }
         var selectedSearchTab by remember { mutableStateOf("Top") }
         val searchTabs = listOf("Top", "Accounts", "Audio", "Tags", "Places")
-        val recentSearches = remember {
+        val recentSearches = remember(viewer) {
             val saved = searchPrefs.getString("recent_queries", "") ?: ""
             mutableStateListOf<String>().apply {
                 saved.split("|").map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(it) }
             }
+        }
+        fun rememberSearch(value: String) {
+            val query = value.trim().replace("|", "")
+            if (query.isBlank() || viewer.isBlank()) return
+            recentSearches.remove(query)
+            recentSearches.add(0, query)
+            while (recentSearches.size > 20) recentSearches.removeAt(recentSearches.lastIndex)
+            searchPrefs.edit().putString("recent_queries", recentSearches.joinToString("|")).apply()
         }
 
         // Categories Row (when not typing) or Multi-Tab Search Bar (Top, Accounts, Audio, Tags, Places)
@@ -436,10 +445,7 @@ fun DiscoverScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        if (!recentSearches.contains(user.username)) {
-                                            recentSearches.add(0, user.username)
-                                            searchPrefs.edit().putString("recent_queries", recentSearches.joinToString("|")).apply()
-                                        }
+                                        rememberSearch(user.username)
                                         onNavigateToProfile(user.id)
                                     }
                                     .padding(vertical = 6.dp),
@@ -452,10 +458,7 @@ fun DiscoverScreen(
                                     username = user.username,
                                     displayName = user.displayName,
                                     onOpenProfile = {
-                                        if (!recentSearches.contains(user.username)) {
-                                            recentSearches.add(0, user.username)
-                                            searchPrefs.edit().putString("recent_queries", recentSearches.joinToString("|")).apply()
-                                        }
+                                        rememberSearch(user.username)
                                         onNavigateToProfile(user.id)
                                     }
                                 )
@@ -555,6 +558,7 @@ fun DiscoverScreen(
                                     .fillMaxWidth()
                                     .clickable {
                                         searchQuery = ""
+                                        rememberSearch("#$cleanTag")
                                         selectedCategory = "#$cleanTag"
                                     }
                                     .padding(vertical = 8.dp),
@@ -630,7 +634,8 @@ fun DiscoverScreen(
                 }
             }
         } else {
-            val displayPosts = remember(explorePosts, selectedCategory) {
+            val topics = recentSearches.toList()
+            val displayPosts = remember(explorePosts, selectedCategory, topics) {
                 val filtered = if (selectedCategory == "Reels") {
                     explorePosts.filter { it.isVideo }
                 } else if (selectedCategory != "For You" && selectedCategory != "Trending" && selectedCategory.startsWith("#")) {
@@ -639,8 +644,8 @@ fun DiscoverScreen(
                 } else {
                     explorePosts
                 }
-                if (selectedCategory == "Trending") filtered.sortedByDescending { it.viewsCount }
-                else filtered
+                if (selectedCategory == "For You") rankExplorePosts(filtered, topics)
+                else filtered.sortedByDescending { it.viewsCount }
             }
 
             if (displayPosts.isEmpty()) {
@@ -898,4 +903,21 @@ fun ExplorePostItem(
             )
         }
     }
+}
+
+// Prefer recently opened creators and hashtags. Round-robin creators within a tier.
+internal fun rankExplorePosts(posts: List<ExplorePost>, recent: List<String>): List<ExplorePost> {
+    val seen = mutableMapOf<String, Int>()
+    val topics = recent.filter { it.isNotBlank() }.take(10)
+    return posts.sortedByDescending { it.viewsCount }.map { post ->
+        val creator = post.creatorUsername.lowercase()
+        val repeat = seen[creator] ?: 0
+        seen[creator] = repeat + 1
+        val interest = topics.indexOfFirst {
+            if (it.startsWith("#")) post.caption.contains(it, ignoreCase = true)
+            else post.creatorUsername.equals(it, ignoreCase = true)
+        }
+        val score = (if (interest < 0) 0 else 10 - interest) - repeat * 11
+        score to post
+    }.sortedByDescending { it.first }.map { it.second }
 }

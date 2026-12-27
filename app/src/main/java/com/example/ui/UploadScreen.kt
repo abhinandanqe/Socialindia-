@@ -337,17 +337,17 @@ fun UploadScreen(
     var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     var isVideoCaptureSupported by remember { mutableStateOf(false) }
     val imageCapture = remember { ImageCapture.Builder().build() }
-    var captureMode by remember { mutableStateOf("Reel") } // "Post", "Story", "Reel", "Templates", "Live", "Audio Room"
+    var captureMode by remember { mutableStateOf("Post") }
     var pendingTemplateFromFeed by remember { mutableStateOf<com.example.ui.templates.ContentTemplate?>(null) }
     var pendingTemplatePostId by remember { mutableStateOf<String?>(null) }
     var showPublishTemplateFromShare by remember { mutableStateOf(false) }
 
-    val permissionsState = rememberMultiplePermissionsState(
-        permissions = listOf(
-            Manifest.permission.CAMERA,
-            Manifest.permission.RECORD_AUDIO
-        )
-    )
+    val permissionsState = rememberMultiplePermissionsState(listOf(Manifest.permission.CAMERA))
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) Toast.makeText(context, "Microphone access is required to record sound", Toast.LENGTH_SHORT).show()
+    }
+    var finalizing by remember { mutableStateOf(false) }
+    var recordingSeconds by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(Unit) {
         if (!permissionsState.allPermissionsGranted) {
@@ -2087,8 +2087,12 @@ fun UploadScreen(
                         drawLine(Color.White.copy(alpha = 0.35f), Offset(0f, 2f * h / 3f), Offset(w, 2f * h / 3f), strokeWidth = 1.dp.toPx())
                     }
                 }
+            } else {
+                TextButton(onClick = { permissionsState.launchMultiplePermissionRequest() },
+                    modifier = Modifier.align(Alignment.Center)) {
+                    Text("Enable camera", color = Color.White)
+                }
             }
-            // Top Bar Flagship UI
             Box(modifier = Modifier.fillMaxSize()) {
                 // Top Bar
                 Box(modifier = Modifier.align(Alignment.TopCenter)) {
@@ -2164,6 +2168,7 @@ fun UploadScreen(
                     FlagshipCameraModeSelector(
                         currentMode = captureMode,
                         onModeSelected = { chosen ->
+                            if (isRecording || finalizing) return@FlagshipCameraModeSelector
                             if (chosen == "Poll") {
                                 showCreatePollSheet = true
                             } else {
@@ -2191,7 +2196,7 @@ fun UploadScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(16.dp))
-                                .clickable {
+                                .clickable(enabled = !isRecording && !finalizing) {
                                     com.example.utils.SoundManager.playClickSound()
                                     photoPickerLauncher.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
@@ -2234,8 +2239,9 @@ fun UploadScreen(
                             isRecording = isRecording,
                             captureMode = captureMode,
                             onClick = {
-                                if (!permissionsState.allPermissionsGranted) {
-                                    Toast.makeText(context, "Permissions not granted", Toast.LENGTH_SHORT).show()
+                                if (finalizing) return@FlagshipCaptureButton
+                                if (!permissionsState.allPermissionsGranted && captureMode != "Audio Room") {
+                                    permissionsState.launchMultiplePermissionRequest()
                                     return@FlagshipCaptureButton
                                 }
                                 if (captureMode == "Live") {
@@ -2297,6 +2303,7 @@ fun UploadScreen(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                                         )
                                     } else if (isRecording) {
+                                        finalizing = true
                                         recording?.stop()
                                         isRecording = false
                                         recording = null
@@ -2307,26 +2314,41 @@ fun UploadScreen(
                                             context,
                                             Manifest.permission.RECORD_AUDIO
                                         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                                        isRecording = true
-                                        var pendingRecording = activeVideoCapture.output
-                                            .prepareRecording(context, outputOptions)
-                                        if (hasAudioPermission) {
-                                            pendingRecording = pendingRecording.withAudioEnabled()
+                                        if (!hasAudioPermission) {
+                                            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                                            return@FlagshipCaptureButton
                                         }
-                                        recording = pendingRecording
-                                            .start(androidx.core.content.ContextCompat.getMainExecutor(context)) { recordEvent ->
-                                                if (recordEvent is androidx.camera.video.VideoRecordEvent.Finalize) {
-                                                    if (!recordEvent.hasError()) {
-                                                        val rawVideoUri = android.net.Uri.fromFile(videoFile)
-                                                        selectedFilterId = com.example.filters.InstagramFilterCatalog.ORIGINAL_ID
-                                                        isSelectedFilterBaked = false
-                                                        selectedMediaUris = listOf(rawVideoUri)
-                                                    } else {
-                                                        android.util.Log.e("Camera", "Video capture error: ${recordEvent.error}")
+                                        recordingSeconds = 0L
+                                        try {
+                                            var pendingRecording = activeVideoCapture.output
+                                                .prepareRecording(context, outputOptions)
+                                            pendingRecording = pendingRecording.withAudioEnabled()
+                                            recording = pendingRecording
+                                                .start(androidx.core.content.ContextCompat.getMainExecutor(context)) { recordEvent ->
+                                                    if (recordEvent is androidx.camera.video.VideoRecordEvent.Status) {
+                                                        val seconds = recordEvent.recordingStats.recordedDurationNanos / 1_000_000_000L
+                                                        if (recordingSeconds != seconds) recordingSeconds = seconds
                                                     }
-                                                    isRecording = false
+                                                    if (recordEvent is androidx.camera.video.VideoRecordEvent.Finalize) {
+                                                        finalizing = false
+                                                        recording = null
+                                                        if (!recordEvent.hasError()) {
+                                                            val rawVideoUri = android.net.Uri.fromFile(videoFile)
+                                                            selectedFilterId = com.example.filters.InstagramFilterCatalog.ORIGINAL_ID
+                                                            isSelectedFilterBaked = false
+                                                            selectedMediaUris = listOf(rawVideoUri)
+                                                        } else {
+                                                            Toast.makeText(context, "Recording failed. Check available storage and retry.", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                        isRecording = false
+                                                    }
                                                 }
-                                            }
+                                            isRecording = true
+                                        } catch (_: Exception) {
+                                            isRecording = false
+                                            finalizing = false
+                                            Toast.makeText(context, "Could not start recording. Try again.", Toast.LENGTH_SHORT).show()
+                                        }
                                     }
                                 }
                             }
@@ -2337,7 +2359,7 @@ fun UploadScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(16.dp))
-                                .clickable {
+                                .clickable(enabled = !isRecording && !finalizing) {
                                     com.example.utils.SoundManager.playClickSound()
                                     lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
                                         CameraSelector.LENS_FACING_FRONT
@@ -2378,9 +2400,9 @@ fun UploadScreen(
                 }
             }
 
-            if (isRecording) {
+            if (isRecording || finalizing) {
                 Text(
-                    text = "Recording...",
+                    text = if (finalizing) "Saving…" else java.lang.String.format(java.util.Locale.ROOT, "●  %02d:%02d", recordingSeconds / 60, recordingSeconds % 60),
                     color = Color.Red,
                     fontSize = 18.sp,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,

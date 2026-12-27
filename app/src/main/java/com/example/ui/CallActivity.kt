@@ -142,7 +142,7 @@ class CallActivity : AppCompatActivity() {
             context = this,
             peerName = peerName,
             isVideo = isVideoCall,
-            status = "Connected"
+            status = "Waiting for media"
         )
 
         // Register presence in Firestore real-time call room
@@ -182,13 +182,12 @@ class CallActivity : AppCompatActivity() {
                         mapOf(
                             "status" to "active",
                             "isVideo" to isVideoCall,
-                            "updatedAt" to System.currentTimeMillis(),
-                            "participants.$uid" to mapOf(
+                            "participants" to mapOf(uid to mapOf(
                                 "name" to name,
                                 "muted" to isMuted,
                                 "cameraOn" to isCameraOn,
-                                "joinedAt" to System.currentTimeMillis()
-                            )
+                                "joinedAt" to callStartTime
+                            ))
                         ),
                         SetOptions.merge()
                     )
@@ -228,7 +227,8 @@ class CallActivity : AppCompatActivity() {
         signalingJob?.cancel()
         roomListener?.remove()
 
-        val duration = if (callStartTime > 0) (System.currentTimeMillis() - callStartTime) / 1000L else 0L
+        // Signaling or room presence alone must never count as connected media time.
+        val duration = 0L
 
         if (reason == "call_ended_by_self" && peerId.isNotEmpty()) {
             RepositoryManager.socialRepository.sendCallSignaling(
@@ -317,8 +317,7 @@ private fun NativeSocialIndiaCallScreen(
 ) {
     val context = LocalContext.current
     var isVideoMode by remember { mutableStateOf(initialIsVideo) }
-    var elapsedSec by remember { mutableIntStateOf(0) }
-    var peerConnected by remember { mutableStateOf(false) }
+    var peerPresent by remember(callId, peerId) { mutableStateOf(false) }
     var incomingVideoUpgrade by remember { mutableStateOf(false) }
 
     LaunchedEffect(peerId, myUid) {
@@ -356,22 +355,17 @@ private fun NativeSocialIndiaCallScreen(
                         return@addSnapshotListener
                     }
                     val participants = snap.get("participants") as? Map<*, *>
-                    val otherJoined = participants?.keys?.any { it.toString() != myUid } == true
-                    if (otherJoined) {
-                        peerConnected = true
-                    }
+                    peerPresent = peerId.isNotBlank() && peerId != myUid &&
+                        (participants?.containsKey(peerId) == true || snap.data?.containsKey("participants.$peerId") == true)
                 }
         } else null
         onDispose { reg?.remove() }
     }
 
-    LaunchedEffect(Unit) {
-        delay(1200)
-        if (!peerConnected) peerConnected = true
-        while (true) {
-            delay(1000)
-            elapsedSec++
-        }
+    LaunchedEffect(callId) {
+        delay(45_000L)
+        Toast.makeText(context, "Could not connect audio or video", Toast.LENGTH_SHORT).show()
+        onEndCall()
     }
 
     com.example.calls.TelegramStyleCallScreen(
@@ -380,8 +374,8 @@ private fun NativeSocialIndiaCallScreen(
         peerAvatarUrl = peerAvatar,
         isVideo = isVideoMode,
         isOutgoing = isOutgoing,
-        callStatus = if (peerConnected) "connected" else "connecting",
-        elapsedSeconds = elapsedSec,
+        callStatus = if (peerPresent) "awaiting_media" else "connecting",
+        elapsedSeconds = 0,
         incomingVideoUpgradeRequest = incomingVideoUpgrade,
         onMinimize = onMinimize,
         onEndCall = onEndCall,

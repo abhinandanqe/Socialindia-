@@ -58,4 +58,12 @@ class Creation172Test {
         assertFalse(html.contains("maplibre"))
         assertFalse(html.contains("set3DTilt"))
     }
+
+    @Test fun explorePromotesRecentTopicsAndVariesCreators() {
+        val a = ExplorePost("a", "a.mp4", creatorUsername = "a", viewsCount = 30)
+        val b = ExplorePost("b", "b.mp4", creatorUsername = "b", viewsCount = 2, caption = "#Music")
+        val c = a.copy(id = "c", viewsCount = 11)
+        assertEquals(listOf(b, a, c), rankExplorePosts(listOf(a, b, c), listOf("#music")))
+        assertEquals(listOf(a, b, c), rankExplorePosts(listOf(c, b, a), emptyList()))
+    }
 }

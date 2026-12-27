@@ -165,6 +165,7 @@ fun TelegramStyleCallScreen(
         callStatus == "connected" -> timerFormatted
         callStatus == "declined" -> "Declined"
         callStatus == "ended" -> "Call Ended"
+        callStatus == "awaiting_media" -> "Joined • Waiting for media$dots"
         callStatus == "connecting" -> "Connecting$dots"
         callStatus == "ringing" && !isOutgoing -> if (isVideo) "Incoming video call$dots" else "Incoming call$dots"
         callStatus == "ringing" -> "Ringing$dots"
@@ -282,7 +283,7 @@ fun TelegramStyleCallScreen(
                             shape = RoundedCornerShape(14.dp)
                         ) {
                             Text(
-                                text = "Connected • Remote stream needs backend (WebRTC/TURN)",
+                                text = "Remote video unavailable",
                                 color = Color.White.copy(alpha = 0.75f),
                                 fontSize = 11.sp,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
