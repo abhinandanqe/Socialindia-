@@ -129,7 +129,7 @@ class LiveActivity : AppCompatActivity() {
     private var activeLiveTitleState = mutableStateOf("Live Stream 🔴")
     private var activeCategoryState = mutableStateOf("Just Chatting")
     private var liveStartedAtMsState = mutableStateOf(0L)
-    private var liveViewersCountState = mutableStateOf(1)
+    private var liveViewersCountState = mutableStateOf(0)
     private var liveLikesCountState = mutableStateOf(0L)
     private var hostIsVerifiedState = mutableStateOf(false)
 
@@ -403,7 +403,7 @@ class LiveActivity : AppCompatActivity() {
         activeCategoryState.value = category
         val nowMs = System.currentTimeMillis()
         liveStartedAtMsState.value = nowMs
-        liveViewersCountState.value = 1
+        liveViewersCountState.value = 0
 
         publicationJob = lifecycleScope.launch {
             try {
@@ -419,8 +419,8 @@ class LiveActivity : AppCompatActivity() {
                     "title" to cleanedTitle,
                     "category" to category,
                     "status" to "LIVE",
-                    "viewerCount" to 1L,
-                    "peakViewers" to 1L,
+                    "viewerCount" to 0L,
+                    "peakViewers" to 0L,
                     "likesCount" to 0L,
                     "isVerified" to hostIsVerifiedState.value,
                     "streamQuality" to cfg.streamQuality,
@@ -449,8 +449,8 @@ class LiveActivity : AppCompatActivity() {
                         avatarUrl = hostAvatar,
                         title = cleanedTitle,
                         category = category,
-                        viewersCount = 1,
-                        peakViewers = 1,
+                        viewersCount = 0,
+                        peakViewers = 0,
                         isVerified = hostIsVerifiedState.value,
                         isHost = true,
                         startTime = nowMs,
@@ -584,7 +584,7 @@ class LiveActivity : AppCompatActivity() {
             .addSnapshotListener { snap, err ->
                 if (err != null || snap == null || !snap.exists()) return@addSnapshotListener
                 val status = snap.getString("status") ?: "LIVE"
-                val viewers = (snap.getLong("viewerCount") ?: 1L).toInt().coerceAtLeast(1)
+                val viewers = (snap.getLong("viewerCount") ?: 0L).toInt().coerceAtLeast(0)
                 val likes = snap.getLong("likesCount") ?: 0L
                 val title = snap.getString("title")
                 val category = snap.getString("category")
@@ -646,34 +646,25 @@ class LiveActivity : AppCompatActivity() {
     ) {
         try {
             val db = RepositoryManager.firestore
-            val followersSnap = db.collection("users").document(hostId)
-                .collection("followers")
-                .limit(100)
-                .get()
-                .await()
-            val batch = db.batch()
-            var count = 0
-            for (doc in followersSnap.documents) {
-                val followerId = doc.id
-                if (followerId == hostId || followerId.isBlank()) continue
-                val notifRef = db.collection("notifications").document()
-                batch.set(
-                    notifRef,
-                    mapOf(
-                        "userId" to followerId,
-                        "senderId" to hostId,
-                        "senderUsername" to hostName,
-                        "senderAvatar" to hostPic,
-                        "type" to "live_started",
-                        "message" to "is LIVE now: $streamTitle 🔴",
-                        "relatedId" to sessionLiveId,
-                        "isRead" to false,
-                        "timestamp" to FieldValue.serverTimestamp()
-                    )
-                )
-                count++
-            }
-            if (count > 0) batch.commit().await()
+            val followers = db.collection("users").document(hostId).collection("followers")
+                .orderBy(com.google.firebase.firestore.FieldPath.documentId()).limit(100)
+            var cursor: com.google.firebase.firestore.DocumentSnapshot? = null
+            do {
+                val page = (cursor?.let { followers.startAfter(it) } ?: followers).get().await()
+                if (hasEndedCleanly || silentLive || !hostPublished) return
+                val batch = db.batch()
+                var count = 0
+                for (doc in page.documents) {
+                    val fields = com.example.model.liveAlertFields(hostId, hostName, hostPic,
+                        doc.id, sessionLiveId, streamTitle) ?: continue
+                    val ref = db.collection("users").document(doc.id).collection("notifications")
+                        .document("broadcast_$sessionLiveId")
+                    batch.set(ref, fields + ("createdAt" to FieldValue.serverTimestamp()))
+                    count++
+                }
+                if (count > 0) batch.commit().await()
+                cursor = if (page.size() == 100) page.documents.last() else null
+            } while (cursor != null)
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
@@ -766,12 +757,9 @@ private fun LiveActivityComposeRoot(
 ) {
     when (stage) {
         LiveActivityStage.CONNECTING -> {
-            Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 60.dp), contentAlignment = Alignment.TopCenter) {
-                Surface(color = Color.Black.copy(alpha = .72f), shape = RoundedCornerShape(24.dp)) {
-                    Text(if (isHost) "Preview only · Tap Start Live below to broadcast" else "Waiting for the host’s video…",
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center)
-                }
+            Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 60.dp, start = 12.dp, end = 12.dp),
+                contentAlignment = Alignment.TopCenter) {
+                LiveConnectionLabel(isHost)
             }
         }
         LiveActivityStage.ERROR -> {
@@ -1586,6 +1574,7 @@ private fun ActiveLiveStreamingOverlay(
         ) {
             // Host Info Glass Pill
             Surface(
+                modifier = Modifier.weight(1f, fill = false),
                 shape = RoundedCornerShape(50),
                 color = Color.Black.copy(alpha = 0.55f),
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
@@ -1615,7 +1604,7 @@ private fun ActiveLiveStreamingOverlay(
                         }
                     }
 
-                    Column {
+                    Column(Modifier.weight(1f, fill = false)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = hostUsername,
@@ -1624,7 +1613,7 @@ private fun ActiveLiveStreamingOverlay(
                                 fontSize = 12.5.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 110.dp)
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             if (hostIsVerified) {
                                 Spacer(modifier = Modifier.width(3.dp))
@@ -1647,7 +1636,8 @@ private fun ActiveLiveStreamingOverlay(
                                     .background(Color(0xFFFF1744).copy(alpha = dotAlpha))
                             )
                             Text(
-                                text = "LIVE $formattedTimer • $liveCategory",
+                                text = "LIVE $formattedTimer",
+                                overflow = TextOverflow.Ellipsis,
                                 color = Color(0xFFFFD1DC),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -1671,7 +1661,7 @@ private fun ActiveLiveStreamingOverlay(
                             }
                         ) {
                             Text(
-                                text = "+ Follow",
+                                text = "Follow",
                                 color = Color.White,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.ExtraBold,
@@ -1717,7 +1707,7 @@ private fun ActiveLiveStreamingOverlay(
                         .background(Color(0xFFFF1744).copy(alpha = 0.85f))
                         .testTag("live_overlay_exit_button")
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "End Live", tint = Color.White, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Close, contentDescription = if (isHost) "End Live" else "Leave Live", tint = Color.White, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -2053,6 +2043,24 @@ fun LiveStreamingComingSoonScreen(
                     .testTag("live_back_button")
             ) {
                 Text("Back to Social India", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LiveConnectionLabel(host: Boolean) {
+    Surface(color = Color(0xE61A1922), shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = .16f))) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(if (host) Icons.Default.Videocam else Icons.Default.Sensors,
+                contentDescription = null, tint = Color(0xFFFF92AD), modifier = Modifier.size(22.dp))
+            Column(Modifier.weight(1f, fill = false)) {
+                Text(if (host) "Preview only" else "Joining stream", fontSize = 14.sp,
+                    color = Color.White, fontWeight = FontWeight.Bold)
+                Text(if (host) "Tap Start Live below to broadcast" else "Waiting for the host’s video…",
+                    color = Color(0xFFDDDDE7), fontSize = 12.sp)
             }
         }
     }

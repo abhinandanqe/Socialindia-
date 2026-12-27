@@ -1,5 +1,7 @@
 package com.example
 
+import com.example.model.liveAlertFields
+import com.example.model.liveViewerRoute
 import com.example.model.LiveReadiness
 import com.example.model.currentLive
 import com.example.ui.latestStatements
@@ -70,5 +72,17 @@ class Live173Test {
         assertEquals(listOf(final), latestStatements(listOf(older, final)))
         assertEquals("0", final.confirmed.toString())
         assertNull(videoStatement("a", "3", video + ("finalizedEarnings" to Double.NaN))!!.confirmed)
+    }
+
+    @Test fun alertMatchesViewerRouteAndRecipient() {
+        val data = liveAlertFields("a", "Alice", "", "b", "live_a_1", "News")!!
+        assertEquals("b", data["recipientUid"])
+        assertEquals("a", data["actorUid"])
+        assertEquals("live_started", data["type"])
+        assertEquals("live_viewer/live_a_1", data["deepLink"])
+        assertEquals(data["deepLink"], liveViewerRoute(data["targetId"] as String))
+        assertNull(liveAlertFields("a", "Alice", "", "a", "live_a_1", "News"))
+        assertNull(liveViewerRoute(""))
+        assertNull(liveViewerRoute("other/path"))
     }
 }

@@ -538,28 +538,11 @@ fun InboxScreen(
                             }
                         }
                         NotificationType.LIVE -> {
-                            if (notification.userId.isNotEmpty()) {
-                                val activeLive = com.example.model.LivePresenceManager.activeLives.value[notification.userId]
-                                if (activeLive != null) {
-                                    val viewerUid = com.example.model.RepositoryManager.getCurrentUserId()
-                                    try {
-                                        val intent = android.content.Intent(context, com.example.ui.LiveActivity::class.java).apply {
-                                            putExtra("liveID", activeLive.storyId)
-                                            putExtra("userID", viewerUid.ifEmpty { "guest_${System.currentTimeMillis() % 10000}" })
-                                            putExtra("userName", com.example.model.RepositoryManager.currentUserState.value?.username?.ifBlank { "Viewer" } ?: "Viewer")
-                                            putExtra("isHost", activeLive.userId == viewerUid)
-                                            putExtra("hostUid", activeLive.userId)
-                                            putExtra("hostUsername", activeLive.username.ifEmpty { notification.username.ifEmpty { "Host" } })
-                                            putExtra("hostAvatar", activeLive.avatarUrl.ifEmpty { notification.avatarUrl })
-                                        }
-                                        context.startActivity(intent)
-                                    } catch (_: Exception) {
-                                        onNavigate("profile/${notification.userId}")
-                                    }
-                                } else {
-                                    onNavigate("profile/${notification.userId}")
-                                }
-                            }
+                            val room = notification.storyId ?: com.example.model.LivePresenceManager
+                                .getLiveStoryId(notification.userId)
+                            val route = com.example.model.liveViewerRoute(room)
+                            if (route != null) onNavigate(route)
+                            else if (notification.userId.isNotBlank()) onNavigate("profile/${notification.userId}")
                         }
                         NotificationType.NOTE_REPLY -> {
                             if (notification.userId.isNotEmpty()) {

@@ -134,7 +134,7 @@ object LivePresenceManager {
                             ?: ""
                         val title = doc.getString("title") ?: "Live Stream 🔴"
                         val category = doc.getString("category") ?: "Live"
-                        val viewersCount = (doc.getLong("viewerCount") ?: 1L).toInt().coerceAtLeast(1)
+                        val viewersCount = (doc.getLong("viewerCount") ?: 0L).toInt().coerceAtLeast(0)
                         val peakViewers = (doc.getLong("peakViewers") ?: viewersCount.toLong()).toInt().coerceAtLeast(viewersCount)
                         val isVerified = doc.getBoolean("isVerified") ?: false
                         val startTime = com.example.utils.coerceTimestampMillis(doc.get("startedAtMs"))

@@ -290,10 +290,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     com.example.ui.GlobalState.pendingDeepLinkRoute.value = "home"
                 }
             }
-            "live_started" -> {
-                if (deepLinkRoute.isNullOrEmpty()) {
-                    com.example.ui.GlobalState.pendingDeepLinkRoute.value = "home"
-                }
+            "live_started", "live_start", "live_invite" -> {
+                com.example.ui.GlobalState.pendingDeepLinkRoute.value =
+                    com.example.model.liveViewerRoute(targetId) ?: "home"
             }
             "incoming_call" -> {
                 if (deepLinkRoute.isNullOrEmpty()) {

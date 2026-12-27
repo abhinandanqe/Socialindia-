@@ -99,4 +99,36 @@ class GalleryControlsTest {
         compose.onNodeWithText("Grid").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(true, grid) }
     }
+
+    @Test fun preLiveMessagesFitSmallScreens() {
+        var host by mutableStateOf(true)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.5f)) {
+                MaterialTheme {
+                    Box(Modifier.width(280.dp)) { LiveConnectionLabel(host) }
+                }
+            }
+        }
+        compose.onNodeWithText("Preview only").assertIsDisplayed()
+        compose.onNodeWithText("Tap Start Live below to broadcast").assertIsDisplayed()
+        compose.runOnIdle { host = false }
+        compose.onNodeWithText("Joining stream").assertIsDisplayed()
+        compose.onNodeWithText("Preview only").assertDoesNotExist()
+    }
+
+    @Test fun creatorReportSeparatesMissingFinalAmountFromEstimates() {
+        val item = VideoStatement("p", "A long video title that wraps", "Under review",
+            250L, null, java.math.BigDecimal("10"), 0L)
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.width(280.dp)) {
+                    VideoStatementRow(item, java.text.NumberFormat.getCurrencyInstance(java.util.Locale("en", "IN")))
+                }
+            }
+        }
+        compose.onNodeWithText("250 qualified views").assertIsDisplayed()
+        compose.onNodeWithText("Finalized  Not reported").assertIsDisplayed()
+        compose.onNodeWithText("Estimate", substring = true).assertIsDisplayed()
+    }
 }

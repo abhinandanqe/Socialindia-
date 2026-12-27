@@ -81,7 +81,7 @@ class NotificationViewModel : ViewModel() {
             rawType == "follow" -> NotificationType.FOLLOW
             rawType == "follow_request" -> NotificationType.FOLLOW_REQUEST
             rawType == "follow_accepted" -> NotificationType.FOLLOW_ACCEPTED
-            rawType in listOf("live", "live_started") -> NotificationType.LIVE
+            rawType in listOf("live", "live_started", "live_start", "live_invite") -> NotificationType.LIVE
             rawType == "note_reply" -> NotificationType.NOTE_REPLY
             rawContentLower.contains("reposted") || rawContentLower.contains("shared reel") || rawContentLower.contains("shared your") -> NotificationType.SHARE
             rawContentLower.contains("started following") || rawContentLower.contains("followed you") -> NotificationType.FOLLOW
@@ -118,7 +118,8 @@ class NotificationViewModel : ViewModel() {
             time = timeStr,
             isRead = (data["isRead"] as? Boolean) ?: (data["read"] as? Boolean) ?: false,
             postId = data["postId"]?.toString()?.takeIf { it.isNotBlank() } ?: data["contentId"]?.toString()?.takeIf { it.isNotBlank() },
-            storyId = data["storyId"]?.toString()?.takeIf { it.isNotBlank() },
+            storyId = data["storyId"]?.toString()?.takeIf { it.isNotBlank() }
+                ?: if (notifType == NotificationType.LIVE) data["targetId"] as? String else null,
             channelId = data["channelId"]?.toString()?.takeIf { it.isNotBlank() },
             commentId = data["commentId"]?.toString()?.takeIf { it.isNotBlank() },
             contentType = data["contentType"]?.toString()?.takeIf { it.isNotBlank() },

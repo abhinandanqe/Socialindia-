@@ -101,18 +101,23 @@ internal fun CreatorVideoReport(owner: String, close: () -> Unit) {
                     }
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
                         items(rows, key = { it.id }) { row ->
-                            Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(row.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
-                                Text(row.status, color = MaterialTheme.colorScheme.primary)
-                                row.qualifiedViews?.let { Text("$it qualified views") }
-                                Text("Finalized  " + (row.confirmed?.let { currency.format(it) } ?: "Not reported"))
-                                row.estimate?.let { Text("Estimate  ${currency.format(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                            }
+                            VideoStatementRow(row, currency)
                             HorizontalDivider()
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun VideoStatementRow(row: VideoStatement, currency: NumberFormat) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(row.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
+        Text(row.status, color = MaterialTheme.colorScheme.primary)
+        row.qualifiedViews?.let { Text("$it qualified views") }
+        Text("Finalized  " + (row.confirmed?.let { currency.format(it) } ?: "Not reported"))
+        row.estimate?.let { Text("Estimate  ${currency.format(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }

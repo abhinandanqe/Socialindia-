@@ -46,7 +46,7 @@ enum class NotificationFilter(val label: String, val types: List<String>) {
     MENTIONS("Mentions", listOf("mention", "story_mention")),
     FOLLOWS("Follows", listOf("follow", "follow_request", "follow_accepted")),
     MESSAGES("Messages", listOf("message", "group_message", "group_invite")),
-    LIVE("Live", listOf("live_start", "live_invite", "live_gift")),
+    LIVE("Live", listOf("live_start", "live_started", "live_invite", "live_gift")),
     CREATOR("Creator", listOf(
         "creator_milestone", "monetization", "content_processed",
         "exclusive_request", "exclusive_pending", "exclusive_approved",
@@ -156,7 +156,7 @@ object NotificationMapper {
             "group_message", "group_invite" -> {
                 if (!targetId.isNullOrEmpty()) "broadcast_chat/$targetId" else "inbox/groups"
             }
-            "live_start", "live_invite" -> {
+            "live_start", "live_started", "live_invite" -> {
                 if (!targetId.isNullOrEmpty()) "live_viewer/$targetId" else "home"
             }
             "story_mention", "story_reply", "story_like" -> {

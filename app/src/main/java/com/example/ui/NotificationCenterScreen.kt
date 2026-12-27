@@ -559,7 +559,7 @@ private fun NotificationItemRow(
             }
 
             // 3. Live Join Button
-            notification.type in listOf("live_start", "live_invite") -> {
+            notification.type in listOf("live_start", "live_started", "live_invite") -> {
                 Button(
                     onClick = onClick,
                     shape = RoundedCornerShape(8.dp),
@@ -657,7 +657,7 @@ private fun getNotificationBadgeIcon(type: String): BadgeInfo {
         "follow", "follow_request", "follow_accepted" -> BadgeInfo(Icons.Default.Person, Color(0xFF17BF63))
         "mention", "story_mention" -> BadgeInfo(Icons.Default.AlternateEmail, Color(0xFFF45D22))
         "message", "group_message" -> BadgeInfo(Icons.Default.Mail, Color(0xFF0095F6))
-        "live_start", "live_invite", "live_gift" -> BadgeInfo(Icons.Default.LiveTv, Color(0xFFFF1744))
+        "live_start", "live_started", "live_invite", "live_gift" -> BadgeInfo(Icons.Default.LiveTv, Color(0xFFFF1744))
         "creator_milestone", "monetization" -> BadgeInfo(Icons.Default.Star, Color(0xFFFF9800))
         "exclusive_request" -> BadgeInfo(Icons.Default.WorkspacePremium, Color(0xFFFFB300))
         "exclusive_pending" -> BadgeInfo(Icons.Default.HourglassTop, Color(0xFFF59E0B))
@@ -723,7 +723,7 @@ private fun handleNotificationNavigation(
                     onNavigate("inbox_chat/${notification.actorUid}")
                 }
             }
-            "live_start", "live_invite" -> {
+            "live_start", "live_started", "live_invite" -> {
                 if (!notification.targetId.isNullOrEmpty()) {
                     onNavigate("live_viewer/${notification.targetId}")
                 }

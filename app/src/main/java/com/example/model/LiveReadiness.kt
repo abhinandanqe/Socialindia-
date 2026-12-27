@@ -25,3 +25,18 @@ internal class LiveReadiness(private val camera: String, private val host: Boole
 
     fun close() { closed = true }
 }
+
+internal fun liveViewerRoute(id: String?): String? =
+    id?.takeIf { it.matches(Regex("[a-zA-Z0-9_-]{1,128}")) }?.let { "live_viewer/$it" }
+
+internal fun liveAlertFields(host: String, username: String, avatar: String, recipient: String,
+    room: String, title: String): Map<String, Any>? {
+    if (host.isBlank() || recipient.isBlank() || recipient == host) return null
+    val link = liveViewerRoute(room) ?: return null
+    return mapOf(
+        "recipientUid" to recipient, "actorUid" to host, "senderId" to host,
+        "actorUsername" to username, "senderProfilePic" to avatar,
+        "type" to "live_started", "targetType" to "live", "targetId" to room,
+        "deepLink" to link, "isRead" to false, "message" to "is live now · $title"
+    )
+}
