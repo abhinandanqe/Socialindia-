@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.46.0",
-    versionCode: 172,
-    fileSizeMb: 93.18,
+    versionName: "12.47.0",
+    versionCode: 173,
+    fileSizeMb: 93.21,
     releaseDate: "2026-12-27",
-    apkName: "SocialIndia-v12.46.0-code172.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.46.0-c172-b135/SocialIndia-v12.46.0-code172.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.46.0-c172-b135",
+    apkName: "SocialIndia-v12.47.0-code173.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.47.0-c173-b136/SocialIndia-v12.47.0-code173.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.47.0-c173-b136",
     popupBannerUrl: "",
-    notes: "• Clean camera and original upload sound by default\n• Reel playback up to 10×, audio discovery and a clear pause view\n• Trim presets, export progress and Explore playback improvements\n• World map, video creator rankings, Plus status and new chat filters",
+    notes: "• Go Live shortcut on Home and a clear preview before broadcasting\n• Live rings follow the host stream and viewer counts wait for playback\n• Practice stays local and silent broadcasts skip follower alerts\n• A creator report shows qualified video views, estimates and finalized earnings",
   }
 };
 
