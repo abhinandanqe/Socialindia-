@@ -140,7 +140,7 @@ class LiveActivity : AppCompatActivity() {
     private var hasIncrementedViewer = false
     private var connectionJob: Job? = null
     private var publicationJob: Job? = null
-    private var engineListener: IExpressEngineEventHandler? = null
+    private var engineBinding: LiveEngineBinding? = null
     private var readiness: LiveReadiness? = null
     private var hostPublished = false
 
@@ -154,7 +154,7 @@ class LiveActivity : AppCompatActivity() {
         }
     }
 
-    private fun observeMedia() {
+    private fun observeMedia(fragment: ZegoUIKitPrebuiltLiveStreamingFragment) {
         val camera = ZegoLiveStreamingManager.generateCameraStreamID(
             liveId, SocialIndiaZegoConfig.mapToZegoUserId(hostUid)
         )
@@ -186,8 +186,14 @@ class LiveActivity : AppCompatActivity() {
                 }
             }
         }
-        engineListener = listener
-        ZegoUIKitPrebuiltLiveStreamingService.common.events.addExpressEngineEventHandler(listener)
+        val binding = LiveEngineBinding(
+            lifecycle = fragment.lifecycle,
+            add = { ZegoUIKitPrebuiltLiveStreamingService.common.events.addExpressEngineEventHandler(listener) },
+            remove = { ZegoUIKitPrebuiltLiveStreamingService.common.events.removeExpressEngineEventHandler(listener) },
+            onUnavailable = { failSession("The live video engine could not start. Please retry.") }
+        )
+        engineBinding = binding
+        binding.bind()
         stageState.value = LiveActivityStage.CONNECTING
         connectionJob = lifecycleScope.launch {
             // The SDK shows its own final Start Live action after preview. A joined room alone isn't live.
@@ -516,6 +522,7 @@ class LiveActivity : AppCompatActivity() {
     }
 
     private fun mountZegoLiveFragment(cfg: DynamicZegoLiveConfig, asHost: Boolean): Boolean {
+        if (engineBinding != null || pendingZegoMount != null || hasEndedCleanly || isFinishing || isDestroyed) return false
         try {
             val cleanAppSign = cfg.appSign.replace(Regex("\\s+"), "")
             if (cfg.appId <= 0L || cleanAppSign.length < 32) {
@@ -565,7 +572,7 @@ class LiveActivity : AppCompatActivity() {
                 zegoConfig
             )
 
-            observeMedia()
+            observeMedia(fragment)
             supportFragmentManager.beginTransaction()
                 .replace(zegoContainerId, fragment, "zego_live_fragment")
                 .commit()
@@ -678,10 +685,9 @@ class LiveActivity : AppCompatActivity() {
         readiness?.close()
         connectionJob?.cancel()
         publicationJob?.cancel()
-        engineListener?.let {
-            ZegoUIKitPrebuiltLiveStreamingService.common.events.removeExpressEngineEventHandler(it)
-        }
-        engineListener = null
+        pendingZegoMount = null
+        engineBinding?.close()
+        engineBinding = null
         heartbeatJob?.cancel()
         sessionListener?.remove()
         sessionListener = null
