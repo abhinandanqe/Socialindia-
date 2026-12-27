@@ -290,6 +290,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     com.example.ui.GlobalState.pendingDeepLinkRoute.value = "home"
                 }
             }
+            "creator_studio" -> com.example.ui.GlobalState.pendingDeepLinkRoute.value = com.example.studio.studioRoute(targetId)
             "live_started", "live_start", "live_invite" -> {
                 com.example.ui.GlobalState.pendingDeepLinkRoute.value =
                     com.example.model.liveViewerRoute(targetId) ?: "home"

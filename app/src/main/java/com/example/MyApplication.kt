@@ -73,6 +73,11 @@ class MyApplication : Application(), ImageLoaderFactory {
         
         try {
             com.google.firebase.FirebaseApp.initializeApp(this)
+            if (com.example.BuildConfig.STUDIO_API_HOST.isNotBlank()) {
+                com.google.firebase.appcheck.FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                    com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory.getInstance()
+                )
+            }
         } catch (e: Exception) {
             android.util.Log.e("MyApplication", "Firebase init error", e)
         }

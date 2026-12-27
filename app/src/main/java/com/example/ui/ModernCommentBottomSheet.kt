@@ -583,6 +583,7 @@ private fun ModernCommentSheetContent(
             }
         }
 
+        com.example.studio.CommentThanks(video, currentUserId)
             // --- REAL-TIME TYPING INDICATOR BANNER ---
             AnimatedVisibility(
                 visible = typingUsers.isNotEmpty(),

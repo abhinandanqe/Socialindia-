@@ -1378,6 +1378,7 @@ fun VideoPlayerItem(
     val canPlay = com.example.utils.feedPlaybackAllowed(isVisible,
         reelLifecycle == androidx.lifecycle.Lifecycle.State.RESUMED, isReelsAllowed,
         isManuallyPaused, isExclusiveReelLocked, isPlayerErrorFallback)
+    com.example.studio.MeasurePlayback(video, exoPlayer, canPlay && !isImage && hasRenderedFirstFrame)
     val playNow by rememberUpdatedState(canPlay)
     fun releaseForRetry() {
         exoPlayer?.let {

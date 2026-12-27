@@ -2617,6 +2617,11 @@ service cloud.firestore {
     // =========================================================================
     // 13. DEFAULT DENY — Block all unlisted collections & subcollections
     // =========================================================================
+    // Creator Studio data is served only by the authenticated Admin SDK service.
+    match /creatorStudio/{path=**} {
+      allow read, write: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

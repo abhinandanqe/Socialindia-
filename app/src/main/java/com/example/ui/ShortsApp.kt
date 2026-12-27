@@ -1393,6 +1393,7 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                         isAdmin = isAdmin,
                         isVerified = isVerified,
                         onAdminClick = { navController.safeNavigate("admin_panel") },
+                        onStudioClick = { navController.safeNavigate("creator_studio/overview") },
                         onDashboardClick = { navController.safeNavigate("professional_dashboard") },
                         onMonetizationClick = { navController.safeNavigate("monetization") },
                         onWalletClick = { navController.safeNavigate("wallet") },
@@ -1583,6 +1584,9 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                     )
                 }
                 
+                composable("creator_studio/{tab}") { entry ->
+                    com.example.studio.CreatorStudio(entry.arguments?.getString("tab") ?: "overview") { navController.safePopBackStack() }
+                }
                 composable("professional_dashboard") {
                     var currentUser by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.example.model.User?>(null) }
                     var totalViews by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }

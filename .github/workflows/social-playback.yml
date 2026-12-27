@@ -38,6 +38,7 @@ jobs:
             --tests com.example.ProfileTrialsTest \
             --tests com.example.Live173Test \
             --tests com.example.LiveEngineBindingTest \
+            --tests com.example.StudioTest \
             --tests com.example.Creation172Test \
             --tests com.example.repository.VideoCreatorRankingTest \
             --tests com.example.repository.StoryRingStateEvaluatorTest \

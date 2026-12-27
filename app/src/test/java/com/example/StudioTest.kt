@@ -1,0 +1,63 @@
+package com.example
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import com.example.studio.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.LocalDate
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[35])
+class StudioTest {
+    @get:Rule val compose=createComposeRule()
+    @Test fun rangeProgressAndRouting(){
+        val today=LocalDate.parse("2026-05-01")
+        assertTrue(validDates("2026-02-01","2026-05-01",today))
+        assertFalse(validDates("2026-01-31","2026-05-01",today))
+        assertFalse(validDates("2026-02-29","2026-05-01",today))
+        assertEquals("creator_studio/support",studioRoute("support"))
+        assertEquals("creator_studio/overview",studioRoute("../admin"))
+        assertEquals(1f,progress(110,100),0f)
+        assertEquals("₹1.25",simulation(125))
+    }
+    @Test fun darkOverviewSupportsNarrowScreens(){
+        var clicked=false
+        compose.setContent{
+            MaterialTheme(colorScheme=darkColorScheme()){
+                Column(Modifier.width(300.dp).verticalScroll(rememberScrollState())){
+                    Overview(data("config" to data(),"status" to "Approved","views" to 20)){clicked=true}
+                }
+            }
+        }
+        compose.onNodeWithText("Approved").assertIsDisplayed()
+        compose.onNodeWithText("View requirements").performScrollTo().performClick()
+        compose.onNodeWithText("SIMULATION ONLY",substring=true).performScrollTo().assertIsDisplayed()
+        compose.runOnIdle{assertTrue(clicked)}
+    }
+    @Test fun lightThanksRequiresTextAndSendsSelectedHeartCount(){
+        var sent=""
+        compose.setContent{
+            MaterialTheme(colorScheme=lightColorScheme()){
+                Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())){
+                    ThanksForm(actions()){n,msg->sent="$n $msg"}
+                }
+            }
+        }
+        compose.onNodeWithTag("studio_send").assertIsNotEnabled()
+        compose.onNodeWithText("3 hearts").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("  Nicely done  ")
+        compose.onNodeWithTag("studio_send").performScrollTo().performClick()
+        compose.runOnIdle {assertEquals("3 Nicely done",sent)}
+    }
+}

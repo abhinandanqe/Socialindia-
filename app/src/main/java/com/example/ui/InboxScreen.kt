@@ -470,7 +470,10 @@ fun InboxScreen(
                 notifications = notifications,
                 onNotificationClick = { notification ->
                     viewModel.markAsRead(notification.id)
-                    when (notification.type) {
+                    val studioLink = notification.contentType
+                    if (studioLink != null && studioLink.startsWith("creator_studio/")) {
+                        onNavigate(com.example.studio.studioRoute(studioLink.substringAfter('/')))
+                    } else when (notification.type) {
                         NotificationType.LIKE -> {
                             if (!notification.postId.isNullOrEmpty()) {
                                 com.example.ui.GlobalState.targetVideoId.value = notification.postId

@@ -1575,6 +1575,13 @@ fun ProfileScreen(
                             var showQrScannerDialog by remember { mutableStateOf(false) }
                             var showCreatorInsightsExpanded by remember { mutableStateOf(false) }
 
+                            if (isCurrentUser) {
+                                androidx.compose.material3.OutlinedButton(
+                                    onClick = { onNavigate("creator_studio/overview") },
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                                ) { Text("Creator Studio") }
+                            } else com.example.studio.CommunityEntry(targetProfileUid)
+
                             // Professional Creator Dashboard Card (Reach, Impressions, Engagement, Real Monetization Status)
                             if (isCurrentUser) {
                                 val authMonProfileDoc by remember(targetProfileUid) {

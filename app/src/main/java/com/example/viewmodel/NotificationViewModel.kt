@@ -122,7 +122,8 @@ class NotificationViewModel : ViewModel() {
                 ?: if (notifType == NotificationType.LIVE) data["targetId"] as? String else null,
             channelId = data["channelId"]?.toString()?.takeIf { it.isNotBlank() },
             commentId = data["commentId"]?.toString()?.takeIf { it.isNotBlank() },
-            contentType = data["contentType"]?.toString()?.takeIf { it.isNotBlank() },
+            contentType = if (rawType == "creator_studio") com.example.studio.studioRoute(data["targetId"] as? String)
+                else data["contentType"]?.toString()?.takeIf { it.isNotBlank() },
             postThumbnail = data["postThumbnail"]?.toString()?.takeIf { it.isNotBlank() } ?: data["mediaUrl"]?.toString()?.takeIf { it.isNotBlank() },
             timestamp = tsMillis.toString(),
             timestampMillis = tsMillis

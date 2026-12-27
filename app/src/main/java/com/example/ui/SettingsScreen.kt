@@ -45,6 +45,7 @@ fun SettingsScreen(
     onKycClick: () -> Unit = {},
     onWalletClick: () -> Unit = {},
     onDashboardClick: () -> Unit = {},
+    onStudioClick: () -> Unit = {},
     onMonetizationClick: () -> Unit = {},
     onNavigateToEditProfile: () -> Unit = {},
     onLogin: () -> Unit = {},
@@ -359,6 +360,7 @@ SettingsGroupTitle("Business & Professional Suite")
             }
 
 SettingsGroupTitle("Creator & Monetization")
+            SettingsActionRow(icon = Icons.Outlined.Insights, title = "Creator Studio", subtitle = "Content, audience and free community support", onClick = onStudioClick)
             SettingsActionRow(icon = Icons.Outlined.BarChart, title = "Creator Dashboard", subtitle = "Analytics and insights", onClick = onDashboardClick)
             SettingsActionRow(icon = Icons.Outlined.AttachMoney, title = "Monetization", subtitle = "Earnings and gifts", onClick = onMonetizationClick)
             SettingsActionRow(

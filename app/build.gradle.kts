@@ -21,6 +21,9 @@ android {
     applicationId = "com.socialindia"
     minSdk = 26
     targetSdk = 35
+    val studioHost = providers.environmentVariable("STUDIO_API_HOST").orNull.orEmpty()
+    require(studioHost.isEmpty() || studioHost.matches(Regex("[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)+")))
+    buildConfigField("String", "STUDIO_API_HOST", "\"$studioHost\"")
     versionCode = 174
     versionName = "12.47.1"
 
@@ -175,7 +178,7 @@ dependencies {
   implementation(libs.coil.gif)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
-  // implementation(libs.firebase.appcheck.recaptcha)
+  implementation("com.google.firebase:firebase-appcheck-playintegrity")
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.logging.interceptor)

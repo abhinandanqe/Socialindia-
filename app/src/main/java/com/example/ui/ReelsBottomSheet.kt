@@ -386,6 +386,7 @@ fun ReelsOptionsBottomSheet(
             if (isOwner) {
                 item {
                     SectionHeader("Creator Controls")
+                    com.example.studio.VideoStudioAction(video.id)
 
                     // Edit Caption
                     ReelActionListItem(

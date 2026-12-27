@@ -2585,6 +2585,7 @@ fun HomeVideoPostItem(
         val canPlay = com.example.utils.feedPlaybackAllowed(effectiveIsPlaying,
             homeLifecycle == androidx.lifecycle.Lifecycle.State.RESUMED, homeAllowed,
             isManuallyPaused, isExclusiveLocked, isPlayerError)
+        com.example.studio.MeasurePlayback(video, exoPlayer, canPlay && !isImage && hasRenderedFirstFrame)
         val playNow by rememberUpdatedState(canPlay)
         val positionKey = remember(activeMediaUrl) {
             com.example.utils.MediaResolver.resolveVideoUrl(activeMediaUrl).ifBlank { activeMediaUrl }
@@ -4614,6 +4615,7 @@ fun HomeMoreOptionsBottomSheet(
 
             // Action list items
             if (isOwner) {
+                com.example.studio.VideoStudioAction(video.id)
                 // Owner actions: Hide/Unhide likes, Edit caption, Delete
                 var localHideLikes by androidx.compose.runtime.remember(video.id, video.hideLikes) {
                     androidx.compose.runtime.mutableStateOf(video.hideLikes)

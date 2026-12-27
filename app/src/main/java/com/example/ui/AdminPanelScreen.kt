@@ -193,7 +193,7 @@ service cloud.firestore {
         val isLoading by adminViewModel.isLoading.collectAsStateWithLifecycle()
         
         var currentTab by remember { mutableStateOf(0) }
-        val tabs = listOf("Users", "User Storage", "Monetization", "Withdrawals", "Deposits & UTR", "Gifts", "Bank Manager", "Creator Payouts", "Settings", "ZEGO Cloud", "Stickers", "Moderation & KYC", "App Updates", "Referrals", "Exclusive Content", "Live Polls", "App Sounds", "Platform")
+        val tabs = listOf("Users", "User Storage", "Monetization", "Withdrawals", "Deposits & UTR", "Gifts", "Bank Manager", "Creator Payouts", "Settings", "ZEGO Cloud", "Stickers", "Moderation & KYC", "App Updates", "Referrals", "Exclusive Content", "Live Polls", "App Sounds", "Platform", "Creator Studio")
         var withdrawals by remember { mutableStateOf<List<WithdrawalRequest>>(emptyList()) }
         var deposits by remember { mutableStateOf<List<DepositRequest>>(emptyList()) }
         var adminUpiQrUrl by remember { mutableStateOf(com.example.utils.UpiPaymentManager.getCustomQrUrl()) }
@@ -1280,6 +1280,8 @@ service cloud.firestore {
                         AdminAppSoundsTab()
                     } else if (currentTab == 17) {
                         PlatformAdmin(users = users)
+                    } else if (currentTab == 18) {
+                        com.example.studio.StudioAdmin()
                     }
                 }
             }
