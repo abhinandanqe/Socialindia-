@@ -511,17 +511,17 @@ fun ProfileScreen(
                             }
                         }
                         IconButton(onClick = { showStoryCreator = true }) {
-                            Icon(Icons.Default.AddBox, contentDescription = "Create", tint = profilePrimaryText)
+                            Icon(SocialGlyphs.create, contentDescription = "Create", tint = profilePrimaryText)
                         }
                         IconButton(onClick = { showReorderPostsDialog = true }) {
                             Icon(Icons.Default.SwapVert, contentDescription = "Reorder posts on this device", tint = profilePrimaryText)
                         }
                         IconButton(onClick = onNavigateToSettings) {
-                            Icon(Icons.Default.Menu, contentDescription = "Menu", tint = profilePrimaryText)
+                            Icon(SocialGlyphs.menu, contentDescription = "Menu", tint = profilePrimaryText)
                         }
                     } else {
                         IconButton(onClick = { showShareSheet = true }) {
-                            Icon(Icons.Default.Share, contentDescription = "Share Profile", tint = profilePrimaryText)
+                            Icon(SocialGlyphs.plane, contentDescription = "Share Profile", tint = profilePrimaryText)
                         }
                     }
                 },
@@ -866,10 +866,11 @@ fun ProfileScreen(
 
             val tabs = remember(trialPosts.isNotEmpty()) {
                 listOf(
-                    ProfileTabItem(0, Icons.Default.GridOn, "Posts"),
-                    ProfileTabItem(1, Icons.Default.Movie, "Reels"),
-                    ProfileTabItem(5, Icons.Default.Repeat, "Reposts"),
-                    ProfileTabItem(2, Icons.Default.AccountBox, "Mentions")
+                    ProfileTabItem(0, SocialGlyphs.grid, "Posts"),
+                    ProfileTabItem(1, SocialGlyphs.reels, "Reels"),
+                    ProfileTabItem(5, InstagramIcons.RepostOutline, "Reposts"),
+                    ProfileTabItem(2, SocialGlyphs.tagged, "Mentions"),
+                    ProfileTabItem(3, SocialGlyphs.collaborators, "Collabs")
                 ) + if (trialPosts.isNotEmpty()) listOf(ProfileTabItem(7, Icons.Default.Science, "Trial Reels")) else emptyList()
             }
             LaunchedEffect(tabs.size) {
@@ -877,6 +878,24 @@ fun ProfileScreen(
             }
 
             val activeTabId = tabs.getOrNull(selectedTabIndex.coerceIn(0, tabs.lastIndex))?.id ?: 0
+            val gridPrefs = remember(context) { context.getSharedPreferences("profile_gallery", android.content.Context.MODE_PRIVATE) }
+            val gridKey = "columns_$activeAccountUid"
+            var gridColumns by remember(gridKey) { mutableIntStateOf(gridPrefs.getInt(gridKey, 3).coerceIn(2, 4)) }
+            var galleryMedia by remember(activeAccountUid, targetProfileUid) { mutableStateOf(GalleryMedia.ALL) }
+            var gallerySort by remember(activeAccountUid, targetProfileUid) { mutableStateOf(GallerySort.DEFAULT) }
+            val videoIds = remember(reelsPosts) { reelsPosts.mapTo(hashSetOf()) { it.id } }
+            val publicCollabs = remember(collabPosts, allDisplayPosts) {
+                val ids = collabPosts.mapTo(hashSetOf()) { it.id }
+                allDisplayPosts.filter { it.id in ids }
+            }
+            val gallery = remember(activeTabId, galleryMedia, gallerySort, allDisplayPosts, videoIds, publicCollabs) {
+                when (activeTabId) {
+                    0 -> galleryPosts(allDisplayPosts, videoIds, galleryMedia, gallerySort)
+                    1 -> galleryPosts(reelsPosts, videoIds, GalleryMedia.ALL, gallerySort)
+                    3 -> galleryPosts(publicCollabs, videoIds, GalleryMedia.ALL, gallerySort)
+                    else -> emptyList()
+                }
+            }
             val unlockedItems by remember(isCurrentUser, currentUserId, activeTabId) {
                 if (isCurrentUser && currentUserId.isNotBlank() && activeTabId == 8) {
                     ExclusiveContentRepository.observeBuyerUnlockedItems(currentUserId)
@@ -2482,7 +2501,7 @@ fun ProfileScreen(
                                 .fillMaxWidth()
                                 .background(profileBgColor)
                         ) {
-                            if (tabs.size > 6) {
+                            if (tabs.size > 5) {
                                 ScrollableTabRow(
                                     selectedTabIndex = selectedTabIndex.coerceIn(0, (tabs.size - 1).coerceAtLeast(0)),
                                     edgePadding = 4.dp,
@@ -2525,7 +2544,7 @@ fun ProfileScreen(
                                                 Icon(
                                                     tab.icon,
                                                     contentDescription = tab.label,
-                                                    modifier = Modifier.size(22.dp)
+                                                    modifier = Modifier.size(24.dp)
                                                 )
                                             },
                                             selectedContentColor = when (tab.id) {
@@ -2533,7 +2552,7 @@ fun ProfileScreen(
                                                 6 -> Color(0xFFFF9800)
                                                 else -> if (hasDarkProfileTheme) Color.White else MaterialTheme.colorScheme.primary
                                             },
-                                            unselectedContentColor = if (tab.id == 8) ExclusiveGoldMid.copy(alpha = 0.55f) else profilePrimaryText.copy(alpha = 0.45f)
+                                            unselectedContentColor = if (tab.id == 8) ExclusiveGoldMid.copy(alpha = 0.55f) else profilePrimaryText.copy(alpha = 0.68f)
                                         )
                                     }
                                 }
@@ -2578,11 +2597,11 @@ fun ProfileScreen(
                                                 Icon(
                                                     tab.icon,
                                                     contentDescription = tab.label,
-                                                    modifier = Modifier.size(22.dp)
+                                                    modifier = Modifier.size(24.dp)
                                                 )
                                             },
                                             selectedContentColor = if (tab.id == 6) Color(0xFFFF9800) else if (hasDarkProfileTheme) Color.White else MaterialTheme.colorScheme.primary,
-                                            unselectedContentColor = profilePrimaryText.copy(alpha = 0.45f)
+                                            unselectedContentColor = profilePrimaryText.copy(alpha = 0.68f)
                                         )
                                     }
                                 }
@@ -2591,9 +2610,25 @@ fun ProfileScreen(
                     }
 
                     // Active Tab Grid Rows (inside the SAME continuous LazyColumn)
+                    if (activeTabId == 0 || activeTabId == 1 || activeTabId == 3) {
+                        item(key = "gallery_controls_$activeTabId", contentType = "gallery_controls") {
+                            ProfileGalleryTools(
+                                media = if (activeTabId == 0) galleryMedia else null,
+                                sort = gallerySort,
+                                columns = gridColumns,
+                                onMedia = { galleryMedia = it },
+                                onSort = { gallerySort = it },
+                                onGrid = {
+                                    gridColumns = nextGridSize(gridColumns)
+                                    gridPrefs.edit().putInt(gridKey, gridColumns).apply()
+                                }
+                            )
+                        }
+                    }
                     when (activeTabId) {
                         0 -> profilePostsGridItems(
-                            posts = allDisplayPosts,
+                            posts = gallery,
+                            columns = gridColumns,
                             isCurrentUser = isCurrentUser,
                             viewerId = currentUserId,
                             onNavigateToPost = { postId, authorId ->
@@ -2605,12 +2640,13 @@ fun ProfileScreen(
                             onLongClickPost = { selectedPostForOptions = it },
                             isLoadingMore = isLoadingMore,
                             emptyIcon = Icons.Default.CameraAlt,
-                            emptyTitle = "No Posts Yet",
-                            emptySubtitle = if (isCurrentUser) "Share your first photo or reel to get started" else "This creator hasn't posted yet",
+                            emptyTitle = if (galleryMedia == GalleryMedia.ALL) "No Posts Yet" else "No matching posts",
+                            emptySubtitle = if (galleryMedia != GalleryMedia.ALL) "Try another filter or choose All posts." else if (isCurrentUser) "Share your first photo or reel to get started" else "This creator hasn't posted yet",
                             tabKeyPrefix = "posts"
                         )
                         1 -> profileReelsGridItems(
-                            reels = reelsPosts,
+                            reels = gallery,
+                            columns = gridColumns,
                             isCurrentUser = isCurrentUser,
                             viewerId = currentUserId,
                             onNavigateToReel = onNavigateToReel,
@@ -2665,7 +2701,8 @@ fun ProfileScreen(
                             tabKeyPrefix = "mentions"
                         )
                         3 -> profilePostsGridItems(
-                            posts = collabPosts.filterNot { it.isTrialReel },
+                            posts = gallery,
+                            columns = gridColumns,
                             isCurrentUser = isCurrentUser,
                             viewerId = currentUserId,
                             onNavigateToPost = { postId, authorId ->
@@ -2749,6 +2786,15 @@ fun ProfileScreen(
                             emptySubtitle = "Trial reels in testing appear here",
                             tabKeyPrefix = "trials"
                         )
+                    }
+                    if (hasMorePosts && (activeTabId == 1 || (activeTabId == 0 && galleryMedia != GalleryMedia.ALL))) {
+                        item(key = "gallery_more_$activeTabId") {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                TextButton(enabled = !isLoadingMore, onClick = { profileViewModel.loadMorePosts(targetProfileUid) }) {
+                                    Text(if (isLoadingMore) "Loading…" else "Load more posts")
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -3163,6 +3209,7 @@ private fun LazyListScope.profileEmptyTabState(
 
 private fun LazyListScope.profilePostsGridItems(
     posts: List<FirebasePost>,
+    columns: Int = 3,
     isCurrentUser: Boolean,
     viewerId: String,
     onNavigateToPost: (postId: String, userId: String?) -> Unit,
@@ -3184,7 +3231,7 @@ private fun LazyListScope.profilePostsGridItems(
         )
         return
     }
-    val rows = distinctPosts.chunked(3)
+    val rows = distinctPosts.chunked(columns)
     itemsIndexed(
         items = rows,
         key = { rowIdx, rowPosts -> "${tabKeyPrefix}_row_${rowIdx}_${rowPosts.firstOrNull()?.id ?: ""}" },
@@ -3208,7 +3255,7 @@ private fun LazyListScope.profilePostsGridItems(
                     )
                 }
             }
-            repeat(3 - rowPosts.size) {
+            repeat(columns - rowPosts.size) {
                 Spacer(modifier = Modifier.weight(1f))
             }
         }
@@ -3221,7 +3268,7 @@ private fun LazyListScope.profilePostsGridItems(
                     .padding(bottom = 1.5.dp),
                 horizontalArrangement = Arrangement.spacedBy(1.5.dp)
             ) {
-                repeat(3) {
+                repeat(columns) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -3628,6 +3675,7 @@ private fun ProfilePostTileCard(
 
 private fun LazyListScope.profileReelsGridItems(
     reels: List<FirebasePost>,
+    columns: Int = 3,
     isCurrentUser: Boolean,
     viewerId: String,
     onNavigateToReel: (String) -> Unit,
@@ -3644,7 +3692,7 @@ private fun LazyListScope.profileReelsGridItems(
         )
         return
     }
-    val rows = distinctReels.chunked(3)
+    val rows = distinctReels.chunked(columns)
     itemsIndexed(
         items = rows,
         key = { rowIdx, rowReels -> "reels_row_${rowIdx}_${rowReels.firstOrNull()?.id ?: ""}" },
@@ -3668,7 +3716,7 @@ private fun LazyListScope.profileReelsGridItems(
                     )
                 }
             }
-            repeat(3 - rowReels.size) {
+            repeat(columns - rowReels.size) {
                 Spacer(modifier = Modifier.weight(1f))
             }
         }

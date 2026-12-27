@@ -32,6 +32,7 @@ jobs:
         run: |
           gradle :app:assembleDebug :app:testDebugUnitTest \
             --tests com.example.Social170Test \
+            --tests com.example.GalleryPlaybackTest \
             --tests com.example.FeedRecoveryTest \
             --tests com.example.ProfileTrialsTest \
             --tests com.example.repository.StoryRingStateEvaluatorTest \

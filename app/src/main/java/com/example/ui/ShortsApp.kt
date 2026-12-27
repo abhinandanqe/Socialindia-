@@ -22,6 +22,9 @@ import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
 import coil.compose.AsyncImage
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -2328,54 +2331,8 @@ fun BottomNavigationBar(
     val isAppDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val isDark = isAppDark || isReels
 
-    // iPhone style translucent liquid frosted glass colors (sheer acrylic / smoked crystal)
-    val glassBrush = if (isReels) {
-        Brush.verticalGradient(
-            listOf(
-                Color(0x80121218),
-                Color(0xA6121218),
-                Color(0xCC121218)
-            )
-        )
-    } else if (isDark) {
-        Brush.verticalGradient(
-            listOf(
-                Color(0xB3121218),
-                Color(0xCC121218),
-                Color(0xE6121218)
-            )
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                Color(0xCCFFFFFF),
-                Color(0xD9FFFFFF),
-                Color(0xEEFFFFFF)
-            )
-        )
-    }
-
     val contentColor = if (isDark) Color.White else Color(0xFF141416)
-    val inactiveColor = if (isDark) Color.White.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.45f)
-
-    // iPhone top specular highlight edge
-    val topBorderBrush = if (isDark) {
-        Brush.horizontalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.06f),
-                Color.White.copy(alpha = 0.22f),
-                Color.White.copy(alpha = 0.06f)
-            )
-        )
-    } else {
-        Brush.horizontalGradient(
-            listOf(
-                Color.Black.copy(alpha = 0.03f),
-                Color.Black.copy(alpha = 0.09f),
-                Color.Black.copy(alpha = 0.03f)
-            )
-        )
-    }
+    val inactiveColor = contentColor.copy(alpha = if (isReels) 0.95f else 0.81f)
 
     val fadeColor = if (isReels) Color(0xFF0C1014) else MaterialTheme.colorScheme.background
 
@@ -2396,7 +2353,7 @@ fun BottomNavigationBar(
                 // 1. Home (tap on Home / double-tap = refresh & randomize Feed)
                 var lastHomeClickTime by remember { mutableStateOf(0L) }
                 IosNavIcon(
-                    icon = if (activeDockIndex == 0) Icons.Filled.Home else Icons.Outlined.Home,
+                    icon = if (activeDockIndex == 0) SocialGlyphs.homeOn else SocialGlyphs.home,
                     contentDescription = "Home",
                     isSelected = activeDockIndex == 0,
                     contentColor = contentColor,
@@ -2420,7 +2377,7 @@ fun BottomNavigationBar(
                 // 2. Reels (tap while on Reels OR double-tap from anywhere = play random Reel!)
                 var lastReelsClickTime by remember { mutableStateOf(0L) }
                 IosNavIcon(
-                    icon = if (currentRoute == "reels") Icons.Filled.SmartDisplay else Icons.Outlined.SmartDisplay,
+                    icon = if (currentRoute == "reels") SocialGlyphs.reelsOn else SocialGlyphs.reels,
                     contentDescription = "Reels",
                     isSelected = currentRoute == "reels",
                     contentColor = contentColor,
@@ -2440,7 +2397,7 @@ fun BottomNavigationBar(
 
                 // 3. Messages / Share (Center Instagram Paper-Plane tab with unread red dot)
                 IosNavIcon(
-                    icon = com.example.ui.MessengerIcon,
+                    icon = if (currentRoute?.startsWith("inbox") == true) SocialGlyphs.planeOn else SocialGlyphs.plane,
                     contentDescription = "Messages",
                     isSelected = currentRoute?.startsWith("inbox") == true,
                     contentColor = contentColor,
@@ -2451,7 +2408,7 @@ fun BottomNavigationBar(
 
                 // 4. Discover / Search
                 IosNavIcon(
-                    icon = if (currentRoute == "discover") Icons.Default.Search else Icons.Outlined.Search,
+                    icon = if (currentRoute == "discover") SocialGlyphs.searchOn else SocialGlyphs.search,
                     contentDescription = "Discover",
                     isSelected = currentRoute == "discover",
                     contentColor = contentColor,
@@ -2536,7 +2493,7 @@ fun BottomNavigationBar(
                                 )
                             } else {
                                 Icon(
-                                    imageVector = if (isProfileSelected) Icons.Filled.Person else Icons.Outlined.Person,
+                                    imageVector = if (isProfileSelected) SocialGlyphs.personOn else SocialGlyphs.person,
                                     contentDescription = "Profile",
                                     tint = if (isProfileSelected) contentColor else inactiveColor,
                                     modifier = Modifier.size(26.dp)
@@ -2653,8 +2610,9 @@ fun RowScope.IosNavIcon(
         modifier = Modifier
             .weight(1f)
             .fillMaxHeight()
-            .bounceClick()
+            .semantics { selected = isSelected }
             .clickable(
+                role = Role.Tab,
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null
             ) {
@@ -2670,7 +2628,7 @@ fun RowScope.IosNavIcon(
                 .background(
                     if (isSelected) contentColor.copy(alpha = 0.13f) else Color.Transparent
                 )
-                .padding(horizontal = 14.dp, vertical = 7.dp),
+                .padding(horizontal = 9.dp, vertical = 7.dp),
             contentAlignment = Alignment.TopEnd
         ) {
             Icon(
@@ -2682,7 +2640,7 @@ fun RowScope.IosNavIcon(
                         scaleX = bounceScale.value
                         scaleY = bounceScale.value
                     }
-                    .size(23.dp)
+                    .size(26.dp)
             )
             if (showRedDot) {
                 Box(

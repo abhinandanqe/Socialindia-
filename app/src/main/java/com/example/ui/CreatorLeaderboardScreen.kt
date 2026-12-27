@@ -250,7 +250,7 @@ fun CreatorLeaderboardScreen(
                             fontSize = 16.sp
                         )
                         Text(
-                            text = "Post Reels, send gifts, or claim Daily Spin to climb into the Top 3 Crown Podium.",
+                            text = "New creator rankings will appear here when available.",
                             color = Color(0xFF9A9AB2),
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center,
@@ -350,8 +350,8 @@ fun CreatorLeaderboardScreen(
                         val isMe = entry.userId == currentUserId
                         Surface(
                             onClick = { onNavigateToProfile(entry.userId) },
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (isMe) Color(0xFF1F1A33) else Color(0xFF13131E),
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isMe) Color(0xFF221D32) else Color(0xFF12121B),
                             border = BorderStroke(
                                 1.dp,
                                 if (isMe) Color(0xFFFFD700).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.06f)
@@ -361,16 +361,18 @@ fun CreatorLeaderboardScreen(
                                 .testTag("leaderboard_row_${entry.rank}")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)
                             ) {
                                 Text(
                                     text = "#${entry.rank}",
                                     color = if (entry.rank <= 10) Color(0xFFFFD700) else Color(0xFF8E8EA8),
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 14.sp,
-                                    modifier = Modifier.width(34.dp)
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.widthIn(min = 28.dp)
                                 )
                                 CosmeticAvatarFrameRing(
                                     frameId = entry.equippedFrameId,
@@ -384,7 +386,8 @@ fun CreatorLeaderboardScreen(
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Text(
-                                            text = "@${entry.username}",
+                                            text = "@${entry.username.removePrefix("@")}",
+                                            modifier = Modifier.weight(1f, fill = false),
                                             color = Color.White,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 14.sp,
@@ -406,7 +409,9 @@ fun CreatorLeaderboardScreen(
                                                 Text(
                                                     text = "TOP 10",
                                                     color = Color(0xFF00F0FF),
-                                                    fontSize = 9.sp,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    fontSize = 10.sp,
                                                     fontWeight = FontWeight.ExtraBold,
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                                 )
@@ -415,16 +420,20 @@ fun CreatorLeaderboardScreen(
                                     }
                                     Text(
                                         text = entry.metricLabel,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                         color = Color(0xFFA0A0B8),
                                         fontSize = 12.sp
                                     )
                                 }
-                                Icon(
-                                    Icons.Default.WorkspacePremium,
-                                    contentDescription = "Rank Badge",
-                                    tint = if (entry.rank <= 10) Color(0xFFFFD700) else Color(0xFF4B4B66),
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                if (entry.supporterBadge != "TOP_SUPPORTER" && entry.rank <= 10) {
+                                    Icon(
+                                        Icons.Default.WorkspacePremium,
+                                        contentDescription = "Rank badge",
+                                        tint = Color(0xFFFFD700),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }

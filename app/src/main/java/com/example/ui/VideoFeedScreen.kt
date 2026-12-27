@@ -138,6 +138,7 @@ fun VideoFeedScreen(
     }
     
     val feedType by viewModel.feedType.collectAsStateWithLifecycle()
+    val lowMemoryFeed = remember(context) { com.example.utils.DevicePerformanceManager.isConstrained(context) }
     val savedReelPage = remember { GlobalState.getPagerPage("reels_feed") }
     val pagerState = rememberPagerState(
         initialPage = savedReelPage.coerceAtMost((videos.size - 1).coerceAtLeast(0)),
@@ -653,7 +654,7 @@ fun VideoFeedScreen(
                         "page_$pageIndex"
                     }
                 },
-                beyondViewportPageCount = 1,
+                beyondViewportPageCount = if (lowMemoryFeed) 0 else 1,
                 userScrollEnabled = !showCommentsForPager,
                 flingBehavior = androidx.compose.foundation.pager.PagerDefaults.flingBehavior(
                     state = pagerState,
@@ -2130,7 +2131,7 @@ fun VideoPlayerItem(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.PlayArrow,
+                            imageVector = SocialGlyphs.play,
                             contentDescription = "Play",
                             tint = Color.White,
                             modifier = Modifier.size(34.dp)
@@ -2476,18 +2477,8 @@ fun VideoPlayerItem(
             TrackRetention(player = activeReelPlayer, id = video.id, author = video.userId)
             FeedTimeline(
                 player = activeReelPlayer,
+                paused = isManuallyPaused && !hideOverlays,
                 music = audioPlayer,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = reelProgressBottom)
-                    .zIndex(22f)
-            )
-        } else {
-            ReelPlaybackProgressBar(
-                exoPlayer = exoPlayer,
-                isVisible = isVisible,
-                isImage = isImage,
-                isExclusiveLocked = isExclusiveReelLocked,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = reelProgressBottom)
@@ -4410,7 +4401,7 @@ fun CommentBottomSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Search,
+                        imageVector = SocialGlyphs.search,
                         contentDescription = "Search",
                         tint = Color(0xFF6A92D4),
                         modifier = Modifier.size(16.dp)
@@ -6113,46 +6104,6 @@ fun FollowButton(
 }
 
 @Composable
-fun ReelPlaybackProgressBar(
-    exoPlayer: androidx.media3.exoplayer.ExoPlayer?,
-    isVisible: Boolean,
-    isImage: Boolean,
-    isExclusiveLocked: Boolean,
-    modifier: Modifier = Modifier
-) {
-    if (isImage || isExclusiveLocked) return
-    val progressState = remember(exoPlayer, isVisible) { mutableFloatStateOf(0f) }
-
-    LaunchedEffect(exoPlayer, isVisible) {
-        if (isVisible && exoPlayer != null) {
-            while (true) {
-                val dur = exoPlayer.duration
-                val pos = exoPlayer.currentPosition
-                progressState.floatValue = if (dur > 0L) (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
-                kotlinx.coroutines.delay(90L)
-            }
-        } else {
-            progressState.floatValue = 0f
-        }
-    }
-
-    Canvas(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(2.dp)
-    ) {
-        drawRect(color = Color.White.copy(alpha = 0.25f))
-        val fillW = size.width * progressState.floatValue.coerceIn(0f, 1f)
-        if (fillW > 0f) {
-            drawRect(
-                color = Color.White,
-                size = androidx.compose.ui.geometry.Size(fillW, size.height)
-            )
-        }
-    }
-}
-
-@Composable
 fun ReelActionRail(
     isLiked: Boolean,
     likesCount: Int,
@@ -6311,7 +6262,7 @@ fun ReelActionRail(
                 .padding(top = 2.dp)
         ) {
             Icon(
-                imageVector = InstagramIcons.MoreLines,
+                imageVector = SocialGlyphs.more,
                 contentDescription = "More options",
                 tint = Color.White,
                 modifier = Modifier.size(26.dp)

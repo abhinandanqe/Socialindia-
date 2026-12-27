@@ -698,7 +698,7 @@ fun HomeFeedScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Filled.SmartDisplay,
+                                            imageVector = SocialGlyphs.reels,
                                             contentDescription = "Quick Reels",
                                             tint = Color(0xFFEE1D52),
                                             modifier = Modifier.size(18.dp)
@@ -1460,7 +1460,7 @@ fun HomeFeedScreen(
                         modifier = Modifier.bounceClick()
                     ) {
                         Icon(
-                            Icons.Default.Add,
+                            SocialGlyphs.create,
                             contentDescription = "Create",
                             tint = contentTextColor,
                             modifier = Modifier.size(28.dp)
@@ -1898,7 +1898,7 @@ fun HomeFeedScreen(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    Icons.Outlined.FavoriteBorder,
+                                    InstagramIcons.HeartOutline,
                                     contentDescription = "Activity",
                                     tint = contentTextColor,
                                     modifier = Modifier.size(24.dp)
@@ -2351,7 +2351,7 @@ fun HomeVideoPostItem(
                 modifier = androidx.compose.ui.Modifier.size(32.dp).bounceClick()
             ) {
                 androidx.compose.material3.Icon(
-                    InstagramIcons.MoreLines,
+                    SocialGlyphs.more,
                     contentDescription = "More Options",
                     tint = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
                     modifier = androidx.compose.ui.Modifier.size(20.dp)
@@ -3446,9 +3446,10 @@ fun HomeVideoPostItem(
 
             // LAYER 3 (TOP): Instagram-style Reel Badge on Video Posts (hidden when exclusive-locked)
             if (!isImage && !isExclusiveLocked) {
-                exoPlayer?.let { activeHomePlayer ->
+                exoPlayer?.takeIf { effectiveIsPlaying }?.let { activeHomePlayer ->
                     FeedTimeline(
                         player = activeHomePlayer,
+                        paused = isManuallyPaused,
                         music = musicOverlayPlayer,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -3468,7 +3469,7 @@ fun HomeVideoPostItem(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Default.PlayArrow,
+                            imageVector = SocialGlyphs.play,
                             contentDescription = "Watch Reel",
                             tint = Color.White,
                             modifier = Modifier.size(14.dp)
@@ -3681,7 +3682,7 @@ fun HomeVideoPostItem(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = if (isManuallyPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                imageVector = if (isManuallyPaused) SocialGlyphs.play else SocialGlyphs.pause,
                                 contentDescription = if (isManuallyPaused) "Play Video" else "Pause Video",
                                 tint = Color.White,
                                 modifier = Modifier.size(15.dp)

@@ -81,5 +81,14 @@ object SocialGlyphs {
         "Filters",
         "M3 7 H7 M12 7 H21 M3 17 H12 M17 17 H21 M12 7 A2.5 2.5 0 1 1 7 7 A2.5 2.5 0 1 1 12 7 M17 17 A2.5 2.5 0 1 1 12 17 A2.5 2.5 0 1 1 17 17"
     )
+    val create = icon("NewPost", "$frame M7.5 12 H16.5 M12 7.5 V16.5", weight = 1.9f)
+    val grid = icon("Posts", "$frame M8.9 2.7 V21.3 M15.1 2.7 V21.3 M2.6 8.9 H21.4 M2.6 15.1 H21.4", weight = 1.65f)
+    val menu = icon("Menu", "M3 5.3 H21 M3 12 H21 M3 18.7 H21", weight = 1.9f)
+    val person = icon("Profile", "M16 7 A4 4 0 1 1 8 7 A4 4 0 1 1 16 7 Z M3 21 Q3 14 12 14 Q21 14 21 21 Z", weight = 1.85f)
+    val personOn = icon("ProfileActive", "M17 7 A5 5 0 1 1 7 7 A5 5 0 1 1 17 7 Z M2 21 Q2 13.5 12 13.5 Q22 13.5 22 21 Q22 22 21 22 H3 Q2 22 2 21 Z", solid = true)
+    val tagged = icon("Tagged", "M3 8 Q3 5.5 5.5 5.5 H9 L12 2.4 L15 5.5 H18.5 Q21 5.5 21 8 V19 Q21 21.5 18.5 21.5 H5.5 Q3 21.5 3 19 Z M14.7 11 A2.7 2.7 0 1 1 9.3 11 A2.7 2.7 0 1 1 14.7 11 Z M6.5 21 Q6.5 16 12 16 Q17.5 16 17.5 21", weight = 1.8f)
+    val collaborators = icon("Together", "M12.4 8 A3.8 3.8 0 1 1 4.8 8 A3.8 3.8 0 1 1 12.4 8 Z M1.6 20 Q1.6 14.7 8.6 14.7 Q15.6 14.7 15.6 20 Z M15.8 4.5 A3.6 3.6 0 0 1 15.8 11.6 M17.8 15 Q22.4 15.8 22.4 20 H19", weight = 1.8f)
+    val pause = icon("Pause", "M8.5 5 V19 M15.5 5 V19", weight = 3.5f)
+    val play = icon("Play", "M5.6 4.2 Q5.6 2.5 7.2 3.3 L20 11 Q21.7 12 20 13 L7.2 20.7 Q5.6 21.5 5.6 19.8 Z", solid = true)
     val more: ImageVector = icon("Options", "M5 12 h.1 M12 12 h.1 M19 12 h.1", weight = 3.4f)
 }
