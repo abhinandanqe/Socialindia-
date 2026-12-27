@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.44.0",
-    versionCode: 170,
-    fileSizeMb: 93.18,
-    releaseDate: "2026-12-26",
-    apkName: "SocialIndia-v12.44.0-code170.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.44.0-c170-b133/SocialIndia-v12.44.0-code170.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.44.0-c170-b133",
+    versionName: "12.45.0",
+    versionCode: 171,
+    fileSizeMb: 93.21,
+    releaseDate: "2026-12-27",
+    apkName: "SocialIndia-v12.45.0-code171.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.45.0-c171-b134/SocialIndia-v12.45.0-code171.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.45.0-c171-b134",
     popupBannerUrl: "",
-    notes: "• Animated Note hearts and more reliable reaction counts\n• First-time Reels swipe hint and playback recovery\n• Background audio controls for songs started from the audio page or Reels music sheet",
+    notes: "• Updated navigation icons and creator ranking layout\n• Profile gallery filters, sorting, adjustable columns and a Collabs tab\n• Pause a video to jump 10 seconds, or drag to preview the timestamp\n• Less background work on paused videos and lower-memory devices",
   }
 };
 
