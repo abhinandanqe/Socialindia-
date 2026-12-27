@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.45.0",
-    versionCode: 171,
-    fileSizeMb: 93.21,
+    versionName: "12.46.0",
+    versionCode: 172,
+    fileSizeMb: 93.18,
     releaseDate: "2026-12-27",
-    apkName: "SocialIndia-v12.45.0-code171.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.45.0-c171-b134/SocialIndia-v12.45.0-code171.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.45.0-c171-b134",
+    apkName: "SocialIndia-v12.46.0-code172.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.46.0-c172-b135/SocialIndia-v12.46.0-code172.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.46.0-c172-b135",
     popupBannerUrl: "",
-    notes: "• Updated navigation icons and creator ranking layout\n• Profile gallery filters, sorting, adjustable columns and a Collabs tab\n• Pause a video to jump 10 seconds, or drag to preview the timestamp\n• Less background work on paused videos and lower-memory devices",
+    notes: "• Clean camera and original upload sound by default\n• Reel playback up to 10×, audio discovery and a clear pause view\n• Trim presets, export progress and Explore playback improvements\n• World map, video creator rankings, Plus status and new chat filters",
   }
 };
 
