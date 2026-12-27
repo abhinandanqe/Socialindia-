@@ -581,6 +581,7 @@ fun HomeFeedScreen(
                         }.collectAsStateWithLifecycle(initialValue = true)
                         val proSuiteShortcuts = remember(isSpinEnabled) {
                             listOf(
+                                Triple("Go Live", "__go_live__", Color(0xFFE52357) to Icons.Filled.Sensors),
                                 Triple("Quick Story", "__quick_story__", Color(0xFFFF3366) to Icons.Filled.AutoAwesome),
                                 Triple("Quick Reel", "upload", Color(0xFFFF6B35) to Icons.Filled.VideoCall),
                                 Triple("Quick Follow", "discover_people", Color(0xFF0095F6) to Icons.Filled.PersonAdd),
@@ -614,6 +615,18 @@ fun HomeFeedScreen(
                                                 onNavigate("auth")
                                             } else {
                                                 showCreateStoryDialog = true
+                                            }
+                                        } else if (route == "__go_live__") {
+                                            if (!RepositoryManager.isRealUserLoggedIn()) {
+                                                onNavigate("auth")
+                                            } else {
+                                                val intent = android.content.Intent(context, LiveActivity::class.java).apply {
+                                                    putExtra("isHost", true)
+                                                    putExtra("userName", currentUsername)
+                                                    putExtra("hostUsername", currentUsername)
+                                                    putExtra("hostAvatar", userAvatar)
+                                                }
+                                                context.startActivity(intent)
                                             }
                                         } else {
                                             onNavigate(route)

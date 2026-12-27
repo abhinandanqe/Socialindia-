@@ -36,6 +36,7 @@ jobs:
             --tests com.example.GalleryControlsTest \
             --tests com.example.FeedRecoveryTest \
             --tests com.example.ProfileTrialsTest \
+            --tests com.example.Live173Test \
             --tests com.example.Creation172Test \
             --tests com.example.repository.VideoCreatorRankingTest \
             --tests com.example.repository.StoryRingStateEvaluatorTest \

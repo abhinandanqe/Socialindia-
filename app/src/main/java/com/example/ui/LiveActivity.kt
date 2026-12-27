@@ -73,6 +73,15 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import com.zegocloud.uikit.prebuilt.livestreaming.ZegoUIKitPrebuiltLiveStreamingConfig
 import com.zegocloud.uikit.prebuilt.livestreaming.ZegoUIKitPrebuiltLiveStreamingFragment
+import com.example.model.LiveReadiness
+import com.example.model.currentLive
+import com.zegocloud.uikit.prebuilt.livestreaming.ZegoLiveStreamingManager
+import com.zegocloud.uikit.prebuilt.livestreaming.api.ZegoUIKitPrebuiltLiveStreamingService
+import com.zegocloud.uikit.service.express.IExpressEngineEventHandler
+import im.zego.zegoexpress.constants.ZegoPlayerState
+import im.zego.zegoexpress.constants.ZegoPublisherState
+import im.zego.zegoexpress.constants.ZegoRoomStateChangedReason
+import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -89,6 +98,7 @@ private enum class LiveActivityStage {
     COMING_SOON_PAUSED,
     ELIGIBILITY_LOCKED,
     HOST_PRE_LIVE_STUDIO,
+    CONNECTING,
     LIVE_BROADCASTING
 }
 
@@ -108,8 +118,8 @@ class LiveActivity : AppCompatActivity() {
     private var hostUid: String = ""
     private var hostUsername: String = "Live Creator"
     private var hostAvatar: String = ""
-    var silentLive: Boolean = false
-    var practiceOnly: Boolean = false
+    var silentLive by mutableStateOf(false)
+    var practiceOnly by mutableStateOf(false)
 
     private var stageState = mutableStateOf(LiveActivityStage.LOADING)
     private var errorMessageState = mutableStateOf("")
@@ -128,9 +138,78 @@ class LiveActivity : AppCompatActivity() {
     private var hasBroadcastStarted = false
     private var hasEndedCleanly = false
     private var hasIncrementedViewer = false
+    private var connectionJob: Job? = null
+    private var publicationJob: Job? = null
+    private var engineListener: IExpressEngineEventHandler? = null
+    private var readiness: LiveReadiness? = null
+    private var hostPublished = false
+
+    private fun failSession(message: String) {
+        if (hasEndedCleanly || isFinishing || isDestroyed) return
+        errorMessageState.value = message
+        stageState.value = LiveActivityStage.ERROR
+        performTeardownCleanup()
+        supportFragmentManager.findFragmentByTag("zego_live_fragment")?.let {
+            supportFragmentManager.beginTransaction().remove(it).commitAllowingStateLoss()
+        }
+    }
+
+    private fun observeMedia() {
+        val camera = ZegoLiveStreamingManager.generateCameraStreamID(
+            liveId, SocialIndiaZegoConfig.mapToZegoUserId(hostUid)
+        )
+        val gate = LiveReadiness(camera, isHost)
+        readiness = gate
+        val listener = object : IExpressEngineEventHandler() {
+            override fun onRoomStateChanged(roomID: String, reason: ZegoRoomStateChangedReason, errorCode: Int, extendedData: JSONObject?) {
+                if (roomID != liveId) return
+                if (reason == ZegoRoomStateChangedReason.LOGIN_FAILED ||
+                    reason == ZegoRoomStateChangedReason.RECONNECT_FAILED ||
+                    reason == ZegoRoomStateChangedReason.KICK_OUT) {
+                    runOnUiThread { failSession("Could not join the live room (code $errorCode). Check the connection or contact support.") }
+                }
+            }
+            override fun onPublisherStateUpdate(streamID: String, state: ZegoPublisherState, errorCode: Int, extendedData: JSONObject?) {
+                runOnUiThread {
+                    if (gate.media(streamID, true, state == ZegoPublisherState.PUBLISHING) &&
+                        state == ZegoPublisherState.NO_PUBLISH && (errorCode != 0 || hasBroadcastStarted)) {
+                        failSession("Broadcast stopped (code $errorCode). Check camera, microphone and network access.")
+                    }
+                }
+            }
+            override fun onPlayerStateUpdate(streamID: String, state: ZegoPlayerState, errorCode: Int, extendedData: JSONObject?) {
+                runOnUiThread {
+                    if (gate.media(streamID, false, state == ZegoPlayerState.PLAYING) &&
+                        state == ZegoPlayerState.NO_PLAY && errorCode != 0) {
+                        failSession("Video is unavailable (code $errorCode). Please rejoin the live room.")
+                    }
+                }
+            }
+        }
+        engineListener = listener
+        ZegoUIKitPrebuiltLiveStreamingService.common.events.addExpressEngineEventHandler(listener)
+        stageState.value = LiveActivityStage.CONNECTING
+        connectionJob = lifecycleScope.launch {
+            // The SDK shows its own final Start Live action after preview. A joined room alone isn't live.
+            repeat(if (isHost) 480 else 120) {
+                delay(250)
+                if (hasEndedCleanly) return@launch
+                val ready = gate.takeStart(practiceOnly, SocialIndiaZegoConfig.isLiveEnabled,
+                    !isHost || ZegoLiveStreamingManager.getInstance().isLiveStarted)
+                if (ready) {
+                    if (isHost) publishConfirmedLive() else registerPlayingViewer()
+                    return@launch
+                }
+            }
+            failSession(if (isHost) "Live did not start. Confirm Start Live in the preview and check your connection."
+                else "The host's video did not start. The stream may have ended.")
+        }
+    }
+
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        // The SDK fragment and its transient callbacks belong to a single session.
+        super.onCreate(null)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
@@ -142,20 +221,23 @@ class LiveActivity : AppCompatActivity() {
 
         val currentUid = RepositoryManager.getCurrentUserId()
         isHost = intent.getBooleanExtra("isHost", false)
-        rawUserId = intent.getStringExtra("userID")?.ifBlank { currentUid } ?: currentUid
-        if (rawUserId.isBlank()) rawUserId = "guest_${System.currentTimeMillis() % 100000}"
+        rawUserId = currentUid
 
         userName = intent.getStringExtra("userName")?.ifBlank {
             RepositoryManager.currentUserState.value?.username?.ifBlank { "Creator" } ?: "Creator"
         } ?: "Creator"
 
-        hostUid = intent.getStringExtra("hostUid")?.ifBlank { if (isHost) currentUid else "" } ?: ""
+        hostUid = if (isHost) currentUid else intent.getStringExtra("hostUid").orEmpty()
         hostUsername = intent.getStringExtra("hostUsername")?.ifBlank { if (isHost) userName else "Live Creator" } ?: "Live Creator"
-        hostAvatar = intent.getStringExtra("hostAvatar") ?: ""
+        hostAvatar = intent.getStringExtra("hostAvatar").orEmpty().takeIf {
+            it.length <= 2048 && (it.startsWith("https://") || it.startsWith("http://"))
+        }.orEmpty()
         liveId = intent.getStringExtra("liveID")?.ifBlank {
             "live_${currentUid.ifBlank { "host" }}_${System.currentTimeMillis()}"
         } ?: "live_${System.currentTimeMillis()}"
 
+        silentLive = savedInstanceState?.getBoolean("silentLive") ?: false
+        practiceOnly = savedInstanceState?.getBoolean("practiceOnly") ?: false
         val root = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -198,9 +280,11 @@ class LiveActivity : AppCompatActivity() {
                         likesCount = liveLikesCountState.value,
                         onBack = { endSessionAndFinish() },
                         onRetry = {
-                            stageState.value = LiveActivityStage.LOADING
-                            errorMessageState.value = ""
-                            bootstrapLiveSession()
+                            val retry = android.content.Intent(intent)
+                            if (isHost) retry.putExtra("liveID", "live_${rawUserId}_${System.currentTimeMillis()}")
+                            performTeardownCleanup()
+                            finish()
+                            startActivity(retry)
                         },
                         onGoLiveConfirmed = { title, category ->
                             startRealPublicBroadcast(title, category)
@@ -219,6 +303,22 @@ class LiveActivity : AppCompatActivity() {
     private fun bootstrapLiveSession() {
         lifecycleScope.launch {
             try {
+                if (!RepositoryManager.isRealUserLoggedIn() || RepositoryManager.auth.currentUser?.uid != rawUserId) {
+                    failSession("Sign in to open Live.")
+                    return@launch
+                }
+                if (!isHost) {
+                    val session = RepositoryManager.firestore.collection("liveSessions").document(liveId)
+                        .get(com.google.firebase.firestore.Source.SERVER).await()
+                    val beat = session.getLong("lastHeartbeatMs") ?: 0L
+                    val owner = session.getString("hostUid").orEmpty()
+                    if (!currentLive(session.getString("status"), beat, System.currentTimeMillis()) ||
+                        owner.isBlank() || (hostUid.isNotBlank() && hostUid != owner)) {
+                        failSession("This broadcast has ended or is unavailable.")
+                        return@launch
+                    }
+                    hostUid = owner
+                }
                 val cfg = SocialIndiaZegoConfig.fetchLatestConfig()
                 configState.value = cfg
 
@@ -232,7 +332,8 @@ class LiveActivity : AppCompatActivity() {
                                 hostUsername = hostDoc.getString("username") ?: hostUsername
                             }
                             if (hostAvatar.isBlank()) {
-                                hostAvatar = hostDoc.getString("avatarUrl") ?: hostDoc.getString("profilePicUrl") ?: ""
+                                hostAvatar = (hostDoc.getString("avatarUrl") ?: hostDoc.getString("profilePicUrl")).orEmpty()
+                                    .takeIf { it.length <= 2048 && (it.startsWith("https://") || it.startsWith("http://")) }.orEmpty()
                             }
                             val vStatus = hostDoc.getString("verificationStatus") ?: ""
                             val vSuspended = hostDoc.getBoolean("verificationSuspended") ?: false
@@ -275,28 +376,36 @@ class LiveActivity : AppCompatActivity() {
     }
 
     private fun startRealPublicBroadcast(title: String, category: String) {
-        if (hasBroadcastStarted) return
+        if (hasBroadcastStarted || practiceOnly || hasEndedCleanly) return
         val cfg = configState.value
         val currentUid = RepositoryManager.getCurrentUserId()
-        if (currentUid.isBlank()) {
-            Toast.makeText(this, "Please sign in to Go Live", Toast.LENGTH_SHORT).show()
+        if (currentUid != hostUid || currentUid != RepositoryManager.auth.currentUser?.uid) {
+            failSession("Please sign in again to start a live room.")
             return
         }
         activeLiveTitleState.value = title
         activeCategoryState.value = category
-        if (!mountZegoLiveFragment(cfg, asHost = true)) return
+        mountZegoLiveFragment(cfg, asHost = true)
+    }
+
+    private fun publishConfirmedLive() {
+        if (hasEndedCleanly || hasBroadcastStarted || practiceOnly) return
+        val currentUid = RepositoryManager.getCurrentUserId()
+        if (currentUid != hostUid || currentUid != RepositoryManager.auth.currentUser?.uid) {
+            failSession("Your account changed. Reopen Live.")
+            return
+        }
+        val cfg = configState.value
+        val category = activeCategoryState.value
+        val cleanedTitle = activeLiveTitleState.value.trim().ifBlank { "$hostUsername is Live" }
         hasBroadcastStarted = true
-        val cleanedTitle = title.trim().ifBlank { "$hostUsername is Live 🔴" }
         activeLiveTitleState.value = cleanedTitle
         activeCategoryState.value = category
         val nowMs = System.currentTimeMillis()
         liveStartedAtMsState.value = nowMs
         liveViewersCountState.value = 1
 
-        stageState.value = LiveActivityStage.LIVE_BROADCASTING
-
-        // 2. Publish real-time public liveSession in Firestore + register presence + notify followers ONLY NOW
-        lifecycleScope.launch(Dispatchers.IO) {
+        publicationJob = lifecycleScope.launch {
             try {
                 val db = RepositoryManager.firestore
                 val sessionPayload = hashMapOf(
@@ -319,11 +428,19 @@ class LiveActivity : AppCompatActivity() {
                     "startedAtMs" to nowMs,
                     "lastHeartbeatMs" to nowMs
                 )
-                db.collection("liveSessions").document(liveId).set(sessionPayload, SetOptions.merge()).await()
-                db.collection("users").document(currentUid)
-                    .set(mapOf("isLive" to true, "currentLiveId" to liveId), SetOptions.merge())
-                    .await()
-
+                val liveDoc = db.collection("liveSessions").document(liveId)
+                val profile = db.collection("users").document(currentUid)
+                kotlinx.coroutines.withTimeout(15_000L) {
+                    db.runBatch { batch ->
+                        batch.set(liveDoc, sessionPayload)
+                        batch.set(profile, mapOf("isLive" to true, "currentLiveId" to liveId), SetOptions.merge())
+                    }.await()
+                }
+                if (hasEndedCleanly) return@launch
+                hostPublished = true
+                stageState.value = LiveActivityStage.LIVE_BROADCASTING
+                attachLiveSessionObserver()
+                startHostHeartbeat()
                 LivePresenceManager.registerActiveLive(
                     LiveSessionInfo(
                         storyId = liveId,
@@ -341,36 +458,29 @@ class LiveActivity : AppCompatActivity() {
                     )
                 )
 
-                // Notify followers ONLY when real broadcast actually begins
-                notifyFollowersOfPublicLive(currentUid, hostUsername, hostAvatar, liveId, cleanedTitle)
+                if (!silentLive) notifyFollowersOfPublicLive(currentUid, hostUsername, hostAvatar, liveId, cleanedTitle)
+            } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                failSession("Your live announcement timed out. Check the network and retry.")
             } catch (ce: CancellationException) {
                 throw ce
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed publishing liveSession", e)
+            } catch (_: Exception) {
+                failSession("Could not publish this room to followers. Please retry.")
             }
         }
-
-        // 3. Observe live session metadata + start 25-second Host Heartbeat
-        attachLiveSessionObserver()
-        startHostHeartbeat()
     }
 
     private fun joinRealPublicBroadcastAsViewer(cfg: DynamicZegoLiveConfig) {
         liveStartedAtMsState.value = System.currentTimeMillis()
         if (!mountZegoLiveFragment(cfg, asHost = false)) return
-        stageState.value = LiveActivityStage.LIVE_BROADCASTING
         attachLiveSessionObserver()
+    }
 
-        if (!hasIncrementedViewer && liveId.isNotBlank()) {
-            hasIncrementedViewer = true
-            lifecycleScope.launch(Dispatchers.IO) {
-                try {
-                    RepositoryManager.firestore.collection("liveSessions")
-                        .document(liveId)
-                        .update("viewerCount", FieldValue.increment(1))
-                        .await()
-                } catch (_: Exception) {}
-            }
+    private fun registerPlayingViewer() {
+        stageState.value = LiveActivityStage.LIVE_BROADCASTING
+        val ref = RepositoryManager.firestore.collection("liveSessions").document(liveId)
+        ref.update("viewerCount", FieldValue.increment(1)).addOnSuccessListener {
+            if (hasEndedCleanly) ref.update("viewerCount", FieldValue.increment(-1))
+            else hasIncrementedViewer = true
         }
     }
 
@@ -439,6 +549,12 @@ class LiveActivity : AppCompatActivity() {
                 }
             }
 
+            zegoConfig.zegoLiveStreamingEndListener = com.zegocloud.uikit.prebuilt.livestreaming.core.ZegoLiveStreamingEndListener {
+                runOnUiThread { if (!hasEndedCleanly) endSessionAndFinish() }
+            }
+            zegoConfig.leaveLiveStreamingListener = com.zegocloud.uikit.prebuilt.livestreaming.internal.components.ZegoLeaveLiveStreamingListener {
+                runOnUiThread { if (!hasEndedCleanly) endSessionAndFinish() }
+            }
             val zegoUid = SocialIndiaZegoConfig.mapToZegoUserId(rawUserId)
             val fragment = ZegoUIKitPrebuiltLiveStreamingFragment.newInstance(
                 cfg.appId,
@@ -449,13 +565,13 @@ class LiveActivity : AppCompatActivity() {
                 zegoConfig
             )
 
+            observeMedia()
             supportFragmentManager.beginTransaction()
                 .replace(zegoContainerId, fragment, "zego_live_fragment")
                 .commit()
             return true
         } catch (e: Exception) {
-            errorMessageState.value = "Live could not start. Check your connection and retry."
-            stageState.value = LiveActivityStage.ERROR
+            failSession("Live could not start. Check your connection and retry.")
             return false
         }
     }
@@ -486,7 +602,7 @@ class LiveActivity : AppCompatActivity() {
                 if (!hName.isNullOrBlank()) hostUsername = hName
                 if (!hAv.isNullOrBlank()) hostAvatar = hAv
 
-                if (!isHost && status == "ENDED") {
+                if (status == "ENDED" || status == "PAUSED") {
                     Toast.makeText(this, "@$hostUsername ended the Live stream", Toast.LENGTH_SHORT).show()
                     endSessionAndFinish()
                 }
@@ -501,13 +617,7 @@ class LiveActivity : AppCompatActivity() {
                 try {
                     RepositoryManager.firestore.collection("liveSessions")
                         .document(liveId)
-                        .set(
-                            mapOf(
-                                "lastHeartbeatMs" to System.currentTimeMillis(),
-                                "status" to "LIVE"
-                            ),
-                            SetOptions.merge()
-                        )
+                        .update("lastHeartbeatMs", System.currentTimeMillis())
                         .await()
                 } catch (ce: CancellationException) {
                     throw ce
@@ -574,6 +684,13 @@ class LiveActivity : AppCompatActivity() {
     private fun performTeardownCleanup() {
         if (hasEndedCleanly) return
         hasEndedCleanly = true
+        readiness?.close()
+        connectionJob?.cancel()
+        publicationJob?.cancel()
+        engineListener?.let {
+            ZegoUIKitPrebuiltLiveStreamingService.common.events.removeExpressEngineEventHandler(it)
+        }
+        engineListener = null
         heartbeatJob?.cancel()
         sessionListener?.remove()
         sessionListener = null
@@ -583,9 +700,9 @@ class LiveActivity : AppCompatActivity() {
         } else 0.0
 
         if (isHost && hasBroadcastStarted) {
-            val uid = RepositoryManager.getCurrentUserId().ifBlank { hostUid }
+            val uid = hostUid
             LivePresenceManager.endLive(liveId, uid)
-            LiveDiary.record(
+            if (hostPublished) LiveDiary.record(
                 ctx = this,
                 uid = uid,
                 room = liveId,
@@ -593,7 +710,7 @@ class LiveActivity : AppCompatActivity() {
                 start = liveStartedAtMsState.value,
                 mins = elapsedMinutes
             )
-            if (elapsedMinutes >= 0.1) {
+            if (hostPublished && elapsedMinutes >= 0.1) {
                 RepositoryManager.launchSafeIO {
                     SocialIndiaZegoConfig.recordLiveSessionMinutes(elapsedMinutes)
                 }
@@ -611,6 +728,12 @@ class LiveActivity : AppCompatActivity() {
     private fun endSessionAndFinish() {
         performTeardownCleanup()
         if (!isFinishing) finish()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("silentLive", silentLive)
+        outState.putBoolean("practiceOnly", practiceOnly)
     }
 
     override fun onDestroy() {
@@ -642,6 +765,15 @@ private fun LiveActivityComposeRoot(
     onSendReaction: () -> Unit
 ) {
     when (stage) {
+        LiveActivityStage.CONNECTING -> {
+            Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 60.dp), contentAlignment = Alignment.TopCenter) {
+                Surface(color = Color.Black.copy(alpha = .72f), shape = RoundedCornerShape(24.dp)) {
+                    Text(if (isHost) "Preview only · Tap Start Live below to broadcast" else "Waiting for the host’s video…",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center)
+                }
+            }
+        }
         LiveActivityStage.ERROR -> {
             Box(
                 modifier = Modifier
@@ -1268,7 +1400,7 @@ private fun HostPreLiveStudioScreen(
                 if (config.allowCoHosting) {
                     StudioCapabilityChip("🎙️ Co-Host Ready")
                 }
-                StudioCapabilityChip("🌍 Public Broadcast")
+                StudioCapabilityChip(if ((context as? LiveActivity)?.practiceOnly == true) "Local preview" else "Public")
             }
 
             val hostActivity = context as? LiveActivity
@@ -1290,12 +1422,12 @@ private fun HostPreLiveStudioScreen(
                         retryCamera++
                         return@Button
                     }
-                    if (!previewReady) return@Button
+                    if (!previewReady || hostActivity?.practiceOnly == true) return@Button
                     if (isStarting) return@Button
                     isStarting = true
                     onStartBroadcast(liveTitle, selectedCategory)
                 },
-                enabled = !isStarting && (!hasPermissions || previewFailed || previewReady),
+                enabled = !isStarting && (!hasPermissions || previewFailed || (previewReady && hostActivity?.practiceOnly != true)),
                 shape = RoundedCornerShape(20.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF1744)),
                 modifier = Modifier
@@ -1311,7 +1443,11 @@ private fun HostPreLiveStudioScreen(
                     Icon(Icons.Default.Sensors, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (hasPermissions) "Go live · Public" else "Enable camera and mic",
+                        text = when {
+                            !hasPermissions -> "Enable camera and mic"
+                            hostActivity?.practiceOnly == true -> "Practice · Camera stays local"
+                            else -> "Continue to live preview"
+                        },
                         color = Color.White,
                         fontWeight = FontWeight.Black,
                         fontSize = 16.sp,

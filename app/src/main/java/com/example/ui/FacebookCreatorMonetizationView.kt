@@ -659,6 +659,9 @@ private fun CreatorOverviewTab(
         effectiveStatus == AuthoritativeMonetizationState.REQUESTED
     val followersMet = currentUser.followerCount >= minFollowersReq
     val remainingFollowers = (minFollowersReq - currentUser.followerCount).coerceAtLeast(0)
+    val owner = RepositoryManager.getCurrentUserId()
+    var reportOpen by remember(owner, isMonetizationActive) { mutableStateOf(false) }
+    if (reportOpen && isMonetizationActive) CreatorVideoReport(owner) { reportOpen = false }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         if (isMonetizationActive) {
@@ -842,7 +845,7 @@ private fun CreatorOverviewTab(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Video Views (60 days)", color = Color(0xFFCBD5E1), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Views in analytics period", color = Color(0xFFCBD5E1), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 Text(
                                     text = "${NumberFormatUtils.formatCount(analytics.totalViews.toInt())} / ${NumberFormatUtils.formatCount(minViewsReq)}",
                                     color = if (viewsMet) Color(0xFF4ADE80) else Color(0xFFFBBF24),
@@ -928,7 +931,9 @@ private fun CreatorOverviewTab(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable { if (isMonetizationActive) onNavigateToWallet() else onApplyMonetization() },
+                    .clickable(enabled = !isPending) {
+                        if (isMonetizationActive) reportOpen = true else onApplyMonetization()
+                    },
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant)
             ) {
@@ -945,9 +950,13 @@ private fun CreatorOverviewTab(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Per-Video & Reels Revenue", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         Text(
-                            text = if (isMonetizationActive) "Earning ₹${videoCpmInr.toInt()}/1k views in Wallet" else "Locked in Wallet until approved",
+                            text = when {
+                                isMonetizationActive -> "View qualified views, estimates and finalized earnings"
+                                isPending -> "Application under review"
+                                else -> "View eligibility and apply"
+                            },
                             fontSize = 12.sp,
-                            color = Color.Gray
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Surface(

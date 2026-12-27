@@ -237,7 +237,11 @@ fun OriginalStoryTray(
                                 if (isPostingStory) {
                                     // Background upload in progress
                                 } else if (myIsLive) {
-                                    myLatestStory?.let { onLiveClick(it) } ?: onLiveClick(StoryUiModel(id="live_$currentUserId", userId=currentUserId, username="Me", avatarUrl=userAvatar, imageUrl="", textOverlay="", timeAgo="Live", isLive=true))
+                                    activeLives[currentUserId]?.let { room ->
+                                        onLiveClick(StoryUiModel(id = room.storyId, userId = currentUserId,
+                                            username = room.username, avatarUrl = userAvatar, imageUrl = "",
+                                            textOverlay = "", timeAgo = "Live", isLive = true))
+                                    }
                                 } else if (hasStory) {
                                     if (!seenStoryUserIds.contains(currentUserId)) seenStoryUserIds.add(currentUserId)
                                     myLatestStory?.let { com.example.repository.StoryRingIndexManager.markStorySeen(currentUserId, currentUserId, it.timestamp) }

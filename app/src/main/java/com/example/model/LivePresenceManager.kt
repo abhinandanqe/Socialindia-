@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.tasks.await
 import java.util.concurrent.ConcurrentHashMap
 
@@ -39,7 +41,6 @@ data class LiveSessionInfo(
  */
 object LivePresenceManager {
     private const val TAG = "LivePresenceManager"
-    private const val STALE_HEARTBEAT_THRESHOLD_MS = 180_000L // 3 minutes without host heartbeat -> stale
 
     private val _activeLives = MutableStateFlow<Map<String, LiveSessionInfo>>(emptyMap())
     val activeLives: StateFlow<Map<String, LiveSessionInfo>> = _activeLives.asStateFlow()
@@ -48,22 +49,54 @@ object LivePresenceManager {
     private var isInitialized = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    @Synchronized
     fun init() {
         if (isInitialized) return
         isInitialized = true
-        SocialIndiaZegoConfig.startObserving()
-        startObserving()
-        cleanupZombieLiveStoriesForCurrentUser()
+        // Auth can become ready well after Application.onCreate. A denied snapshot won't recover by itself.
+        com.google.firebase.auth.FirebaseAuth.getInstance().addAuthStateListener { auth ->
+            liveSessionsListener?.remove()
+            liveSessionsListener = null
+            _activeLives.value = emptyMap()
+            SocialIndiaZegoConfig.stopObserving()
+            val account = auth.currentUser
+            if (account != null && !account.isAnonymous) {
+                SocialIndiaZegoConfig.startObserving()
+                startObserving(account.uid)
+            }
+        }
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
+            SocialIndiaZegoConfig.liveConfig.collect { cfg ->
+                val account = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+                if (!cfg.isLiveEnabled) {
+                    liveSessionsListener?.remove()
+                    liveSessionsListener = null
+                    _activeLives.value = emptyMap()
+                } else if (account != null && !account.isAnonymous && liveSessionsListener == null) {
+                    startObserving(account.uid)
+                }
+            }
+        }
+        scope.launch {
+            while (true) {
+                delay(15_000L)
+                val now = System.currentTimeMillis()
+                _activeLives.update { rooms ->
+                    rooms.filterValues { currentLive("LIVE", it.lastHeartbeatMs, now) }
+                }
+            }
+        }
     }
 
-    private fun startObserving() {
+    private fun startObserving(account: String) {
         try {
             val firestore = FirebaseFirestore.getInstance()
             liveSessionsListener?.remove()
             liveSessionsListener = firestore.collection("liveSessions")
-                .whereEqualTo("status", "LIVE")
+                .orderBy("lastHeartbeatMs", com.google.firebase.firestore.Query.Direction.DESCENDING)
                 .limit(50)
                 .addSnapshotListener { snapshot, error ->
+                    if (com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid != account) return@addSnapshotListener
                     if (error != null) {
                         Log.w(TAG, "Error observing active liveSessions", error)
                         return@addSnapshotListener
@@ -89,7 +122,7 @@ object LivePresenceManager {
                             ?: 0L
 
                         // Strictly ignore stale/zombie streams that stopped sending heartbeats
-                        if (lastHeartbeat <= 0L || (now - lastHeartbeat) > STALE_HEARTBEAT_THRESHOLD_MS) {
+                        if (!currentLive(doc.getString("status"), lastHeartbeat, now) || hostUid in updatedMap.keys) {
                             return@forEach
                         }
 
@@ -201,14 +234,13 @@ object LivePresenceManager {
 
     fun isUserLive(userId: String?): Boolean {
         if (userId.isNullOrEmpty() || !SocialIndiaZegoConfig.isLiveEnabled) return false
-        val session = _activeLives.value[userId] ?: return false
-        return (System.currentTimeMillis() - session.lastHeartbeatMs) <= STALE_HEARTBEAT_THRESHOLD_MS
+        return getLiveSession(userId) != null
     }
 
     fun getLiveSession(userId: String?): LiveSessionInfo? {
         if (userId.isNullOrEmpty() || !SocialIndiaZegoConfig.isLiveEnabled) return null
         val session = _activeLives.value[userId] ?: return null
-        return if ((System.currentTimeMillis() - session.lastHeartbeatMs) <= STALE_HEARTBEAT_THRESHOLD_MS) session else null
+        return session.takeIf { currentLive("LIVE", it.lastHeartbeatMs, System.currentTimeMillis()) }
     }
 
     fun getLiveStoryId(userId: String?): String? = getLiveSession(userId)?.storyId
@@ -220,31 +252,29 @@ object LivePresenceManager {
     }
 
     fun endLive(liveId: String, userId: String) {
-        val updated = _activeLives.value.toMutableMap()
-        updated.remove(userId)
-        _activeLives.value = updated
+        _activeLives.update { rooms ->
+            if (rooms[userId]?.storyId == liveId) rooms - userId else rooms
+        }
 
         scope.launch {
             try {
                 val db = FirebaseFirestore.getInstance()
                 if (liveId.isNotBlank()) {
-                    db.collection("liveSessions").document(liveId).set(
-                        mapOf(
-                            "status" to "ENDED",
-                            "endedAt" to FieldValue.serverTimestamp(),
-                            "lastHeartbeatMs" to 0L
-                        ),
-                        SetOptions.merge()
+                    db.collection("liveSessions").document(liveId).update(
+                        mapOf("status" to "ENDED", "endedAt" to FieldValue.serverTimestamp(), "lastHeartbeatMs" to 0L)
                     ).await()
                     try {
                         RepositoryManager.postRepository.endLiveStory(liveId)
                     } catch (_: Exception) {}
                 }
                 if (userId.isNotBlank()) {
-                    db.collection("users").document(userId).set(
-                        mapOf("isLive" to false, "currentLiveId" to ""),
-                        SetOptions.merge()
-                    ).await()
+                    val user = db.collection("users").document(userId)
+                    db.runTransaction { tx ->
+                        if (tx.get(user).getString("currentLiveId") == liveId) {
+                            tx.update(user, "isLive", false, "currentLiveId", "")
+                        }
+                        true
+                    }.await()
                 }
             } catch (ce: CancellationException) {
                 throw ce
