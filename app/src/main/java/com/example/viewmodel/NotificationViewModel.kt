@@ -178,6 +178,7 @@ class NotificationViewModel : ViewModel() {
             }
     }
 
+    private var studioListener: com.google.firebase.firestore.ListenerRegistration? = null
     private var notifListener: com.google.firebase.firestore.ListenerRegistration? = null
     private var fallbackNotifListener: com.google.firebase.firestore.ListenerRegistration? = null
 
@@ -191,7 +192,24 @@ class NotificationViewModel : ViewModel() {
             }
             notifListener?.remove()
             fallbackNotifListener?.remove()
-            notifListener = RepositoryManager.firestore.collection("users").document(currentUserId).collection("notifications")
+            studioListener?.remove()
+            val collection = RepositoryManager.firestore.collection("users").document(currentUserId).collection("notifications")
+            var latest = emptyList<Notification>()
+            var studio = emptyList<Notification>()
+            fun publish() {
+                if (currentUserId == RepositoryManager.getCurrentUserId()) {
+                    _notifications.value = deduplicateNotifications(studio + latest)
+                }
+            }
+            // Legacy notification IDs sort before "studio_". Keep their query intact.
+            if (com.example.studio.StudioClient.enabled) {
+                studioListener = collection.orderBy("studioAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                    .limit(20).addSnapshotListener { snap, _ ->
+                        studio = snap?.documents?.mapNotNull { parseNotificationDoc(it) }.orEmpty()
+                        publish()
+                    }
+            }
+            notifListener = collection
                 .limit(50)
                 .addSnapshotListener { snapshot, error ->
                     _isLoading.value = false
@@ -200,7 +218,8 @@ class NotificationViewModel : ViewModel() {
                         val combinedNotifications = snapshot.documents.mapNotNull { doc ->
                             parseNotificationDoc(doc)
                         }
-                        _notifications.value = deduplicateNotifications(combinedNotifications)
+                        latest = combinedNotifications
+                        publish()
                     } else if (error != null) {
                         Log.w("NotificationVM", "Error listening to users/uid/notifications: ${error.message}")
                         fallbackNotifListener?.remove()
@@ -213,7 +232,8 @@ class NotificationViewModel : ViewModel() {
                                     val combinedNotifications = topSnapshot.documents.mapNotNull { doc ->
                                         parseNotificationDoc(doc)
                                     }
-                                    _notifications.value = deduplicateNotifications(combinedNotifications)
+                                    latest = combinedNotifications
+                                    publish()
                                 } else if (topError != null) {
                                     Log.w("NotificationVM", "Fallback top-level notifications also failed: ${topError.message}")
                                     _errorMessage.value = "Unable to load notifications. Tap Retry."
@@ -226,6 +246,8 @@ class NotificationViewModel : ViewModel() {
 
     override fun onCleared() {
         super.onCleared()
+        studioListener?.remove()
+        studioListener = null
         notifListener?.remove()
         notifListener = null
         fallbackNotifListener?.remove()

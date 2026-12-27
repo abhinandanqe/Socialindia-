@@ -23,9 +23,28 @@ export async function studio(db:Firestore, actor:Actor, b:Row, now=Date.now()):P
   const creator=(u:string)=>col("creators").doc(u)
   const post=(p:string)=>db.collection("posts").doc(p)
   const me=creator(uid), today=day(now)
-  const followers=async (u:string)=>(await user(u).collection("followers").count().get()).data().count
+  // Inbound profile follower rows can also be written by the profile owner.
+  // For qualification count only canonical follow actions signed by the follower.
+  async function followers(u:string,minimum:number){
+    const query=db.collection("follows").where("followingId","==",u)
+    const reported=(await query.count().get()).data().count
+    if(reported<minimum || !minimum)return {reported,qualified:reported}
+    let qualified=0
+    const ordered=query.select("followerId").orderBy(FieldPath.documentId())
+    let cursor=""
+    while(qualified<minimum){
+      const docs=(await (cursor?ordered.startAfter(cursor):ordered).limit(200).get()).docs
+      for(const doc of docs){
+        const f=doc.get("followerId")
+        if(typeof f==="string"&&f&&f!==u&&doc.id===f+"_"+u)qualified++
+      }
+      if(docs.length<200)break
+      cursor=docs[docs.length-1].id
+    }
+    return {reported,qualified}
+  }
   const minute=Math.floor(now/60000)
-  const bucket=col("limits").doc(key(uid,String(minute)))
+  const bucket=col("studioLimits").doc(key(uid,String(minute)))
   await db.runTransaction(async tx=>{
     const count=(await tx.get(bucket)).get("count")??0
     requireThat(count<60,"Try again in a minute",429)
@@ -37,13 +56,14 @@ export async function studio(db:Firestore, actor:Actor, b:Row, now=Date.now()):P
     for(const path of ["blockedUsers","blocked_users"]){
       refs.push(user(uid).collection(path).doc(other),user(other).collection(path).doc(uid))
     }
+    refs.push(user(uid).collection("settings").doc("privacy"),user(other).collection("settings").doc("privacy"))
     const docs=await (tx?tx.getAll(...refs):db.getAll(...refs))
     const a=docs[0].data(), c=docs[1].data()
-    requireThat(active(a)&&active(c)&&!c?.isPrivate&&!docs.slice(2).some(d=>d.exists),"This profile is unavailable")
+    requireThat(active(a)&&active(c)&&!c?.isPrivate&&!c?.isPrivateAccount&&!docs[7].get("isPrivateAccount")&&!docs.slice(2,6).some(d=>d.exists),"This profile is unavailable")
     for(const field of ["blockedUsers","blockedUserIds"]){
       requireThat(!a?.[field]?.includes?.(other)&&!c?.[field]?.includes?.(uid))
     }
-    return a!
+    return {...a,privateSender:a?.isPrivate||a?.isPrivateAccount||docs[6].get("isPrivateAccount"),blockedWords:docs[7].get("customBlockedWords")} as Record<string,unknown>
   }
   if(reads.includes(op)){
     const [cfg,profile,stats]=await db.getAll(root,user(uid),me)
@@ -62,20 +82,20 @@ export async function studio(db:Firestore, actor:Actor, b:Row, now=Date.now()):P
     requireThat(config.enabled,"Creator Studio is paused",503)
     if(op==="summary"){
       const {start,end}=dateRange(b,now)
-      const [count,timeline]=await Promise.all([followers(uid),me.collection("days").where(FieldPath.documentId(),">=",start)
+      const [count,timeline]=await Promise.all([followers(uid,config.followers),me.collection("days").where(FieldPath.documentId(),">=",start)
         .where(FieldPath.documentId(),"<=",end).orderBy(FieldPath.documentId()).limit(90).get()])
-      const ok=eligible(config,account!,metrics,count)
+      const ok=eligible(config,account!,metrics,count.qualified)
       if(metrics.eligible!==ok)await db.runTransaction(async tx=>{
         const fresh=await tx.get(me)
         if(fresh.get("eligible")===ok||fresh.updateTime?.toMillis()!==stats.updateTime?.toMillis())return
         tx.set(me,{eligible:ok,at:now},{merge:true})
         if(ok&&!metrics.status)tx.set(user(uid).collection("notifications").doc("studio_eligible"),{
-          recipientUid:uid,type:"creator_studio",message:"Creator requirements met. You can apply for a review.",
+          recipientUid:uid,type:"creator_studio",studioAt:now,message:"Creator requirements met. You can apply for a review.",
           targetId:"monetization",deepLink:"creator_studio/monetization",createdAt:FieldValue.serverTimestamp(),
           actorUsername:"Creator Studio",senderName:"Creator Studio",isRead:false
         })
       })
-      return {config,followers:count,...metrics,eligible:ok,status:state(metrics.status,ok),start,end,
+      return {config,followers:count.reported,qualifiedFollowers:count.qualified,...metrics,eligible:ok,status:state(metrics.status,ok),start,end,
         account:"Active",policy:metrics.policy??(account?.hasPolicyViolation?"Flagged":"Awaiting review"),
         timeline:timeline.docs.map(d=>({date:d.id,...d.data()}))}
     }
@@ -86,7 +106,7 @@ export async function studio(db:Firestore, actor:Actor, b:Row, now=Date.now()):P
       const docs=b.post?[await post(id(b.post)).get()]:(await q.limit(PAGE+1).get()).docs
       requireThat(docs.every(d=>d.get("userId")===uid))
       const rows=await Promise.all(docs.slice(0,PAGE).map(async d=>{
-        const p=d.data(), r=(await me.collection("media").doc(d.id).get()).data()
+        const p=d.data()!, r=(await me.collection("media").doc(d.id).get()).data()
         return {id:d.id,title:String(p.caption||p.mediaType||"Post").slice(0,100),type:p.mediaType,
           reported:p.viewsCount,public:visible(p),approvedCreator:metrics.status==="Approved",...r,
           ...(r?.version && r.version!==version(p)?{status:"Changed",copyright:"New review required",preview:false,reason:""}:{})}
@@ -124,14 +144,16 @@ export async function studio(db:Firestore, actor:Actor, b:Row, now=Date.now()):P
       const [c,m]=await db.getAll(ref,ref.collection("members").doc(uid))
       requireThat(c.get("status")==="Approved" && c.get("open")!==false,"Community unavailable")
       const member=m.exists||owner===uid
-      return {member,members:c.get("members")??0,...(member?await page(ref.collection("posts"),b):{rows:[]})}
+      return {member,members:c.get("members")??0,...(member&&b.check!==true?await page(ref.collection("posts"),b):{rows:[]})}
     }
     return b.mine===true?page(me.collection("proposals"),b):page(col("campaigns"),b)
   }
   const request=id(b.request)
-  const receipt=col("requests").doc(key(uid,request))
+  const receipt=col("studioRequests").doc(key(uid,request))
   const fingerprint=key(JSON.stringify(Object.entries(b).sort(([a],[z])=>a.localeCompare(z))))
-  const countFor=op==="apply"?await followers(uid):op==="decide"&&b.queue==="applications"?await followers(id(b.target)):0
+  const needsCount=op==="apply"||(op==="decide"&&b.queue==="applications")
+  const countConfig=needsCount?settings({...defaults,...(await root.get()).data()}):defaults
+  const countFor=needsCount?await followers(op==="apply"?uid:id(b.target),countConfig.followers):{reported:0,qualified:0}
   return db.runTransaction(async tx=>{
     const [old,cfg,profile,stats]=await tx.getAll(receipt,root,user(uid),me)
     requireThat(active(profile.data()))
@@ -140,13 +162,14 @@ export async function studio(db:Firestore, actor:Actor, b:Row, now=Date.now()):P
       return old.get("result") as Row
     }
     const config=settings({...defaults,...cfg.data()})
+    if(needsCount)requireThat(countConfig.followers===config.followers,"Requirements changed. Retry.",409)
     requireThat(config.enabled||isAdmin,"Creator Studio is paused",503)
     const self=stats.data()??{}
     const merge=(ref:DocumentReference,data:Row)=>tx.set(ref,data,{merge:true})
     function notice(owner:string,tab:string,message:string){
       tx.create(user(owner).collection("notifications").doc("studio_"+receipt.id),{
         recipientUid:owner,actorUid:uid,senderId:uid,actorUsername:"Creator Studio",senderName:"Creator Studio",
-        type:"creator_studio",message,content:message,targetId:tab,deepLink:"creator_studio/"+tab,
+        type:"creator_studio",studioAt:now,message,content:message,targetId:tab,deepLink:"creator_studio/"+tab,
         createdAt:FieldValue.serverTimestamp(),timestamp:FieldValue.serverTimestamp(),isRead:false
       })
     }
@@ -158,8 +181,8 @@ export async function studio(db:Firestore, actor:Actor, b:Row, now=Date.now()):P
       merge(me,{open:b.open,allowThanks:b.allowThanks,at:now})
     }else if(op==="apply"){
       requireThat(!self.status||self.status==="Rejected","Check your current application",409)
-      requireThat(eligible(config,profile.data()!,self,countFor),"Requirements not met")
-      tx.set(col("applications").doc(uid),{owner:uid,status:"Pending",followers:countFor,views:self.views??0,seconds:self.seconds??0,at:now})
+      requireThat(eligible(config,profile.data()!,self,countFor.qualified),"Requirements not met")
+      tx.set(col("applications").doc(uid),{owner:uid,status:"Pending",followers:countFor.reported,views:self.views??0,seconds:self.seconds??0,at:now})
       merge(me,{at:now,status:"Pending",eligible:true,reason:""})
       notice(uid,"monetization","Your Studio application was submitted")
     }else if(op==="campaign"){
@@ -170,6 +193,7 @@ export async function studio(db:Firestore, actor:Actor, b:Row, now=Date.now()):P
       const k=key(uid,campaign)
       const proposal={campaign,owner:uid,title:item.title,message:line(b.message),budget:integer(b.budget),status:"Pending",at:now}
       requireThat(!(await tx.get(col("proposals").doc(k))).exists,"Proposal already submitted",409)
+      merge(col("campaigns").doc(campaign),{proposals:inc(1)})
       tx.create(col("proposals").doc(k),proposal)
       tx.create(me.collection("proposals").doc(k),proposal)
       notice(uid,"monetization","Sponsorship proposal received")
@@ -184,7 +208,7 @@ export async function studio(db:Firestore, actor:Actor, b:Row, now=Date.now()):P
       const patch={status:next,at:now,reason:line(b.reason,140)}
       if(queue==="applications"){
         const [person,record]=await tx.getAll(user(owner),creator(owner))
-        const ok=eligible(config,person.data()??{},record.data()??{},countFor)
+        const ok=eligible(config,person.data()??{},record.data()??{},countFor.qualified)
         if(next==="Approved")requireThat(person.exists&&ok,"Requirements no longer met")
         merge(creator(owner),{...patch,eligible:ok,policy:next==="Approved"?"Reviewed":record.get("policy")??"Awaiting review"})
       }else if(queue==="reviews"){
@@ -192,7 +216,10 @@ export async function studio(db:Firestore, actor:Actor, b:Row, now=Date.now()):P
         requireThat(p&&p.userId===owner&&visible(p))
         requireThat(item.version===version(p),"Content changed. Request review again.",409)
         merge(creator(owner).collection("media").doc(item.post),{...patch,copyright:next,preview:false})
-      }else merge(creator(owner).collection("proposals").doc(target),patch)
+      }else {
+        merge(creator(owner).collection("proposals").doc(target),patch)
+        merge(col("campaigns").doc(item.campaign),{[next==="Approved"?"accepted":"rejected"]:inc(1)})
+      }
       merge(ref,patch)
       notice(owner,queue==="reviews"?"content":"monetization",queue+" · "+next)
     }else if(op==="resolve"){
@@ -212,7 +239,10 @@ export async function studio(db:Firestore, actor:Actor, b:Row, now=Date.now()):P
       requireThat(self.status==="Approved")
       const posts=me.collection("posts")
       if(op==="remove") tx.delete(posts.doc(id(b.target)))
-      else tx.create(posts.doc(receipt.id),{at:now,message:line(b.message,600),title:choice(b.title,["Announcement","Community post"])})
+      else {
+        requireThat(self.open!==false)
+        tx.create(posts.doc(receipt.id),{at:now,message:line(b.message,600),title:choice(b.title,["Announcement","Community post"])})
+      }
     }else{
       const pid=id(b.post), p=(await tx.get(post(pid))).data()
       requireThat(p&&visible(p),"Content unavailable")
@@ -238,11 +268,12 @@ export async function studio(db:Firestore, actor:Actor, b:Row, now=Date.now()):P
       }else{
         const sender=await pair(owner,tx)
         if(op==="thanks"){
-          requireThat(config.support&&c.get("status")==="Approved"&&c.get("allowThanks")!==false&&p.allowComments!==false&&!sender.isPrivate)
+          requireThat(config.support&&c.get("status")==="Approved"&&c.get("allowThanks")!==false&&p.allowComments!==false&&!sender.privateSender)
           const points=choice(b.points,[1,3,5]), message=line(b.message,140)
           requireThat(!/https?:|www\.|(.)\1{11}/iu.test(message),"Please revise the message",400)
+          if(Array.isArray(sender.blockedWords))requireThat(!sender.blockedWords.some(w=>typeof w==="string"&&w.trim()&&message.normalize("NFKC").toLowerCase().includes(w.normalize("NFKC").toLowerCase())),"Choose a different message",400)
           const supporter=ref.collection("supporters").doc(uid), highlight=media.collection("highlights").doc(uid)
-          const quota=col("daily").doc(key(uid,today))
+          const quota=col("studioDaily").doc(key(uid,today))
           const [who,existing,q,membership]=await tx.getAll(supporter,highlight,quota,ref.collection("members").doc(uid))
           requireThat(!existing.exists,"Already thanked this post",409)
           requireThat((q.get("count")??0)<config.limit&&now-(q.get("last")??0)>=30000,"Thanks limit reached. Try later.",429)
@@ -258,7 +289,7 @@ export async function studio(db:Firestore, actor:Actor, b:Row, now=Date.now()):P
           notice(owner,"support","New Thanks from @"+entry.username)
         }else{
           requireThat(p.mediaType==="video")
-          const session=col("sessions").doc(uid), unique=col("dailyViews").doc(key(uid,pid,today))
+          const session=col("studioSessions").doc(uid), unique=col("studioDailyViews").doc(key(uid,pid,today))
           const [s,u]=await tx.getAll(session,unique)
           if(op==="start"){
             tx.set(session,{pid,at:now,token:request,expires:expires(now)})

@@ -1026,6 +1026,11 @@ service cloud.firestore {
       match /notifications/{notificationId} {
         allow read, delete: if isOwner(userId) || isAdmin();
         allow create: if isSignedIn() &&
+                      !notificationId.matches('studio_.*') &&
+                      !('studioAt' in request.resource.data) &&
+                      request.resource.data.get('type', '') != 'creator_studio' &&
+                      !(request.resource.data.get('deepLink', '') is string &&
+                        request.resource.data.get('deepLink', '').matches('creator_studio/.*')) &&
                       isNotBanned() &&
                       request.resource.data.keys().size() <= 35 &&
                       isOptionalString(request.resource.data, 'title', 200) &&

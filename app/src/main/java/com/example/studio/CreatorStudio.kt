@@ -63,7 +63,7 @@ internal fun CreatorStudio(initial:String, back:()->Unit) {
                         "content" -> Page("content",data(),a,"Published posts will appear here.") { MediaPanel(it,a) }
                         "support" -> History(a)
                         else -> {
-                            if(tab=="analytics"||tab=="overview") Dates(start,end,today) { s,e -> start=s;end=e }
+                            if(StudioClient.enabled && (tab=="analytics"||tab=="overview")) Dates(start,end,today) { s,e -> start=s;end=e }
                             resource("summary",data("start" to start,"end" to end),a.revision) { summary ->
                                 when(tab) {
                                     "overview","analytics" -> {
@@ -75,9 +75,9 @@ internal fun CreatorStudio(initial:String, back:()->Unit) {
                                         Campaigns(a,summary.optString("status")=="Approved")
                                     } else Hint("Requirements will appear when Studio is connected.")
                                     "audience" -> {
-                                        Metrics(listOf("Followers" to summary.label("followers"),"Community members" to summary.label("members","0"),
-                                            "Unique supporters" to summary.label("supporters","0"),"Thanks" to summary.label("thanks","0")))
-                                        if(summary.optString("status")=="Approved") CommunityPublishing(a)
+                                        Metrics(listOf("Followers" to summary.label("followers"),"Community members" to summary.label("members",if(StudioClient.enabled)"0" else "—"),
+                                            "Unique supporters" to summary.label("supporters",if(StudioClient.enabled)"0" else "—"),"Thanks" to summary.label("thanks",if(StudioClient.enabled)"0" else "—")))
+                                        if(summary.optString("status")=="Approved" && summary.optBoolean("open",true)) CommunityPublishing(a)
                                     }
                                     "settings" -> if(StudioClient.enabled) Preferences(summary,a) else Hint("Connect Studio to manage community settings.")
                                 }
@@ -172,7 +172,7 @@ internal fun simulation(views:Long)="₹"+java.math.BigDecimal.valueOf(views.coe
         if(s.optString("reason").isNotBlank())Text(s.getString("reason"))
         TextButton(onClick={show=!show}){Text(if(show)"Hide requirements" else "View requirements")}
         if(show) {
-            listOf(Triple("Followers",s.optLong("followers"),c.optLong("followers")),
+            listOf(Triple("Verified follow records",s.optLong("qualifiedFollowers"),c.optLong("followers")),
                 Triple("Qualified views",s.optLong("views"),c.optLong("views")),
                 Triple("Watch minutes",s.optLong("seconds")/60,c.optLong("minutes"))).forEach{(name,have,need)->
                 Text("$name   $have / $need")

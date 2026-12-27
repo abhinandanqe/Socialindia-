@@ -12,10 +12,8 @@ import kotlinx.coroutines.tasks.await
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
-import java.net.URL
 import java.util.UUID
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.HttpsURLConnection
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -43,7 +41,11 @@ internal object StudioClient {
     }
     suspend fun call(op: String, body: JSONObject = JSONObject()): JSONObject = withContext(Dispatchers.IO) {
         val user = RepositoryManager.auth.currentUser ?: throw StudioError("Sign in to use Creator Studio")
-        if (!enabled) return@withContext local(user.uid,op,body)
+        if (!enabled) {
+            val result = local(user.uid,op,body)
+            if (RepositoryManager.auth.currentUser?.uid != user.uid) throw StudioError("Account changed")
+            return@withContext result
+        }
         val token = user.getIdToken(false).await().token ?: throw StudioError("Sign in again")
         val check = FirebaseAppCheck.getInstance().getLimitedUseAppCheckToken().await().token
         val json = JSONObject(body.toString()).put("op",op)

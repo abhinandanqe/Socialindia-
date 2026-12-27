@@ -20,6 +20,7 @@ before(async()=>{
   assert.equal((await fetch(url.replace("/v1/","/emulator/v1/"),{method:"DELETE"})).ok,true)
   for(const uid of [owner,u,"moderator","peer"]) await db.doc("users/"+uid).set({username:uid})
   await db.doc("users/creator/followers/viewer").set({userId:u})
+  await db.doc("follows/viewer_creator").set({followingId:owner,followerId:u})
   for(const pid of ["a","b"])await db.doc("posts/"+pid).set({userId:owner,visibility:"PUBLIC",status:"PUBLISHED",mediaType:"video",viewsCount:999999})
 })
 after(async()=>{await db.terminate(); await deleteApp(app)})
@@ -112,4 +113,60 @@ test("admin suspension, support switch and restoration",async()=>{
   await admin("decide",{...b,status:"Approved"})
   await admin("configure",{...defaults,support:false})
   await assert.rejects(call("peer","thanks",thanks))
+})
+
+test("private profiles, blocked words and repeated fake follow rows",async()=>{
+  await admin("configure",{...defaults,followers:2,views:1,minutes:0})
+  await db.doc("follows/fake_duplicate").set({followerId:u,followingId:owner})
+  const summary=await call(owner,"summary")
+  assert.equal(summary.qualifiedFollowers,1)
+  assert.equal(summary.eligible,false)
+  const prefs=db.doc("users/creator/settings/privacy")
+  await prefs.set({customBlockedWords:["tutorial"]})
+  await assert.rejects(call("peer","thanks",thanks),/different message/)
+  await prefs.set({isPrivateAccount:true})
+  await assert.rejects(call("peer","thanks",thanks),/unavailable/)
+  await prefs.delete()
+})
+test("disabled Studio fails closed and only admins can restore",async()=>{
+  await admin("configure",{...defaults,enabled:false})
+  await assert.rejects(call(u,"summary"),/paused/)
+  await assert.rejects(call(u,"thanks",thanks),/paused/)
+  await assert.rejects(call(u,"admin",{admin:true}))
+  await admin("configure",defaults)
+})
+test("creator cannot read the preview report for another author's post",async()=>{
+  await assert.rejects(call("peer","content",{post:"a"}))
+  const {rows}=await call(owner,"content",{post:"a"})
+  assert.equal((rows as Row[])[0].status,"Changed")
+  assert.equal((rows as Row[])[0].preview,false)
+})
+test("spam rate limit survives across service instances",async()=>{
+  await db.doc(base+"studioLimits/"+keyFor("peer",String(Math.floor(time/60000)))).set({count:60})
+  await assert.rejects(call("peer","summary"),/minute/)
+})
+import {createHash} from "node:crypto"
+function keyFor(...parts:string[]){return createHash("sha256").update(JSON.stringify(parts)).digest("hex")}
+
+import {initializeTestEnvironment,assertFails,assertSucceeds} from "@firebase/rules-unit-testing"
+import {readFileSync} from "node:fs"
+import {doc,setDoc,getDoc} from "firebase/firestore"
+test("authenticated Android clients cannot write or read Studio documents or forge notices",async()=>{
+  const env=await initializeTestEnvironment({projectId,firestore:{
+    host:"127.0.0.1",port:Number(host!.split(":")[1]),
+    rules:readFileSync(new URL("../../firestore.advanced.rules",import.meta.url),"utf8")
+  }})
+  try{
+    for(const auth of [env.authenticatedContext("viewer"),env.authenticatedContext("creator",{studioAdmin:true}),env.unauthenticatedContext()]){
+      const client=auth.firestore()
+      const ref=doc(client,base+"creators/creator")
+      await assertFails(setDoc(ref,{status:"Approved"}))
+      await assertFails(getDoc(ref))
+      await assertFails(setDoc(doc(client,base+"audit/test"),{spoof:true}))
+      await assertFails(setDoc(doc(client,"users/creator/notifications/studio_test"),{type:"creator_studio"}))
+    }
+    const client=env.authenticatedContext(u).firestore()
+    await assertFails(setDoc(doc(client,"users/creator/notifications/spoof"),{type:"creator_studio",senderId:u}))
+    await assertSucceeds(setDoc(doc(client,"users/creator/notifications/nonstudio"),{type:"comment",senderId:u,message:"test"}))
+  }finally{await env.cleanup()}
 })

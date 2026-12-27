@@ -1,0 +1,10 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    {"collectionGroup": "studioRequests", "fieldPath": "expires", "ttl": true, "indexes": []},
+    {"collectionGroup": "studioLimits", "fieldPath": "expires", "ttl": true, "indexes": []},
+    {"collectionGroup": "studioDailyViews", "fieldPath": "expires", "ttl": true, "indexes": []},
+    {"collectionGroup": "studioSessions", "fieldPath": "expires", "ttl": true, "indexes": []},
+    {"collectionGroup": "studioDaily", "fieldPath": "expires", "ttl": true, "indexes": []}
+  ]
+}

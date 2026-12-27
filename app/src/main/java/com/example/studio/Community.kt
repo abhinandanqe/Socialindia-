@@ -35,65 +35,66 @@ import coil.compose.AsyncImage
 
 @Composable internal fun CommentThanks(video:Video,uid:String) {
     if(!StudioClient.enabled || uid.isBlank() || uid=="anonymous_user" || video.id.isBlank())return
-    key(video.id,uid){
-        val a=actions()
-        var sheet by remember {mutableStateOf(false)}
-        var result by remember {mutableStateOf<JSONObject?>(null)}
-        var networkError by remember {mutableStateOf(false)}
-        LaunchedEffect(a.revision){
-            networkError=false
-            try{result=StudioClient.call("highlights",data("post" to video.id))}
-            catch(e:CancellationException){throw e}
-            catch(e:StudioError){result=null}
-            catch(e:Exception){networkError=true}
+    key(video.id,uid){ ThanksContent(video,uid) }
+}
+@Composable private fun ThanksContent(video:Video,uid:String){
+    val a=actions()
+    var sheet by remember {mutableStateOf(false)}
+    var result by remember {mutableStateOf<JSONObject?>(null)}
+    var networkError by remember {mutableStateOf(false)}
+    LaunchedEffect(a.revision){
+        networkError=false
+        try{result=StudioClient.call("highlights",data("post" to video.id))}
+        catch(e:CancellationException){throw e}
+        catch(e:StudioError){result=null}
+        catch(e:Exception){networkError=true}
+    }
+    val r=result
+    if(networkError)TextButton(onClick={a.revision++}){Text("Retry Thanks")}
+    if(r==null)return
+    val mine=r.optString("owner")==uid
+    val highlights=r.list()
+    val haptic=LocalHapticFeedback.current
+    if(!mine&&!r.optBoolean("sent")){
+        TextButton(onClick={sheet=true;a.error=""},enabled=!a.busy,modifier=Modifier.padding(horizontal=8.dp)) {
+            Icon(Icons.Rounded.Favorite,null);Text("  Thanks")
         }
-        val r=result
-        if(networkError)TextButton(onClick={a.revision++}){Text("Retry Thanks")}
-        if(r==null)return@key
-        val mine=r.optString("owner")==uid
-        val highlights=r.list()
-        val haptic=LocalHapticFeedback.current
-        if(!mine&&!r.optBoolean("sent")){
-            TextButton(onClick={sheet=true;a.error=""},enabled=!a.busy,modifier=Modifier.padding(horizontal=8.dp)) {
-                Icon(Icons.Rounded.Favorite,null);Text("  Thanks")
-            }
+    }
+    AnimatedVisibility(visible=a.success=="Thanks sent",enter=scaleIn()+fadeIn()){
+        Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){
+            Icon(Icons.Rounded.Favorite,null,tint=MaterialTheme.colorScheme.primary)
+            Text("  Thanks sent")
         }
-        AnimatedVisibility(visible=a.success=="Thanks sent",enter=scaleIn()+fadeIn()){
-            Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){
-                Icon(Icons.Rounded.Favorite,null,tint=MaterialTheme.colorScheme.primary)
-                Text("  Thanks sent")
-            }
-        }
-        if(highlights.isNotEmpty()) LazyRow(Modifier.fillMaxWidth().padding(bottom=6.dp),
-            contentPadding=PaddingValues(horizontal=12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-            items(highlights,key={it.getString("sender")}) { item ->
-                Surface(Modifier.widthIn(max=270.dp),shape=RoundedCornerShape(18.dp),color=MaterialTheme.colorScheme.primaryContainer) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text("♥ ${item.optInt("points")}   @${item.label("username")}" + if(item.optBoolean("member"))" • Member" else "",fontWeight=FontWeight.Bold)
-                        Text(item.label("message"),maxLines=4)
-                        if(mine||item.optString("sender")==uid)TextButton(enabled=!a.busy,onClick={
-                            a.send("hide",data("post" to video.id,"sender" to item.getString("sender")))
-                        }){Text("Hide highlight")}
-                    }
+    }
+    if(highlights.isNotEmpty()) LazyRow(Modifier.fillMaxWidth().padding(bottom=6.dp),
+        contentPadding=PaddingValues(horizontal=12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+        items(highlights,key={it.getString("sender")}) { item ->
+            Surface(Modifier.widthIn(max=270.dp),shape=RoundedCornerShape(18.dp),color=MaterialTheme.colorScheme.primaryContainer) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("♥ ${item.optInt("points")}   @${item.label("username")}" + if(item.optBoolean("member"))" • Member" else "",fontWeight=FontWeight.Bold)
+                    Text(item.label("message"),maxLines=4)
+                    if(mine||item.optString("sender")==uid)TextButton(enabled=!a.busy,onClick={
+                        a.send("hide",data("post" to video.id,"sender" to item.getString("sender")))
+                    }){Text("Hide highlight")}
                 }
             }
         }
-        if(!sheet && a.error.isNotBlank())Text(a.error,color=MaterialTheme.colorScheme.error)
-        if(sheet)ModalBottomSheet(onDismissRequest={sheet=false}){
-            Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-                Row(verticalAlignment=Alignment.CenterVertically){
-                    AsyncImage(video.user.avatarUrl,null,Modifier.size(44.dp).clip(CircleShape))
-                    Spacer(Modifier.width(12.dp))
-                    Heading("Thank @${video.user.username}")
-                }
-                ThanksForm(a){points,message->
-                    a.send("thanks",data("post" to video.id,"points" to points,"message" to message)){
-                        sheet=false
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
-                }
-                TextButton(onClick={sheet=false},enabled=!a.busy){Text("Cancel")}
+    }
+    if(!sheet && a.error.isNotBlank())Text(a.error,color=MaterialTheme.colorScheme.error)
+    if(sheet)ModalBottomSheet(onDismissRequest={sheet=false}){
+        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically){
+                AsyncImage(video.user.avatarUrl,null,Modifier.size(44.dp).clip(CircleShape))
+                Spacer(Modifier.width(12.dp))
+                Heading("Thank @${video.user.username}")
             }
+            ThanksForm(a){points,message->
+                a.send("thanks",data("post" to video.id,"points" to points,"message" to message)){
+                    sheet=false
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
+            }
+            TextButton(onClick={sheet=false},enabled=!a.busy){Text("Cancel")}
         }
     }
 }
@@ -136,35 +137,36 @@ import coil.compose.AsyncImage
 
 @Composable internal fun CommunityEntry(owner:String){
     if(!StudioClient.enabled||owner.isBlank())return
-    key(owner){
-        val a=actions()
-        var ready by remember{mutableStateOf<JSONObject?>(null)}
-        var open by remember{mutableStateOf(false)}
-        LaunchedEffect(a.revision){
-            try{ready=StudioClient.call("community",data("owner" to owner,"check" to true))}
-            catch(e:CancellationException){throw e}
-            catch(_:Exception){ready=null}
+    key(owner){ ProfileCommunity(owner) }
+}
+@Composable private fun ProfileCommunity(owner:String){
+    val a=actions()
+    var ready by remember{mutableStateOf<JSONObject?>(null)}
+    var open by remember{mutableStateOf(false)}
+    LaunchedEffect(a.revision){
+        try{ready=StudioClient.call("community",data("owner" to owner,"check" to true))}
+        catch(e:CancellationException){throw e}
+        catch(_:Exception){ready=null}
+    }
+    val entry=ready?:return
+    val member=entry.optBoolean("member")
+    FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        Button(enabled=!a.busy,onClick={if(member)open=true else a.send("join",data("owner" to owner)){open=true}}){
+            Text(if(member)"♥ Member" else "Join community")
         }
-        val entry=ready?:return@key
-        val member=entry.optBoolean("member")
-        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            Button(enabled=!a.busy,onClick={if(member)open=true else a.send("join",data("owner" to owner)){open=true}}){
-                Text(if(member)"♥ Member" else "Join community")
-            }
-            TextButton(onClick={open=true}){Text(if(member)"View exclusive content" else "View benefits")}
-        }
-        if(!open)Feedback(a)
-        if(open)ModalBottomSheet(onDismissRequest={open=false}){
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-                Heading("Community · ${entry.optInt("members")} members")
-                Text("Join for free to see member announcements and get a member badge on new Thanks.")
-                Caption("Support this creator with free Thanks in the comments on eligible public posts.")
-                Feedback(a)
-                if(member) {
-                    OutlinedButton(enabled=!a.busy,onClick={a.send("leave",data("owner" to owner)){open=false}}){Text("Leave community")}
-                    CommunityFeed(owner,a,false)
-                }else Button(enabled=!a.busy,onClick={a.send("join",data("owner" to owner))}){Text("Support creator · Join free")}
-            }
+        TextButton(onClick={open=true}){Text(if(member)"View exclusive content" else "View benefits")}
+    }
+    if(!open)Feedback(a)
+    if(open)ModalBottomSheet(onDismissRequest={open=false}){
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            Heading("Community · ${entry.optInt("members")} members")
+            Text("Join for free to see member announcements and get a member badge on new Thanks.")
+            Caption("Support this creator with free Thanks in the comments on eligible public posts.")
+            Feedback(a)
+            if(member) {
+                OutlinedButton(enabled=!a.busy,onClick={a.send("leave",data("owner" to owner)){open=false}}){Text("Leave community")}
+                CommunityFeed(owner,a,false)
+            }else Button(enabled=!a.busy,onClick={a.send("join",data("owner" to owner))}){Text("Support creator · Join free")}
         }
     }
 }
