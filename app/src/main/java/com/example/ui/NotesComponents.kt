@@ -1340,7 +1340,7 @@ fun FriendNoteViewerSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var replyText by remember { mutableStateOf("") }
+    var replyText by remember(note.userId, note.text) { mutableStateOf("") }
     var selectedReaction by remember(note.userId, note.expiresAt, currentUserId, note.reactions[currentUserId]) {
         mutableStateOf(note.reactions[currentUserId].orEmpty())
     }
@@ -1596,10 +1596,17 @@ fun FriendNoteViewerSheet(
                     }
                 }
 
-                // Reply to Note Field
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    listOf("❤️", "🔥", "👏", "😂", "😍").forEach { emoji ->
+                        TextButton(onClick = { replyText += emoji }, modifier = Modifier.weight(1f)) {
+                            Text(emoji, fontSize = 20.sp)
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = replyText,
                     onValueChange = { replyText = it },
+                    maxLines = 4,
                     placeholder = { Text("Reply to @${note.username}...", fontSize = 13.sp) },
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier

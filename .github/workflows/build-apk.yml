@@ -100,7 +100,7 @@ jobs:
       - name: Run App Crash Audit & Unit Tests
         run: |
           python3 -m unittest discover -s scripts -p 'test_release_site.py'
-          gradle :app:testDebugUnitTest --tests "com.example.AppCrashAuditTest" --tests "com.example.SocialIndiaFlowsTest" --tests "com.example.ExampleUnitTest" --tests "com.example.InstagramFilterPipelineTest" --tests "com.example.MediaMultiUploadFixTest" --tests "com.example.payments.PaymentVerificationUnitTest" --tests "com.example.Real3DAIFilterEngineTest" --tests "com.example.V117FeaturesTest" --tests "com.example.V118FeaturesTest" --tests "com.example.V119FeaturesTest" --tests "com.example.V120FeaturesTest" --tests "com.example.SecurityAuditV121Test" --tests "com.example.V128DriveEffectsCallsTest" --tests "com.example.V129UploadAndUiFixTest" --tests "com.example.V130PerformanceAndRecoveryTest" --tests "com.example.V131MasterUiAndSecurityTest" --tests "com.example.V132FixesAndMediaSyncTest" --tests "com.example.IosObsidianUpgradeTest" --tests "com.example.utils.FirestoreSafeExtensionsTest" --tests "com.example.ui.ChatPowerUpsTest" --tests "com.example.repository.CoinErrorMapperTest" --tests "com.example.repository.StoryRingStateEvaluatorTest" --tests "com.example.utils.AudioColorUtilsTest" --tests "com.example.FeedRecoveryTest" --tests "com.example.ProfileTrialsTest" --tests "com.example.Social170Test" --tests "com.example.GalleryPlaybackTest" --tests "com.example.GalleryControlsTest" --tests "com.example.repository.VideoCreatorRankingTest" --stacktrace
+          gradle :app:testDebugUnitTest --tests "com.example.AppCrashAuditTest" --tests "com.example.SocialIndiaFlowsTest" --tests "com.example.ExampleUnitTest" --tests "com.example.InstagramFilterPipelineTest" --tests "com.example.MediaMultiUploadFixTest" --tests "com.example.payments.PaymentVerificationUnitTest" --tests "com.example.Real3DAIFilterEngineTest" --tests "com.example.V117FeaturesTest" --tests "com.example.V118FeaturesTest" --tests "com.example.V119FeaturesTest" --tests "com.example.V120FeaturesTest" --tests "com.example.SecurityAuditV121Test" --tests "com.example.V128DriveEffectsCallsTest" --tests "com.example.V129UploadAndUiFixTest" --tests "com.example.V130PerformanceAndRecoveryTest" --tests "com.example.V131MasterUiAndSecurityTest" --tests "com.example.V132FixesAndMediaSyncTest" --tests "com.example.IosObsidianUpgradeTest" --tests "com.example.utils.FirestoreSafeExtensionsTest" --tests "com.example.ui.ChatPowerUpsTest" --tests "com.example.repository.CoinErrorMapperTest" --tests "com.example.repository.StoryRingStateEvaluatorTest" --tests "com.example.utils.AudioColorUtilsTest" --tests "com.example.FeedRecoveryTest" --tests "com.example.ProfileTrialsTest" --tests "com.example.Social170Test" --tests "com.example.GalleryPlaybackTest" --tests "com.example.GalleryControlsTest" --tests "com.example.repository.VideoCreatorRankingTest" --tests "com.example.Creation172Test" --stacktrace
 
       - name: Print Unit Test Failure Details
         if: failure()
@@ -159,11 +159,11 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
-              "• Updated navigation icons and creator ranking layout\n"
-              "• Profile gallery filters, sorting, adjustable columns and a Collabs tab\n"
-              "• Pause a video to jump 10 seconds, or drag to preview the timestamp\n"
-              "• Less background work on paused videos and lower-memory devices"
-              if vcode == 171 else f"Social India v{vname} (Build {vcode})"
+              "• Clean camera and original upload sound by default\n"
+              "• Reel playback up to 10×, audio discovery and a clear pause view\n"
+              "• Trim presets, export progress and Explore playback improvements\n"
+              "• World map, video creator rankings, Plus status and new chat filters"
+              if vcode == 172 else f"Social India v{vname} (Build {vcode})"
           )
 
           manifest = {

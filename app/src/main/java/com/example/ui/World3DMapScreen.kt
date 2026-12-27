@@ -142,13 +142,6 @@ fun formatLastSeenLabel(isOnline: Boolean, lastSeenMs: Long, nowMs: Long = Syste
     }
 }
 
-/**
- * Zero-API-Key Real-World 3D Interactive Map (MapLibre GL JS v5 3D Globe + Free ESRI Satellite
- * + OpenFreeMap 3D Streets/Buildings + Canvas 3D Globe fallback):
- * - Zoom seamlessly from planet Earth down to street level (`+` / `-` / pinch / 3D pitch toggle)
- * - Displays all users with their `@username` ID pill + live Online (green) / Offline (slate) status
- * - Tapping any User ID or Video pin opens a rich Creator Profile & Media Preview card
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun World3DMapScreen(
@@ -158,42 +151,20 @@ fun World3DMapScreen(
     onOpenChat: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val currentUid = remember { RepositoryManager.getCurrentUserId() }
-    val reducedMotion = rememberReducedMotionEnabled()
-
-    // Fallback Canvas globe camera state
-    var centerLonDeg by remember { mutableFloatStateOf(78.96f) }
-    var centerLatDeg by remember { mutableFloatStateOf(20.59f) }
-    var globeZoom by remember { mutableFloatStateOf(1.12f) }
-    var autoRotate by remember { mutableStateOf(false) }
-
     // Map layer & filter state
-    var isSatelliteLayer by remember { mutableStateOf(true) }
-    var is3DTiltEnabled by remember { mutableStateOf(true) }
+    var isSatelliteLayer by remember { mutableStateOf(false) }
     var activeFilter by remember { mutableStateOf("ALL") } // ALL, ONLINE, OFFLINE, POSTS
     var searchUserQuery by remember { mutableStateOf("") }
     var showSearchBar by remember { mutableStateOf(false) }
-    var useCanvasFallback by remember { mutableStateOf(false) }
+    var mapUnavailable by remember { mutableStateOf(false) }
     var mapReady by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
-    // Watchdog: give MapLibre v5 real 3D Globe up to 14s on slow networks before activating offline fallback
-    LaunchedEffect(useCanvasFallback, mapReady) {
-        if (!useCanvasFallback && !mapReady) {
+    LaunchedEffect(mapUnavailable, mapReady) {
+        if (!mapUnavailable && !mapReady) {
             kotlinx.coroutines.delay(14000L)
             if (!mapReady) {
-                useCanvasFallback = true
-            }
-        }
-    }
-
-    // Smooth gentle globe auto-rotation when enabled on 3D Globe view
-    LaunchedEffect(useCanvasFallback, autoRotate, reducedMotion) {
-        if (useCanvasFallback && autoRotate && !reducedMotion) {
-            while (true) {
-                kotlinx.coroutines.delay(32L)
-                centerLonDeg = ((centerLonDeg + 0.22f + 180f) % 360f) - 180f
+                mapUnavailable = true
             }
         }
     }
@@ -213,31 +184,6 @@ fun World3DMapScreen(
     var selectedPin by remember { mutableStateOf<CreatorMapPin?>(null) }
     var selectedUser by remember { mutableStateOf<WorldMapUserMarker?>(null) }
 
-    fun syncLocationToUserDoc(lat: Double, lon: Double) {
-        if (currentUid.isBlank()) return
-        scope.launch(Dispatchers.IO) {
-            val cityName = runCatching {
-                @Suppress("DEPRECATION")
-                Geocoder(context, Locale.getDefault()).getFromLocation(lat, lon, 1)
-                    ?.firstOrNull()
-                    ?.let { listOfNotNull(it.locality, it.adminArea, it.countryName).joinToString(", ") }
-            }.getOrNull().orEmpty().ifBlank { "India" }
-            runCatching {
-                RepositoryManager.firestore.collection("users").document(currentUid)
-                    .update(
-                        mapOf(
-                            "latitude" to lat,
-                            "longitude" to lon,
-                            "locationName" to cityName,
-                            "status" to "online",
-                            "isOnline" to true,
-                            "lastSeen" to System.currentTimeMillis()
-                        )
-                    )
-            }
-        }
-    }
-
     val fetchCurrentDeviceLocation: () -> Unit = {
         try {
             LocationServices.getFusedLocationProviderClient(context)
@@ -246,16 +192,11 @@ fun World3DMapScreen(
                     if (loc != null) {
                         myLocationLat = loc.latitude
                         myLocationLon = loc.longitude
-                        centerLatDeg = loc.latitude.toFloat().coerceIn(-75f, 75f)
-                        centerLonDeg = loc.longitude.toFloat()
-                        globeZoom = 1.45f
-                        autoRotate = false
-                        syncLocationToUserDoc(loc.latitude, loc.longitude)
                         webViewRef?.evaluateJavascript(
                             "window.flyToLocation && window.flyToLocation(${loc.latSafe()}, ${loc.lonSafe()}, 14.5);",
                             null
                         )
-                        Toast.makeText(context, "Centered 3D World Map on your live GPS", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Map centered on your location", Toast.LENGTH_SHORT).show()
                     }
                 }
         } catch (_: SecurityException) {}
@@ -309,7 +250,8 @@ fun World3DMapScreen(
                         val lat = doc.getDouble("latitude") ?: 0.0
                         val lon = doc.getDouble("longitude") ?: 0.0
                         val locName = doc.getString("locationName").orEmpty()
-                        val resolvedCoords = if (lat != 0.0 || lon != 0.0) lat to lon else resolveCoordsForLocationName(locName)
+                        val resolvedCoords = if (lat in -85.0..85.0 && lon in -180.0..180.0 && (lat != 0.0 || lon != 0.0))
+                            lat to lon else resolveCoordsForLocationName(locName)
                         if (resolvedCoords == null) return@mapNotNull null
                         val mediaType = doc.getString("mediaType").orEmpty()
                         val thumb = doc.getString("thumbnailUrl")?.ifBlank { null } ?: doc.getString("postUrl").orEmpty()
@@ -332,11 +274,14 @@ fun World3DMapScreen(
             }
 
         val usersReg = db.collection("users")
+            .whereEqualTo("shareLocationOnMap", true)
             .limit(120)
             .addSnapshotListener { snap, _ ->
                 if (snap != null) {
                     val now = System.currentTimeMillis()
-                    latestUsersRaw = snap.documents.mapIndexedNotNull { idx, doc ->
+                    latestUsersRaw = snap.documents.mapIndexedNotNull { _, doc ->
+                        if (doc.getBoolean("isPrivate") == true || doc.getBoolean("isPrivateAccount") == true)
+                            return@mapIndexedNotNull null
                         if (com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(
                                 doc.getBoolean("isBanned") ?: false,
                                 doc.getString("accountStatus"),
@@ -357,18 +302,15 @@ fun World3DMapScreen(
                             ?: doc.getLong("last_seen")
                             ?: 0L
                         val onlineNow = resolveUserOnlineState(status, isOnlineFlag, lastSeen, now)
-                        val coords = when {
-                            lat != 0.0 || lon != 0.0 -> lat to lon
-                            locName.isNotBlank() -> resolveCoordsForLocationName(locName) ?: spreadIndiaCityCoords(uid, idx)
-                            else -> spreadIndiaCityCoords(uid, idx)
-                        }
+                        if (lat !in -85.0..85.0 || lon !in -180.0..180.0 || (lat == 0.0 && lon == 0.0)) return@mapIndexedNotNull null
+                        val coords = lat to lon
                         WorldMapUserMarker(
                             userId = uid,
                             username = username,
                             displayName = doc.getString("displayName").orEmpty().ifBlank { username },
                             avatarUrl = doc.getString("avatarUrl")?.ifBlank { null } ?: doc.getString("profilePicUrl").orEmpty(),
                             bio = doc.getString("bio").orEmpty(),
-                            locationName = locName.ifBlank { cityLabelForCoords(coords) },
+                            locationName = locName,
                             lat = coords.first,
                             lon = coords.second,
                             isOnline = onlineNow,
@@ -387,18 +329,6 @@ fun World3DMapScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (hasLocationPermission) fetchCurrentDeviceLocation()
-    }
-
-    LaunchedEffect(autoRotate, reducedMotion, useCanvasFallback) {
-        if (useCanvasFallback && autoRotate && !reducedMotion) {
-            while (true) {
-                delay(32L)
-                centerLonDeg = ((centerLonDeg + 0.45f + 180f) % 360f) - 180f
-            }
-        }
-    }
 
     val filteredUsers = remember(userMarkers, activeFilter, searchUserQuery) {
         val q = searchUserQuery.trim().lowercase(Locale.ROOT)
@@ -428,9 +358,8 @@ fun World3DMapScreen(
         }
     }
 
-    // Push live user + video markers to WebView MapLibre 3D whenever filter or snapshot updates
-    LaunchedEffect(mapReady, filteredUsers, filteredPosts, myLocationLat, myLocationLon, useCanvasFallback) {
-        if (mapReady && !useCanvasFallback) {
+    LaunchedEffect(mapReady, filteredUsers, filteredPosts, myLocationLat, myLocationLon, mapUnavailable) {
+        if (mapReady && !mapUnavailable) {
             val usersJson = JSONArray().apply {
                 filteredUsers.forEach { u ->
                     put(
@@ -485,35 +414,15 @@ fun World3DMapScreen(
         color = Color(0xFF040914)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Always keep native interactive 3D Earth Globe rendered underneath so WebView never shows a black screen while booting
-            CanvasFallbackEarthGlobe(
-                centerLatDeg = centerLatDeg,
-                centerLonDeg = centerLonDeg,
-                globeZoom = globeZoom,
-                users = filteredUsers,
-                posts = filteredPosts,
-                myLocationLat = myLocationLat,
-                myLocationLon = myLocationLon,
-                onPan = { dx, dy, zoomFactor ->
-                    autoRotate = false
-                    if (zoomFactor != 1f) {
-                        globeZoom = (globeZoom * zoomFactor).coerceIn(0.72f, 2.8f)
-                    }
-                    val sens = 0.24f / globeZoom
-                    centerLonDeg = ((centerLonDeg - dx * sens + 180f) % 360f) - 180f
-                    centerLatDeg = (centerLatDeg + dy * sens).coerceIn(-75f, 75f)
-                },
-                onSelectUser = {
-                    selectedPin = null
-                    selectedUser = it
-                },
-                onSelectPin = {
-                    selectedUser = null
-                    selectedPin = it
-                }
-            )
-
-            if (!useCanvasFallback) {
+            if (mapUnavailable) {
+                Button(modifier = Modifier.align(Alignment.Center), onClick = {
+                    mapReady = false
+                    mapUnavailable = false
+                }) { Text("Map unavailable • Retry") }
+            } else if (!mapReady) {
+                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = Color.White)
+            }
+            if (!mapUnavailable) {
                 val webViewAlpha by animateFloatAsState(
                     targetValue = if (mapReady) 1f else 0f,
                     animationSpec = tween(durationMillis = 360),
@@ -531,13 +440,12 @@ fun World3DMapScreen(
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.databaseEnabled = true
-                            settings.allowFileAccess = true
+                            settings.allowFileAccess = false
                             settings.cacheMode = WebSettings.LOAD_DEFAULT
                             settings.useWideViewPort = true
                             settings.loadWithOverviewMode = true
-                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                            settings.allowContentAccess = true
-                            settings.userAgentString = "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            settings.allowContentAccess = false
                             webChromeClient = WebChromeClient()
                             addJavascriptInterface(
                                 object {
@@ -564,31 +472,38 @@ fun World3DMapScreen(
 
                                     @JavascriptInterface
                                     fun onMapError() {
-                                        post { useCanvasFallback = true }
+                                        post { mapUnavailable = true }
                                     }
                                 },
                                 "AndroidMapBridge"
                             )
                             webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?) = true
                                 override fun onReceivedError(
                                     view: WebView?,
                                     request: WebResourceRequest?,
                                     error: WebResourceError?
                                 ) {
                                     if (request?.isForMainFrame == true) {
-                                        useCanvasFallback = true
+                                        mapUnavailable = true
                                     }
                                 }
                             }
                             loadDataWithBaseURL(
-                                "https://abhinandanqe.github.io/",
-                                buildFree3DMapHtml(isSatellite = isSatelliteLayer, tilt3D = is3DTiltEnabled),
+                                "https://socialindia-l.github.io/",
+                                buildWorldMapHtml(isSatelliteLayer),
                                 "text/html",
                                 "UTF-8",
                                 null
                             )
                             webViewRef = this
                         }
+                    },
+                    onRelease = { wv ->
+                        wv.removeJavascriptInterface("AndroidMapBridge")
+                        wv.stopLoading()
+                        wv.destroy()
+                        if (webViewRef === wv) webViewRef = null
                     },
                     update = { wv ->
                         webViewRef = wv
@@ -626,7 +541,7 @@ fun World3DMapScreen(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    "3D Live World Map",
+                                    "World Map",
                                     color = Color.White,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 15.sp,
@@ -659,9 +574,9 @@ fun World3DMapScreen(
                             FilledTonalIconButton(
                                 onClick = {
                                     isSatelliteLayer = !isSatelliteLayer
-                                    if (!useCanvasFallback) {
+                                    if (!mapUnavailable) {
                                         webViewRef?.evaluateJavascript(
-                                            "window.setMapStyle && window.setMapStyle(${isSatelliteLayer}, ${is3DTiltEnabled});",
+                                            "window.setMapStyle && window.setMapStyle($isSatelliteLayer);",
                                             null
                                         )
                                     }
@@ -735,7 +650,6 @@ fun World3DMapScreen(
                 }
             }
 
-            // Right Vertical Controls: Zoom In, Zoom Out, 3D Tilt, GPS Location
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
@@ -755,11 +669,7 @@ fun World3DMapScreen(
                     ) {
                         IconButton(
                             onClick = {
-                                if (useCanvasFallback) {
-                                    globeZoom = (globeZoom + 0.22f).coerceAtMost(2.5f)
-                                } else {
-                                    webViewRef?.evaluateJavascript("window.zoomMapBy && window.zoomMapBy(1.5);", null)
-                                }
+                                webViewRef?.evaluateJavascript("window.zoomMapBy && window.zoomMapBy(1);", null)
                             },
                             modifier = Modifier.size(44.dp)
                         ) {
@@ -773,40 +683,11 @@ fun World3DMapScreen(
                         )
                         IconButton(
                             onClick = {
-                                if (useCanvasFallback) {
-                                    globeZoom = (globeZoom - 0.22f).coerceAtLeast(0.75f)
-                                } else {
-                                    webViewRef?.evaluateJavascript("window.zoomMapBy && window.zoomMapBy(-1.5);", null)
-                                }
+                                webViewRef?.evaluateJavascript("window.zoomMapBy && window.zoomMapBy(-1);", null)
                             },
                             modifier = Modifier.size(44.dp)
                         ) {
                             Icon(Icons.Default.Remove, contentDescription = "Zoom Out", tint = Color.White)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(Color.White.copy(alpha = 0.14f))
-                        )
-                        IconButton(
-                            onClick = {
-                                is3DTiltEnabled = !is3DTiltEnabled
-                                if (!useCanvasFallback) {
-                                    webViewRef?.evaluateJavascript(
-                                        "window.set3DTilt && window.set3DTilt(${if (is3DTiltEnabled) 55 else 0});",
-                                        null
-                                    )
-                                }
-                            },
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Text(
-                                "3D",
-                                color = if (is3DTiltEnabled) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.65f),
-                                fontWeight = FontWeight.Black,
-                                fontSize = 12.sp
-                            )
                         }
                     }
                 }
@@ -1076,10 +957,7 @@ fun World3DMapScreen(
                                 onClick = {
                                     selectedPin = null
                                     selectedUser = u
-                                    autoRotate = false
-                                    centerLatDeg = u.lat.toFloat().coerceIn(-75f, 75f)
-                                    centerLonDeg = u.lon.toFloat()
-                                    if (!useCanvasFallback) {
+                                    if (!mapUnavailable) {
                                         webViewRef?.evaluateJavascript(
                                             "window.flyToLocation && window.flyToLocation(${u.lat}, ${u.lon}, 15.5);",
                                             null
@@ -1132,15 +1010,12 @@ fun World3DMapScreen(
 private fun android.location.Location.latSafe(): Double = latitude
 private fun android.location.Location.lonSafe(): Double = longitude
 
-internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
-    val initialPitch = if (tilt3D) 24 else 0
+internal fun buildWorldMapHtml(isSatellite: Boolean): String {
     return """
 <!DOCTYPE html>
 <html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<link href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.1.0/dist/maplibre-gl.css" rel="stylesheet" />
-<link href="https://unpkg.com/maplibre-gl@5.1.0/dist/maplibre-gl.css" rel="stylesheet" />
 <link href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" rel="stylesheet" />
 <style>
   html, body, #map { margin:0; padding:0; width:100%; height:100%; background:radial-gradient(circle at 50% 45%, #0B1938 0%, #040914 75%); overflow:hidden; font-family:sans-serif; touch-action:none; }
@@ -1172,15 +1047,7 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
     next();
   };
 
-  function hasWebGL() {
-    try {
-      var c = document.createElement('canvas');
-      return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl')));
-    } catch (e) { return false; }
-  }
-
   let latestMarkersState = { users: [], posts: [], myLat: null, myLon: null };
-  let activeMarkers = [];
   let isSatState = ${if (isSatellite) "true" else "false"};
   let notifiedReady = false;
   function notifyReadyOnce() {
@@ -1190,7 +1057,7 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
     }
   }
 
-  function startLeafletFallback() {
+  function startMap() {
     window._siLoadScript([
       'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',
       'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
@@ -1198,9 +1065,10 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
       try {
         if (typeof L === 'undefined') { AndroidMapBridge.onMapError(); return; }
         document.getElementById('map').innerHTML = '';
-        const lMap = L.map('map', { zoomControl: false, attributionControl: false, worldCopyJump: true }).setView([20.59, 78.96], 3);
+        const lMap = L.map('map', { zoomControl: false, worldCopyJump: true }).setView([20.59, 78.96], 3);
+        lMap.attributionControl.setPrefix(false);
+        lMap.attributionControl.addAttribution('© OpenStreetMap contributors · CARTO · Esri');
         const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
-        const esriSatFallback = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', { maxZoom: 20 });
         const refLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
         const streetLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { subdomains: 'abcd', maxZoom: 19 });
         const osmStreetFallback = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 });
@@ -1216,13 +1084,8 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
           }
         });
         satLayer.on('tileerror', () => {
-          tileErrCount++;
-          if (tileErrCount > 3 && !lMap.hasLayer(esriSatFallback)) {
-            esriSatFallback.addTo(lMap);
-            refLayer.addTo(lMap);
-          }
+          if (++tileErrCount > 3 && isSatState) AndroidMapBridge.onMapError();
         });
-        esriSatFallback.on('tileload', notifyReadyOnce);
         if (isSatState) { satLayer.addTo(lMap); refLayer.addTo(lMap); } else { streetLayer.addTo(lMap); }
 
         let lMarkers = [];
@@ -1235,12 +1098,10 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
             if (!lMap.hasLayer(refLayer)) refLayer.addTo(lMap);
           } else {
             if (lMap.hasLayer(satLayer)) lMap.removeLayer(satLayer);
-            if (lMap.hasLayer(esriSatFallback)) lMap.removeLayer(esriSatFallback);
             if (lMap.hasLayer(refLayer)) lMap.removeLayer(refLayer);
             if (!lMap.hasLayer(streetLayer)) streetLayer.addTo(lMap);
           }
         };
-        window.set3DTilt = function() {};
         window.zoomMapBy = function(delta) { lMap.setZoom(Math.min(19, Math.max(2, lMap.getZoom() + delta))); };
         window.flyToLocation = function(lat, lon, z) { lMap.flyTo([lat, lon], z || 13, { duration: 0.9 }); };
         window.updateWorldMarkers = function(users, posts, myLat, myLon) {
@@ -1252,14 +1113,17 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
             lMarkers.push(L.marker([myLat, myLon], { icon: ic }).addTo(lMap));
           }
           (users || []).forEach(u => {
-            const safeImg = u.avatarUrl || ('https://ui-avatars.com/api/?name=' + encodeURIComponent(u.username || 'U') + '&background=1E293B&color=fff&bold=true');
-            const html = '<div class="si-user-pin ' + (u.isOnline ? 'online' : 'offline') + '"><img class="si-avatar" src="' + safeImg + '" /><span class="si-dot"></span><span class="si-handle">@' + (u.username || 'user') + '</span></div>';
+            const html = document.createElement('div');
+            html.className = 'si-user-pin ' + (u.isOnline ? 'online' : 'offline');
+            html.textContent = '@' + u.username;
             const mk = L.marker([u.lat, u.lon], { icon: L.divIcon({ className: 'leaflet-div-icon', html }) }).addTo(lMap);
             mk.on('click', () => AndroidMapBridge.onUserPinClick(u.userId));
             lMarkers.push(mk);
           });
           (posts || []).forEach(p => {
-            const html = '<div class="si-post-pin">' + (p.isVideo ? '🎬 ' : '📷 ') + '@' + (p.username || 'creator') + '</div>';
+            const html = document.createElement('div');
+            html.className = 'si-post-pin';
+            html.textContent = (p.isVideo ? '🎬 ' : '📷 ') + '@' + p.username;
             const mk = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: 'leaflet-div-icon', html }) }).addTo(lMap);
             mk.on('click', () => AndroidMapBridge.onVideoPinClick(p.postId));
             lMarkers.push(mk);
@@ -1274,400 +1138,11 @@ internal fun buildFree3DMapHtml(isSatellite: Boolean, tilt3D: Boolean): String {
     });
   }
 
-  function startMapLibre() {
-    try {
-      if (typeof maplibregl === 'undefined' || !hasWebGL()) {
-        startLeafletFallback();
-        return;
-      }
-      const satStyle = {
-        version: 8,
-        projection: { type: 'globe' },
-        sources: {
-          esri: {
-            type: 'raster',
-            tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
-            tileSize: 256,
-            maxzoom: 19
-          },
-          esriLabels: {
-            type: 'raster',
-            tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'],
-            tileSize: 256,
-            maxzoom: 19
-          }
-        },
-        layers: [
-          { id: 'esri-sat', type: 'raster', source: 'esri' },
-          { id: 'esri-country-boundaries-and-places', type: 'raster', source: 'esriLabels' }
-        ]
-      };
-
-      const street3DStyle = {
-        version: 8,
-        projection: { type: 'globe' },
-        sources: {
-          osmBase: {
-            type: 'raster',
-            tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-            tileSize: 256,
-            maxzoom: 19
-          },
-          worldStreet: {
-            type: 'raster',
-            tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'],
-            tileSize: 256,
-            maxzoom: 19
-          }
-        },
-        layers: [
-          { id: 'osm-street-base', type: 'raster', source: 'osmBase' },
-          { id: 'world-country-streets', type: 'raster', source: 'worldStreet' }
-        ]
-      };
-
-      const map = new maplibregl.Map({
-        container: 'map',
-        style: isSatState ? satStyle : street3DStyle,
-        center: [78.96, 20.59],
-        zoom: 2.35,
-        minZoom: 1.0,
-        maxZoom: 18.5,
-        pitch: $initialPitch,
-        bearing: 0,
-        attributionControl: false
-      });
-
-      function applyGlobeProjection() {
-        try {
-          if (typeof map.setProjection === 'function') {
-            map.setProjection({ type: 'globe' });
-          }
-        } catch (e) {}
-      }
-
-      let maplibreTilesPainted = false;
-      map.on('style.load', applyGlobeProjection);
-      map.on('data', (ev) => {
-        if (ev && ev.dataType === 'source' && ev.tile && ev.tile.state === 'loaded') {
-          maplibreTilesPainted = true;
-          notifyReadyOnce();
-        }
-      });
-      map.on('load', () => {
-        applyGlobeProjection();
-        maplibreTilesPainted = true;
-        notifyReadyOnce();
-      });
-      // If WebGL MapLibre fails to paint any tile within 3.8s (common on some mobile WebViews), seamlessly hand off to Leaflet DOM-tile map
-      setTimeout(() => {
-        if (!maplibreTilesPainted) {
-          try { map.remove(); } catch (_) {}
-          startLeafletFallback();
-        }
-      }, 3800);
-
-      map.on('error', (ev) => {
-        if (ev && ev.error && /webgl|shader|context/i.test(String(ev.error))) {
-          try { map.remove(); } catch (_) {}
-          startLeafletFallback();
-        }
-      });
-
-      function clearMarkers() {
-        activeMarkers.forEach(m => m.remove());
-        activeMarkers = [];
-      }
-
-      window.setMapStyle = function(isSat, tilt3d) {
-        isSatState = !!isSat;
-        map.setStyle(isSatState ? satStyle : street3DStyle);
-        map.once('style.load', () => {
-          applyGlobeProjection();
-          map.easeTo({ pitch: tilt3d ? 38 : 0, duration: 500 });
-        });
-      };
-
-      window.set3DTilt = function(pitchVal) {
-        map.easeTo({ pitch: pitchVal, duration: 450 });
-      };
-
-      window.zoomMapBy = function(delta) {
-        map.easeTo({ zoom: Math.min(18.5, Math.max(1.0, map.getZoom() + delta)), duration: 350 });
-      };
-
-      window.flyToLocation = function(lat, lon, z) {
-        map.flyTo({ center: [lon, lat], zoom: z || 14.2, pitch: 55, speed: 1.4, curve: 1.4 });
-      };
-
-      window.updateWorldMarkers = function(users, posts, myLat, myLon) {
-        latestMarkersState = { users: users || [], posts: posts || [], myLat, myLon };
-        clearMarkers();
-        if (myLat !== null && myLon !== null) {
-          const meEl = document.createElement('div');
-          meEl.className = 'si-me-dot';
-          activeMarkers.push(new maplibregl.Marker({ element: meEl }).setLngLat([myLon, myLat]).addTo(map));
-        }
-        (users || []).forEach(u => {
-          const el = document.createElement('div');
-          el.className = 'si-user-pin ' + (u.isOnline ? 'online' : 'offline');
-          const img = document.createElement('img');
-          img.className = 'si-avatar';
-          const fallbackAvatar = 'https://ui-avatars.com/api/?name=' + encodeURIComponent(u.username || 'U') + '&background=1E293B&color=fff&bold=true';
-          img.src = u.avatarUrl || fallbackAvatar;
-          img.onerror = function() { this.onerror = null; this.src = fallbackAvatar; };
-          const dot = document.createElement('span');
-          dot.className = 'si-dot';
-          const lbl = document.createElement('span');
-          lbl.className = 'si-handle';
-          lbl.textContent = '@' + (u.username || 'user') + (u.isOnline ? '' : ' • off');
-          el.appendChild(img);
-          el.appendChild(dot);
-          el.appendChild(lbl);
-          el.onclick = (ev) => {
-            ev.stopPropagation();
-            AndroidMapBridge.onUserPinClick(u.userId);
-          };
-          activeMarkers.push(new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([u.lon, u.lat]).addTo(map));
-        });
-        (posts || []).forEach(p => {
-          const el = document.createElement('div');
-          el.className = 'si-post-pin';
-          el.textContent = (p.isVideo ? '🎬 ' : '📷 ') + '@' + (p.username || 'creator');
-          el.onclick = (ev) => {
-            ev.stopPropagation();
-            AndroidMapBridge.onVideoPinClick(p.postId);
-          };
-          activeMarkers.push(new maplibregl.Marker({ element: el, anchor: 'top' }).setLngLat([p.lon, p.lat]).addTo(map));
-        });
-      };
-      window.updateWorldMarkers(latestMarkersState.users, latestMarkersState.posts, latestMarkersState.myLat, latestMarkersState.myLon);
-    } catch (err) {
-      startLeafletFallback();
-    }
-  }
-
-  window._siLoadScript([
-    'https://cdn.jsdelivr.net/npm/maplibre-gl@5.1.0/dist/maplibre-gl.min.js',
-    'https://unpkg.com/maplibre-gl@5.1.0/dist/maplibre-gl.js'
-  ], startMapLibre, startLeafletFallback);
+  startMap();
 </script>
 </body>
 </html>
     """.trimIndent()
-}
-
-@Composable
-private fun CanvasFallbackEarthGlobe(
-    centerLatDeg: Float,
-    centerLonDeg: Float,
-    globeZoom: Float,
-    users: List<WorldMapUserMarker>,
-    posts: List<CreatorMapPin>,
-    myLocationLat: Double?,
-    myLocationLon: Double?,
-    onPan: (Float, Float, Float) -> Unit,
-    onSelectUser: (WorldMapUserMarker) -> Unit,
-    onSelectPin: (CreatorMapPin) -> Unit
-) {
-    val stars = remember {
-        List(75) { idx ->
-            val h = abs((idx * 2654435761L).toInt())
-            Triple((h % 1000) / 1000f, ((h / 13) % 1000) / 1000f, 1.2f + (h % 3) * 0.8f)
-        }
-    }
-
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    onPan(pan.x, pan.y, zoom)
-                }
-            }
-    ) {
-        val density = androidx.compose.ui.platform.LocalDensity.current
-        val widthPx = with(density) { maxWidth.toPx() }
-        val heightPx = with(density) { maxHeight.toPx() }
-        val cx = widthPx / 2f
-        val cy = heightPx * 0.47f
-        val radius = minOf(widthPx, heightPx) * 0.38f * globeZoom
-
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            // Deep space starfield
-            stars.forEach { (sx, sy, sr) ->
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.25f + (sr / 4f) * 0.45f),
-                    radius = sr,
-                    center = Offset(sx * size.width, sy * size.height)
-                )
-            }
-
-            // Outer 3D atmosphere halo
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFF00E5FF).copy(alpha = 0.36f), Color(0xFF3B82F6).copy(alpha = 0.14f), Color.Transparent),
-                    center = Offset(cx, cy),
-                    radius = radius * 1.28f
-                ),
-                radius = radius * 1.28f,
-                center = Offset(cx, cy)
-            )
-            // Spherical Earth Ocean with sun specular highlight
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFF2563EB), Color(0xFF1E3A8A), Color(0xFF091B3A), Color(0xFF030816)),
-                    center = Offset(cx - radius * 0.28f, cy - radius * 0.26f),
-                    radius = radius * 1.48f
-                ),
-                radius = radius,
-                center = Offset(cx, cy)
-            )
-
-            // Latitude & longitude 3D wireframe grid
-            for (latGrid in -60..60 step 30) {
-                val gridPath = Path()
-                var started = false
-                for (lonStep in -180..180 step 10) {
-                    val p = projectEarthPoint(latGrid.toDouble(), lonStep.toDouble(), centerLatDeg, centerLonDeg, cx, cy, radius)
-                    if (p != null) {
-                        if (!started) { gridPath.moveTo(p.x, p.y); started = true } else gridPath.lineTo(p.x, p.y)
-                    } else started = false
-                }
-                drawPath(gridPath, color = Color(0xFF38BDF8).copy(alpha = 0.18f), style = Stroke(width = 1.2f))
-            }
-            for (lonGrid in -150..180 step 30) {
-                val meridianPath = Path()
-                var started = false
-                for (latStep in -80..80 step 8) {
-                    val p = projectEarthPoint(latStep.toDouble(), lonGrid.toDouble(), centerLatDeg, centerLonDeg, cx, cy, radius)
-                    if (p != null) {
-                        if (!started) { meridianPath.moveTo(p.x, p.y); started = true } else meridianPath.lineTo(p.x, p.y)
-                    } else started = false
-                }
-                drawPath(meridianPath, color = Color(0xFF38BDF8).copy(alpha = 0.14f), style = Stroke(width = 1f))
-            }
-
-            WORLD_CONTINENT_POLYGONS.forEach { (poly, isIndia) ->
-                val path = Path()
-                var moved = false
-                poly.forEach { (pLat, pLon) ->
-                    val proj = projectEarthPoint(pLat, pLon, centerLatDeg, centerLonDeg, cx, cy, radius)
-                    if (proj != null) {
-                        if (!moved) { path.moveTo(proj.x, proj.y); moved = true } else path.lineTo(proj.x, proj.y)
-                    }
-                }
-                if (moved) {
-                    path.close()
-                    drawPath(
-                        path,
-                        color = if (isIndia) Color(0xFFFF9933).copy(alpha = 0.88f) else Color(0xFF15803D).copy(alpha = 0.72f)
-                    )
-                    drawPath(
-                        path,
-                        color = if (isIndia) Color(0xFFFFD54F) else Color(0xFF4ADE80).copy(alpha = 0.45f),
-                        style = Stroke(width = if (isIndia) 2.5f else 1.2f)
-                    )
-                }
-            }
-
-            // Crisp atmospheric rim border
-            drawCircle(
-                color = Color(0xFF38BDF8).copy(alpha = 0.45f),
-                radius = radius,
-                center = Offset(cx, cy),
-                style = Stroke(width = 2f)
-            )
-
-            if (myLocationLat != null && myLocationLon != null) {
-                projectEarthPoint(myLocationLat, myLocationLon, centerLatDeg, centerLonDeg, cx, cy, radius)?.let { mePt ->
-                    drawCircle(color = Color(0xFF00E5FF).copy(alpha = 0.28f), radius = 24f, center = mePt)
-                    drawCircle(color = Color(0xFF00E5FF), radius = 11f, center = mePt)
-                    drawCircle(color = Color.White, radius = 5f, center = mePt)
-                }
-            }
-        }
-
-        // Compose overlay markers with real avatars + Online/Offline @username IDs on visible hemisphere
-        users.take(28).forEach { u ->
-            val pt = projectEarthPoint(u.lat, u.lon, centerLatDeg, centerLonDeg, cx, cy, radius)
-            if (pt != null) {
-                Surface(
-                    onClick = { onSelectUser(u) },
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color(0xFF0A1020).copy(alpha = 0.92f),
-                    border = BorderStroke(
-                        1.3.dp,
-                        if (u.isOnline) Color(0xFF00E676) else Color(0xFF64748B)
-                    ),
-                    shadowElevation = 6.dp,
-                    modifier = Modifier.offset {
-                        IntOffset((pt.x - 42).roundToInt(), (pt.y - 26).roundToInt())
-                    }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF1E293B))
-                        ) {
-                            coil.compose.AsyncImage(
-                                model = u.avatarUrl.ifBlank {
-                                    "https://ui-avatars.com/api/?name=${android.net.Uri.encode(u.username)}&background=1E293B&color=fff"
-                                },
-                                contentDescription = u.username,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(if (u.isOnline) Color(0xFF00E676) else Color(0xFF94A3B8))
-                        )
-                        Text(
-                            text = "@${u.username.take(10)}",
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-
-        posts.take(18).forEach { p ->
-            val pt = projectEarthPoint(p.lat, p.lon, centerLatDeg, centerLonDeg, cx, cy, radius)
-            if (pt != null) {
-                Surface(
-                    onClick = { onSelectPin(p) },
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFFEE1D52),
-                    border = BorderStroke(1.dp, Color.White),
-                    shadowElevation = 5.dp,
-                    modifier = Modifier.offset {
-                        IntOffset((pt.x - 28).roundToInt(), (pt.y + 4).roundToInt())
-                    }
-                ) {
-                    Text(
-                        text = if (p.isVideo) "🎬 @${p.username.take(8)}" else "📷 @${p.username.take(8)}",
-                        color = Color.White,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-        }
-    }
 }
 
 /**
@@ -1694,32 +1169,6 @@ fun projectEarthPoint(
     val x = cos(phi) * sin(lambda - lambda0)
     val y = cos(phi0) * sin(phi) - sin(phi0) * cos(phi) * cos(lambda - lambda0)
     return Offset(cx + (x * radius).toFloat(), cy - (y * radius).toFloat())
-}
-
-private val INDIA_CITY_POOL = listOf(
-    Triple("New Delhi", 28.6139, 77.2090),
-    Triple("Mumbai", 19.0760, 72.8777),
-    Triple("Bengaluru", 12.9716, 77.5946),
-    Triple("Patna", 25.5941, 85.1376),
-    Triple("Jaipur", 26.9124, 75.7873),
-    Triple("Lucknow", 26.8467, 80.9462),
-    Triple("Kolkata", 22.5726, 88.3639),
-    Triple("Hyderabad", 17.3850, 78.4867),
-    Triple("Ahmedabad", 23.0225, 72.5714),
-    Triple("Varanasi", 25.3176, 82.9739)
-)
-
-private fun spreadIndiaCityCoords(uid: String, idx: Int): Pair<Double, Double> {
-    val hash = abs(uid.hashCode() + idx)
-    val city = INDIA_CITY_POOL[hash % INDIA_CITY_POOL.size]
-    val latJitter = ((hash % 40) - 20) * 0.012
-    val lonJitter = (((hash / 7) % 40) - 20) * 0.012
-    return (city.second + latJitter) to (city.third + lonJitter)
-}
-
-private fun cityLabelForCoords(coords: Pair<Double, Double>): String {
-    val closest = INDIA_CITY_POOL.minByOrNull { abs(it.second - coords.first) + abs(it.third - coords.second) }
-    return closest?.first ?: "India"
 }
 
 private fun resolveCoordsForLocationName(name: String): Pair<Double, Double>? {

@@ -396,7 +396,7 @@ fun HomeFeedScreen(
             val playableVideos = remember(displayedVideos) {
                 displayedVideos.filter { v ->
                     (!v.isMediaAnImage && v.videoUrl.isNotBlank()) ||
-                    (v.isMediaAnImage && !com.example.api.MusicClient.resolveAudioUrlForTrack(v.musicTrackUrl, v.musicTrack).isNullOrBlank())
+                    (v.isMediaAnImage && !com.example.api.attachedPostAudioUrl(v.musicTrackUrl, v.musicTrack).isNullOrBlank())
                 }
             }
             val playableVideoIds = remember(playableVideos) { playableVideos.map { it.id }.toSet() }
@@ -584,8 +584,8 @@ fun HomeFeedScreen(
                                 Triple("Quick Story", "__quick_story__", Color(0xFFFF3366) to Icons.Filled.AutoAwesome),
                                 Triple("Quick Reel", "upload", Color(0xFFFF6B35) to Icons.Filled.VideoCall),
                                 Triple("Quick Follow", "discover_people", Color(0xFF0095F6) to Icons.Filled.PersonAdd),
-                                Triple("3D Map", "world_map", Color(0xFF00B8D4) to Icons.Filled.Public),
-                                Triple("AI Companion", "ai_tool/ai_assistant", Color(0xFF7928CA) to Icons.Filled.AutoAwesome),
+                                Triple("World Map", "world_map", Color(0xFF00B8D4) to Icons.Filled.Public),
+                                Triple("Social India AI", "ai_hub", Color(0xFF7928CA) to Icons.Filled.AutoAwesome),
                                 Triple("Leaderboard", "leaderboard", Color(0xFFFFB300) to Icons.Filled.EmojiEvents),
                                 Triple(
                                     if (isSpinEnabled) "Daily Spin & Box" else "Lucky Boxes",
@@ -1471,6 +1471,8 @@ fun HomeFeedScreen(
                     var showFeedSwitcherMenu by remember { mutableStateOf(false) }
                     var showAppIconChooser by remember { mutableStateOf(false) }
                     var showSocialIndiaPlusDialog by remember { mutableStateOf(false) }
+                    val membership = if (showFeedSwitcherMenu || showSocialIndiaPlusDialog || showAppIconChooser)
+                        rememberPlusStatus(currentUserId) else PlusStatus.CHECKING
                     Box {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1646,7 +1648,7 @@ fun HomeFeedScreen(
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
                                             Text(
-                                                "₹99/mo • Exclusive icons & controls",
+                                                membership.summary,
                                                 fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
                                                 fontSize = 11.sp,
                                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
@@ -1717,24 +1719,6 @@ fun HomeFeedScreen(
                             DropdownMenuItem(
                                 text = { 
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(19.dp))
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Text(
-                                            "AI Studio & Hub",
-                                            fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
-                                            fontWeight = FontWeight.Normal,
-                                            fontSize = 14.sp
-                                        )
-                                    }
-                                },
-                                onClick = {
-                                    showFeedSwitcherMenu = false
-                                    onNavigate("ai_hub")
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { 
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = Color(0xFFFFB300), modifier = Modifier.size(19.dp))
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Text(
@@ -1800,7 +1784,7 @@ fun HomeFeedScreen(
                         val me = com.example.model.RepositoryManager.currentUserState.collectAsStateWithLifecycle().value
                         AppIconChooserDialog(
                             isVerifiedUser = me?.isVerified == true,
-                            hasProSubscription = me?.accountType == "VIP_PRO" || me?.isVerified == true,
+                            hasProSubscription = membership == PlusStatus.ACTIVE,
                             onUpgradeToPro = { showSocialIndiaPlusDialog = true },
                             onDismiss = { showAppIconChooser = false }
                         )
@@ -1831,7 +1815,7 @@ fun HomeFeedScreen(
                                         modifier = Modifier.size(64.dp).clip(RoundedCornerShape(16.dp))
                                     )
                                     Text(
-                                        text = "$myName, try\nSocial India Plus",
+                                        text = if (membership == PlusStatus.INACTIVE) "$myName, try\nSocial India Plus" else "Social India Plus",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 24.sp,
                                         lineHeight = 30.sp,
@@ -1839,7 +1823,7 @@ fun HomeFeedScreen(
                                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                     )
                                     Text(
-                                        text = "Advanced controls. Exclusive features.\n₹99.00/month • Pay via QR & Screenshot",
+                                        text = membership.summary,
                                         fontSize = 13.sp,
                                         color = Color(0xFF6B7280),
                                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -1872,17 +1856,19 @@ fun HomeFeedScreen(
                                     Button(
                                         onClick = {
                                             showSocialIndiaPlusDialog = false
-                                            val intent = android.content.Intent(context, SubscriptionActivity::class.java).apply {
-                                                putExtra("purpose", "VIP_SUBSCRIPTION")
-                                                putExtra("amount", "99")
-                                            }
-                                            context.startActivity(intent)
+                                            if (membership == PlusStatus.INACTIVE) {
+                                                val intent = android.content.Intent(context, SubscriptionActivity::class.java).apply {
+                                                    putExtra("purpose", "VIP_SUBSCRIPTION")
+                                                    putExtra("amount", "99")
+                                                }
+                                                context.startActivity(intent)
+                                                }
                                         },
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
                                         shape = RoundedCornerShape(24.dp),
                                         modifier = Modifier.fillMaxWidth().height(48.dp)
                                     ) {
-                                        Text("Continue with QR Pay (₹99/mo)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                        Text(if (membership == PlusStatus.INACTIVE) "Continue with QR Pay (₹99/mo)" else "Done", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                     }
                                     Text("Cancel anytime • Admin verified access", fontSize = 11.5.sp, color = Color(0xFF6B7280))
                                 }
@@ -2437,7 +2423,7 @@ fun HomeVideoPostItem(
         val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
 
         val resolvedMusicUrl = remember(video.musicTrackUrl, video.musicTrack) {
-            com.example.api.MusicClient.resolveAudioUrlForTrack(video.musicTrackUrl, video.musicTrack)
+            com.example.api.attachedPostAudioUrl(video.musicTrackUrl, video.musicTrack)
         }
         val hasMusic = !resolvedMusicUrl.isNullOrBlank()
         var manualPlayRequested by remember(video.id) { mutableStateOf(false) }

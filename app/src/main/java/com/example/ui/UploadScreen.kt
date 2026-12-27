@@ -147,21 +147,6 @@ class MentionVisualTransformation : VisualTransformation {
     }
 }
 
-val TRENDING_BACKGROUND_SONGS = listOf(
-    "Kesariya (From 'Brahmastra') - Arijit Singh",
-    "Chaleya - Anirudh Ravichander & Arijit Singh",
-    "Tauba Tauba - Karan Aujla",
-    "Dandiya India - Social Beats",
-    "Apna Bana Le - Arijit Singh & Sachin-Jigar",
-    "Illuminati - Sushin Shyam & Dabzee",
-    "Soulmate - Badshah & Arijit Singh",
-    "Heeriye - Jasleen Royal & Arijit Singh",
-    "Tere Vaaste - Varun Jain & Sachin-Jigar",
-    "What Jhumka? - Pritam & Arijit Singh",
-    "Maan Meri Jaan - King",
-    "Tum Se - Sachin-Jigar & Raghav Chaitanya"
-)
-
 @OptIn(com.google.accompanist.permissions.ExperimentalPermissionsApi::class)
 @Composable
 fun UploadScreen(
@@ -280,7 +265,7 @@ fun UploadScreen(
                                 }.getOrNull().orEmpty().ifBlank { "India (${String.format(java.util.Locale.US, "%.2f", loc.latitude)}, ${String.format(java.util.Locale.US, "%.2f", loc.longitude)})" }
                                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                                     selectedLocationName = resolvedName
-                                    Toast.makeText(context, "Location pinned for 3D World Map: $resolvedName", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Location pinned for World Map: $resolvedName", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         } else {
@@ -291,7 +276,7 @@ fun UploadScreen(
                     }
             } catch (_: SecurityException) {}
         } else {
-            Toast.makeText(context, "Location permission enables 3D World Map creator pins", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Location permission enables World Map creator pins", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -313,48 +298,16 @@ fun UploadScreen(
         }
     }
 
-    // Music Picker
-    val musicLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) {
-            selectedMusicUri = uri
-            // Get file name
-            val cursor = context.contentResolver.query(uri, null, null, null, null)
-            cursor?.use {
-                if (it.moveToFirst()) {
-                    val displayNameIndex = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (displayNameIndex != -1) {
-                        selectedMusicName = it.getString(displayNameIndex)
-                    }
-                }
-            }
-            if (selectedMusicName == null) selectedMusicName = "Audio Selected"
-            Toast.makeText(context, "Sound added: $selectedMusicName", Toast.LENGTH_SHORT).show()
-        }
-    }
-
     // Camera State
     var recording: Recording? by remember { mutableStateOf(null) }
     var isRecording by remember { mutableStateOf(false) }
     var lensFacing by remember { mutableStateOf(CameraSelector.LENS_FACING_BACK) }
     var isFlashOn by remember { mutableStateOf(false) }
-    var isHdrOn by remember { mutableStateOf(false) }
-    var isTimerOn by remember { mutableStateOf(false) }
     var isGridOn by remember { mutableStateOf(false) }
-    var isBeautyOn by remember { mutableStateOf(false) }
     var activeCamera by remember { mutableStateOf<androidx.camera.core.Camera?>(null) }
 
-    LaunchedEffect(Unit) {
-        com.example.ui.filters.Snapchat3DFilterStore.ensureLoaded(context)
-    }
-    val all3DLenses by com.example.ui.filters.Snapchat3DFilterStore.allLensesFlow.collectAsStateWithLifecycle()
-    var selected3DLens by remember { mutableStateOf(com.example.ui.filters.BUILTIN_3D_LENSES.first()) }
-    var show3DLensDrawer by remember { mutableStateOf(true) }
-    var cameraFilterTab by remember { mutableStateOf("color") } // "color" | "3d"
     var showPublishingOverlay by remember { mutableStateOf(false) }
     val activeGlobalUpload by com.example.model.GlobalUploadManager.currentUpload.collectAsStateWithLifecycle()
-    var showEffectsDiscoverySheet by remember { mutableStateOf(false) }
-    var isArScanActive by remember { mutableStateOf(false) }
-    var isBakingCameraFilter by remember { mutableStateOf(false) }
 
     LaunchedEffect(showPublishingOverlay, activeGlobalUpload?.status) {
         if (showPublishingOverlay && activeGlobalUpload?.status == com.example.model.UploadStatus.SUCCESS) {
@@ -378,21 +331,6 @@ fun UploadScreen(
             isReadyToPost = false
             showPublishingOverlay = false
             onNavigateToHome()
-        }
-    }
-    var trackedFaces3D by remember { mutableStateOf<List<com.example.ui.filters.NormalizedFace3D>>(emptyList()) }
-    val faceAnalysisExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
-    val currentLensFacing by rememberUpdatedState(lensFacing)
-    val face3DAnalyzer = remember {
-        com.example.ui.filters.Face3DAnalyzer(
-            isFrontCamera = { currentLensFacing == CameraSelector.LENS_FACING_FRONT },
-            onFacesDetected = { detected -> trackedFaces3D = detected }
-        )
-    }
-    DisposableEffect(Unit) {
-        onDispose {
-            face3DAnalyzer.close()
-            faceAnalysisExecutor.shutdown()
         }
     }
 
@@ -514,11 +452,9 @@ fun UploadScreen(
                 selectedFilterId = result.filterId
                 selectedFilterIntensity = result.filterIntensity
                 isSelectedFilterBaked = result.isFilterBaked
-                if (result.selectedMusic != null) {
-                    selectedMusicEditor = result.selectedMusic
-                    selectedMusicName = result.selectedMusic.name
-                    selectedMusicUri = result.selectedMusic.previewUrl?.let { Uri.parse(it) }
-                }
+                selectedMusicEditor = result.selectedMusic
+                selectedMusicName = result.selectedMusic?.name
+                selectedMusicUri = result.selectedMusic?.previewUrl?.let(Uri::parse)
                 resumedOfflineDraft = null
                 isReadyToPost = true
             }
@@ -1096,25 +1032,10 @@ fun UploadScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = if (selectedMusicName != null) "Custom track attached • Tap × to use original audio" else "Keeps real video sound • Optional: tap + or 🔀 to add music",
+                                text = if (selectedMusicName != null) "Remove to restore original sound" else "Original sound • Tap + to choose music",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                             )
-                        }
-                        // Change / Shuffle Button
-                        IconButton(
-                            onClick = {
-                                val otherSongs = TRENDING_BACKGROUND_SONGS.filter { it != selectedMusicName }
-                                val nextSong = (otherSongs.takeIf { it.isNotEmpty() } ?: TRENDING_BACKGROUND_SONGS).random()
-                                selectedMusicName = nextSong
-                                com.example.api.MusicClient.resolveAudioUrlForTrack(null, nextSong)?.let {
-                                    selectedMusicUri = android.net.Uri.parse(it)
-                                }
-                                Toast.makeText(context, "Song changed: $selectedMusicName", Toast.LENGTH_SHORT).show()
-                            },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(Icons.Default.Shuffle, contentDescription = "Change Track", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
                         }
                         // Remove Song or Browse
                         if (selectedMusicName != null) {
@@ -1122,6 +1043,10 @@ fun UploadScreen(
                                 onClick = {
                                     selectedMusicName = null
                                     selectedMusicUri = null
+                                    selectedMusicEditor = null
+                                    GlobalState.preselectedMusic.value = null
+                                    GlobalState.preselectedMusicUrl.value = null
+                                    GlobalState.preselectedMusicTrack.value = null
                                 },
                                 modifier = Modifier.size(34.dp)
                             ) {
@@ -1129,7 +1054,7 @@ fun UploadScreen(
                             }
                         } else {
                             IconButton(
-                                onClick = { musicLauncher.launch("audio/*") },
+                                onClick = { showMusicPickerEditor = true },
                                 modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = "Add Custom Audio", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
@@ -1714,7 +1639,7 @@ fun UploadScreen(
                     }
                 }
 
-                // 8. Add Location Row (Pins video/post onto 3D World Globe Map)
+                // 8. Add Location Row (Pins video/post onto World Map)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1734,7 +1659,7 @@ fun UploadScreen(
                     Icon(Icons.Default.Public, contentDescription = null, tint = Color(0xFF00E5FF), modifier = Modifier.size(24.dp))
                     Spacer(modifier = Modifier.width(16.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Pin Location (3D World Map)", color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Pin Location (World Map)", color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         Text(
                             if (selectedLocationName.isNotBlank()) "Pinned: $selectedLocationName" else "Tap to attach GPS location so viewers see your video on 3D Earth",
                             color = if (selectedLocationName.isNotBlank()) Color(0xFF00E5FF) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
@@ -1856,21 +1781,9 @@ fun UploadScreen(
                             val isVideo = isVideoUri(context, firstUri)
                             val urisToUpload = selectedMediaUris.toList()
                             val cap = description
-                            val explicitMusicSelected = !selectedMusicName.isNullOrBlank() ||
-                                selectedMusicUri != null ||
-                                selectedMusicEditor != null
-                            val musicName = if (explicitMusicSelected) {
-                                selectedMusicName?.takeIf { it.isNotBlank() } ?: selectedMusicEditor?.name
-                            } else {
-                                null
-                            }
-                            // Preserve original video audio track unless user explicitly selected a song
-                            val musicUrl = if (explicitMusicSelected) {
-                                selectedMusicUri?.toString()
-                                    ?: selectedMusicEditor?.previewUrl
-                            } else {
-                                null
-                            }
+                            val musicUrl = com.example.api.attachedPostAudioUrl(selectedMusicUri?.toString(), selectedMusicName)
+                            val musicName = selectedMusicName.takeIf { musicUrl != null }
+                            val track = selectedMusicEditor?.takeIf { musicUrl != null && it.previewUrl == musicUrl }
                             val collabIds = selectedCollaborators.map { it.id }
                             val mentionsList = selectedMentions.toList()
 
@@ -1917,9 +1830,9 @@ fun UploadScreen(
                                 userId = com.example.model.RepositoryManager.getCurrentUserId(),
                                 musicTrack = musicName,
                                 musicTrackUrl = musicUrl,
-                                musicTrackImageUrl = selectedMusicEditor?.artworkUrl,
-                                musicTrackId = selectedMusicEditor?.id?.toString(),
-                                musicTrackArtist = selectedMusicEditor?.artistName,
+                                musicTrackImageUrl = track?.artworkUrl,
+                                musicTrackId = track?.id?.toString(),
+                                musicTrackArtist = track?.artistName,
                                 isVideo = isVideo,
                                 collaboratorIds = collabIds,
                                 isPremium = effectiveSubscribersOnly,
@@ -2068,15 +1981,16 @@ fun UploadScreen(
                     }
                 }
                 
-                LaunchedEffect(lensFacing, captureMode) {
-                    if (isRecording) {
-                        try { recording?.stop() } catch (_: Exception) {}
-                        isRecording = false
-                        recording = null
-                    }
+                DisposableEffect(lifecycleOwner, lensFacing, captureMode) {
+                    var disposed = false
+                    val owned = mutableListOf<androidx.camera.core.UseCase>()
+                    activeCamera = null
+                    videoCapture = null
+                    isVideoCaptureSupported = false
                     val needsVideoCapture = captureMode == "Video" || captureMode == "Reel"
                     val cameraProviderFuture = androidx.camera.lifecycle.ProcessCameraProvider.getInstance(context)
-                    cameraProviderFuture.addListener({
+                    cameraProviderFuture.addListener(Runnable {
+                        if (disposed) return@Runnable
                         try {
                             val cameraProvider = cameraProviderFuture.get()
                             val preview = androidx.camera.core.Preview.Builder().build().also {
@@ -2104,105 +2018,40 @@ fun UploadScreen(
                                     emptyList()
                                 }
 
-                                cameraProvider.unbindAll()
-                                val imageAnalysis = androidx.camera.core.ImageAnalysis.Builder()
-                                    .setBackpressureStrategy(androidx.camera.core.ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                                    .build().also {
-                                        it.setAnalyzer(faceAnalysisExecutor, face3DAnalyzer)
-                                    }
+                                owned.add(preview)
                                 val cam = if (needsVideoCapture && supportedQualities.isNotEmpty()) {
-                                    val recorder = Recorder.Builder()
-                                        .setQualitySelector(
-                                            QualitySelector.fromOrderedList(
-                                                supportedQualities,
-                                                androidx.camera.video.FallbackStrategy.lowerQualityOrHigherThan(supportedQualities.last())
-                                            )
+                                    val recorder = Recorder.Builder().setQualitySelector(
+                                        QualitySelector.fromOrderedList(
+                                            supportedQualities,
+                                            androidx.camera.video.FallbackStrategy.lowerQualityOrHigherThan(supportedQualities.last())
                                         )
-                                        .build()
-                                    val newVideoCapture = VideoCapture.withOutput(recorder)
-                                    try {
-                                        val bound = cameraProvider.bindToLifecycle(
-                                            lifecycleOwner,
-                                            targetSelector,
-                                            preview,
-                                            newVideoCapture,
-                                            imageCapture,
-                                            imageAnalysis
-                                        )
-                                        videoCapture = newVideoCapture
+                                    ).build()
+                                    val capture = VideoCapture.withOutput(recorder)
+                                    owned.add(capture)
+                                    cameraProvider.bindToLifecycle(lifecycleOwner, targetSelector, preview, capture).also {
+                                        videoCapture = capture
                                         isVideoCaptureSupported = true
-                                        bound
-                                    } catch (_: Throwable) {
-                                        try {
-                                            cameraProvider.unbindAll()
-                                            val bound = cameraProvider.bindToLifecycle(
-                                                lifecycleOwner,
-                                                targetSelector,
-                                                preview,
-                                                newVideoCapture,
-                                                imageCapture
-                                            )
-                                            videoCapture = newVideoCapture
-                                            isVideoCaptureSupported = true
-                                            bound
-                                        } catch (comboEx: IllegalArgumentException) {
-                                            android.util.Log.w("Camera", "Preview+Video+Image combo unsupported, trying Preview+Video: ${comboEx.message}")
-                                            try {
-                                                cameraProvider.unbindAll()
-                                                val bound = cameraProvider.bindToLifecycle(
-                                                    lifecycleOwner,
-                                                    targetSelector,
-                                                    preview,
-                                                    newVideoCapture
-                                                )
-                                                videoCapture = newVideoCapture
-                                                isVideoCaptureSupported = true
-                                                bound
-                                            } catch (videoEx: Exception) {
-                                                android.util.Log.w("Camera", "VideoCapture unsupported on this camera, falling back to Preview+Image: ${videoEx.message}")
-                                                videoCapture = null
-                                                isVideoCaptureSupported = false
-                                                cameraProvider.unbindAll()
-                                                cameraProvider.bindToLifecycle(
-                                                    lifecycleOwner,
-                                                    targetSelector,
-                                                    preview,
-                                                    imageCapture,
-                                                    imageAnalysis
-                                                )
-                                            }
-                                        }
                                     }
                                 } else {
-                                    videoCapture = null
-                                    isVideoCaptureSupported = false
-                                    try {
-                                        cameraProvider.bindToLifecycle(
-                                            lifecycleOwner,
-                                            targetSelector,
-                                            preview,
-                                            imageCapture,
-                                            imageAnalysis
-                                        )
-                                    } catch (_: Throwable) {
-                                        cameraProvider.unbindAll()
-                                        cameraProvider.bindToLifecycle(
-                                            lifecycleOwner,
-                                            targetSelector,
-                                            preview,
-                                            imageCapture
-                                        )
-                                    }
+                                    owned.add(imageCapture)
+                                    cameraProvider.bindToLifecycle(lifecycleOwner, targetSelector, preview, imageCapture)
                                 }
                                 activeCamera = cam
                                 if (isFlashOn && cam.cameraInfo.hasFlashUnit()) {
                                     cam.cameraControl.enableTorch(true)
                                 }
                             }
-                        } catch (exc: Exception) { 
-                            android.util.Log.d("Camera", "Failed to bind camera: ${exc.message}")
+                        } catch (exc: Exception) {
+                            Toast.makeText(context, "Camera unavailable. Try switching lenses or open Gallery.", Toast.LENGTH_SHORT).show()
                         }
                     }, androidx.core.content.ContextCompat.getMainExecutor(context))
+                    onDispose {
+                        disposed = true
+                        recording?.stop()
+                        recording = null
+                        isRecording = false
+                        if (owned.isNotEmpty()) cameraProviderFuture.get().unbind(*owned.toTypedArray())
+                    }
                 }
 
                 LaunchedEffect(isFlashOn, activeCamera) {
@@ -2221,30 +2070,8 @@ fun UploadScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Live Photo/Video Color Filter Preview + Tap-to-Focus & Pinch-to-Zoom Camera Gestures
-                CameraColorPreview(
-                    view = previewView,
-                    id = selectedFilterId,
-                    strength = selectedFilterIntensity,
-                    video = captureMode == "Reel" || captureMode == "Video"
-                )
                 activeCamera?.let { cam ->
                     CameraGestures(view = previewView, camera = cam)
-                }
-
-                // Live Snapchat-style 3D AR Face & Particle Lens Overlay
-                val effectiveCameraLens = if (isBeautyOn && selected3DLens.id == "none") {
-                    com.example.ui.filters.BUILTIN_3D_LENSES[1]
-                } else {
-                    selected3DLens
-                }
-                if (effectiveCameraLens.id != "none" || isArScanActive) {
-                    com.example.ui.filters.Snapchat3DFilterOverlay(
-                        lens = effectiveCameraLens,
-                        faces = trackedFaces3D,
-                        isArScanActive = isArScanActive,
-                        modifier = Modifier.fillMaxSize()
-                    )
                 }
 
                 // Rule-of-Thirds Grid Overlay
@@ -2272,17 +2099,11 @@ fun UploadScreen(
                             Toast.makeText(context, if (isFlashOn) "Flash / Torch On" else "Flash Off", Toast.LENGTH_SHORT).show()
                         },
                         isFlashOn = isFlashOn,
-                        onHdrToggle = {
-                            isHdrOn = !isHdrOn
-                            Toast.makeText(context, if (isHdrOn) "HDR Pro Enhanced" else "HDR Normal", Toast.LENGTH_SHORT).show()
-                        },
-                        isHdrOn = isHdrOn,
                         onMusicClick = { showMusicPickerEditor = true },
                         hasMusic = selectedMusicUri != null
                     )
                 }
 
-                // Right Toolbar — anchored cleanly below TopBar so bottom filter drawers never overlap right-rail icons
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -2290,36 +2111,10 @@ fun UploadScreen(
                         .padding(top = 56.dp)
                 ) {
                     FlagshipCameraSideToolbar(
-                        onSwitchCamera = {
-                            lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
-                                CameraSelector.LENS_FACING_FRONT
-                            } else {
-                                CameraSelector.LENS_FACING_BACK
-                            }
-                        },
-                        onToggleTimer = {
-                            isTimerOn = !isTimerOn
-                            Toast.makeText(context, if (isTimerOn) "Timer: 3s" else "Timer Off", Toast.LENGTH_SHORT).show()
-                        },
                         onToggleGrid = {
                             isGridOn = !isGridOn
                         },
-                        onToggleFilters = {
-                            com.example.utils.SoundManager.playClickSound()
-                            if (show3DLensDrawer && cameraFilterTab == "color") {
-                                show3DLensDrawer = false
-                            } else {
-                                cameraFilterTab = "color"
-                                show3DLensDrawer = true
-                            }
-                        },
-                        onToggleBeauty = {
-                            isBeautyOn = !isBeautyOn
-                            Toast.makeText(context, if (isBeautyOn) "Beauty Face Filter On" else "Beauty Filter Off", Toast.LENGTH_SHORT).show()
-                        },
-                        isTimerOn = isTimerOn,
                         isGridOn = isGridOn,
-                        isBeautyOn = isBeautyOn
                     )
                 }
 
@@ -2366,173 +2161,6 @@ fun UploadScreen(
                         .navigationBarsPadding(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    if (!show3DLensDrawer && captureMode != "Live" && captureMode != "Audio Room") {
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = Color.Black.copy(alpha = 0.58f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                            modifier = Modifier
-                                .padding(bottom = 8.dp)
-                                .clickable {
-                                    com.example.utils.SoundManager.playClickSound()
-                                    show3DLensDrawer = true
-                                }
-                                .testTag("camera_open_filters_drawer_pill")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(Icons.Default.AutoFixHigh, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(15.dp))
-                                Text(
-                                    text = "Color (30) & 3D AR (${all3DLenses.size})",
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                    AnimatedVisibility(visible = show3DLensDrawer && captureMode != "Live" && captureMode != "Audio Room") {
-                        val hasActiveColor = selectedFilterId != com.example.filters.InstagramFilterCatalog.ORIGINAL_ID
-                        val hasActive3D = selected3DLens.id != "none"
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = Color.Black.copy(alpha = 0.54f),
-                            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.16f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp)
-                                .padding(bottom = 8.dp)
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                // Clean Tabbed Mode Chips: Color Filters (30) | 3D Effects | Browse | Collapse
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    CameraDrawerTabChip(
-                                        label = "Color Filters (30)",
-                                        isSelected = cameraFilterTab == "color",
-                                        hasActiveIndicator = hasActiveColor,
-                                        onClick = {
-                                            com.example.utils.SoundManager.playClickSound()
-                                            cameraFilterTab = "color"
-                                        },
-                                        modifier = Modifier.testTag("camera_tab_color_filters")
-                                    )
-                                    CameraDrawerTabChip(
-                                        label = "3D AR (${all3DLenses.size})",
-                                        isSelected = cameraFilterTab == "3d",
-                                        hasActiveIndicator = hasActive3D || isArScanActive,
-                                        onClick = {
-                                            com.example.utils.SoundManager.playClickSound()
-                                            cameraFilterTab = "3d"
-                                        },
-                                        modifier = Modifier.testTag("camera_tab_3d_effects")
-                                    )
-                                    Spacer(modifier = Modifier.weight(1f))
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = if (isArScanActive) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.14f),
-                                        modifier = Modifier
-                                            .clickable {
-                                                com.example.utils.SoundManager.playClickSound()
-                                                isArScanActive = !isArScanActive
-                                                if (isArScanActive) {
-                                                    cameraFilterTab = "3d"
-                                                }
-                                            }
-                                            .testTag("camera_ar_scan_chip")
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Default.CenterFocusStrong,
-                                                contentDescription = "3D AR Scan",
-                                                tint = if (isArScanActive) Color.Black else Color(0xFF00E5FF),
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                            Text(
-                                                if (isArScanActive) "3D Scan On" else "AR Scan",
-                                                color = if (isArScanActive) Color.Black else Color.White,
-                                                fontSize = 10.5.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = Color.White.copy(alpha = 0.12f),
-                                        modifier = Modifier
-                                            .clickable { showEffectsDiscoverySheet = true }
-                                            .testTag("camera_browse_effects_chip")
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Icon(Icons.Default.AutoAwesome, contentDescription = "Browse Effects", tint = Color(0xFFFFD54F), modifier = Modifier.size(13.dp))
-                                            Text("All", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                        }
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(26.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.12f))
-                                            .clickable { show3DLensDrawer = false },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            Icons.Default.KeyboardArrowDown,
-                                            contentDescription = "Hide filters",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-
-                                // Single bottom row depending on selected tab (never stacks both strips!)
-                                AnimatedContent(
-                                    targetState = cameraFilterTab,
-                                    transitionSpec = {
-                                        fadeIn(tween(160)) togetherWith fadeOut(tween(140))
-                                    },
-                                    label = "camera_filter_drawer_tab"
-                                ) { tab ->
-                                    if (tab == "color") {
-                                        CameraLooks(
-                                            id = selectedFilterId,
-                                            strength = selectedFilterIntensity,
-                                            video = captureMode == "Reel" || captureMode == "Video",
-                                            onSelect = { id ->
-                                                selectedFilterId = id
-                                                selectedFilterIntensity = 1f
-                                            },
-                                            onIntensity = { alpha -> selectedFilterIntensity = alpha },
-                                            onClose = { show3DLensDrawer = false }
-                                        )
-                                    } else {
-                                        com.example.ui.filters.Snapchat3DFilterBar(
-                                            lenses = all3DLenses,
-                                            selectedLens = selected3DLens,
-                                            onSelectLens = { selected3DLens = it },
-                                            onOpenBrowser = { showEffectsDiscoverySheet = true }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
                     FlagshipCameraModeSelector(
                         currentMode = captureMode,
                         onModeSelected = { chosen ->
@@ -2651,32 +2279,9 @@ fun UploadScreen(
                                             }
                                             override fun onImageSaved(output: androidx.camera.core.ImageCapture.OutputFileResults) {
                                                 val rawUri = android.net.Uri.fromFile(photoFile)
-                                                val activeLens = if (isBeautyOn && selected3DLens.id == "none") {
-                                                    com.example.ui.filters.BUILTIN_3D_LENSES[1]
-                                                } else selected3DLens
-                                                val hasColorLut = selectedFilterId != com.example.filters.InstagramFilterCatalog.ORIGINAL_ID && selectedFilterIntensity > 0.01f
-                                                if (activeLens.id != "none" || hasColorLut) {
-                                                    isBakingCameraFilter = true
-                                                    val capturedFaces = trackedFaces3D.toList()
-                                                    val frontCam = lensFacing == CameraSelector.LENS_FACING_FRONT
-                                                    coroutineScope.launch {
-                                                        val bakedUri = com.example.ui.filters.bakeSnapchat3DFilterToCache(
-                                                            context = context,
-                                                            sourceUri = rawUri,
-                                                            lens = activeLens,
-                                                            extraColorFilterId = selectedFilterId,
-                                                            extraColorIntensity = selectedFilterIntensity,
-                                                            fallbackFaces = capturedFaces,
-                                                            isFrontCamera = frontCam
-                                                        )
-                                                        isSelectedFilterBaked = (bakedUri != rawUri)
-                                                        isBakingCameraFilter = false
-                                                        selectedMediaUris = listOf(bakedUri)
-                                                    }
-                                                } else {
-                                                    isSelectedFilterBaked = false
-                                                    selectedMediaUris = listOf(rawUri)
-                                                }
+                                                selectedFilterId = com.example.filters.InstagramFilterCatalog.ORIGINAL_ID
+                                                isSelectedFilterBaked = false
+                                                selectedMediaUris = listOf(rawUri)
                                             }
                                         }
                                     )
@@ -2713,33 +2318,9 @@ fun UploadScreen(
                                                 if (recordEvent is androidx.camera.video.VideoRecordEvent.Finalize) {
                                                     if (!recordEvent.hasError()) {
                                                         val rawVideoUri = android.net.Uri.fromFile(videoFile)
-                                                        val activeLens = if (isBeautyOn && selected3DLens.id == "none") {
-                                                            com.example.ui.filters.BUILTIN_3D_LENSES[1]
-                                                        } else selected3DLens
-                                                        val hasColorLut = selectedFilterId != com.example.filters.InstagramFilterCatalog.ORIGINAL_ID && selectedFilterIntensity > 0.01f
-                                                        if (activeLens.id != "none" || hasColorLut) {
-                                                            isBakingCameraFilter = true
-                                                            val capturedFaces = trackedFaces3D.toList()
-                                                            coroutineScope.launch {
-                                                                val bakedVideoUri = com.example.ui.filters.bakeVideo3DFilterToCache(
-                                                                    context = context,
-                                                                    sourceUri = rawVideoUri,
-                                                                    lens = activeLens,
-                                                                    extraColorFilterId = selectedFilterId,
-                                                                    extraColorIntensity = selectedFilterIntensity,
-                                                                    fallbackFaces = capturedFaces
-                                                                )
-                                                                if (selectedFilterId == com.example.filters.InstagramFilterCatalog.ORIGINAL_ID && activeLens.colorPresetId != "normal") {
-                                                                    selectedFilterId = activeLens.colorPresetId
-                                                                }
-                                                                isSelectedFilterBaked = (bakedVideoUri != rawVideoUri)
-                                                                isBakingCameraFilter = false
-                                                                selectedMediaUris = listOf(bakedVideoUri)
-                                                            }
-                                                        } else {
-                                                            isSelectedFilterBaked = false
-                                                            selectedMediaUris = listOf(rawVideoUri)
-                                                        }
+                                                        selectedFilterId = com.example.filters.InstagramFilterCatalog.ORIGINAL_ID
+                                                        isSelectedFilterBaked = false
+                                                        selectedMediaUris = listOf(rawVideoUri)
                                                     } else {
                                                         android.util.Log.e("Camera", "Video capture error: ${recordEvent.error}")
                                                     }
@@ -2797,69 +2378,6 @@ fun UploadScreen(
                 }
             }
 
-            if (isArScanActive) {
-                val activeFace = trackedFaces3D.firstOrNull()
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color.Black.copy(alpha = 0.68f),
-                    border = BorderStroke(1.dp, if (activeFace != null) Color(0xFF00E676) else Color(0xFF00E5FF)),
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .statusBarsPadding()
-                        .padding(top = 64.dp)
-                        .clickable {
-                            showEffectsDiscoverySheet = true
-                        }
-                        .testTag("camera_ar_scan_hud_pill")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.FaceRetouchingNatural,
-                            contentDescription = null,
-                            tint = if (activeFace != null) Color(0xFF00E676) else Color(0xFF00E5FF),
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = if (activeFace != null) {
-                                val pts = activeFace.meshPoints.size
-                                "3D Mesh Locked (${if (pts > 0) "$pts pts" else "Pose"}) • Yaw ${activeFace.yawDeg.toInt()}°"
-                            } else {
-                                "Point camera at face to scan 3D Mesh..."
-                            },
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-            if (isBakingCameraFilter) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.62f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = Color(0xFF141824),
-                        border = BorderStroke(1.dp, Color(0xFF00E5FF))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            CircularProgressIndicator(color = Color(0xFF00E5FF), modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                            Text("Applying 3D AR & AI Filter...", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                        }
-                    }
-                }
-            }
             if (isRecording) {
                 Text(
                     text = "Recording...",
@@ -2875,7 +2393,7 @@ fun UploadScreen(
             }
         }
 
-    if (showMusicPickerEditor && selectedMediaUris.isEmpty()) {
+    if (showMusicPickerEditor) {
         com.example.ui.MusicPickerSheet(
             onDismiss = { showMusicPickerEditor = false },
             onTrackSelected = { track ->
@@ -2884,19 +2402,6 @@ fun UploadScreen(
                 selectedMusicName = track.name
                 selectedMusicUri = track.previewUrl?.let { android.net.Uri.parse(it) }
             }
-        )
-    }
-    if (showEffectsDiscoverySheet) {
-        com.example.ui.filters.InstagramEffectsDiscoverySheet(
-            lenses = all3DLenses,
-            selectedLens = selected3DLens,
-            onSelectLens = { selected3DLens = it },
-            isArScanActive = isArScanActive,
-            onToggleArScan = {
-                isArScanActive = !isArScanActive
-                if (isArScanActive) cameraFilterTab = "3d"
-            },
-            onDismiss = { showEffectsDiscoverySheet = false }
         )
     }
 }

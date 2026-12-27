@@ -658,9 +658,20 @@ fun InboxScreen(
             val directRowMap = remember(currentUserId, inboxMessages, followingIds, inboxPolicyState, localSeenMap) {
                 directRows(currentUserId, inboxMessages, followingIds, inboxPolicyState, localSeenMap)
             }
-            val folderCounts = remember(directRowMap, chatUsers, unreadCount) {
+            val regularChats = remember(chatUsers, directRowMap) {
+                chatUsers.filter { directRowMap[it.id]?.folder !in listOf(HIDDEN, REQUESTS) }
+            }
+            val unreadChats = remember(regularChats, directRowMap) {
+                regularChats.filter { (directRowMap[it.id]?.unread ?: 0) > 0 }
+            }
+            val pinnedChats = remember(regularChats, inboxLists) {
+                regularChats.filter { it.id in inboxLists.pins }
+            }
+            val folderCounts = remember(directRowMap, chatUsers, unreadCount, pinnedChats) {
                 mapOf(
-                    "All" to chatUsers.size,
+                    "All" to regularChats.size,
+                    "Unread" to unreadChats.size,
+                    "Pinned" to pinnedChats.size,
                     PRIMARY to directRowMap.values.count { it.folder == PRIMARY },
                     GENERAL to directRowMap.values.count { it.folder == GENERAL },
                     REQUESTS to directRowMap.values.count { it.folder == REQUESTS },
@@ -671,16 +682,12 @@ fun InboxScreen(
             val filteredChatUsers = remember(selectedFilterPill, chatUsers, suggestedUsers, inboxLists, directRowMap) {
                 val base = when (selectedFilterPill) {
                     PRIMARY -> chatUsers.filter { directRowMap[it.id]?.folder == PRIMARY || directRowMap[it.id] == null }
-                    GENERAL -> {
-                        val explicit = chatUsers.filter { directRowMap[it.id]?.folder == GENERAL }
-                        explicit.ifEmpty { suggestedUsers.take(8) }
-                    }
-                    REQUESTS -> {
-                        val reqs = chatUsers.filter { directRowMap[it.id]?.folder == REQUESTS }
-                        reqs.ifEmpty { suggestedUsers.drop(8) }
-                    }
+                    "Unread" -> unreadChats
+                    "Pinned" -> pinnedChats
+                    GENERAL -> chatUsers.filter { directRowMap[it.id]?.folder == GENERAL }
+                    REQUESTS -> chatUsers.filter { directRowMap[it.id]?.folder == REQUESTS }
                     HIDDEN -> chatUsers.filter { directRowMap[it.id]?.folder == HIDDEN }
-                    else -> chatUsers
+                    else -> regularChats
                 }
                 inboxLists.pinnedFirst(base) { it.id }
             }
@@ -988,7 +995,7 @@ fun InboxScreen(
                     }
 
                     item(key = "inbox_filter_pills", contentType = "inbox_filters") {
-                val filterPills = listOf("All", PRIMARY, GENERAL, REQUESTS, HIDDEN, "Channels", "Groups", "Alerts", "Public")
+                val filterPills = listOf("All", "Unread", "Pinned", PRIMARY, GENERAL, REQUESTS, HIDDEN, "Channels", "Groups", "Alerts", "Public")
                 FolderStrip(
                     folders = filterPills,
                     selected = selectedFilterPill,

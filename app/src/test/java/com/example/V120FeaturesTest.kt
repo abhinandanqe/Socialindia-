@@ -10,7 +10,7 @@ import com.example.repository.ReferralConfig
 import com.example.repository.ReferralRepository
 import com.example.ui.NewYear2027CreatorBonusDialog
 import com.example.ui.SplashScreen
-import com.example.ui.buildFree3DMapHtml
+import com.example.ui.buildWorldMapHtml
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -49,12 +49,12 @@ class V120FeaturesTest {
     }
 
     @Test
-    fun `world 3d map html checks real painted tiles and includes google plus leaflet fallback`() {
-        val html = buildFree3DMapHtml(isSatellite = true, tilt3D = true)
-        assertTrue(html.contains("maplibre-gl@5.1.0"))
-        assertTrue(html.contains("maplibreTilesPainted"))
-        assertTrue(html.contains("startLeafletFallback"))
-        assertTrue(html.contains("mt1.google.com/vt/lyrs=y"))
+    fun `world map waits for painted tiles and includes street fallback`() {
+        val html = buildWorldMapHtml(isSatellite = true)
+        assertTrue(html.contains("leaflet@1.9.4"))
+        assertTrue(html.contains("tileload"))
+        assertTrue(html.contains("notifyReadyOnce"))
+        assertTrue(html.contains("AndroidMapBridge.onMapError()"))
         assertTrue(html.contains("basemaps.cartocdn.com/rastertiles/voyager"))
         assertTrue(html.contains("tile.openstreetmap.org"))
         assertTrue(html.contains("World_Imagery/MapServer/tile"))

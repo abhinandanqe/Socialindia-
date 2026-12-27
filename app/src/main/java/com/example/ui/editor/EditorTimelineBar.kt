@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -225,6 +226,23 @@ fun EditorBottomTimelineDock(
 
         Spacer(modifier = Modifier.height(6.dp))
 
+        if (selectedClip != null && selectedClip.isVideo && selectedClip.durationMs > 0L) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("Trim to", color = Color.LightGray, fontSize = 11.sp)
+                listOf(5, 15, 30, 60).filter { it * 1000L < selectedClip.durationMs }.forEach { sec ->
+                    TextButton(onClick = {
+                        val range = trimWindow(selectedClip.durationMs, selectedClip.trimStartFraction, sec)
+                        onTrimSelectedClip(range.first, range.second)
+                    }, contentPadding = PaddingValues(3.dp), modifier = Modifier.width(42.dp)) {
+                        Text("${sec}s", color = Color.White, fontSize = 12.sp)
+                    }
+                }
+                TextButton(onClick = { onTrimSelectedClip(0f, 1f) }, contentPadding = PaddingValues(3.dp)) {
+                    Text("Full", color = Color.White)
+                }
+            }
+        }
         // 2. Pinch-to-Zoom Multi-Clip Track + Playhead + Trim Handles
         Box(
             modifier = Modifier
@@ -509,4 +527,11 @@ fun formatEditorTime(ms: Long): String {
     val min = totalSec / 60L
     val sec = totalSec % 60L
     return String.format(Locale.US, "%02d:%02d", min, sec)
+}
+
+internal fun trimWindow(durationMs: Long, start: Float, seconds: Int): Pair<Float, Float> {
+    require(durationMs > 0 && seconds > 0)
+    val span = (seconds * 1000f / durationMs).coerceAtMost(1f)
+    val from = start.coerceIn(0f, 1f - span)
+    return from to (from + span).coerceAtMost(1f)
 }

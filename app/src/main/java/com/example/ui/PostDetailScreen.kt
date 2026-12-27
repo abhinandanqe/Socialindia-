@@ -88,7 +88,7 @@ fun PostDetailScreen(
         suspend fun mapFirebasePostToVideo(p: FirebasePost, fallbackAuthor: User? = null): Video {
             val mediaUrl = p.postUrl.ifEmpty { p.postUrls.firstOrNull() ?: "" }
             val pAuthor = fallbackAuthor ?: getAuthor(p.userId)
-            val resolvedTrackUrl = com.example.api.MusicClient.resolveAudioUrlForTrack(p.musicTrackUrl, p.musicTrack)
+            val resolvedTrackUrl = com.example.api.attachedPostAudioUrl(p.musicTrackUrl, p.musicTrack)
             val isImg = when {
                 p.mediaType.equals("video", ignoreCase = true) || p.mediaType.equals("reel", ignoreCase = true) -> false
                 p.mediaType.equals("image", ignoreCase = true) || p.postUrls.size > 1 -> true
@@ -120,7 +120,7 @@ fun PostDetailScreen(
                 sharesCount = p.sharesCount,
                 repostsCount = p.repostsCount,
                 musicTrack = p.musicTrack ?: "Original Audio",
-                musicTrackUrl = resolvedTrackUrl ?: p.musicTrackUrl,
+                musicTrackUrl = resolvedTrackUrl,
                 musicTrackImageUrl = p.musicTrackImageUrl,
                 musicTrackId = p.musicTrackId,
                 musicTrackArtist = p.musicTrackArtist,

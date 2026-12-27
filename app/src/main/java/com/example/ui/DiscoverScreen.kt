@@ -123,6 +123,8 @@ fun DiscoverScreen(
                     val postUserId = doc.getString("userId") ?: ""
                     if (postUserId.isBlank() || postUserId == "anonymous_user") return@mapNotNull null
                     if (doc.getBoolean("isDeleted") == true || doc.getBoolean("isArchived") == true || doc.getBoolean("isRemovedByAdmin") == true || doc.getBoolean("isAuthorBanned") == true) return@mapNotNull null
+                    if (doc.getBoolean("isTrialReel") == true || doc.getBoolean("isExclusiveContent") == true ||
+                        doc.getBoolean("isPaidPost") == true || doc.getBoolean("isPremium") == true) return@mapNotNull null
                     val caption = doc.getString("caption") ?: doc.getString("description") ?: ""
                     hashtagRegex.findAll(caption).forEach { match ->
                         val tag = match.value
@@ -259,7 +261,7 @@ fun DiscoverScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(Icons.Default.Public, contentDescription = "3D Earth Map", tint = Color(0xFF00E5FF), modifier = Modifier.size(16.dp))
-                    Text("3D Map", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    Text("World Map", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -633,11 +635,12 @@ fun DiscoverScreen(
                     explorePosts.filter { it.isVideo }
                 } else if (selectedCategory != "For You" && selectedCategory != "Trending" && selectedCategory.startsWith("#")) {
                     val catMatches = explorePosts.filter { it.caption.contains(selectedCategory, ignoreCase = true) }
-                    if (catMatches.isNotEmpty()) catMatches else explorePosts
+                    catMatches
                 } else {
                     explorePosts
                 }
-                filtered.sortedByDescending { it.viewsCount }
+                if (selectedCategory == "Trending") filtered.sortedByDescending { it.viewsCount }
+                else filtered
             }
 
             if (displayPosts.isEmpty()) {
@@ -699,22 +702,39 @@ fun DiscoverScreen(
                         com.example.utils.ExoPlayerUtils.safeRelease(exploreAutoplayPlayer)
                     }
                 }
-                val activeExploreVideoPost by remember(paginatedExplorePosts) {
+                val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+                val state by lifecycle.currentStateFlow.collectAsState()
+                val dataSaver by com.example.utils.NetworkMonitor.isDataSaverEnabled.collectAsState()
+                val visibleVideo by remember(paginatedExplorePosts, staggeredState) {
                     derivedStateOf {
-                        staggeredState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { info ->
-                            paginatedExplorePosts.getOrNull(info.index)?.takeIf { it.isVideo && it.mediaUrl.isNotBlank() }
-                        } ?: paginatedExplorePosts.firstOrNull { it.isVideo && it.mediaUrl.isNotBlank() }
+                        val layout = staggeredState.layoutInfo
+                        val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2
+                        layout.visibleItemsInfo.filter { item ->
+                            val p = paginatedExplorePosts.getOrNull(item.index)
+                            val visibleHeight = minOf(item.offset.y + item.size.height, layout.viewportEndOffset) -
+                                maxOf(item.offset.y, layout.viewportStartOffset)
+                            p != null && p.isVideo && p.mediaUrl.isNotBlank() && visibleHeight > item.size.height / 2
+                        }.minByOrNull { kotlin.math.abs(it.offset.y + it.size.height / 2 - center) }
+                            ?.let { paginatedExplorePosts.getOrNull(it.index) }
                     }
                 }
+                val activeExploreVideoPost = visibleVideo.takeIf {
+                    !dataSaver && state == androidx.lifecycle.Lifecycle.State.RESUMED && !staggeredState.isScrollInProgress
+
+                }
                 LaunchedEffect(activeExploreVideoPost?.id, activeExploreVideoPost?.mediaUrl) {
+                    exploreAutoplayPlayer.pause()
                     val target = activeExploreVideoPost
+                    if (target != null) kotlinx.coroutines.delay(180)
                     val resolved = target?.mediaUrl?.let { raw ->
                         com.example.utils.MediaResolver.resolveVideoUrl(raw).ifBlank { raw }
                     } ?: ""
                     if (resolved.isNotBlank()) {
                         try {
-                            exploreAutoplayPlayer.setMediaItem(androidx.media3.common.MediaItem.fromUri(android.net.Uri.parse(resolved)))
-                            exploreAutoplayPlayer.prepare()
+                            if (exploreAutoplayPlayer.currentMediaItem?.localConfiguration?.uri?.toString() != resolved) {
+                                exploreAutoplayPlayer.setMediaItem(androidx.media3.common.MediaItem.fromUri(resolved))
+                                exploreAutoplayPlayer.prepare()
+                            }
                             exploreAutoplayPlayer.playWhenReady = true
                         } catch (_: Exception) {}
                     } else {

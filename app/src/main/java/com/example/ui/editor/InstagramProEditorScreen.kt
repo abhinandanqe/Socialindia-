@@ -583,6 +583,8 @@ fun InstagramProEditorScreen(
                                 applyChange { it.copy(selectedClipIndex = idx.coerceIn(0, it.clips.lastIndex)) }
                             },
                             onTrimSelectedClip = { s, e ->
+                                isPlaying = false
+                                playheadFraction = 0f
                                 val idx = snapshot.selectedClipIndex.coerceIn(0, snapshot.clips.lastIndex)
                                 applyChange { snap ->
                                     val list = snap.clips.toMutableList()
@@ -913,15 +915,19 @@ fun InstagramProEditorScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text("Exporting Edit", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                            Text(ex.stage, color = Color.White.copy(alpha = 0.72f), fontSize = 13.sp, textAlign = TextAlign.Center)
-                            LinearProgressIndicator(
-                                progress = { ex.progress.coerceIn(0f, 1f) },
-                                color = Color(0xFFEE1D52),
-                                trackColor = Color.White.copy(alpha = 0.15f),
-                                modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape)
+                            val completion by androidx.compose.animation.core.animateFloatAsState(
+                                targetValue = ex.progress.coerceIn(0f, 1f), label = "Export progress"
                             )
-                            Text("${(ex.progress * 100).toInt()}%", color = Color(0xFFFF4D79), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                            Text("Preparing media", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(120.dp)) {
+                                CircularProgressIndicator(progress = { completion }, modifier = Modifier.fillMaxSize(),
+                                    color = Color(0xFFFF6896), trackColor = Color.White.copy(alpha = .12f), strokeWidth = 6.dp)
+                                Text("${(completion * 100).toInt()}%", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 25.sp)
+                            }
+                            Text(ex.stage, color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center)
+                            val seconds = snapshot.clips.sumOf { it.effectiveDurationMs.toLong() } / 1000
+                            Text("${snapshot.clips.size} media • ${seconds}s • ${snapshot.aspectRatio.label}",
+                                color = Color.LightGray, fontSize = 12.sp)
                             TextButton(onClick = {
                                 exportJob?.cancel()
                                 exportState = EditorExportEngine.ExportState.Idle

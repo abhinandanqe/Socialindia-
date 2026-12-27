@@ -44,7 +44,7 @@ object ReelsPreferencesManager {
 
     fun init(context: Context) {
         prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        _playbackSpeed.value = prefs.getFloat(KEY_SPEED, 1.0f)
+        _playbackSpeed.value = safeReelSpeed(prefs.getFloat(KEY_SPEED, 1.0f))
         _autoScrollEnabled.value = prefs.getBoolean(KEY_AUTO_SCROLL, false)
         _loopVideo.value = prefs.getBoolean(KEY_LOOP, true)
         _captionsEnabled.value = prefs.getBoolean(KEY_CAPTIONS, false)
@@ -54,9 +54,9 @@ object ReelsPreferencesManager {
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        _playbackSpeed.value = speed
+        _playbackSpeed.value = safeReelSpeed(speed)
         if (::prefs.isInitialized) {
-            prefs.edit().putFloat(KEY_SPEED, speed).apply()
+            prefs.edit().putFloat(KEY_SPEED, _playbackSpeed.value).apply()
         }
     }
 
@@ -139,3 +139,6 @@ object ReelsPreferencesManager {
         return newValue
     }
 }
+
+internal fun safeReelSpeed(speed: Float): Float =
+    if (speed.isFinite()) speed.coerceIn(0.5f, 10f) else 1f

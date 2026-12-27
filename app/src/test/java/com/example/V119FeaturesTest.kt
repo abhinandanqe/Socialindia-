@@ -6,7 +6,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.example.model.User
-import com.example.ui.buildFree3DMapHtml
+import com.example.ui.buildWorldMapHtml
 import com.example.ui.resolveActiveVerifiedState
 import com.example.ui.security.AppealReviewBottomSheet
 import com.example.ui.security.HumanVerdict
@@ -96,17 +96,17 @@ class V119FeaturesTest {
     }
 
     @Test
-    fun `world 3d map html uses maplibre v5 globe projection and real country tile layers`() {
-        val satHtml = buildFree3DMapHtml(isSatellite = true, tilt3D = true)
-        assertTrue(satHtml.contains("maplibre-gl@5.1.0"))
-        assertTrue(satHtml.contains("projection: { type: 'globe' }"))
-        assertTrue(satHtml.contains("setProjection({ type: 'globe' })"))
+    fun `world map uses flat real street and imagery layers`() {
+        val satHtml = buildWorldMapHtml(isSatellite = true)
+        assertTrue(satHtml.contains("L.map("))
+        assertTrue(!satHtml.contains("maplibre-gl"))
+        assertTrue(!satHtml.contains("globe"))
         assertTrue(satHtml.contains("World_Imagery/MapServer/tile"))
         assertTrue(satHtml.contains("World_Boundaries_and_Places/MapServer/tile"))
-        assertTrue(satHtml.contains("World_Street_Map/MapServer/tile"))
-        assertTrue(satHtml.contains("startLeafletFallback"))
-        assertTrue(satHtml.contains("cdn.jsdelivr.net/npm/maplibre-gl@5.1.0"))
-        assertTrue(satHtml.contains("unpkg.com/maplibre-gl@5.1.0"))
+        assertTrue(satHtml.contains("basemaps.cartocdn.com"))
+        assertTrue(satHtml.contains("startMap();"))
+        assertTrue(satHtml.contains("cdn.jsdelivr.net/npm/leaflet@1.9.4"))
+        assertTrue(satHtml.contains("unpkg.com/leaflet@1.9.4"))
     }
 
     @Test

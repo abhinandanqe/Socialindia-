@@ -95,11 +95,7 @@ fun SettingsScreen(
                 .addSnapshotListener { snap, _ ->
                     if (snap != null && snap.exists()) {
                         userCoins = snap.getLong("coins") ?: (snap.getDouble("coins")?.toLong() ?: 0L)
-                        val tier = snap.getString("subscriptionTier")
-                        isProSubscriber = (snap.getBoolean("isPremium") == true) ||
-                            (snap.getBoolean("isVerified") == true) ||
-                            tier.equals("VIP_PRO", ignoreCase = true) ||
-                            tier.equals("PRO", ignoreCase = true)
+                        isProSubscriber = plusStatus(snap.data, System.currentTimeMillis()) == PlusStatus.ACTIVE
                     }
                 }
         }

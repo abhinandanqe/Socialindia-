@@ -266,35 +266,7 @@ fun ReelsOptionsBottomSheet(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        speeds.forEach { speed ->
-                            val isSelected = currentSpeed == speed
-                            val label = if (speed == 1.0f) "1x" else "${speed}x"
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isSelected) Color(0xFFFE2C55) else Color.White.copy(alpha = 0.08f))
-                                    .clickable {
-                                        ReelsPreferencesManager.setPlaybackSpeed(speed)
-                                        Toast.makeText(context, "Speed set to $label", Toast.LENGTH_SHORT).show()
-                                    }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    color = if (isSelected) Color.White else Color.White.copy(alpha = 0.7f),
-                                    fontSize = 13.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                )
-                            }
-                        }
-                    }
+                    ReelSpeedPicker(currentSpeed, ReelsPreferencesManager::setPlaybackSpeed)
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))

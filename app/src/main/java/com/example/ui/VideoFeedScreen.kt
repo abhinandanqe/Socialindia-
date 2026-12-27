@@ -694,6 +694,7 @@ fun VideoFeedScreen(
                     ) {
                         VideoPlayerItem(
                             video = video,
+                            onNavigateToMusic = { _, _, _, _ -> selectedMusicForVideos = video },
                             isVisible = isVisible,
                             isPrewarm = isPrewarm,
                             showTopControls = isTopHeaderVisible && !showCommentsForPager,
@@ -1163,6 +1164,12 @@ fun VideoFeedScreen(
     selectedMusicForVideos?.let { video ->
         MusicExploreBottomSheet(
             video = video,
+            feed = videos,
+            onOpenReel = { id ->
+                selectedMusicForVideos = null
+                val index = videos.indexOfFirst { it.id == id }
+                if (index >= 0) scope.launch { pagerState.scrollToPage(index) }
+            },
             onDismiss = { selectedMusicForVideos = null },
             onUseAudio = {
                 selectedMusicForVideos = null
@@ -1268,12 +1275,10 @@ fun VideoPlayerItem(
     val isSoundEnabled by com.example.utils.GlobalFeedAudioState.isSoundEnabled.collectAsStateWithLifecycle()
     val isMuted = !isSoundEnabled
     var isManuallyPaused by remember(video.id) { mutableStateOf(false) }
-    var showTutorControls by remember(video.id) { mutableStateOf(false) }
-    var tutorSlow by remember(video.id) { mutableStateOf(false) }
     var exoPlayer by remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
     var audioPlayer by remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
     val resolvedReelMusicUrl = remember(video.musicTrackUrl, video.musicTrack) {
-        com.example.api.MusicClient.resolveAudioUrlForTrack(video.musicTrackUrl, video.musicTrack)
+        com.example.api.attachedPostAudioUrl(video.musicTrackUrl, video.musicTrack)
     }
     val hasReelMusic = !resolvedReelMusicUrl.isNullOrBlank()
 
@@ -1648,8 +1653,8 @@ fun VideoPlayerItem(
         }
     }
 
-    LaunchedEffect(currentSpeed, isLongPress2x, tutorSlow, exoPlayer, audioPlayer) {
-        val speed = if (isLongPress2x) 2.0f else if (tutorSlow) 0.5f else currentSpeed
+    LaunchedEffect(currentSpeed, isLongPress2x, exoPlayer, audioPlayer) {
+        val speed = if (isLongPress2x) 2.0f else currentSpeed
         exoPlayer?.setPlaybackSpeed(speed)
         audioPlayer?.setPlaybackSpeed(speed)
     }
@@ -2388,23 +2393,6 @@ fun VideoPlayerItem(
         // Floating Reel Playback Speed (0.3x - 3x), Auto-Captions (CC), & Remix/Duet Pill (Auto-hides after first swipe)
         // Clean Instagram Reels Viewport (no floating clutter pills over video - Speed/CC/Duet accessible via = menu)
 
-        // Floating Tutor pill (0.5x, -5s, A-B loop) visible only when paused or expanded to keep Reels clean
-        val activeTutorPlayer = exoPlayer
-        if (!isImage && !isExclusiveReelLocked && !hideOverlays && !isFullScreen && activeTutorPlayer != null && (isManuallyPaused || showTutorControls)) {
-            TutorControls(
-                player = activeTutorPlayer,
-                music = audioPlayer,
-                expanded = showTutorControls,
-                slow = tutorSlow,
-                onToggle = { showTutorControls = !showTutorControls },
-                onSlow = { tutorSlow = !tutorSlow },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(top = 60.dp, end = 12.dp)
-            )
-        }
-
         // Captions Overlay Box
         if (captionsEnabled && video.description.isNotBlank() && !isFullScreen && !isExclusiveReelLocked) {
             Box(
@@ -2442,7 +2430,7 @@ fun VideoPlayerItem(
             isVisible = isVisible,
             hideOverlays = hideOverlays,
             doubleTapTrigger = doubleTapTrigger,
-            isAudioPlaying = isVisible && !isManuallyPaused,
+            isAudioPlaying = canPlay && !isMuted && !isExclusiveReelLocked,
             isExclusiveLocked = isExclusivePaidReel && !isExclusiveReelUnlocked,
             onUnlockExclusiveClick = { showReelUnlockSheet = true },
             onLike = {
@@ -3286,10 +3274,11 @@ fun VideoOverlay(
                     },
                     modifier = Modifier.padding(bottom = 2.dp)
                 )
-                // Compact animated Category / Audio badge (keeps original audio clear & distinct from custom music)
-                val hasCustomTrack = !video.musicTrack.isNullOrBlank() &&
-                    !video.musicTrack.equals("Original Audio", ignoreCase = true)
+                val attached = com.example.api.attachedPostAudioUrl(video.musicTrackUrl, video.musicTrack)
+                val hasCustomTrack = attached != null
                 Surface(
+                    onClick = { onNavigateToMusic(video.id, video.musicTrack, attached.orEmpty(), video.user.username) },
+                    enabled = !video.isExclusiveLockedEligible && !video.isTrialReel,
                     shape = RoundedCornerShape(10.dp),
                     color = Color.Black.copy(alpha = 0.45f),
                     border = BorderStroke(
@@ -3299,17 +3288,12 @@ fun VideoOverlay(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                     ) {
-                        Icon(
-                            imageVector = if (hasCustomTrack) Icons.Default.MusicNote else Icons.Default.GraphicEq,
-                            contentDescription = null,
-                            tint = if (hasCustomTrack) Color(0xFFFE2C55) else Color(0xFF25F4EE),
-                            modifier = Modifier.size(12.dp)
-                        )
+                        ReelEqualizer(isAudioPlaying, if (hasCustomTrack) Color(0xFFFF638B) else Color.White)
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = if (hasCustomTrack) "Music" else "Original Audio",
+                            text = if (hasCustomTrack) video.musicTrack.ifBlank { "Music" }.take(28) else "Original Audio",
                             color = Color.White,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,

@@ -33,8 +33,6 @@ fun FlagshipCameraTopBar(
     onClose: () -> Unit,
     onFlashToggle: () -> Unit,
     isFlashOn: Boolean,
-    onHdrToggle: () -> Unit,
-    isHdrOn: Boolean,
     onMusicClick: () -> Unit,
     hasMusic: Boolean
 ) {
@@ -80,29 +78,14 @@ fun FlagshipCameraTopBar(
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            IconButton(
-                onClick = onHdrToggle,
-                modifier = Modifier
-                    .background(if (isHdrOn) Color(0xFFFE2C55) else Color.Black.copy(alpha = 0.3f), CircleShape)
-                    .size(40.dp)
-            ) {
-                Icon(Icons.Default.HdrOn, contentDescription = "HDR", tint = Color.White)
-            }
-        }
+        Spacer(Modifier.width(40.dp))
     }
 }
 
 @Composable
 fun FlagshipCameraSideToolbar(
-    onSwitchCamera: () -> Unit,
-    onToggleTimer: () -> Unit,
     onToggleGrid: () -> Unit,
-    onToggleFilters: () -> Unit,
-    onToggleBeauty: () -> Unit,
-    isTimerOn: Boolean,
     isGridOn: Boolean,
-    isBeautyOn: Boolean
 ) {
     Column(
         modifier = Modifier
@@ -113,10 +96,6 @@ fun FlagshipCameraSideToolbar(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        CameraToolItem(icon = Icons.Default.FlipCameraAndroid, label = "Flip", onClick = onSwitchCamera)
-        CameraToolItem(icon = Icons.Default.FaceRetouchingNatural, label = "Beauty", isActive = isBeautyOn, onClick = onToggleBeauty)
-        CameraToolItem(icon = Icons.Default.AutoFixHigh, label = "Filters", onClick = onToggleFilters)
-        CameraToolItem(icon = Icons.Default.Timer, label = "Timer", isActive = isTimerOn, onClick = onToggleTimer)
         CameraToolItem(icon = Icons.Default.Grid3x3, label = "Grid", isActive = isGridOn, onClick = onToggleGrid)
     }
 }

@@ -47,21 +47,31 @@ import kotlinx.coroutines.tasks.await
 @Composable
 fun MusicExploreBottomSheet(
     video: Video,
+    feed: List<Video>,
+    onOpenReel: (String) -> Unit,
     onDismiss: () -> Unit,
     onUseAudio: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val palette = rememberSocialSheetPalette()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var relatedVideos by remember { mutableStateOf<List<Video>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
+    val attached = com.example.api.attachedPostAudioUrl(video.musicTrackUrl, video.musicTrack)
+    val source = attached ?: video.videoUrl
+    // Only show accessible media from the viewer's filtered feed. Never group by display name.
+    val relatedVideos = remember(feed, source) {
+        feed.filter { item ->
+            !item.isMediaAnImage && !item.isExclusiveLockedEligible && !item.isTrialReel &&
+                source.isNotBlank() && (item.videoUrl == source ||
+                    com.example.api.attachedPostAudioUrl(item.musicTrackUrl, item.musicTrack) == source)
+        }.distinctBy { it.id }.sortedByDescending { it.viewsCount }
+    }
 
     val featuredTrack = remember(video.id, video.musicTrack, video.musicTrackUrl, video.musicTrackImageUrl) {
         ITunesTrack(
             id = video.id.hashCode().toLong(),
-            name = video.musicTrack.ifBlank { "Original Audio" },
+            name = if (attached == null) "Sound by @${video.user.username}" else video.musicTrack.ifBlank { "Music" },
             artistName = "@${video.user.username.ifBlank { "Creator" }}",
-            previewUrl = video.musicTrackUrl?.takeIf { it.isNotBlank() } ?: video.videoUrl,
+            previewUrl = source,
             artworkUrl = video.musicTrackImageUrl?.takeIf { it.isNotBlank() } ?: video.user.avatarUrl,
             category = "Trending",
             durationSeconds = 30
@@ -78,7 +88,7 @@ fun MusicExploreBottomSheet(
     val previewPlaying by GlobalAudioPreviewManager.isPlaying.collectAsStateWithLifecycle()
     val currentUrlGlobal by GlobalAudioPreviewManager.currentUrl.collectAsStateWithLifecycle()
     val playUrl = featuredTrack.previewUrl.orEmpty()
-    val song = if (!video.musicTrackUrl.isNullOrBlank()) {
+    val song = if (attached != null) {
         com.example.audio.rememberSongPlayback(playUrl, featuredTrack.name.orEmpty(), featuredTrack.artistName.orEmpty())
     } else null
     val isPreviewActive = song?.active ?: (currentUrlGlobal == playUrl && playUrl.isNotBlank())
@@ -89,66 +99,6 @@ fun MusicExploreBottomSheet(
     DisposableEffect(Unit) {
         onDispose {
             GlobalAudioPreviewManager.stop()
-        }
-    }
-
-    LaunchedEffect(video.musicTrackUrl, video.musicTrack) {
-        try {
-            val query = RepositoryManager.firestore.collection("posts")
-            val snapshot = if (video.musicTrackUrl != null) {
-                query.whereEqualTo("music_track_url", video.musicTrackUrl).get().await()
-            } else {
-                query.whereEqualTo("music_track", video.musicTrack).get().await()
-            }
-
-            val rawVideos = snapshot.documents.mapNotNull { doc ->
-                try {
-                    doc.toObject(com.example.model.VideoDto::class.java)?.copy(id = doc.id)
-                } catch (_: Exception) {
-                    com.example.model.VideoDto(
-                        id = doc.id,
-                        userId = doc.getString("userId") ?: "",
-                        videoUrl = doc.getString("videoUrl") ?: doc.getString("postUrl") ?: doc.getString("fileUrl") ?: "",
-                        description = doc.getString("description") ?: doc.getString("caption") ?: "",
-                        likesCount = (doc.getLong("likesCount") ?: 0L).toInt(),
-                        commentsCount = (doc.getLong("commentsCount") ?: 0L).toInt(),
-                        viewsCount = (doc.getLong("viewsCount") ?: 0L).toInt()
-                    )
-                }
-            }
-
-            val fullVideos = rawVideos.mapNotNull { dto ->
-                try {
-                    val userDoc = RepositoryManager.firestore.collection("users").document(dto.userId).get().await()
-                    if (!userDoc.exists()) return@mapNotNull null
-                    val user = com.example.model.User(
-                        id = userDoc.id,
-                        username = userDoc.getString("username") ?: "User",
-                        avatarUrl = userDoc.getString("profilePicUrl") ?: userDoc.getString("avatar_url") ?: "",
-                        isVerified = userDoc.getBoolean("isVerified") ?: false
-                    )
-                    Video(
-                        id = dto.id,
-                        userId = dto.userId,
-                        user = user,
-                        videoUrl = dto.videoUrl,
-                        description = dto.description,
-                        likesCount = dto.likesCount,
-                        viewsCount = dto.viewsCount,
-                        commentsCount = dto.commentsCount,
-                        musicTrack = dto.musicTrack ?: "Original Audio",
-                        musicTrackUrl = dto.musicTrackUrl,
-                        musicTrackImageUrl = dto.musicTrackImageUrl
-                    )
-                } catch (_: Exception) {
-                    null
-                }
-            }
-            relatedVideos = fullVideos
-        } catch (e: Exception) {
-            android.util.Log.e("MusicExplore", "Failed to fetch related videos", e)
-        } finally {
-            isLoading = false
         }
     }
 
@@ -262,7 +212,7 @@ fun MusicExploreBottomSheet(
                 )
 
                 Text(
-                    text = "${relatedVideos.size.coerceAtLeast(1)} reels using this audio",
+                    text = "${relatedVideos.size} matching in your Reels feed",
                     color = palette.secondaryText,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
@@ -270,24 +220,7 @@ fun MusicExploreBottomSheet(
 
                 // Grid of videos using this sound
                 val bottomClearance = if (isPreviewActive) 92.dp else 24.dp
-                if (isLoading) {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = bottomClearance)
-                    ) {
-                        items(6, key = { "music_explore_skel_$it" }) { idx ->
-                            RainbowDustPlaceholder(
-                                modifier = Modifier
-                                    .aspectRatio(9f / 16f)
-                                    .padding(1.dp),
-                                shape = RoundedCornerShape(2.dp),
-                                speckCount = 70,
-                                seedOffset = idx * 80
-                            )
-                        }
-                    }
-                } else if (relatedVideos.isEmpty()) {
+                if (relatedVideos.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text("No reels found for this audio.", color = palette.secondaryText)
                     }
@@ -304,11 +237,11 @@ fun MusicExploreBottomSheet(
                                     .border(0.5.dp, Color.Black.copy(alpha = 0.25f))
                                     .clickable {
                                         GlobalAudioPreviewManager.stop()
-                                        onDismiss()
+                                        onOpenReel(reel.id)
                                     }
                             ) {
                                 AsyncImage(
-                                    model = reel.videoUrl,
+                                    model = reel.thumbnailUrl.ifBlank { reel.videoUrl },
                                     contentDescription = "Thumbnail",
                                     modifier = Modifier.fillMaxSize(),
                                     contentScale = ContentScale.Crop
@@ -322,7 +255,7 @@ fun MusicExploreBottomSheet(
                                     Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
                                     Spacer(modifier = Modifier.width(2.dp))
                                     Text(
-                                        text = NumberFormatUtils.formatCount(reel.viewsCount.coerceAtLeast(1)),
+                                        text = NumberFormatUtils.formatCount(reel.viewsCount),
                                         color = Color.White,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold
@@ -345,6 +278,7 @@ fun MusicExploreBottomSheet(
                 },
                 onUseAudio = {
                     GlobalAudioPreviewManager.stop()
+                    GlobalState.preselectedMusicTrack.value = featuredTrack
                     onUseAudio()
                     onDismiss()
                 },
