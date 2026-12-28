@@ -80,16 +80,31 @@ fun CommentTippersStrip(
     val totalCoins = remember(tippers) { tippers.sumOf { it.coins } }
     val pulse = rememberInfiniteTransition(label = "tip_pulse")
     val glowAlpha by pulse.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.85f,
-        animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        initialValue = 0.40f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(tween(950, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "tip_glow"
+    )
+    val badgeScale by pulse.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "tip_badge_scale"
     )
 
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = Color(0xFF1F1606).copy(alpha = 0.92f),
-        border = BorderStroke(1.dp, Color(0xFFFFD54F).copy(alpha = if (tippers.isNotEmpty()) glowAlpha else 0.35f)),
+        color = Color(0xFF1F1606).copy(alpha = 0.94f),
+        border = BorderStroke(
+            width = 1.25.dp,
+            brush = Brush.horizontalGradient(
+                listOf(
+                    Color(0xFFFFD54F).copy(alpha = if (tippers.isNotEmpty()) glowAlpha else 0.45f),
+                    Color(0xFFFF2A6D).copy(alpha = if (tippers.isNotEmpty()) glowAlpha * 0.85f else 0.35f),
+                    Color(0xFFFFB300).copy(alpha = if (tippers.isNotEmpty()) glowAlpha else 0.45f)
+                )
+            )
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -99,9 +114,19 @@ fun CommentTippersStrip(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Default.CardGiftcard, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(16.dp))
+                    Icon(
+                        Icons.Default.CardGiftcard,
+                        contentDescription = null,
+                        tint = Color(0xFFFFD54F),
+                        modifier = Modifier.size(17.dp).scale(if (tippers.isNotEmpty()) badgeScale else 1f)
+                    )
                     Text(
-                        text = if (tippers.isNotEmpty()) "Top Tippers · $totalCoins coins" else "Support with Coin Tips",
+                        text = if (tippers.isNotEmpty()) {
+                            val word = if (totalCoins == 1) "Coin" else "Coins"
+                            "Top Tippers · $totalCoins $word (₹$totalCoins)"
+                        } else {
+                            "Support with Coin Tips"
+                        },
                         color = Color(0xFFFFF3C4),
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 12.sp
@@ -110,12 +135,15 @@ fun CommentTippersStrip(
                 if (canTip) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFFFFB300),
-                        modifier = Modifier.clickable(onClick = onTipClick)
+                        color = Color.Transparent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Brush.horizontalGradient(listOf(Color(0xFFFF2A6D), Color(0xFFFFB300))))
+                            .clickable(onClick = onTipClick)
                     ) {
                         Text(
                             text = "🎁 Send Tip",
-                            color = Color(0xFF1A1200),
+                            color = Color.White,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 11.sp,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -131,23 +159,42 @@ fun CommentTippersStrip(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    tippers.take(12).forEachIndexed { idx, tip ->
+                    tippers.take(15).forEachIndexed { idx, tip ->
+                        val rankTag = when (idx) {
+                            0 -> "👑"
+                            1 -> "🥈"
+                            2 -> "🥉"
+                            else -> null
+                        }
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = if (idx == 0) Color(0xFFFFD54F).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.10f),
+                            color = when (idx) {
+                                0 -> Color(0xFFFFD54F).copy(alpha = 0.25f)
+                                1 -> Color(0xFFE0E7FF).copy(alpha = 0.16f)
+                                2 -> Color(0xFFFFCC80).copy(alpha = 0.16f)
+                                else -> Color.White.copy(alpha = 0.10f)
+                            },
                             border = BorderStroke(
                                 1.dp,
-                                if (idx == 0) Color(0xFFFFD54F) else Color.White.copy(alpha = 0.18f)
+                                when (idx) {
+                                    0 -> Color(0xFFFFD54F)
+                                    1 -> Color(0xFFC7D2FE).copy(alpha = 0.7f)
+                                    2 -> Color(0xFFFFB74D).copy(alpha = 0.7f)
+                                    else -> Color.White.copy(alpha = 0.2f)
+                                }
                             ),
                             modifier = Modifier.clickable {
                                 if (tip.senderId.isNotBlank()) onProfileClick(tip.senderId)
                             }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
+                                if (rankTag != null) {
+                                    Text(rankTag, fontSize = 12.sp)
+                                }
                                 Text(tip.emoji, fontSize = 14.sp)
                                 if (tip.senderAvatar.isNotBlank()) {
                                     AsyncImage(
@@ -157,22 +204,29 @@ fun CommentTippersStrip(
                                         modifier = Modifier
                                             .size(20.dp)
                                             .clip(CircleShape)
+                                            .border(0.8.dp, Color(0xFFFFD54F), CircleShape)
                                     )
                                 }
                                 Text(
-                                    text = tip.senderName.take(12),
+                                    text = "@${tip.senderName.removePrefix("@").take(14)}",
                                     color = Color.White,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = "+${tip.coins}",
-                                    color = Color(0xFFFFD54F),
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFFFFB300).copy(alpha = 0.22f)
+                                ) {
+                                    Text(
+                                        text = "+${tip.coins} ${if (tip.coins == 1) "Coin" else "Coins"}",
+                                        color = Color(0xFFFFD54F),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
                             }
                         }
                     }

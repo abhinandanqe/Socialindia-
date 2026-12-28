@@ -415,7 +415,11 @@ private fun ModernCommentSheetContent(
                 RepositoryManager.firestore.collection("gifts")
                     .whereEqualTo("contentId", videoId)
                     .limit(40)
-                    .addSnapshotListener { snap, _ ->
+                    .addSnapshotListener { snap, err ->
+                        if (err != null) {
+                            android.util.Log.w("ModernCommentSheet", "gifts listener error: ${err.message}")
+                            return@addSnapshotListener
+                        }
                         if (snap == null) return@addSnapshotListener
                         val loaded = snap.documents.mapNotNull { d ->
                             val coins = (d.get("coins") as? Number)?.toInt() ?: 0
@@ -430,8 +434,15 @@ private fun ModernCommentSheetContent(
                                 coins = coins,
                                 timestamp = com.example.utils.coerceTimestampMillis(d.get("timestamp")) ?: 0L
                             )
-                        }.sortedWith(compareByDescending<CommentTipEntry> { it.coins }.thenByDescending { it.timestamp })
-                        postTippers = loaded
+                        }
+                        val loadedKeys = loaded.map { "${it.senderId}_${it.coins}_${it.giftName}" }.toSet()
+                        val pendingLocal = postTippers.filter {
+                            it.id.startsWith("local_") &&
+                                !loadedKeys.contains("${it.senderId}_${it.coins}_${it.giftName}") &&
+                                System.currentTimeMillis() - it.timestamp < 30_000L
+                        }
+                        postTippers = (loaded + pendingLocal)
+                            .sortedWith(compareByDescending<CommentTipEntry> { it.coins }.thenByDescending { it.timestamp })
                     }
             }
         } catch (_: Exception) { null }
@@ -684,14 +695,28 @@ private fun ModernCommentSheetContent(
                         }
                     }
                 } else if (topLevelComments.isEmpty() && activePollOpt0.isBlank()) {
-                    // Clean empty state
+                    // Show Top Tippers / Send Tip strip even when there are 0 comments
                     Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                        modifier = Modifier.fillMaxSize()
                     ) {
+                        if (postTippers.isNotEmpty() || (video.userId.isNotBlank() && video.userId != currentUserId)) {
+                            Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                CommentTippersStrip(
+                                    tippers = postTippers,
+                                    canTip = video.userId.isNotBlank() && video.userId != currentUserId,
+                                    onTipClick = { showCommentTipSheet = true },
+                                    onProfileClick = onProfileClick
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(horizontal = 32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
                         Box(
                             modifier = Modifier
                                 .size(72.dp)
@@ -720,6 +745,7 @@ private fun ModernCommentSheetContent(
                             fontSize = 13.5.sp,
                             textAlign = TextAlign.Center
                         )
+                        }
                     }
                 } else {
                     val savedCommentScroll = remember(videoId) { GlobalState.getScroll("comments_$videoId") }
@@ -1398,7 +1424,7 @@ private fun ModernCommentSheetContent(
                     id = "local_${ev.id}",
                     senderId = currentUserId,
                     senderName = ev.senderName.ifBlank { "You" },
-                    senderAvatar = "",
+                    senderAvatar = currentUserAvatar,
                     emoji = ev.emoji.ifBlank { "🎁" },
                     giftName = ev.giftName.ifBlank { "Gift" },
                     coins = ev.coins,

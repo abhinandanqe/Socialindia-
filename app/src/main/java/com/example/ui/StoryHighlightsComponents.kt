@@ -674,7 +674,8 @@ fun CreateEditHighlightDialog(
 @Composable
 fun HighlightViewerDialog(
     highlight: StoryHighlight,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onNavigateToReel: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     var stories by remember { mutableStateOf<List<StoryUiModel>>(emptyList()) }
@@ -707,7 +708,15 @@ fun HighlightViewerDialog(
                                     avatarUrl = highlight.coverUrl,
                                     imageUrl = imageUrl,
                                     textOverlay = doc.getString("textOverlay") ?: "",
-                                    timeAgo = "Highlight"
+                                    timeAgo = "Highlight",
+                                    repostedPostId = doc.getString("repostedPostId"),
+                                    isReback = doc.getBoolean("isReback") ?: false,
+                                    mentionedUserId = doc.getString("mentionedUserId"),
+                                    mentionedUsername = doc.getString("mentionedUsername"),
+                                    musicTrackName = doc.getString("musicTrackName") ?: doc.getString("musicTrack"),
+                                    musicTrackUrl = doc.getString("musicTrackUrl"),
+                                    musicTrackArtist = doc.getString("musicTrackArtist"),
+                                    isCloseFriendsOnly = doc.getBoolean("isCloseFriendsOnly") ?: false
                                 )
                             )
                         }
@@ -733,7 +742,11 @@ fun HighlightViewerDialog(
         StoryPlayerOverlay(
             stories = stories,
             initialIndex = 0,
-            onDismiss = onDismiss
+            onDismiss = onDismiss,
+            onNavigateToReel = { reelId ->
+                onDismiss()
+                onNavigateToReel(reelId)
+            }
         )
     } else if (isLoading) {
         Dialog(onDismissRequest = onDismiss) {

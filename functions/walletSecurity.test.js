@@ -304,8 +304,69 @@ test("double tap on sendGiftOrTip debits sender and credits creator only once pe
   const sender = (await db.collection("users").doc("sender1").get()).data();
   const creator = (await db.collection("users").doc("creator1").get()).data();
   assert.equal(sender.coins, 80);
-  assert.equal(creator.coins, 18); // 90% of 20
-  assert.equal(creator.walletBalance, 18);
+  assert.equal(creator.coins, 0); // Single-credit fix: no double coin + INR minting
+  assert.equal(creator.walletBalance, 18); // 90% of 20 credited to Cash Wallet
+  assert.equal(first.newCoins, 80);
+  assert.equal(second.newCoins, 80);
+});
+
+test("cross-user idempotency key collision cannot leak balances or block another user's gift", async () => {
+  const db = createMockDb({
+    users: {
+      userA: { uid: "userA", username: "a", walletBalance: 0, coins: 100 },
+      userB: { uid: "userB", username: "b", walletBalance: 0, coins: 250 },
+      creator1: { uid: "creator1", username: "c1", walletBalance: 0, earnings: 0, coins: 0 },
+    },
+  });
+  const h = createWalletSecurityHandlers({ db, nowFn: () => 1700000002500 });
+
+  const resA = await h.sendGiftOrTip(
+    { creatorId: "creator1", coins: 10, transactionId: "SAME_TXN", giftName: "Rose" },
+    { auth: { uid: "userA" } }
+  );
+  const resB = await h.sendGiftOrTip(
+    { creatorId: "creator1", coins: 20, transactionId: "SAME_TXN", giftName: "Crown" },
+    { auth: { uid: "userB" } }
+  );
+
+  assert.equal(resA.deduplicated, false);
+  assert.equal(resB.deduplicated, false);
+  assert.equal(resB.newCoins, 230);
+  const creator = (await db.collection("users").doc("creator1").get()).data();
+  assert.equal(creator.walletBalance, 27); // 9 + 18
+  assert.equal(creator.coins, 0);
+});
+
+test("WALLET_DEPOSIT credits INR only once without minting bonus coins", async () => {
+  const db = createMockDb({
+    users: {
+      admin1: { uid: "admin1", isAdmin: true, walletBalance: 0, coins: 0 },
+      buyer1: { uid: "buyer1", walletBalance: 0, coins: 0 },
+    },
+  });
+  const h = createWalletSecurityHandlers({ db, nowFn: () => 1700000002800 });
+
+  await h.adminApproveDepositOrder(
+    { orderId: "ORD_DEP_1", userId: "buyer1", productType: "WALLET_DEPOSIT", amountRupees: 100, utrNumber: "987654321012" },
+    { auth: { uid: "admin1" } }
+  );
+  const buyer = (await db.collection("users").doc("buyer1").get()).data();
+  assert.equal(buyer.walletBalance, 100);
+  assert.equal(buyer.coins, 0);
+});
+
+test("claimLeaderboardBonus computes rank server-side instead of trusting client rank", async () => {
+  const db = createMockDb({
+    users: {
+      top1: { uid: "top1", weeklyScore: 500, coins: 0 },
+      cheater: { uid: "cheater", weeklyScore: 5, coins: 0 },
+    },
+  });
+  const h = createWalletSecurityHandlers({ db, nowFn: () => 1700000002900 });
+
+  const res = await h.claimLeaderboardBonus({ rank: 1 }, { auth: { uid: "cheater" } });
+  assert.equal(res.rank, 2);
+  assert.equal(res.bonus, 30); // Rank #2 bonus, NOT client-claimed #1 (50)
 });
 
 test("adminProcessWithdrawal supports rejecting illegal withdrawals without refunding wallet", async () => {

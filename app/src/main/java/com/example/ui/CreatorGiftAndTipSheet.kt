@@ -274,13 +274,16 @@ fun CreatorGiftBottomSheet(
     var claimedDailyToday by remember { mutableStateOf(false) }
     var directCoins by remember(currentUid) { mutableStateOf<Long?>(null) }
     var directWalletCash by remember(currentUid) { mutableStateOf<Double?>(null) }
+    var walletDocCoins by remember(currentUid) { mutableStateOf<Long?>(null) }
+    var walletDocCash by remember(currentUid) { mutableStateOf<Double?>(null) }
+    var optimisticCoinDelta by remember(currentUid) { mutableLongStateOf(0L) }
 
-    // Direct real-time Firestore observer so exact coin balance ALWAYS matches Wallet & Profile
+    // Observe BOTH users/{uid} and wallets/{uid} (preferring wallets/{uid} to match server authority)
     DisposableEffect(currentUid) {
         if (currentUid.isEmpty()) {
             onDispose {}
         } else {
-            val reg = RepositoryManager.firestore.collection("users").document(currentUid)
+            val userReg = RepositoryManager.firestore.collection("users").document(currentUid)
                 .addSnapshotListener { snap, err ->
                     if (err == null && snap != null && snap.exists()) {
                         directCoins = snap.getLong("coins")
@@ -290,23 +293,38 @@ fun CreatorGiftBottomSheet(
                         directWalletCash = snap.getDouble("walletBalance")
                             ?: snap.getDouble("earnings")
                             ?: 0.0
+                        optimisticCoinDelta = 0L
                     }
                 }
-            onDispose { reg.remove() }
+            val walletReg = RepositoryManager.firestore.collection("wallets").document(currentUid)
+                .addSnapshotListener { snap, err ->
+                    if (err == null && snap != null && snap.exists()) {
+                        walletDocCoins = snap.getLong("coinsBalance")
+                            ?: snap.getDouble("coinsBalance")?.toLong()
+                            ?: 0L
+                        walletDocCash = snap.getDouble("availableBalance") ?: 0.0
+                        optimisticCoinDelta = 0L
+                    }
+                }
+            onDispose {
+                userReg.remove()
+                walletReg.remove()
+            }
         }
     }
 
     val palette = rememberSocialSheetPalette()
-    var optimisticCoinDelta by remember(currentUid) { mutableStateOf(0L) }
     var sentGiftCelebration by remember { mutableStateOf<LiveGiftModel?>(null) }
 
-    val liveCoinsOnly = ((directCoins ?: (currentUser?.coins ?: 0L)) + optimisticCoinDelta).coerceAtLeast(0L)
+    val authoritativeCoins = walletDocCoins ?: directCoins ?: (currentUser?.coins ?: 0L)
+    val authoritativeCash = walletDocCash ?: directWalletCash ?: (currentUser?.walletBalance ?: 0.0)
+    val liveCoinsOnly = (authoritativeCoins + optimisticCoinDelta).coerceAtLeast(0L)
     val animatedLiveCoins by animateIntAsState(
         targetValue = liveCoinsOnly.toInt().coerceAtLeast(0),
         animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
         label = "gift_sheet_coins"
     )
-    val availableCoins = liveCoinsOnly + ((directWalletCash ?: currentUser?.walletBalance ?: 0.0).toLong().coerceAtLeast(0L))
+    val availableCoins = liveCoinsOnly + authoritativeCash.toLong().coerceAtLeast(0L)
     val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
 
     LaunchedEffect(currentUid, todayKey) {
@@ -356,12 +374,11 @@ fun CreatorGiftBottomSheet(
                     )
                 }
 
-                if (liveCoinsOnly > 0L || animatedLiveCoins > 0) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = if (palette.isDark) Color(0xFFFFD700).copy(alpha = 0.16f) else Color(0xFFFFF4CC),
-                        border = BorderStroke(1.dp, Color(0xFFFFB300).copy(alpha = 0.65f))
-                    ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = if (palette.isDark) Color(0xFFFFD700).copy(alpha = 0.16f) else Color(0xFFFFF4CC),
+                    border = BorderStroke(1.dp, Color(0xFFFFB300).copy(alpha = 0.65f))
+                ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -380,7 +397,6 @@ fun CreatorGiftBottomSheet(
                                 fontWeight = FontWeight.ExtraBold
                             )
                         }
-                    }
                 }
             }
 
@@ -500,10 +516,10 @@ fun CreatorGiftBottomSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            val hasInsufficientCoins = animatedLiveCoins > 0 && selectedGift.coins > animatedLiveCoins
+            val hasInsufficientCoins = selectedGift.coins > availableCoins
             if (hasInsufficientCoins || !giftErrorMessage.isNullOrBlank()) {
                 val bannerText = giftErrorMessage
-                    ?: "Need ${selectedGift.coins - animatedLiveCoins} more coins to send ${selectedGift.name}."
+                    ?: "Need ${selectedGift.coins - availableCoins} more coins to send ${selectedGift.name}."
                 val isServerSetup = bannerText.contains("Gift server", ignoreCase = true)
                 Surface(
                     shape = RoundedCornerShape(12.dp),

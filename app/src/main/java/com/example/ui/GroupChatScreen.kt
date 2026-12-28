@@ -306,6 +306,23 @@ fun GroupChatScreen(
                 actions = {
                     IconButton(onClick = {
                         SoundManager.playClickSound()
+                        val myUid = RepositoryManager.getCurrentUserId()
+                        val sharedRoomId = "group_${group.id}_${System.currentTimeMillis() / 60000L}"
+                        group.members.filter { it.isNotBlank() && it != myUid }.forEach { memberUid ->
+                            RepositoryManager.socialRepository.sendCallSignaling(
+                                receiverId = memberUid,
+                                type = "offer",
+                                data = mapOf(
+                                    "roomID" to sharedRoomId,
+                                    "callId" to sharedRoomId,
+                                    "isVideo" to false,
+                                    "isGroup" to true,
+                                    "groupName" to group.name,
+                                    "callerName" to "${group.name} (Group Audio)",
+                                    "timestamp" to System.currentTimeMillis()
+                                )
+                            )
+                        }
                         GlobalCallManager.initiateCall(
                             context = context,
                             peerId = "group_${group.id}",
@@ -317,6 +334,23 @@ fun GroupChatScreen(
                     }
                     IconButton(onClick = {
                         SoundManager.playClickSound()
+                        val myUid = RepositoryManager.getCurrentUserId()
+                        val sharedRoomId = "group_${group.id}_${System.currentTimeMillis() / 60000L}"
+                        group.members.filter { it.isNotBlank() && it != myUid }.forEach { memberUid ->
+                            RepositoryManager.socialRepository.sendCallSignaling(
+                                receiverId = memberUid,
+                                type = "offer",
+                                data = mapOf(
+                                    "roomID" to sharedRoomId,
+                                    "callId" to sharedRoomId,
+                                    "isVideo" to true,
+                                    "isGroup" to true,
+                                    "groupName" to group.name,
+                                    "callerName" to "${group.name} (Group Video)",
+                                    "timestamp" to System.currentTimeMillis()
+                                )
+                            )
+                        }
                         GlobalCallManager.initiateCall(
                             context = context,
                             peerId = "group_${group.id}",

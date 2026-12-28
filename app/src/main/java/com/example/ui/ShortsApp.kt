@@ -1541,6 +1541,12 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                         onNavigateBack = { navController.safePopBackStack() },
                         onOpenPost = { postId ->
                             if (postId.isNotBlank()) navController.safeNavigate("post_detail/$postId")
+                        },
+                        onNavigateToReel = { reelId ->
+                            if (reelId.isNotBlank()) {
+                                com.example.viewmodel.VideoViewModel.selectedVideoIdToPlay = reelId
+                                navController.safeNavigate("reels")
+                            }
                         }
                     )
                 }
@@ -2274,9 +2280,15 @@ fun CallOverlayScreen(
         elapsedSeconds = callDurationSeconds,
         incomingVideoUpgradeRequest = call.incomingVideoUpgrade,
         onAcceptCall = { GlobalCallManager.acceptCall(context) },
-        onDeclineCall = { GlobalCallManager.declineCall(context) },
+        onDeclineCall = {
+            com.example.calls.CallAudioRouter.restoreNormal(context)
+            GlobalCallManager.declineCall(context)
+        },
         onMinimize = onMinimizeToPip,
-        onEndCall = { GlobalCallManager.endCall(context) },
+        onEndCall = {
+            com.example.calls.CallAudioRouter.restoreNormal(context)
+            GlobalCallManager.endCall(context)
+        },
         onToggleMute = { muted ->
             runCatching {
                 val am = context.getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
@@ -2286,6 +2298,7 @@ fun CallOverlayScreen(
         onChangeAudioRoute = { route ->
             com.example.calls.CallAudioRouter.applyRoute(context, route)
         },
+        onToggleCamera = { /* Handled once CallActivity starts */ },
         onRequestVideoUpgrade = { GlobalCallManager.requestVideoUpgrade() },
         onRespondVideoUpgrade = { accepted -> GlobalCallManager.respondVideoUpgrade(accepted) }
     )

@@ -987,6 +987,16 @@ service cloud.firestore {
 
     match /calls/{callId} {
       allow read, write: if isSignedIn();
+      match /{sub=**} {
+        allow read, write: if isSignedIn();
+      }
+    }
+
+    match /call_rooms/{roomId} {
+      allow read, write: if isSignedIn();
+      match /{sub=**} {
+        allow read, write: if isSignedIn();
+      }
     }
 
     match /channels/{channelId} {

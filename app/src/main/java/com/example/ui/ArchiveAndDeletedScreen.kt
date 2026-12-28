@@ -52,7 +52,8 @@ fun ArchiveAndDeletedScreen(
     currentUserId: String,
     initialTab: Int = 0, // 0: Stories Archive, 1: Posts Archive, 2: Recently Deleted
     onNavigateBack: () -> Unit,
-    onOpenPost: (String) -> Unit
+    onOpenPost: (String) -> Unit,
+    onNavigateToReel: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -102,7 +103,15 @@ fun ArchiveAndDeletedScreen(
                             avatarUrl = doc.getString("avatarUrl") ?: "",
                             imageUrl = imageUrl,
                             textOverlay = doc.getString("textOverlay") ?: "",
-                            timeAgo = badge
+                            timeAgo = badge,
+                            repostedPostId = doc.getString("repostedPostId"),
+                            isReback = doc.getBoolean("isReback") ?: false,
+                            mentionedUserId = doc.getString("mentionedUserId"),
+                            mentionedUsername = doc.getString("mentionedUsername"),
+                            musicTrackName = doc.getString("musicTrackName") ?: doc.getString("musicTrack"),
+                            musicTrackUrl = doc.getString("musicTrackUrl"),
+                            musicTrackArtist = doc.getString("musicTrackArtist"),
+                            isCloseFriendsOnly = doc.getBoolean("isCloseFriendsOnly") ?: false
                         ),
                         createdAtMs = tsMs,
                         dateBadge = badge
@@ -385,7 +394,11 @@ fun ArchiveAndDeletedScreen(
             StoryPlayerOverlay(
                 stories = archivedStories.map { it.story },
                 initialIndex = idx.coerceIn(0, archivedStories.lastIndex),
-                onDismiss = { previewStoryIndex = null }
+                onDismiss = { previewStoryIndex = null },
+                onNavigateToReel = { reelId ->
+                    previewStoryIndex = null
+                    onNavigateToReel(reelId)
+                }
             )
         }
     }

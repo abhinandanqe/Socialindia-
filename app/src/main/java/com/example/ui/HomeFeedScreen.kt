@@ -25,7 +25,9 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -2926,6 +2928,7 @@ fun HomeVideoPostItem(
                     return@DoubleTapLikeBox
                 }
                 if (!isRealTimeLiked) {
+                    lastLocalLikeMs = System.currentTimeMillis()
                     isRealTimeLiked = true
                     realTimeLikesCount++
                     onLike()
@@ -3923,9 +3926,15 @@ fun HomeVideoPostItem(
                                         if (currentUid.isNotEmpty()) {
                                             com.example.model.RepositoryManager.firestore.collection("users")
                                                 .document(currentUid)
-                                                .collection("saved_collections")
+                                                .collection("saved_collection_items")
                                                 .document(video.id)
-                                                .set(mapOf("postId" to video.id, "collection" to colName, "timestamp" to System.currentTimeMillis()))
+                                                .set(
+                                                    mapOf(
+                                                        "postId" to video.id,
+                                                        "collection" to colName,
+                                                        "timestamp" to System.currentTimeMillis()
+                                                    )
+                                                )
                                         }
                                     }
                             ) {
@@ -3955,8 +3964,13 @@ fun HomeVideoPostItem(
         val actionIconColor = androidx.compose.material3.MaterialTheme.colorScheme.onBackground
         var showPostGiftSheet by remember(video.id) { mutableStateOf(false) }
         var postGiftBurst by remember(video.id) { mutableStateOf<ContentGiftBurstEvent?>(null) }
+        var showFeedQuickEmojiBar by remember(video.id) { mutableStateOf(false) }
+        var showFeedQuickShareBar by remember(video.id) { mutableStateOf(false) }
+        var feedQuickEmojiBurst by remember(video.id) { mutableStateOf<String?>(null) }
 
-        // 1:1 Instagram Post Action Bar: Heart, Comment, Repost, Paper-plane Share on left; Bookmark on far right
+        // 1:1 Instagram Post Action Bar: Heart, Comment, Repost, Paper-plane Share, Gift on left; Bookmark on far right
+        Box(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
         androidx.compose.foundation.layout.Row(
             modifier = androidx.compose.ui.Modifier
                 .fillMaxWidth()
@@ -3984,16 +3998,18 @@ fun HomeVideoPostItem(
                     onCountClick = onLikesClick
                 )
 
-                // 2. Speech-bubble Comment + Inline Count with GPU graphicsLayer spring pop
+                // 2. Speech-bubble Comment + Inline Count (hold for Quick Emoji Comment Burst!)
                 val commentScale = remember { androidx.compose.animation.core.Animatable(1f) }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .bounceClick(enableHaptics = false)
-                        .clickable(
+                        .combinedClickable(
                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                             indication = null,
                             onClick = {
+                                showFeedQuickEmojiBar = false
+                                showFeedQuickShareBar = false
                                 triggerCrispMicroHaptic(context)
                                 com.example.utils.SoundManager.playClickSound()
                                 if (!homeReducedMotion) {
@@ -4004,6 +4020,11 @@ fun HomeVideoPostItem(
                                     }
                                 }
                                 onCommentClick()
+                            },
+                            onLongClick = {
+                                showFeedQuickShareBar = false
+                                triggerCrispMicroHaptic(context)
+                                showFeedQuickEmojiBar = !showFeedQuickEmojiBar
                             }
                         )
                 ) {
@@ -4102,7 +4123,7 @@ fun HomeVideoPostItem(
                     }
                 )
 
-                // 4. 1:1 Instagram Paper-Plane Share + Inline Count
+                // 4. 1:1 Instagram Paper-Plane Share + Inline Quick Share Bar
                 InstagramShareButton(
                     shareCount = video.sharesCount,
                     tint = actionIconColor,
@@ -4110,14 +4131,48 @@ fun HomeVideoPostItem(
                     formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
                     onClick = {
                         com.example.utils.SoundManager.playClickSound()
-                        onShareClick()
+                        showFeedQuickEmojiBar = false
+                        if (effectiveHomeViewerUid.isNotEmpty()) {
+                            showFeedQuickShareBar = !showFeedQuickShareBar
+                        } else {
+                            onShareClick()
+                        }
                     }
                 )
+
+                // 5. Direct Creator Gift / Coin Tip Button (activates CreatorGiftBottomSheet!)
+                if (effectiveHomeViewerUid.isNotEmpty() && video.userId.isNotBlank() && video.userId != effectiveHomeViewerUid) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(Color(0xFFFF2A6D).copy(alpha = 0.85f), Color(0xFFFFB300).copy(alpha = 0.9f))
+                                )
+                            )
+                            .bounceClick(pressedScale = 0.9f)
+                            .clickable {
+                                triggerCrispMicroHaptic(context)
+                                showFeedQuickEmojiBar = false
+                                showFeedQuickShareBar = false
+                                showPostGiftSheet = true
+                            }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CardGiftcard,
+                            contentDescription = "Send Gift",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
             }
 
             androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.weight(1f))
 
-            // 5. Bookmark on the far right with GPU Spring Bounce
+            // 6. Bookmark on the far right with GPU Spring Bounce
             InstagramBookmarkButton(
                 isBookmarked = isRealTimeSaved,
                 inactiveTint = actionIconColor,
@@ -4130,6 +4185,53 @@ fun HomeVideoPostItem(
                     showSaveCollectionBanner = isRealTimeSaved
                 }
             )
+        }
+
+        // Inline Instagram Quick Emoji Comment Bar (triggered by long-pressing Comment)
+        QuickCommentEmojiBar(
+            visible = showFeedQuickEmojiBar,
+            onEmojiSelected = { emoji ->
+                showFeedQuickEmojiBar = false
+                if (effectiveHomeViewerUid.isEmpty()) {
+                    Toast.makeText(context, "Please login first to comment", Toast.LENGTH_SHORT).show()
+                } else {
+                    feedQuickEmojiBurst = emoji
+                    video.commentsCount += 1
+                    coroutineScope.launch {
+                        try {
+                            RepositoryManager.socialRepository.addComment(
+                                videoId = video.id,
+                                userId = effectiveHomeViewerUid,
+                                content = emoji
+                            )
+                        } catch (_: Exception) {
+                            video.commentsCount = (video.commentsCount - 1).coerceAtLeast(0)
+                            Toast.makeText(context, "Couldn't post comment. Try again.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            },
+            onDismiss = { showFeedQuickEmojiBar = false },
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+        )
+
+        // Inline Instagram Quick Share Bar (triggered by tapping Share)
+        QuickShareBar(
+            visible = showFeedQuickShareBar,
+            video = video,
+            currentUserId = effectiveHomeViewerUid,
+            onOpenFullShare = { onShareClick() },
+            onDismiss = { showFeedQuickShareBar = false },
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+        )
+        }
+        FloatingEmojiBurstOverlay(
+            emoji = feedQuickEmojiBurst,
+            onFinished = { feedQuickEmojiBurst = null },
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(160.dp)
+        )
         }
 
         if (showPostGiftSheet) {

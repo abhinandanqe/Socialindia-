@@ -1272,8 +1272,13 @@ private fun CreatorOverviewTab(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Super Gifts & Live Tips", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        val sharePct = (settings.liveGiftRevenueShare * 100).toInt().coerceIn(1, 100)
                         Text(
-                            text = if (isMonetizationActive) "Fans tip directly on your content • 90% payout" else "Requires monetization approval for payouts",
+                            text = if (isMonetizationActive) {
+                                "${analytics.giftCount} gifts received · ₹${String.format(Locale.US, "%.2f", analytics.giftValueEarnings)} earned · $sharePct% share"
+                            } else {
+                                "Requires monetization approval for payouts"
+                            },
                             fontSize = 12.sp,
                             color = Color.Gray
                         )

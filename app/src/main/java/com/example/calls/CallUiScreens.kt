@@ -91,8 +91,11 @@ fun TelegramStyleCallScreen(
     onToggleMute: (Boolean) -> Unit = {},
     onChangeAudioRoute: (CallAudioRoute) -> Unit = {},
     onToggleCamera: (Boolean) -> Unit = {},
+    onSwitchCamera: (Boolean) -> Unit = {},
     onRequestVideoUpgrade: () -> Unit = {},
-    onRespondVideoUpgrade: (accepted: Boolean) -> Unit = {}
+    onRespondVideoUpgrade: (accepted: Boolean) -> Unit = {},
+    remoteVideoContent: (@Composable () -> Unit)? = null,
+    localPreviewContent: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -134,6 +137,11 @@ fun TelegramStyleCallScreen(
         val needed = mutableListOf<String>()
         if (!hasMicPerm) needed.add(Manifest.permission.RECORD_AUDIO)
         if (isVideo && !hasCamPerm) needed.add(Manifest.permission.CAMERA)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.BLUETOOTH_CONNECT)
+        }
         if (needed.isNotEmpty()) {
             runCatching { permLauncher.launch(needed.toTypedArray()) }
         }
@@ -251,49 +259,54 @@ fun TelegramStyleCallScreen(
                 }
         ) {
             if (callStatus == "connected") {
-                // Connected: remote peer stage (marks needs backend: WebRTC remote stream / TURN) + floating draggable 100x140dp own preview
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(listOf(cTop.copy(alpha = 0.72f), Color(0xFF101420), cBot.copy(alpha = 0.85f)))
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            modifier = Modifier
-                                .size(132.dp)
-                                .clip(CircleShape)
-                                .border(2.5.dp, Color.White.copy(alpha = 0.55f), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CallAvatarImage(url = resolvedAvatar, fallbackName = displayTitle, sizeDp = 132)
-                        }
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = displayTitle,
-                            color = Color.White,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.45f),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
+                if (remoteVideoContent != null && isVideo) {
+                    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+                        remoteVideoContent()
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(listOf(cTop.copy(alpha = 0.72f), Color(0xFF101420), cBot.copy(alpha = 0.85f)))
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(
+                                modifier = Modifier
+                                    .size(132.dp)
+                                    .clip(CircleShape)
+                                    .border(2.5.dp, Color.White.copy(alpha = 0.55f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CallAvatarImage(url = resolvedAvatar, fallbackName = displayTitle, sizeDp = 132)
+                            }
+                            Spacer(modifier = Modifier.height(14.dp))
                             Text(
-                                text = "Remote video unavailable",
-                                color = Color.White.copy(alpha = 0.75f),
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                text = displayTitle,
+                                color = Color.White,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.45f),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Text(
+                                    text = if (isVideo) "Waiting for peer video..." else "Connected • HD Voice",
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                     }
                 }
 
-                // Draggable 100x140dp own CameraX PiP snapping to 4 corners
-                if (!isCameraStopped && hasCamPerm) {
+                // Draggable 100x140dp own preview PiP snapping to 4 corners
+                if (isVideo && !isCameraStopped && hasCamPerm) {
                     Box(
                         modifier = Modifier
                             .offset { IntOffset(pipOffsetX.value.roundToInt(), pipOffsetY.value.roundToInt()) }
@@ -328,19 +341,27 @@ fun TelegramStyleCallScreen(
                                 )
                             }
                     ) {
+                        if (localPreviewContent != null) {
+                            localPreviewContent()
+                        } else {
+                            CameraXPreviewSurface(
+                                useFrontCamera = useFrontCamera,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Waiting/Ringing/Incoming: own full-screen camera preview (use engine view when supplied)
+                if (isVideo && !isCameraStopped && hasCamPerm) {
+                    if (localPreviewContent != null) {
+                        localPreviewContent()
+                    } else {
                         CameraXPreviewSurface(
                             useFrontCamera = useFrontCamera,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
-                }
-            } else {
-                // Waiting/Ringing/Incoming: own full-screen camera preview
-                if (!isCameraStopped && hasCamPerm) {
-                    CameraXPreviewSurface(
-                        useFrontCamera = useFrontCamera,
-                        modifier = Modifier.fillMaxSize()
-                    )
                 } else {
                     Box(
                         modifier = Modifier
@@ -469,6 +490,7 @@ fun TelegramStyleCallScreen(
                                     onClick = {
                                         SoundManager.playClickSound()
                                         useFrontCamera = !useFrontCamera
+                                        onSwitchCamera(useFrontCamera)
                                     }
                                 )
                                 TelegramCallRoundButton(

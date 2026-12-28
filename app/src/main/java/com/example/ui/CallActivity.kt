@@ -1,78 +1,72 @@
 package com.example.ui
 
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
+import android.view.TextureView
 import android.view.WindowManager
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.Preview
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.CallEnd
-import androidx.compose.material.icons.filled.Cameraswitch
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MicOff
-import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material.icons.filled.VideocamOff
-import androidx.compose.material3.*
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import coil.compose.AsyncImage
 import com.example.auth.MultiAccountManager
+import com.example.calls.ActiveCallForegroundService
+import com.example.calls.CallAudioRoute
+import com.example.calls.CallAudioRouter
+import com.example.calls.CallHistoryRepository
+import com.example.calls.TelegramStyleCallScreen
 import com.example.model.RepositoryManager
+import com.example.zego.SocialIndiaZegoConfig
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
+import im.zego.zegoexpress.ZegoExpressEngine
+import im.zego.zegoexpress.callback.IZegoEventHandler
+import im.zego.zegoexpress.constants.ZegoPlayerState
+import im.zego.zegoexpress.constants.ZegoPublisherState
+import im.zego.zegoexpress.constants.ZegoScenario
+import im.zego.zegoexpress.constants.ZegoUpdateType
+import im.zego.zegoexpress.constants.ZegoViewMode
+import im.zego.zegoexpress.entity.ZegoCanvas
+import im.zego.zegoexpress.entity.ZegoEngineProfile
+import im.zego.zegoexpress.entity.ZegoRoomConfig
+import im.zego.zegoexpress.entity.ZegoStream
+import im.zego.zegoexpress.entity.ZegoUser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 /**
- * 100% Native Social India HD Audio & Video Call Activity (No ZegoCloud SDK).
- * Uses CameraX live video preview, Android AudioManager communication routing,
- * and Firestore real-time call room presence & signaling.
+ * Social India Real-Time HD Audio & Video Call Activity.
+ * Powered by the bundled ZegoExpressEngine (shared with Live streaming — zero extra SDK bloat)
+ * using SocialIndiaZegoConfig credentials, with Firestore call_rooms presence & signaling.
  */
 class CallActivity : AppCompatActivity() {
+    companion object {
+        private const val TAG = "CallActivity"
+    }
+
     private var callStartTime: Long = 0L
+    private var connectedAtMs: Long = 0L
     private var callID: String = ""
+    private var myUid: String = ""
+    private var myName: String = "User"
     private var peerId: String = ""
     private var peerName: String = "User"
     private var peerAvatar: String = ""
@@ -82,6 +76,24 @@ class CallActivity : AppCompatActivity() {
     private var roomListener: ListenerRegistration? = null
     private var isEnding: Boolean = false
     private var audioManager: AudioManager? = null
+
+    private var zegoEngine: ZegoExpressEngine? = null
+    private var localStreamId: String = ""
+    private val activeRemoteStreams = mutableStateListOf<String>()
+    private val isEngineReadyState = mutableStateOf(false)
+    private val isMediaConnectedState = mutableStateOf(false)
+    private val mediaErrorState = mutableStateOf<String?>(null)
+    private var localTextureView: TextureView? = null
+    private var remoteTextureView: TextureView? = null
+    private var currentPlayingStreamId: String = ""
+
+    private val endCallReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == ActiveCallForegroundService.ACTION_END_CALL_BROADCAST) {
+                handleCallTermination("call_ended_by_self")
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -107,28 +119,32 @@ class CallActivity : AppCompatActivity() {
         if (!RepositoryManager.isInitialized()) {
             RepositoryManager.init(applicationContext)
         }
+        SocialIndiaZegoConfig.startObserving()
 
         val currentUid = RepositoryManager.getCurrentUserId()
         val activeAcc = MultiAccountManager.activeAccount.value
-        val myUid = (intent.getStringExtra("userID")?.ifBlank { null }
+        myUid = (intent.getStringExtra("userID")?.ifBlank { null }
             ?: currentUid.ifBlank { null }
             ?: "u_${System.currentTimeMillis()}").trim()
-        val myName = intent.getStringExtra("userName")?.ifBlank { null }
+        myName = intent.getStringExtra("userName")?.ifBlank { null }
             ?: activeAcc?.username?.ifBlank { null }
             ?: activeAcc?.displayName?.ifBlank { null }
             ?: "User"
 
+        // Preserve full room ID up to 120 chars (keeping the bucket suffix so ended rooms aren't reused)
         val rawCallId = intent.getStringExtra("callID")?.ifBlank { null }
             ?: "call_${System.currentTimeMillis()}"
-        callID = rawCallId.replace(Regex("[^a-zA-Z0-9_]"), "_").take(60)
+        val sanitized = rawCallId.replace(Regex("[^a-zA-Z0-9_]"), "_")
+        callID = if (sanitized.length <= 120) sanitized else sanitized.take(80) + "_" + sanitized.takeLast(32)
+
         isVideoCall = intent.getBooleanExtra("isVideoCall", true)
         isOutgoing = intent.getBooleanExtra("isOutgoing", true)
         peerId = intent.getStringExtra("peerId") ?: ""
         peerName = intent.getStringExtra("peerName")?.ifBlank { "Social India User" } ?: "Social India User"
         peerAvatar = intent.getStringExtra("peerAvatar") ?: ""
         callStartTime = System.currentTimeMillis()
+        localStreamId = "stream_${callID.take(40)}_${myUid.replace(Regex("[^a-zA-Z0-9_]"), "_").take(28)}"
 
-        // Configure Android native AudioManager for voice communication
         audioManager = (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.apply {
             try {
                 mode = AudioManager.MODE_IN_COMMUNICATION
@@ -138,16 +154,25 @@ class CallActivity : AppCompatActivity() {
             } catch (_: Exception) {}
         }
 
-        com.example.calls.ActiveCallForegroundService.start(
+        runCatching {
+            val filter = IntentFilter(ActiveCallForegroundService.ACTION_END_CALL_BROADCAST)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(endCallReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(endCallReceiver, filter)
+            }
+        }
+
+        ActiveCallForegroundService.start(
             context = this,
             peerName = peerName,
             isVideo = isVideoCall,
-            status = "Waiting for media"
+            status = if (isOutgoing) "Calling..." else "Connecting..."
         )
 
-        // Register presence in Firestore real-time call room
         publishRoomPresence(myUid, myName, isMuted = false, isCameraOn = isVideoCall)
-        listenForRemoteEndSignal(currentUid)
+        listenForRemoteEndSignal(currentUid.ifBlank { myUid })
+        initAndJoinCallEngine()
 
         setContent {
             NativeSocialIndiaCallScreen(
@@ -159,15 +184,214 @@ class CallActivity : AppCompatActivity() {
                 peerAvatar = peerAvatar,
                 initialIsVideo = isVideoCall,
                 isOutgoing = isOutgoing,
+                isEngineReady = isEngineReadyState.value,
+                isMediaConnected = isMediaConnectedState.value,
+                hasRemoteStream = activeRemoteStreams.isNotEmpty(),
+                mediaError = mediaErrorState.value,
                 audioManager = audioManager,
                 onStateChange = { muted, camOn ->
                     isVideoCall = camOn
                     publishRoomPresence(myUid, myName, isMuted = muted, isCameraOn = camOn)
                 },
+                onToggleMuteEngine = { muted ->
+                    runCatching { zegoEngine?.muteMicrophone(muted) }
+                    runCatching { audioManager?.isMicrophoneMute = muted }
+                },
+                onToggleCameraEngine = { camOn ->
+                    runCatching {
+                        zegoEngine?.enableCamera(camOn)
+                        if (camOn) {
+                            attachLocalPreview()
+                        } else {
+                            zegoEngine?.stopPreview()
+                        }
+                    }
+                },
+                onSwitchCameraEngine = { front ->
+                    runCatching { zegoEngine?.useFrontCamera(front) }
+                },
+                onAudioRouteEngine = { route ->
+                    CallAudioRouter.applyRoute(this@CallActivity, route)
+                    runCatching {
+                        zegoEngine?.setAudioRouteToSpeaker(route == CallAudioRoute.SPEAKER)
+                    }
+                },
+                onAttachRemoteView = { view ->
+                    remoteTextureView = view
+                    attachRemoteStreamIfReady()
+                },
+                onAttachLocalView = { view ->
+                    localTextureView = view
+                    attachLocalPreview()
+                },
+                onPermissionsGranted = {
+                    if (zegoEngine == null) initAndJoinCallEngine() else {
+                        runCatching { zegoEngine?.muteMicrophone(false) }
+                        if (isVideoCall) {
+                            runCatching { zegoEngine?.enableCamera(true) }
+                            attachLocalPreview()
+                        }
+                    }
+                    ActiveCallForegroundService.start(
+                        context = this@CallActivity,
+                        peerName = peerName,
+                        isVideo = isVideoCall,
+                        status = if (isMediaConnectedState.value) "Connected" else "Connecting..."
+                    )
+                },
                 onMinimize = {
                     runCatching { moveTaskToBack(true) }
                 },
                 onEndCall = { handleCallTermination("call_ended_by_self") }
+            )
+        }
+    }
+
+    private fun initAndJoinCallEngine() {
+        val appId = SocialIndiaZegoConfig.appId
+        val appSign = SocialIndiaZegoConfig.appSign
+        if (appId <= 0L || appSign.length < 32) {
+            mediaErrorState.value = "Call server keys not configured (app_config/zego_live_config)"
+            Log.w(TAG, "ZEGO credentials missing — cannot start audio/video engine")
+            return
+        }
+        try {
+            val profile = ZegoEngineProfile().apply {
+                this.appID = appId
+                this.appSign = appSign
+                this.scenario = if (isVideoCall) ZegoScenario.STANDARD_VIDEO_CALL else ZegoScenario.STANDARD_VOICE_CALL
+                this.application = application
+            }
+            val engine = ZegoExpressEngine.createEngine(profile, object : IZegoEventHandler() {
+                override fun onRoomStreamUpdate(
+                    roomID: String,
+                    updateType: ZegoUpdateType,
+                    streamList: ArrayList<ZegoStream>,
+                    extendedData: JSONObject?
+                ) {
+                    runOnUiThread {
+                        if (isEnding || isFinishing || isDestroyed) return@runOnUiThread
+                        if (updateType == ZegoUpdateType.ADD) {
+                            streamList.forEach { s ->
+                                if (s.streamID != localStreamId && !activeRemoteStreams.contains(s.streamID)) {
+                                    activeRemoteStreams.add(s.streamID)
+                                }
+                            }
+                            if (activeRemoteStreams.isNotEmpty()) {
+                                markConnected()
+                                attachRemoteStreamIfReady()
+                            }
+                        } else if (updateType == ZegoUpdateType.DELETE) {
+                            streamList.forEach { s ->
+                                activeRemoteStreams.remove(s.streamID)
+                                if (currentPlayingStreamId == s.streamID) {
+                                    runCatching { zegoEngine?.stopPlayingStream(s.streamID) }
+                                    currentPlayingStreamId = ""
+                                }
+                            }
+                            if (activeRemoteStreams.isEmpty() && isMediaConnectedState.value && !peerId.startsWith("group_")) {
+                                handleCallTermination("remote_stream_ended")
+                            }
+                        }
+                    }
+                }
+
+                override fun onPublisherStateUpdate(
+                    streamID: String,
+                    state: ZegoPublisherState,
+                    errorCode: Int,
+                    extendedData: JSONObject?
+                ) {
+                    runOnUiThread {
+                        if (state == ZegoPublisherState.PUBLISHING && errorCode == 0) {
+                            isEngineReadyState.value = true
+                        } else if (state == ZegoPublisherState.NO_PUBLISH && errorCode != 0) {
+                            Log.w(TAG, "Publisher error $errorCode on $streamID")
+                            mediaErrorState.value = "Audio/video publish error ($errorCode)"
+                        }
+                    }
+                }
+
+                override fun onPlayerStateUpdate(
+                    streamID: String,
+                    state: ZegoPlayerState,
+                    errorCode: Int,
+                    extendedData: JSONObject?
+                ) {
+                    runOnUiThread {
+                        if (state == ZegoPlayerState.PLAYING && errorCode == 0) {
+                            markConnected()
+                        } else if (state == ZegoPlayerState.NO_PLAY && errorCode != 0) {
+                            Log.w(TAG, "Player error $errorCode on $streamID")
+                        }
+                    }
+                }
+            }) ?: return
+
+            zegoEngine = engine
+            engine.enableCamera(isVideoCall)
+            engine.muteMicrophone(false)
+            engine.setAudioRouteToSpeaker(isVideoCall)
+
+            val roomConfig = ZegoRoomConfig().apply {
+                isUserStatusNotify = true
+            }
+            val zUser = ZegoUser(myUid, myName)
+            engine.loginRoom(callID, zUser, roomConfig) { errorCode, _ ->
+                runOnUiThread {
+                    if (isEnding || isFinishing || isDestroyed) return@runOnUiThread
+                    if (errorCode == 0) {
+                        isEngineReadyState.value = true
+                        if (isVideoCall) attachLocalPreview()
+                        runCatching { engine.startPublishingStream(localStreamId) }
+                    } else {
+                        Log.w(TAG, "loginRoom failed ($errorCode)")
+                        mediaErrorState.value = "Could not join call room ($errorCode)"
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to init ZegoExpressEngine for call", t)
+            mediaErrorState.value = "Call engine failed to start"
+        }
+    }
+
+    private fun attachLocalPreview() {
+        val engine = zegoEngine ?: return
+        val view = localTextureView ?: return
+        if (!isVideoCall) return
+        val hasCam = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (!hasCam) return
+        runCatching {
+            val canvas = ZegoCanvas(view).apply { viewMode = ZegoViewMode.ASPECT_FILL }
+            engine.startPreview(canvas)
+        }
+    }
+
+    private fun attachRemoteStreamIfReady() {
+        val engine = zegoEngine ?: return
+        val remoteId = activeRemoteStreams.firstOrNull() ?: return
+        if (remoteId == currentPlayingStreamId && remoteTextureView == null) return
+        runCatching {
+            if (isVideoCall && remoteTextureView != null) {
+                val canvas = ZegoCanvas(remoteTextureView).apply { viewMode = ZegoViewMode.ASPECT_FILL }
+                engine.startPlayingStream(remoteId, canvas)
+            } else {
+                engine.startPlayingStream(remoteId)
+            }
+            currentPlayingStreamId = remoteId
+        }
+    }
+
+    private fun markConnected() {
+        if (!isMediaConnectedState.value) {
+            isMediaConnectedState.value = true
+            connectedAtMs = System.currentTimeMillis()
+            ActiveCallForegroundService.start(
+                context = this,
+                peerName = peerName,
+                isVideo = isVideoCall,
+                status = "Connected"
             )
         }
     }
@@ -182,12 +406,14 @@ class CallActivity : AppCompatActivity() {
                         mapOf(
                             "status" to "active",
                             "isVideo" to isVideoCall,
-                            "participants" to mapOf(uid to mapOf(
-                                "name" to name,
-                                "muted" to isMuted,
-                                "cameraOn" to isCameraOn,
-                                "joinedAt" to callStartTime
-                            ))
+                            "participants" to mapOf(
+                                uid to mapOf(
+                                    "name" to name,
+                                    "muted" to isMuted,
+                                    "cameraOn" to isCameraOn,
+                                    "joinedAt" to callStartTime
+                                )
+                            )
                         ),
                         SetOptions.merge()
                     )
@@ -227,16 +453,21 @@ class CallActivity : AppCompatActivity() {
         signalingJob?.cancel()
         roomListener?.remove()
 
-        // Signaling or room presence alone must never count as connected media time.
-        val duration = 0L
+        val duration = if (connectedAtMs > 0L) {
+            ((System.currentTimeMillis() - connectedAtMs) / 1000L).coerceAtLeast(1L)
+        } else {
+            0L
+        }
 
-        if (reason == "call_ended_by_self" && peerId.isNotEmpty()) {
+        if (reason == "call_ended_by_self" && peerId.isNotEmpty() && !peerId.startsWith("group_")) {
             RepositoryManager.socialRepository.sendCallSignaling(
                 receiverId = peerId,
                 type = "end",
                 data = mapOf("timestamp" to System.currentTimeMillis(), "callId" to callID)
             )
         }
+
+        destroyCallEngine()
 
         val currentUid = RepositoryManager.getCurrentUserId()
         val finalCallerUid = if (isOutgoing) currentUid else peerId
@@ -252,9 +483,9 @@ class CallActivity : AppCompatActivity() {
                         .document(callID)
                         .set(mapOf("status" to "ended", "endedAt" to System.currentTimeMillis()), SetOptions.merge())
                 }
-                if (currentUid.isNotEmpty() && peerId.isNotEmpty()) {
-                    com.example.calls.CallHistoryRepository.recordSyncedCallResult(
-                        callId = callID.ifBlank { com.example.calls.CallHistoryRepository.generateDeterministicCallId(finalCallerUid, finalReceiverUid, callStartTime) },
+                if (currentUid.isNotEmpty() && peerId.isNotEmpty() && !peerId.startsWith("group_")) {
+                    CallHistoryRepository.recordSyncedCallResult(
+                        callId = callID.ifBlank { CallHistoryRepository.generateDeterministicCallId(finalCallerUid, finalReceiverUid, callStartTime) },
                         callerUid = finalCallerUid,
                         callerUsername = if (isOutgoing) myUsername else peerName,
                         callerPhotoUrl = if (isOutgoing) myPhoto else peerAvatar,
@@ -269,13 +500,29 @@ class CallActivity : AppCompatActivity() {
             } catch (_: Exception) {}
         }
 
-        com.example.calls.ActiveCallForegroundService.stop(this)
+        ActiveCallForegroundService.stop(this)
         restoreAudio()
         finish()
     }
 
+    private fun destroyCallEngine() {
+        val engine = zegoEngine ?: return
+        zegoEngine = null
+        runCatching { engine.stopPreview() }
+        runCatching { engine.stopPublishingStream() }
+        runCatching {
+            activeRemoteStreams.toList().forEach { engine.stopPlayingStream(it) }
+        }
+        runCatching { engine.logoutRoom(callID) }
+        runCatching { ZegoExpressEngine.destroyEngine(null) }
+        activeRemoteStreams.clear()
+        currentPlayingStreamId = ""
+        localTextureView = null
+        remoteTextureView = null
+    }
+
     private fun restoreAudio() {
-        com.example.calls.CallAudioRouter.restoreNormal(this)
+        CallAudioRouter.restoreNormal(this)
         audioManager?.let { am ->
             try {
                 am.isMicrophoneMute = false
@@ -292,11 +539,13 @@ class CallActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        super.onDestroy()
-        com.example.calls.ActiveCallForegroundService.stop(this)
+        runCatching { unregisterReceiver(endCallReceiver) }
+        destroyCallEngine()
+        ActiveCallForegroundService.stop(this)
         signalingJob?.cancel()
         roomListener?.remove()
         restoreAudio()
+        super.onDestroy()
     }
 }
 
@@ -310,8 +559,19 @@ private fun NativeSocialIndiaCallScreen(
     peerAvatar: String,
     initialIsVideo: Boolean,
     isOutgoing: Boolean,
+    isEngineReady: Boolean,
+    isMediaConnected: Boolean,
+    hasRemoteStream: Boolean,
+    mediaError: String?,
     audioManager: AudioManager?,
     onStateChange: (muted: Boolean, cameraOn: Boolean) -> Unit,
+    onToggleMuteEngine: (Boolean) -> Unit,
+    onToggleCameraEngine: (Boolean) -> Unit,
+    onSwitchCameraEngine: (Boolean) -> Unit,
+    onAudioRouteEngine: (CallAudioRoute) -> Unit,
+    onAttachRemoteView: (TextureView) -> Unit,
+    onAttachLocalView: (TextureView) -> Unit,
+    onPermissionsGranted: () -> Unit,
     onMinimize: () -> Unit,
     onEndCall: () -> Unit
 ) {
@@ -319,10 +579,33 @@ private fun NativeSocialIndiaCallScreen(
     var isVideoMode by remember { mutableStateOf(initialIsVideo) }
     var peerPresent by remember(callId, peerId) { mutableStateOf(false) }
     var incomingVideoUpgrade by remember { mutableStateOf(false) }
+    var elapsedSeconds by remember(callId) { mutableIntStateOf(0) }
+
+    LaunchedEffect(mediaError) {
+        if (!mediaError.isNullOrBlank()) {
+            Toast.makeText(context, mediaError, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    LaunchedEffect(isMediaConnected) {
+        if (isMediaConnected) {
+            while (true) {
+                delay(1000L)
+                elapsedSeconds++
+            }
+        }
+    }
+
+    // Notify engine once permissions are granted inside TelegramStyleCallScreen
+    LaunchedEffect(isVideoMode) {
+        val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (hasMic) onPermissionsGranted()
+    }
 
     LaunchedEffect(peerId, myUid) {
-        if (myUid.isBlank()) return@LaunchedEffect
-        RepositoryManager.socialRepository.observeCallSignalingRtdb(myUid).collect { sig ->
+        if (myUid.isBlank() || peerId.startsWith("group_")) return@LaunchedEffect
+        val rawUid = RepositoryManager.getCurrentUserId().ifBlank { myUid }
+        RepositoryManager.socialRepository.observeCallSignalingRtdb(rawUid).collect { sig ->
             if (sig == null) return@collect
             val type = sig["type"] as? String ?: return@collect
             val senderId = sig["senderId"] as? String ?: ""
@@ -335,6 +618,7 @@ private fun NativeSocialIndiaCallScreen(
                     incomingVideoUpgrade = false
                     if (accepted) {
                         isVideoMode = true
+                        onToggleCameraEngine(true)
                         onStateChange(false, true)
                     } else {
                         Toast.makeText(context, "$peerName declined video upgrade", Toast.LENGTH_SHORT).show()
@@ -355,42 +639,57 @@ private fun NativeSocialIndiaCallScreen(
                         return@addSnapshotListener
                     }
                     val participants = snap.get("participants") as? Map<*, *>
-                    peerPresent = peerId.isNotBlank() && peerId != myUid &&
-                        (participants?.containsKey(peerId) == true || snap.data?.containsKey("participants.$peerId") == true)
+                    peerPresent = participants?.keys?.any { it.toString() != myUid } == true
                 }
         } else null
         onDispose { reg?.remove() }
     }
 
-    LaunchedEffect(callId) {
-        delay(45_000L)
-        Toast.makeText(context, "Could not connect audio or video", Toast.LENGTH_SHORT).show()
-        onEndCall()
+    // Only time out if media never connects within 60s
+    LaunchedEffect(callId, isMediaConnected) {
+        if (!isMediaConnected) {
+            delay(60_000L)
+            if (!isMediaConnected) {
+                Toast.makeText(context, "Could not connect audio or video", Toast.LENGTH_SHORT).show()
+                onEndCall()
+            }
+        }
     }
 
-    com.example.calls.TelegramStyleCallScreen(
+    val statusText = when {
+        isMediaConnected -> "connected"
+        hasRemoteStream || peerPresent -> "connecting"
+        isEngineReady && isOutgoing -> "ringing"
+        else -> "connecting"
+    }
+
+    TelegramStyleCallScreen(
         peerName = peerName,
         peerUsername = peerName,
         peerAvatarUrl = peerAvatar,
         isVideo = isVideoMode,
         isOutgoing = isOutgoing,
-        callStatus = if (peerPresent) "awaiting_media" else "connecting",
-        elapsedSeconds = 0,
+        callStatus = statusText,
+        elapsedSeconds = elapsedSeconds,
         incomingVideoUpgradeRequest = incomingVideoUpgrade,
         onMinimize = onMinimize,
         onEndCall = onEndCall,
         onToggleMute = { muted ->
-            try { audioManager?.isMicrophoneMute = muted } catch (_: Exception) {}
+            onToggleMuteEngine(muted)
             onStateChange(muted, isVideoMode)
         },
         onChangeAudioRoute = { route ->
-            com.example.calls.CallAudioRouter.applyRoute(context, route)
+            onAudioRouteEngine(route)
         },
         onToggleCamera = { camOn ->
+            onToggleCameraEngine(camOn)
             onStateChange(audioManager?.isMicrophoneMute ?: false, camOn)
         },
+        onSwitchCamera = { front ->
+            onSwitchCameraEngine(front)
+        },
         onRequestVideoUpgrade = {
-            if (peerId.isNotBlank()) {
+            if (peerId.isNotBlank() && !peerId.startsWith("group_")) {
                 RepositoryManager.socialRepository.sendCallSignaling(
                     receiverId = peerId,
                     type = "upgrade_video_req",
@@ -399,21 +698,45 @@ private fun NativeSocialIndiaCallScreen(
                 Toast.makeText(context, "Asked $peerName to switch to video...", Toast.LENGTH_SHORT).show()
             } else {
                 isVideoMode = true
+                onToggleCameraEngine(true)
             }
         },
         onRespondVideoUpgrade = { accepted ->
             incomingVideoUpgrade = false
             if (accepted) {
                 isVideoMode = true
+                onToggleCameraEngine(true)
                 onStateChange(audioManager?.isMicrophoneMute ?: false, true)
             }
-            if (peerId.isNotBlank()) {
+            if (peerId.isNotBlank() && !peerId.startsWith("group_")) {
                 RepositoryManager.socialRepository.sendCallSignaling(
                     receiverId = peerId,
                     type = "upgrade_video_resp",
                     data = mapOf("accepted" to accepted, "callId" to callId, "timestamp" to System.currentTimeMillis())
                 )
             }
-        }
+        },
+        remoteVideoContent = if (isVideoMode) {
+            {
+                AndroidView(
+                    factory = { ctx ->
+                        TextureView(ctx).also { tv -> onAttachRemoteView(tv) }
+                    },
+                    update = { tv -> onAttachRemoteView(tv) },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        } else null,
+        localPreviewContent = if (isVideoMode) {
+            {
+                AndroidView(
+                    factory = { ctx ->
+                        TextureView(ctx).also { tv -> onAttachLocalView(tv) }
+                    },
+                    update = { tv -> onAttachLocalView(tv) },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        } else null
     )
 }

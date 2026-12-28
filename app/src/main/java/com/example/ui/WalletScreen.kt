@@ -207,9 +207,9 @@ fun WalletScreen(
                     val uWallet = userDoc.getDouble("walletBalance") ?: (userDoc.getDouble("earnings") ?: 0.0)
                     val uPend = userDoc.getDouble("pendingBalance") ?: 0.0
                     val uCoins = userDoc.getLong("coins") ?: (userDoc.getDouble("coins")?.toLong())
-                    inrBalance = (if (walletSnap.availableBalance > 0.0) walletSnap.availableBalance else uWallet).coerceAtLeast(0.0)
-                    pendingBalance = (if (walletSnap.pendingBalance > 0.0) walletSnap.pendingBalance else uPend).coerceAtLeast(0.0)
-                    coinsBalance = (uCoins ?: walletSnap.coinsBalance).coerceAtLeast(0L)
+                    inrBalance = walletSnap.availableBalance.coerceAtLeast(0.0)
+                    pendingBalance = walletSnap.pendingBalance.coerceAtLeast(0.0)
+                    coinsBalance = walletSnap.coinsBalance.coerceAtLeast(0L)
                     followerCount = userDoc.getLong("followerCount") ?: 0L
                     isUserMonetized = userDoc.getBoolean("isMonetized") ?: false
                     monetizationStatus = userDoc.getString("monetizationStatus") ?: if (isUserMonetized) "ACTIVE" else "NOT_ELIGIBLE"
@@ -277,14 +277,23 @@ fun WalletScreen(
                     val g = doc.toObject(com.example.model.GiftTransaction::class.java)
                     val idVal = doc.id
                     val ts = g?.timestamp ?: System.currentTimeMillis()
+                    val grossCoins = g?.coins ?: 0
+                    val netInr = doc.getDouble("netCreatorAmount") ?: (grossCoins * 0.90)
+                    val cType = (doc.getString("contentType") ?: "LIVE").uppercase(Locale.ROOT)
+                    val titleStr = when (cType) {
+                        "REEL" -> "Reel Tip Received"
+                        "POST" -> "Post Tip Received"
+                        "STORY" -> "Story Tip Received"
+                        else -> "Live Gift Received"
+                    }
                     UniversalTransaction(
                         id = idVal,
-                        title = "Live Gift Received",
-                        subtitle = "${g?.giftName ?: "Gift"} ${g?.emoji ?: "🎁"} from @${g?.senderUsername ?: "Fan"}",
-                        amountText = "+${g?.coins ?: 0} 🪙",
+                        title = titleStr,
+                        subtitle = "${g?.giftName ?: "Gift"} ${g?.emoji ?: "🎁"} ($grossCoins ${if (grossCoins == 1) "Coin" else "Coins"}) from @${g?.senderUsername ?: "Fan"}",
+                        amountText = "+₹${String.format(Locale.US, "%.2f", netInr)}",
                         formattedDate = dateFormatter.format(Date(ts)),
                         isCredit = true,
-                        status = "Completed",
+                        status = "Credited",
                         category = "GIFT",
                         timestamp = ts
                     )
@@ -433,23 +442,46 @@ fun WalletScreen(
                 val wTxnList = walletTxnsSnap.documents.mapNotNull { doc ->
                     val ts = com.example.utils.coerceTimestampMillis(doc.get("timestamp")) ?: System.currentTimeMillis()
                     val amt = doc.getDouble("amount") ?: 0.0
-                    val dir = doc.getString("direction") ?: "CREDIT_AVAILABLE"
-                    val isCreditDir = !dir.equals("DEBIT", ignoreCase = true)
+                    val deltaCoinsVal = (doc.get("deltaCoins") as? Number)?.toLong() ?: 0L
+                    val deltaInrVal = (doc.get("deltaInr") as? Number)?.toDouble() ?: 0.0
+                    val dir = (doc.getString("direction") ?: "CREDIT_AVAILABLE").uppercase(Locale.ROOT)
                     val txnType = doc.getString("type") ?: "Wallet Transaction"
-                    val isCoinUnlock = txnType.contains("COIN", ignoreCase = true)
+                    val upperType = txnType.uppercase(Locale.ROOT)
+                    val isDebit = dir.startsWith("DEBIT") || deltaInrVal < 0.0 || deltaCoinsVal < 0L
+                    val isCreditDir = !isDebit
+                    val formattedAmount = when {
+                        kotlin.math.abs(deltaCoinsVal) > 0L && kotlin.math.abs(deltaInrVal) < 0.01 -> {
+                            val absC = kotlin.math.abs(deltaCoinsVal)
+                            "${if (deltaCoinsVal >= 0L) "+" else "-"}$absC 🪙"
+                        }
+                        kotlin.math.abs(deltaInrVal) >= 0.01 -> {
+                            val absR = kotlin.math.abs(deltaInrVal)
+                            "${if (deltaInrVal >= 0.0) "+" else "-"}₹${String.format(Locale.US, "%.2f", absR)}"
+                        }
+                        upperType.contains("COIN") || upperType.contains("SPIN") || upperType.contains("CHECKIN") ||
+                            upperType.contains("LUCKY_BOX") || upperType.contains("REFERRAL") || upperType.contains("LEADERBOARD") -> {
+                            "${if (isCreditDir) "+" else "-"}${amt.toLong()} 🪙"
+                        }
+                        else -> "${if (isCreditDir) "+" else "-"}₹${String.format(Locale.US, "%.2f", amt)}"
+                    }
+                    val realCategory = when {
+                        upperType.contains("GIFT") || upperType.contains("TIP") -> "GIFT"
+                        upperType.contains("WITHDRAW") || upperType.contains("PAYOUT") -> "PAYOUT"
+                        upperType.contains("DEPOSIT") -> "DEPOSIT"
+                        upperType.contains("SPIN") || upperType.contains("CHECKIN") ||
+                            upperType.contains("REFERRAL") || upperType.contains("LEADERBOARD") ||
+                            upperType.contains("LUCKY_BOX") || upperType.contains("COSMETIC") -> "COIN"
+                        else -> "EXCLUSIVE"
+                    }
                     UniversalTransaction(
                         id = "WTX_${doc.id}",
                         title = txnType.replace('_', ' '),
                         subtitle = doc.getString("description") ?: "",
-                        amountText = if (isCoinUnlock) {
-                            "${if (isCreditDir) "+" else "-"}${com.example.repository.ExclusiveContentRepository.calculateRequiredCoinsForInr(amt)} 🪙"
-                        } else {
-                            "${if (isCreditDir) "+" else "-"}₹${String.format(Locale.US, "%.2f", amt)}"
-                        },
+                        amountText = formattedAmount,
                         formattedDate = dateFormatter.format(Date(ts)),
                         isCredit = isCreditDir,
                         status = doc.getString("status") ?: "Completed",
-                        category = "EXCLUSIVE",
+                        category = realCategory,
                         timestamp = ts
                     )
                 }
@@ -511,24 +543,31 @@ fun WalletScreen(
         var reg: com.google.firebase.firestore.ListenerRegistration? = null
         var walletReg: com.google.firebase.firestore.ListenerRegistration? = null
         var paymentsReg: com.google.firebase.firestore.ListenerRegistration? = null
+        var rcvGiftsReg: com.google.firebase.firestore.ListenerRegistration? = null
+        var sentGiftsReg: com.google.firebase.firestore.ListenerRegistration? = null
+        var wTxnReg: com.google.firebase.firestore.ListenerRegistration? = null
+        var hasAuthoritativeWalletDoc = false
         if (effectiveUid.isNotEmpty()) {
             reg = RepositoryManager.firestore.collection("users").document(effectiveUid)
                 .addSnapshotListener { snap, err ->
                     if (err == null && snap != null && snap.exists()) {
-                        inrBalance = snap.getDouble("walletBalance") ?: (snap.getDouble("earnings") ?: 0.0)
-                        snap.getDouble("pendingBalance")?.let { pendingBalance = it }
-                        coinsBalance = snap.getLong("coins") ?: (snap.getDouble("coins")?.toLong() ?: 0L)
+                        if (!hasAuthoritativeWalletDoc) {
+                            inrBalance = snap.getDouble("walletBalance") ?: (snap.getDouble("earnings") ?: 0.0)
+                            snap.getDouble("pendingBalance")?.let { pendingBalance = it }
+                            coinsBalance = snap.getLong("coins") ?: (snap.getDouble("coins")?.toLong() ?: 0L)
+                            isWalletLocked = snap.getBoolean("walletLocked") ?: false
+                            walletLockReason = snap.getString("walletLockReason") ?: ""
+                        }
                         followerCount = snap.getLong("followerCount") ?: 0L
                         isUserMonetized = snap.getBoolean("isMonetized") ?: false
                         monetizationStatus = snap.getString("monetizationStatus") ?: if (isUserMonetized) "ACTIVE" else "NOT_ELIGIBLE"
                         monetizationRequested = snap.getBoolean("monetizationRequested") ?: false
-                        isWalletLocked = snap.getBoolean("walletLocked") ?: false
-                        walletLockReason = snap.getString("walletLockReason") ?: ""
                     }
                 }
             walletReg = RepositoryManager.firestore.collection("wallets").document(effectiveUid)
                 .addSnapshotListener { snap, err ->
                     if (err == null && snap != null && snap.exists()) {
+                        hasAuthoritativeWalletDoc = true
                         snap.getDouble("pendingBalance")?.let { pendingBalance = it }
                         snap.getDouble("availableBalance")?.let { avail ->
                             inrBalance = avail
@@ -551,11 +590,35 @@ fun WalletScreen(
                         coroutineScope.launch { refreshWalletData() }
                     }
                 }
+            rcvGiftsReg = RepositoryManager.firestore.collection("gifts")
+                .whereEqualTo("receiverId", effectiveUid)
+                .addSnapshotListener { _, err ->
+                    if (err == null) {
+                        coroutineScope.launch { refreshWalletData() }
+                    }
+                }
+            sentGiftsReg = RepositoryManager.firestore.collection("gifts")
+                .whereEqualTo("senderId", effectiveUid)
+                .addSnapshotListener { _, err ->
+                    if (err == null) {
+                        coroutineScope.launch { refreshWalletData() }
+                    }
+                }
+            wTxnReg = RepositoryManager.firestore.collection("wallet_transactions")
+                .whereEqualTo("userId", effectiveUid)
+                .addSnapshotListener { _, err ->
+                    if (err == null) {
+                        coroutineScope.launch { refreshWalletData() }
+                    }
+                }
         }
         onDispose {
             reg?.remove()
             walletReg?.remove()
             paymentsReg?.remove()
+            rcvGiftsReg?.remove()
+            sentGiftsReg?.remove()
+            wTxnReg?.remove()
         }
     }
 

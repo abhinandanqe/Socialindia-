@@ -31,6 +31,12 @@ class ActiveCallForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                val fromNotification = intent.getBooleanExtra("from_notification", false)
+                if (fromNotification) {
+                    runCatching {
+                        sendBroadcast(Intent(ACTION_END_CALL_BROADCAST).setPackage(packageName))
+                    }
+                }
                 releaseProximityLock()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -67,8 +73,12 @@ class ActiveCallForegroundService : Service() {
                 }
                 if (fgsTypes != 0) {
                     startForeground(NOTIFICATION_ID, notif, fgsTypes)
-                } else {
+                } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     startForeground(NOTIFICATION_ID, notif)
+                } else {
+                    android.util.Log.w("ActiveCallFGS", "Skipping typed FGS start on API 34+ until mic/camera permission granted")
+                    stopSelf()
+                    return START_NOT_STICKY
                 }
             } else {
                 startForeground(NOTIFICATION_ID, notif)
@@ -143,6 +153,7 @@ class ActiveCallForegroundService : Service() {
 
         val endIntent = Intent(this, ActiveCallForegroundService::class.java).apply {
             action = ACTION_STOP
+            putExtra("from_notification", true)
         }
         val endPending = PendingIntent.getService(this, 1002, endIntent, piFlags)
 
@@ -164,6 +175,7 @@ class ActiveCallForegroundService : Service() {
         const val NOTIFICATION_ID = 49101
         const val ACTION_START = "com.example.calls.ACTION_START"
         const val ACTION_STOP = "com.example.calls.ACTION_STOP"
+        const val ACTION_END_CALL_BROADCAST = "com.example.calls.ACTION_END_CALL"
         const val ACTION_UPDATE_PROXIMITY = "com.example.calls.ACTION_UPDATE_PROXIMITY"
         const val EXTRA_PEER_NAME = "peer_name"
         const val EXTRA_IS_VIDEO = "is_video"
@@ -215,20 +227,16 @@ object CallAudioRouter {
         return try {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val hasBtPermission = androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.BLUETOOTH_CONNECT
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (!hasBtPermission) return false
                 am.availableCommunicationDevices.any {
                     it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
                         it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
                 }
             } else {
-                val hasBtPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    androidx.core.content.ContextCompat.checkSelfPermission(
-                        context,
-                        android.Manifest.permission.BLUETOOTH_CONNECT
-                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                } else {
-                    true
-                }
-                if (!hasBtPermission) return false
                 @Suppress("DEPRECATION")
                 am.isBluetoothScoAvailableOffCall &&
                     BluetoothAdapter.getDefaultAdapter()?.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothAdapter.STATE_CONNECTED

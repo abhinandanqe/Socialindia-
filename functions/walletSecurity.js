@@ -189,13 +189,20 @@ async function prepareAtomicWalletMutation({
   prefetchedWalletSnap = null,
 }) {
   const cleanTxnId = assertCleanId(transactionId, "transactionId");
-  const idempRef = db.collection("idempotency_keys").doc(cleanTxnId);
+  const cleanUid = assertCleanId(uid, "uid");
+  const cleanType = String(type || "TXN").replace(/[^a-zA-Z0-9_]/g, "_").slice(0, 40);
+  const scopedIdempKey = `${cleanUid}_${cleanType}_${cleanTxnId}`.slice(0, 180);
+  const idempRef = db.collection("idempotency_keys").doc(scopedIdempKey);
   const existingIdemp = await txn.get(idempRef);
   if (existingIdemp.exists) {
+    const existingData = existingIdemp.data() || {};
+    if (existingData.userId && existingData.userId !== uid) {
+      throw makeHttpsError("permission-denied", "Transaction key conflict");
+    }
     return {
       deduplicated: true,
       transactionId: cleanTxnId,
-      ...(existingIdemp.data() || {}),
+      ...existingData,
     };
   }
 
@@ -803,15 +810,26 @@ function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntF
     const contentType = String(data?.contentType || (liveId ? "LIVE" : "POST")).trim().toUpperCase();
     const now = nowFn();
 
-    const netCreatorCoins = Math.max(1, Math.floor(coins * 0.90));
     const netCreatorInr = roundInr(coins * 0.90);
-    const platformFee = roundInr(coins * 0.10);
+    const platformFee = roundInr(coins - netCreatorInr);
+    const senderScopedTxnId = `${senderId}_${txnId}`;
 
     let result = null;
     await db.runTransaction(async (txn) => {
-      const idempSnap = await txn.get(db.collection("idempotency_keys").doc(`SND_${txnId}`));
+      const idempSnap = await txn.get(
+        db.collection("idempotency_keys").doc(`${senderId}_${contentType}_GIFT_SENT_SND_${senderScopedTxnId}`.slice(0, 180))
+      );
       if (idempSnap.exists) {
-        result = { success: true, deduplicated: true, transactionId: txnId, newBalance: idempSnap.data().afterInr };
+        const prev = idempSnap.data() || {};
+        result = {
+          success: true,
+          deduplicated: true,
+          transactionId: txnId,
+          newBalance: prev.afterInr ?? 0,
+          newCoins: prev.afterCoins ?? 0,
+          netCreatorInr,
+          platformFee,
+        };
         return;
       }
 
@@ -827,17 +845,17 @@ function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntF
         throw makeHttpsError("failed-precondition", `Insufficient coins: need ${coins}, have ${totalAvail}`);
       }
       const debitCoins = Math.min(senderBal.coins, coins);
-      const debitInr = coins - debitCoins;
+      const debitInr = roundInr(coins - debitCoins);
 
       // Execute ALL Firestore reads before ANY writes (required by Firestore transactions)
       const preparedDebit = await prepareAtomicWalletMutation({
         db,
         txn,
         uid: senderId,
-        transactionId: `SND_${txnId}`,
+        transactionId: `SND_${senderScopedTxnId}`,
         type: `${contentType}_GIFT_SENT`,
-        direction: "DEBIT",
-        description: `Sent ${giftName} ${emoji} (${coins} Coins)`,
+        direction: "DEBIT_COINS",
+        description: `Sent ${giftName} ${emoji} (${coins} ${coins === 1 ? "Coin" : "Coins"})`,
         actorUid: senderId,
         counterpartyId: receiverId,
         contentId: contentId || liveId,
@@ -849,18 +867,32 @@ function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntF
         nowMs: now,
       });
 
+      if (preparedDebit.deduplicated) {
+        result = {
+          success: true,
+          deduplicated: true,
+          transactionId: txnId,
+          newBalance: preparedDebit.afterInr ?? 0,
+          newCoins: preparedDebit.afterCoins ?? 0,
+          netCreatorInr,
+          platformFee,
+        };
+        return;
+      }
+
+      // Single-credit fix: creator receives net 90% INR in withdrawable Cash Wallet (no double coin+INR credit)
       const preparedCredit = await prepareAtomicWalletMutation({
         db,
         txn,
         uid: receiverId,
-        transactionId: `RCV_${txnId}`,
+        transactionId: `RCV_${senderScopedTxnId}`,
         type: `${contentType}_GIFT_RECEIVED`,
         direction: "CREDIT_AVAILABLE",
-        description: `Received ${giftName} ${emoji} from @${senderUsername}`,
+        description: `Received ${giftName} ${emoji} (${coins} ${coins === 1 ? "Coin" : "Coins"}) from @${senderUsername}`,
         actorUid: senderId,
         counterpartyId: senderId,
         contentId: contentId || liveId,
-        deltaCoins: netCreatorCoins,
+        deltaCoins: 0,
         deltaInr: netCreatorInr,
         deltaEarnings: netCreatorInr,
         nowMs: now,
@@ -869,8 +901,9 @@ function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntF
       const debitMutation = commitAtomicWalletMutation({ db, txn, prepared: preparedDebit });
       commitAtomicWalletMutation({ db, txn, prepared: preparedCredit });
 
-      txn.set(db.collection("gifts").doc(txnId), {
-        id: txnId,
+      txn.set(db.collection("gifts").doc(`${senderId}_${txnId}`.slice(0, 180)), {
+        id: `${senderId}_${txnId}`.slice(0, 180),
+        transactionId: txnId,
         senderId,
         senderUsername,
         senderAvatar,
@@ -880,14 +913,16 @@ function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntF
         emoji,
         sticker3dUrl,
         coins,
+        netCreatorAmount: netCreatorInr,
+        platformFee,
         contentId,
         liveId,
         contentType,
         timestamp: now,
       });
 
-      txn.set(db.collection("creator_earnings_ledger").doc(`GFT_${txnId}`), {
-        ledgerId: `GFT_${txnId}`,
+      txn.set(db.collection("creator_earnings_ledger").doc(`GFT_${senderScopedTxnId}`.slice(0, 180)), {
+        ledgerId: `GFT_${senderScopedTxnId}`.slice(0, 180),
         creatorId: receiverId,
         creatorUid: receiverId,
         buyerId: senderId,
@@ -909,6 +944,8 @@ function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntF
         transactionId: txnId,
         newBalance: debitMutation.afterInr,
         newCoins: debitMutation.afterCoins,
+        netCreatorInr,
+        platformFee,
       };
     });
 
@@ -1062,11 +1099,26 @@ function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntF
 
   async function claimLeaderboardBonus(data, context) {
     const uid = requireAuthUid(context?.auth);
-    const rank = assertPositiveInt(data?.rank, "rank", 100);
     const now = nowFn();
     const weekKey = getWeekKey(now);
-    const bonus = rank === 1 ? 50 : rank === 2 ? 30 : rank === 3 ? 20 : rank <= 10 ? 10 : 5;
     const txnId = `LB_${uid}_${weekKey}`;
+
+    // Verify caller rank server-side instead of trusting client-supplied rank
+    let rank = 11;
+    try {
+      const usersSnap = await db.collection("users").limit(200).get();
+      const sorted = (usersSnap.docs || [])
+        .map((d) => ({ id: d.id, score: Number((d.data() || {}).weeklyScore || 0) }))
+        .sort((a, b) => b.score - a.score);
+      const foundIdx = sorted.findIndex((item) => item.id === uid);
+      if (foundIdx >= 0 && sorted[foundIdx].score > 0) {
+        rank = foundIdx + 1;
+      }
+    } catch (_) {
+      rank = 11;
+    }
+
+    const bonus = rank === 1 ? 50 : rank === 2 ? 30 : rank === 3 ? 20 : rank <= 10 ? 10 : 5;
 
     await db.runTransaction(async (txn) => {
       const userSnap = await txn.get(db.collection("users").doc(uid));
@@ -1094,7 +1146,7 @@ function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntF
       });
     });
 
-    return { success: true, bonus };
+    return { success: true, rank, bonus };
   }
 
   async function purchaseCosmetic(data, context) {
@@ -1315,7 +1367,7 @@ function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntF
       }
 
       if (productType === "WALLET_DEPOSIT") {
-        const coinsToAdd = Math.floor(amountRupees * 10);
+        // Single-credit fix: UPI cash deposit credits INR Cash Wallet only (users can convert to coins explicitly)
         const m = await executeAtomicWalletMutation({
           db,
           txn,
@@ -1323,10 +1375,10 @@ function createWalletSecurityHandlers({ db, nowFn = () => Date.now(), randomIntF
           transactionId: txnId,
           type: "WALLET_DEPOSIT",
           direction: "CREDIT_AVAILABLE",
-          description: `Admin approved UPI deposit (UTR: ${utrNumber || orderId})`,
+          description: `Social India verified UPI deposit (UTR: ${utrNumber || orderId})`,
           actorUid: adminUid,
           deltaInr: amountRupees,
-          deltaCoins: coinsToAdd,
+          deltaCoins: 0,
           nowMs: now,
         });
         outcome = { success: true, deduplicated: false, orderId, ...m };

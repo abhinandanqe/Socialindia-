@@ -3029,6 +3029,9 @@ fun ProfileScreen(
                 onDismiss = {
                     showHighlightViewer = false
                     selectedHighlight = null
+                },
+                onNavigateToReel = { reelId ->
+                    if (reelId.isNotBlank()) onNavigateToReel(reelId)
                 }
             )
         }

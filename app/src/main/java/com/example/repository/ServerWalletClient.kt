@@ -56,6 +56,7 @@ object ServerWalletClient {
     private const val TAG = "ServerWalletClient"
     private const val DEFAULT_REGION = "us-central1"
     private const val SERVER_CONFIG_TTL_MS = 120_000L
+    private const val DEFAULT_WALLET_SERVER_URL = "https://social-india-wallet-server.onrender.com"
 
     @Volatile
     private var cachedServerBaseUrl: String = ""
@@ -67,8 +68,8 @@ object ServerWalletClient {
 
     private suspend fun resolveCustomServerBaseUrl(): String {
         val now = System.currentTimeMillis()
-        if (now - cachedServerFetchedAtMs < SERVER_CONFIG_TTL_MS) {
-            return cachedServerBaseUrl
+        if (cachedServerFetchedAtMs > 0L && now - cachedServerFetchedAtMs < SERVER_CONFIG_TTL_MS) {
+            return cachedServerBaseUrl.ifBlank { DEFAULT_WALLET_SERVER_URL }
         }
         return try {
             val doc = FirebaseFirestore.getInstance()
@@ -77,15 +78,14 @@ object ServerWalletClient {
                 .get()
                 .await()
             val raw = (doc.getString("baseUrl") ?: "").trim().trimEnd('/')
-            val valid = if (raw.startsWith("https://")) raw else ""
+            val valid = if (raw.startsWith("https://")) raw else DEFAULT_WALLET_SERVER_URL
             cachedServerBaseUrl = valid
             cachedServerFetchedAtMs = now
             valid
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            cachedServerFetchedAtMs = now
-            cachedServerBaseUrl
+            cachedServerBaseUrl.ifBlank { DEFAULT_WALLET_SERVER_URL }
         }
     }
 
