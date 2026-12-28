@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.52.0",
-    versionCode: 179,
-    fileSizeMb: 77.17,
+    versionName: "12.53.0",
+    versionCode: 180,
+    fileSizeMb: 77.19,
     releaseDate: "2026-12-28",
-    apkName: "SocialIndia-v12.52.0-code179.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.52.0-c179-b142/SocialIndia-v12.52.0-code179.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.52.0-c179-b142",
+    apkName: "SocialIndia-v12.53.0-code180.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.53.0-c180-b143/SocialIndia-v12.53.0-code180.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.53.0-c180-b143",
     popupBannerUrl: "",
-    notes: "• Fixed Reels video rotation & aspect-ratio fit (including Comments shrink preview), added 1-tap Fit/Full & Rotate 90° controls + OEM TextureView relayout.\n• Added direct gold Gift button on Reels rail & Options menu, fixed '1 Coin' grammar, insufficient-coins banner & explicit gift server status message.\n• Fixed Reel caption edit targeting the posts collection.",
+    notes: "• Wired real ZegoExpressEngine Audio & Video Calling (1-to-1 + group call ring fan-out, real remote/local video, live timer, Bluetooth permission, Android 14+ FGS fix & call_rooms rules).\n• Auto-connected live Render wallet server default URL + hardened walletSecurity.js (fixed double-credit/inflation, scoped idempotency keys, server-side leaderboard rank).\n• Upgraded Comment Tippers Strip (visible even on 0-comment posts, crowns, @username, exact coins + INR), fixed WalletScreen real-time sync & transaction formatting, activated Feed Gift button, ported Quick Share & Emoji Comment Burst to Home Feed, fixed double-tap like revert & Story archive/highlight tap-to-Reel.",
   }
 };
 
