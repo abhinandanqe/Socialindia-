@@ -199,18 +199,8 @@ class VerificationRepository(
         selectedPlan: VerificationPlan
     ): Result<VerificationRequest> {
         return try {
-            var docUrl = ""
-            var selfieUrl = ""
-            var bizDocUrl = ""
-
-            documentUri?.let {
-                docUrl = RepositoryManager.mediaRepository.uploadMedia(it) ?: ""
-            }
-            selfieUri?.let {
-                selfieUrl = RepositoryManager.mediaRepository.uploadMedia(it) ?: ""
-            }
-            businessDocUri?.let {
-                bizDocUrl = RepositoryManager.mediaRepository.uploadMedia(it) ?: ""
+            if (documentUri != null || selfieUri != null || businessDocUri != null) {
+                return Result.failure(IllegalStateException("Use a secure identity provider. Public media uploads are disabled."))
             }
 
             val requestId = UUID.randomUUID().toString()
@@ -236,9 +226,9 @@ class VerificationRepository(
                 businessAddress = businessAddress,
                 businessRegistrationNumber = businessRegistrationNumber,
                 reason = reason,
-                documentUrl = docUrl,
-                selfieUrl = selfieUrl,
-                businessDocUrl = bizDocUrl,
+                documentUrl = "",
+                selfieUrl = "",
+                businessDocUrl = "",
                 status = VerificationStatus.APPLICATION_SUBMITTED,
                 paymentStatus = "UNPAID",
                 planId = selectedPlan.id,

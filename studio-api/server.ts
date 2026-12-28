@@ -1,3 +1,4 @@
+import { notifySubscribers } from "./program.ts"
 import { getStorage } from "firebase-admin/storage"
 import { initializeApp, applicationDefault } from "firebase-admin/app"
 import { getAuth } from "firebase-admin/auth"
@@ -18,3 +19,11 @@ studioServer(db, appId, getAuth(app), getAppCheck(app),bucket?{
   },
   async read(key){return (await bucket.file(key).download())[0]}
 }:undefined).listen(Number(process.env.PORT ?? 8080))
+
+// A sleeping host catches up on the next active cycle. No second run overlaps locally.
+async function notifications() {
+  try { await notifySubscribers(db) }
+  catch { console.error("Studio notification batch deferred") }
+  finally { setTimeout(notifications,60000).unref() }
+}
+if(process.env.STUDIO_NOTIFICATIONS==="enabled")void notifications()

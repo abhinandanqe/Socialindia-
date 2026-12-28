@@ -1008,8 +1008,14 @@ service cloud.firestore {
     // PII (email, phone, device metadata) into /users/{uid}/private/profile.
     match /users/{userId} {
       allow read: if true;
-      allow create: if isOwner(userId) && isValidUserCreate(request.resource.data, userId);
-      allow update: if (isAdmin() && isValidAdminUserUpdate(request.resource.data)) ||
+      allow create: if isOwner(userId) && !('studioBadge' in request.resource.data)
+                    && isValidUserCreate(request.resource.data, userId);
+      // Server-managed badge projections cannot be assigned or overridden from an APK.
+      allow update: if doesNotAffect(['studioBadge']) &&
+                    (!resource.data.get('studioBadge', false) ||
+                      doesNotAffect(['isVerified','verified','blueTick','verificationStatus',
+                        'verificationBadgeUrl','verificationExpiryTimestamp','verificationSuspended'])) &&
+                    ((isAdmin() && isValidAdminUserUpdate(request.resource.data)) ||
                     (isOwner(userId) && isValidUserUpdate(request.resource.data, resource.data, userId)) ||
                     (
                       isSignedIn() &&
@@ -1019,7 +1025,7 @@ service cloud.firestore {
                       isOptionalCounterStepOne(resource.data, request.resource.data, 'followerCount', 1000000000) &&
                       isOptionalCounterStepOne(resource.data, request.resource.data, 'followersCount', 1000000000) &&
                       isOptionalCounterStepOne(resource.data, request.resource.data, 'followingCount', 1000000000)
-                    );
+                    ));
       allow delete: if isAdmin();
 
       // Notifications (owner reads/deletes/updates; signed-in non-banned actors can send)
@@ -2392,6 +2398,9 @@ service cloud.firestore {
 
     match /verification_requests/{requestId} {
       allow create: if isSignedIn() &&
+                    request.resource.data.get('documentUrl', '') == '' &&
+                    request.resource.data.get('selfieUrl', '') == '' &&
+                    request.resource.data.get('businessDocUrl', '') == '' &&
                     request.resource.data.userId == request.auth.uid &&
                     request.resource.data.keys().size() <= 50 &&
                     (!('status' in request.resource.data) || request.resource.data.status in [

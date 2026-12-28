@@ -5,7 +5,7 @@ services:
     name: socialindia-creator-studio
     runtime: node
     plan: free
-    branch: features/social-playback-studio-175
+    branch: features/social-playback-studio-176
     rootDir: studio-api
     autoDeployTrigger: "off"
     buildCommand: npm ci --omit=dev --ignore-scripts --no-fund --no-audit

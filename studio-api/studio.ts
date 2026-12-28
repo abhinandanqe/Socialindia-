@@ -34,7 +34,7 @@ const inc = FieldValue.increment
 const key = (...parts: string[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex")
 const expires = (now: number) => Timestamp.fromMillis(now + 86400000)
 const adminOps = [...controls, "configure", "decide", "campaign", "resolve", "admin"]
-const reads = [...reports, "summary", "history", "content", "community", "highlights", "campaigns", "admin"]
+const reads = [...reports, "engagement", "summary", "history", "content", "community", "highlights", "campaigns", "admin"]
 const actions = [
   ...adminOps,
   ...reads,
@@ -242,6 +242,16 @@ export async function studio(db: Firestore, actor: Actor, b: Row, now = Date.now
       }
     }
     if (op === "history") return page(me.collection(b.sent === true ? "sent" : "received"), b)
+    if(op==="engagement"){
+      const pid=id(b.post),ref=post(pid)
+      const [doc,flags]=await db.getAll(ref,col("access").doc(uid))
+      requireThat(doc.get("userId")===uid && flags.get("verified") && flags.get("insights"))
+      const [likes,comments,shares]=await Promise.all(["likes","comments","shares"].map(async field=>
+        (await ref.collection(field).count().get()).data().count))
+      const reported=Number(doc.get("viewsCount"))
+      return {likes,comments,shares,rate:Number.isSafeInteger(reported)&&reported>0?
+        ((likes+comments+shares)*100/reported).toFixed(2)+"%":null}
+    }
     if (op === "content") {
       let q = db.collection("posts").where("userId", "==", uid).orderBy(FieldPath.documentId())
       if (b.cursor) q = q.startAfter(id(b.cursor))
@@ -258,7 +268,7 @@ export async function studio(db: Firestore, actor: Actor, b: Row, now = Date.now
           title: String(p.caption || p.mediaType || "Post").slice(0, 100),
           type: p.mediaType,
           reported: p.viewsCount,
-          ...(feature?.verified&&feature.insights?{insights:true, likes:p.likesCount??null, comments:p.commentsCount??null, shares:p.sharesCount??null}:{}),
+          insights:feature?.verified===true&&feature?.insights===true,
           public: visible(p),
           approvedCreator: metrics.status === "Approved",
           ...r,

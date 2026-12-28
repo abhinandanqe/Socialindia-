@@ -425,12 +425,10 @@ internal fun MediaPanel(row: JSONObject, a: StudioActions) {
                 Text("Copyright check · ${row.label("copyright","Awaiting review")}")
                 Text("Unique viewers · "+row.label("unique","0"))
                 if(row.optBoolean("insights")) {
-                    Caption("Reported likes · "+row.label("likes")+"   Comments · "+row.label("comments")+"   Shares · "+row.label("shares"))
-                    val fields=listOf("likes","comments","shares")
-                    val views=row.optLong("reported")
-                    if(views>0 && fields.all{!row.isNull(it)}) {
-                        val engagement=fields.sumOf{row.optLong(it)}*100.0/views
-                        Caption("Reported engagement · %.2f%%".format(engagement))
+                    resource("engagement",data("post" to row.getString("id")),a.revision){ report ->
+                        Metrics(listOf("Likes" to report.label("likes"),"Comments" to report.label("comments"),
+                            "Sharers" to report.label("shares"),"Engagement" to report.label("rate")))
+                        Caption("Likes, comments and sharers per reported view. These figures never determine a grant.")
                     }
                 }
                 if (row.optString("reason").isNotBlank()) Text(row.optString("reason"))

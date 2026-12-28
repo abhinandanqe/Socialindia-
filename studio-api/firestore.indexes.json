@@ -1,24 +1,92 @@
 {
   "indexes": [
     {
-      "collectionGroup":"contracts",
-      "queryScope":"COLLECTION",
-      "fields":[{"fieldPath":"owner","order":"ASCENDING"},{"fieldPath":"expires","order":"ASCENDING"}]
+      "collectionGroup": "contracts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "owner",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "expires",
+          "order": "ASCENDING"
+        }
+      ]
     },
     {
       "collectionGroup": "posts",
       "queryScope": "COLLECTION",
       "fields": [
-        {"fieldPath": "userId", "order": "ASCENDING"},
-        {"fieldPath": "viewsCount", "order": "ASCENDING"}
+        {
+          "fieldPath": "userId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "viewsCount",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "contracts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "member",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "at",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "contracts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "warned",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "expires",
+          "order": "ASCENDING"
+        }
       ]
     }
   ],
   "fieldOverrides": [
-    {"collectionGroup": "studioRequests", "fieldPath": "expires", "ttl": true, "indexes": []},
-    {"collectionGroup": "studioLimits", "fieldPath": "expires", "ttl": true, "indexes": []},
-    {"collectionGroup": "studioDailyViews", "fieldPath": "expires", "ttl": true, "indexes": []},
-    {"collectionGroup": "studioSessions", "fieldPath": "expires", "ttl": true, "indexes": []},
-    {"collectionGroup": "studioDaily", "fieldPath": "expires", "ttl": true, "indexes": []}
+    {
+      "collectionGroup": "studioRequests",
+      "fieldPath": "expires",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "studioLimits",
+      "fieldPath": "expires",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "studioDailyViews",
+      "fieldPath": "expires",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "studioSessions",
+      "fieldPath": "expires",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "studioDaily",
+      "fieldPath": "expires",
+      "ttl": true,
+      "indexes": []
+    }
   ]
 }

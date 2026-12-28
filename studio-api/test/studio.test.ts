@@ -198,6 +198,11 @@ test("authenticated Android clients cannot write or read Studio documents or for
       const ref = doc(client, base + "creators/creator")
       await assertFails(setDoc(ref, { status: "Approved" }))
       await assertFails(getDoc(ref))
+      for(const path of ["identityProofs","payoutEligibility","budgets","grants","ledger","contracts","vault","payments"]){
+        const resource=doc(client,base+path+"/creator")
+        await assertFails(setDoc(resource,{verified:true,amount:1}))
+        await assertFails(getDoc(resource))
+      }
       await assertFails(setDoc(doc(client, base + "audit/test"), { spoof: true }))
       await assertFails(
         setDoc(doc(client, "users/creator/notifications/studio_test"), { type: "creator_studio" }),
@@ -290,7 +295,7 @@ test("server activity totals, review queues and campaign analytics agree", async
   assert.equal(report.pending, 0)
 })
 
-import { putPrivate,getPrivate, type PrivateStore } from "../program.ts"
+import { notifySubscribers,putPrivate,getPrivate, type PrivateStore } from "../program.ts"
 const budgetData={target:new Date(time).toISOString().slice(0,7),trend:1,viral:2,limit:1000,shareBps:8500}
 const viewer=(op:string,b:Row,now=time)=>call("fan",op,b,now)
 test("views require an interval, per-person counts stay unique and counters cannot create grants",async()=>{
@@ -358,6 +363,11 @@ test("provider proof is private, time bound and independent of grant approval",a
   await ref.update({expires:time+dayMs})
   await admin("blueDecision",cmd)
   assert.equal((await db.doc("users/creator").get()).get("blueTick"),true)
+  await db.doc("posts/music/likes/fan").set({uid:"fan"})
+  assert.equal((await call(owner,"engagement",{post:"music"})).likes,1)
+  await assert.rejects(viewer("engagement",{post:"music"}))
+  await admin("switchFeature",{target:owner,enabled:false,feature:"insights"})
+  await assert.rejects(call(owner,"engagement",{post:"music"}))
   assert.equal(JSON.stringify(await call(owner,"program")).includes("emulator-only"),false)
   assert.equal((await call(owner,"program")).paid,0)
 })
@@ -380,6 +390,11 @@ test("private content rejects guessing, expired access, blocks, cancelled member
   await viewer("subscribe",{target:owner})
   await assert.rejects(viewer("subscribe",{target:owner}))
   assert.deepEqual((await read()).bytes,bytes)
+  assert.equal(((await viewer("mySubscriptions",{})).rows as Row[])[0].active,true)
+  const notices=db.collection("users/fan/notifications")
+  await notifySubscribers(db,time+dayMs)
+  await notifySubscribers(db,time+dayMs)
+  assert.equal((await notices.get()).size,2)
   const block=db.doc("users/fan/blockedUsers/creator")
   await block.set({blocked:true})
   await assert.rejects(read())
@@ -408,3 +423,42 @@ test("private audiences check canonical relationships, removal and 24-hour stori
   assert.equal((await db.doc("users/creator").get()).get("blueTick"),false)
 })
 
+
+import { reconcile, type SettlementSource } from "../reconciliation.ts"
+test("settlements require independent confirmation and separate eligibility, with immutable finality",async()=>{
+  // Only the isolated demo project is accessible. The adapter has no network or payout action.
+  const entry=(await db.collection(base+"ledger").get()).docs[0]
+  const record={verified:true,owner,amount:entry.get("amount"),currency:"INR",reference:"testReceipt",
+    grant:entry.id,confirmedAt:time,status:"Processing" as "Processing"|"Failed"|"Paid"}
+  const source:SettlementSource={verifiedRecord:async()=>({...record})}
+  const run=()=>reconcile(db,entry.id,source,time)
+  await assert.rejects(run(),/clearance/)
+  await db.doc(base+"payoutEligibility/"+owner).set({eligibleOwner:true,kycVerified:true,providerApproved:true,expires:time+dayMs})
+  await assert.rejects(reconcile(db,entry.id,{verifiedRecord:async()=>null},time))
+  await assert.rejects(reconcile(db,entry.id,{verifiedRecord:async()=>({...record,amount:1})},time))
+  await run()
+  assert.equal((await call(owner,"program")).paid,0)
+  record.status="Failed"
+  await run()
+  assert.equal((await call(owner,"program")).paid,0)
+  record.status="Paid"
+  await assert.rejects(run(),/final/)
+  await assert.rejects(admin("settle",record))
+})
+test("private HTTP endpoint rejects missing tokens, oversized or unauthorised uploads",async()=>{
+  const s=studioServer(db,"app",{verifyIdToken:async()=>({uid:"fan"})},
+    {verifyToken:async()=>({appId:"app",alreadyConsumed:false})},store)
+  await new Promise<void>(resolve=>s.listen(0,"127.0.0.1",resolve))
+  try{
+    const addr=s.address()
+    assert(addr&&typeof addr==="object")
+    const url="http://127.0.0.1:"+addr.port+"/v1/private/"
+    assert.equal((await fetch(url+"view",{method:"POST",headers:{"content-type":"application/json"},body:"{}"})).status,401)
+    const headers={authorization:"Bearer emulator","x-firebase-appcheck":"case","content-type":"application/octet-stream",
+      "x-kind":"photo","x-title":"dGVzdA==","x-audience":"subscription","x-request":"id"}
+    const response=await fetch(url+"publish",{method:"POST",headers,body:new Uint8Array(bytes)})
+    assert.equal(response.status,403)
+    await assert.rejects(putPrivate(db,store,"fan",{audience:"followers",request:"big",title:"x",kind:"photo"},
+      Buffer.alloc(33554433),time))
+  }finally{s.close()}
+})

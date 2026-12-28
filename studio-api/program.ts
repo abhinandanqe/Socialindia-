@@ -1,6 +1,6 @@
 import { FieldValue, FieldPath, type Firestore, type Transaction, type DocumentReference } from "firebase-admin/firestore"
 import { createHash } from "node:crypto"
-import { active, choice, day, id, integer, line, requireThat, visible, type Row } from "./policy.ts"
+import { Failure, active, choice, day, id, integer, line, requireThat, visible, type Row } from "./policy.ts"
 
 const inc = FieldValue.increment
 const hash = (...s:string[]) => createHash("sha256").update(JSON.stringify(s)).digest("hex")
@@ -8,7 +8,7 @@ const monthOf = (n:number) => day(n).slice(0,7)
 const dayMs = 86400000
 export const controls = ["setBudget","judgeGrant","blueDecision","switchFeature","freezeGrants","takeDown"]
 export const changes = ["requestBlue","setPlan","subscribe","unsubscribe","removePrivate"]
-export const reports = ["program","myGrants","myPayments","library","benefits"]
+export const reports = ["program","mySubscriptions","myGrants","myPayments","library","benefits"]
 export const features = ["photo","video","reel","story","subscription","insights"]
 const queues = ["grants","identities","access","plans","vault","payments","ledger","contracts"]
 export const reviewQueues = queues
@@ -32,6 +32,7 @@ export function fingerprint(p:Row) {
 // Only invoked after a complete timed interval. Daily qualified counts use one viewer/post/day.
 export async function recordInterval(db:Firestore,tx:Transaction,owner:string,uid:string,pid:string,
   post:Row, firstToday:boolean,now:number,notice:Notice) {
+  if(!firstToday)return
   const root=rootOf(db), creator=root.collection("creators").doc(owner)
   const media=creator.collection("media").doc(pid)
   const trend=root.collection("velocity").doc(hash(owner,pid,day(now)))
@@ -41,15 +42,14 @@ export async function recordInterval(db:Firestore,tx:Transaction,owner:string,ui
     root.collection("budgets").doc(monthOf(now)))
   const rules={...emptyBudget,...budget.data()}, v=fingerprint(post)
   const count=(velocity.get("version")===v ? velocity.get("views")??0 : 0)+(firstToday?1:0)
-  if(!seen.exists) {
+  if(firstToday && !seen.exists) {
     tx.create(lifetime,{at:now})
     tx.set(media,{unique:inc(1)},{merge:true})
   }
-  if(!known.exists) {
+  if(firstToday && !known.exists) {
     tx.create(audience,{at:now})
     tx.set(creator,{unique:inc(1)},{merge:true})
   }
-  if(!firstToday)return
   tx.set(trend,{version:v,views:count,date:day(now)})
   if(count<rules.trend)return
   const viral=count>=rules.viral
@@ -70,17 +70,18 @@ export async function recordInterval(db:Firestore,tx:Transaction,owner:string,ui
 
 export async function adminNumbers(db:Firestore,now:number) {
   const r=rootOf(db),month=monthOf(now)
-  const [b,verified,pending,approved,viral,contracts]=await Promise.all([
+  const [b,verified,pending,approved,viral,contracts,trending]=await Promise.all([
     r.collection("budgets").doc(month).get(),
     r.collection("identities").where("status","==","Approved").count().get(),
     r.collection("grants").where("status","in",["Pending","Under Review"]).count().get(),
     r.collection("grants").where("status","==","Approved").count().get(),
     r.collection("grants").where("viral","==",true).count().get(),
-    r.collection("contracts").where("expires",">",now).count().get()
+    r.collection("contracts").where("expires",">",now).count().get(),
+    r.collection("grants").where("type","==","reel").count().get()
   ])
   return {month,budget:{...emptyBudget,...b.data()},verified:verified.data().count,
     pendingGrants:pending.data().count,approvedGrants:approved.data().count,
-    viral:viral.data().count,subscriptions:contracts.data().count}
+    trendingReels:trending.data().count,viral:viral.data().count,subscriptions:contracts.data().count}
 }
 
 function accessOK(r:Row|undefined,feature:string) {
@@ -157,7 +158,7 @@ export async function programChange(db:Firestore,tx:Transaction,uid:string,op:st
     tx.update(badge,{status,reason,at:now})
     if(status!=="Rejected"){
       if(!yes) requireThat(profile.get("verificationBadgeUrl")==="socialindia://badge/blue","Badge changed",409)
-      tx.update(user,{isVerified:yes,verified:yes,blueTick:yes,verificationBadgeUrl:yes?"socialindia://badge/blue":"",
+      tx.update(user,{studioBadge:true,verificationSuspended:false,isVerified:yes,verified:yes,blueTick:yes,verificationBadgeUrl:yes?"socialindia://badge/blue":"",
         verificationStatus:yes?"approved":"REVOKED",verificationExpiryTimestamp:0,verificationRequested:false})
       tx.set(access,{owner,verified:yes,at:now,...Object.fromEntries(features.map(k=>[k,yes]))})
     }
@@ -187,7 +188,7 @@ export async function programChange(db:Firestore,tx:Transaction,uid:string,op:st
   }else{
     requireThat(op==="subscribe" && tier.get("enabled") && accessOK(flags.data(),"subscription"))
     requireThat(!(current.get("expires")>now),"Subscription still active",409)
-    tx.set(contract,{owner,member:uid,status:"Active",at:now,expires:now+tier.get("days")*dayMs})
+    tx.set(contract,{owner,member:uid,warned:false,status:"Active",at:now,expires:now+tier.get("days")*dayMs})
     notice(owner,"exclusive","You have a new subscriber")
   }
   return {}
@@ -202,6 +203,12 @@ export async function programReport(db:Firestore,uid:string,op:string,b:Row,now:
     return {month:monthOf(now),monthly:month.get("approved")??0,pending:summary.get("pending")??0,
       approved:summary.get("approved")??0,paid:summary.get("paid")??0,frozen:summary.get("frozen")===true,
       identity:identity.data()??{},features:flags.data()??{},plan:tier.data()??{},storage}
+  }
+  if(op==="mySubscriptions"){
+    let q=root.collection("contracts").where("member","==",uid).orderBy("at","desc").orderBy(FieldPath.documentId(),"desc")
+    if(b.cursor) q=q.startAfter(integer(b.after,Number.MAX_SAFE_INTEGER),id(b.cursor))
+    const docs=(await q.limit(21).get()).docs
+    return {rows:docs.slice(0,20).map(d=>({...d.data(),id:d.id,active:d.get("expires")>now})),more:docs.length>20}
   }
   if(op==="myGrants"||op==="myPayments"){
     let q=me.collection(op==="myGrants"?"grants":"payments").orderBy("at","desc").orderBy(FieldPath.documentId(),"desc")
@@ -243,7 +250,7 @@ async function permissions(db:Firestore,uid:string,owner:string,now:number,tx?:T
     for(const k of ["blockedUsers","blockedUserIds"])requireThat(!author.get(k)?.includes(uid)&&!viewer.get(k)?.includes(owner))
   }
   const expires=contract?.get("expires")??0
-  const enabled=!!tier.get("enabled")&&accessOK(flags.data(),"subscription")&&author.get("isVerified")===true
+  const enabled=!author.get("verificationSuspended") && !!tier.get("enabled")&&accessOK(flags.data(),"subscription")&&author.get("isVerified")===true
   const sub=enabled&&expires>now
   function can(p:Row) {
     if(owner===uid)return true
@@ -310,3 +317,45 @@ export async function getPrivate(db:Firestore,store:PrivateStore,uid:string,cont
   return {mime:String(p.mime),bytes:await store.read(p.object)}
 }
 
+
+// Bounded, resumable batches. Deterministic delivery markers prevent repeat notifications.
+export async function notifySubscribers(db:Firestore,now=Date.now()){
+  const root=rootOf(db)
+  async function deliver(member:string,key:string,message:string) {
+    const sent=root.collection("deliveries").doc(key)
+    await db.runTransaction(async tx=>{
+      if((await tx.get(sent)).exists)return
+      tx.create(sent,{at:now})
+      sendNotice(db,tx,member,key,"exclusive",message,now)
+    })
+  }
+  const work=await root.collection("outbox").orderBy("at").limit(3).get()
+  for(const job of work.docs){
+    const owner=id(job.get("owner")), item=(await root.collection("vault").doc(job.id).get()).data()
+    if(!item||item.removed||item.expires<=now){await job.ref.delete();continue}
+    let q=root.collection("contracts").where("owner","==",owner).orderBy(FieldPath.documentId())
+    if(job.get("cursor")) q=q.startAfter(job.get("cursor"))
+    const docs=(await q.limit(25).get()).docs
+    for(const subscription of docs){
+      if(subscription.get("expires")<=now||subscription.get("at")>item.at)continue
+      const member=id(subscription.get("member"))
+      try{
+        const access=await permissions(db,member,owner,now)
+        if(access.can(item))await deliver(member,hash(job.id,member),"New exclusive content from a subscription")
+      }catch(err){if(!(err instanceof Failure && err.status===403))throw err}
+    }
+    if(docs.length<25)await job.ref.delete()
+    else await job.ref.update({cursor:docs.at(-1)!.id})
+  }
+  const expiring=await root.collection("contracts").where("expires",">",now)
+    .where("expires","<=",now+dayMs).where("warned","==",false).orderBy("expires").limit(25).get()
+  for(const doc of expiring.docs) {
+    await db.runTransaction(async tx=>{
+      const current=await tx.get(doc.ref)
+      if(current.get("expires")!==doc.get("expires") || current.get("warned")!==false)return
+      tx.update(doc.ref,{warned:true})
+      sendNotice(db,tx,id(doc.get("member")),hash(doc.id,String(doc.get("expires"))),"exclusive",
+        "A free creator subscription expires within 24 hours",now)
+    })
+  }
+}

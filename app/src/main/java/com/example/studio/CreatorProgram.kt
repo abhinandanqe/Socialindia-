@@ -120,6 +120,19 @@ internal fun OwnerLibrary(a:StudioActions) {
         }
         if(!result.optBoolean("storage")) Hint("Protected uploads need private storage on the Studio server.")
     }
+    Heading("My subscriptions")
+    Page("mySubscriptions",data(),a,"No subscriptions yet.") { r ->
+        Panel {
+            val creator=r.getString("owner")
+            Caption(creator+" · "+Date(r.optLong("expires")))
+            SubscriberEntry(creator)
+            if(r.optBoolean("active")) {
+                OutlinedButton(enabled=!a.busy,onClick={a.send("unsubscribe",data("target" to creator))}){
+                    Text("End subscription")
+                }
+            }
+        }
+    }
     Library(owner,a,true)
 }
 
@@ -129,6 +142,7 @@ internal fun ProgramAdminHeader(r:JSONObject,queue:String,a:StudioActions) {
     Metrics(listOf(
         "Verified" to r.label("verified"),
         "Viral videos" to r.label("viral"),
+        "Trending reels" to r.label("trendingReels"),
         "Pending rewards" to r.label("pendingGrants"),
         "Approved rewards" to r.label("approvedGrants"),
         "Monthly budget" to rupees(budget.optLong("limit")),
@@ -209,4 +223,3 @@ internal fun ProgramAdminRow(queue:String,row:JSONObject,a:StudioActions) {
             confirm=""
         }){Text("Confirm")}},dismissButton={TextButton(onClick={confirm=""}){Text("Cancel")}})
 }
-

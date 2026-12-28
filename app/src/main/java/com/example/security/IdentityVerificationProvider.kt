@@ -1,8 +1,6 @@
 package com.example.security
 
 import android.content.Context
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 sealed class VerificationOutcome {
     data class Success(val verificationId: String, val providerReference: String, val securityLevel: String) : VerificationOutcome()
