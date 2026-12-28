@@ -94,20 +94,27 @@ class AuthViewModel(
     })
     val currentUser: StateFlow<User?> = _currentUser.asStateFlow()
 
-    init {
-        auth.addAuthStateListener { firebaseAuth ->
-            val user = firebaseAuth.currentUser
-            if (user != null) {
-                _currentUser.value = User(
-                    id = user.uid,
-                    username = user.displayName ?: "User",
-                    email = user.email ?: "",
-                    avatarUrl = ""
-                )
-            } else {
-                _currentUser.value = null
-            }
+    private val authStateListener = com.google.firebase.auth.FirebaseAuth.AuthStateListener { firebaseAuth ->
+        val user = firebaseAuth.currentUser
+        if (user != null) {
+            _currentUser.value = User(
+                id = user.uid,
+                username = user.displayName ?: "User",
+                email = user.email ?: "",
+                avatarUrl = ""
+            )
+        } else {
+            _currentUser.value = null
         }
+    }
+
+    init {
+        auth.addAuthStateListener(authStateListener)
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        auth.removeAuthStateListener(authStateListener)
     }
 
     fun checkEmailAvailability(email: String, onResult: (Boolean, String?) -> Unit) {

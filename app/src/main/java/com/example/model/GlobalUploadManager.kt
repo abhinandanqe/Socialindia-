@@ -150,7 +150,12 @@ object GlobalUploadManager {
         isFilterBaked: Boolean = false,
         locationName: String = "",
         latitude: Double = 0.0,
-        longitude: Double = 0.0
+        longitude: Double = 0.0,
+        monetizationEnabled: Boolean = true,
+        inStreamAdsEnabled: Boolean = true,
+        giftsEnabled: Boolean = true,
+        isBrandedContent: Boolean = false,
+        brandPartnerName: String = ""
     ) {
         if (mediaUris.isEmpty()) return
         val existingStatus = _currentUpload.value?.status
@@ -239,6 +244,11 @@ object GlobalUploadManager {
             put("locationName", locationName)
             put("latitude", latitude)
             put("longitude", longitude)
+            put("monetizationEnabled", monetizationEnabled)
+            put("inStreamAdsEnabled", inStreamAdsEnabled)
+            put("giftsEnabled", giftsEnabled)
+            put("isBrandedContent", isBrandedContent)
+            put("brandPartnerName", if (isBrandedContent) brandPartnerName.trim().take(80) else "")
         }
         getSpecFile(appContext, uploadId).writeText(specJson.toString())
 

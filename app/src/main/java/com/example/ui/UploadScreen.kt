@@ -190,6 +190,12 @@ fun UploadScreen(
     var contentPriceText by remember { mutableStateOf("19") }
     var individualPostPriceText by remember { mutableStateOf("29") }
     var exclusiveTeaserCaption by remember { mutableStateOf("") }
+    var monetizationEnabled by remember { mutableStateOf(true) }
+    var inStreamAdsEnabled by remember { mutableStateOf(true) }
+    var giftsEnabled by remember { mutableStateOf(true) }
+    var isBrandedContent by remember { mutableStateOf(false) }
+    var brandPartnerName by remember { mutableStateOf("") }
+    var showMonetizationOptions by remember { mutableStateOf(false) }
     var customCoverUri by remember { mutableStateOf<Uri?>(null) }
     var resumedOfflineDraft by remember { mutableStateOf<com.example.ui.editor.EditorProjectSnapshot?>(null) }
     var selectedFilterId by remember { mutableStateOf(com.example.filters.InstagramFilterCatalog.ORIGINAL_ID) }
@@ -1626,6 +1632,120 @@ fun UploadScreen(
                 }
 
                 }
+                // 6b. Creator Monetization & Paid Partnership Row
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (isBrandedContent || monetizationEnabled) Color(0xFF10B981).copy(alpha = 0.35f)
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showMonetizationOptions = !showMonetizationOptions },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.MonetizationOn,
+                                contentDescription = null,
+                                tint = Color(0xFF10B981),
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Monetization & Paid Partnership",
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    buildString {
+                                        append(if (monetizationEnabled) "Ads ${if (inStreamAdsEnabled) "On" else "Off"} • Gifts ${if (giftsEnabled) "On" else "Off"}" else "Monetization Paused")
+                                        if (isBrandedContent) append(" • Paid Partner")
+                                    },
+                                    color = Color(0xFF10B981),
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Icon(
+                                if (showMonetizationOptions) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
+                            )
+                        }
+                        if (showMonetizationOptions) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Enable Monetization", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Eligible for Creator Rewards & Insights", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
+                                }
+                                Switch(checked = monetizationEnabled, onCheckedChange = { monetizationEnabled = it })
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("In-Stream / Overlay Ads", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                    Text("Allow ads on this Reel or Video", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
+                                }
+                                Switch(
+                                    checked = inStreamAdsEnabled && monetizationEnabled,
+                                    enabled = monetizationEnabled,
+                                    onCheckedChange = { inStreamAdsEnabled = it }
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Stars & Super Gifts", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                    Text("Let fans send appreciation gifts", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
+                                }
+                                Switch(
+                                    checked = giftsEnabled && monetizationEnabled,
+                                    enabled = monetizationEnabled,
+                                    onCheckedChange = { giftsEnabled = it }
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Add Paid Partnership Label", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                    Text("Disclose sponsored brand collaboration", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
+                                }
+                                Switch(checked = isBrandedContent, onCheckedChange = { isBrandedContent = it })
+                            }
+                            if (isBrandedContent) {
+                                OutlinedTextField(
+                                    value = brandPartnerName,
+                                    onValueChange = { if (it.length <= 80) brandPartnerName = it },
+                                    label = { Text("Brand Partner Name", fontSize = 12.sp) },
+                                    placeholder = { Text("e.g., Mamaearth India", fontSize = 12.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
                 // 7. Add Yours Prompt Row
                 Row(
                     modifier = Modifier
@@ -1881,7 +2001,12 @@ fun UploadScreen(
                                 isFilterBaked = isSelectedFilterBaked,
                                 locationName = selectedLocationName,
                                 latitude = selectedLatitude,
-                                longitude = selectedLongitude
+                                longitude = selectedLongitude,
+                                monetizationEnabled = monetizationEnabled,
+                                inStreamAdsEnabled = inStreamAdsEnabled,
+                                giftsEnabled = giftsEnabled,
+                                isBrandedContent = isBrandedContent,
+                                brandPartnerName = brandPartnerName
                             )
 
                             com.example.utils.SoundManager.playClickSound()

@@ -37,11 +37,25 @@ import kotlinx.coroutines.tasks.await
 @Composable
 fun MonetizationScreen(
     onBack: () -> Unit,
-    onNavigateToWallet: () -> Unit = {}
+    onNavigateToWallet: () -> Unit = {},
+    onNavigateToAnalytics: () -> Unit = {},
+    onNavigateToBrandCollabs: () -> Unit = {},
+    onNavigateToLeaderboard: () -> Unit = {},
+    onNavigateToVerification: () -> Unit = {},
+    onNavigateToUpload: () -> Unit = {},
+    onNavigateToPromotePost: (String) -> Unit = {},
+    onOpenPost: (String) -> Unit = {}
 ) {
     FacebookCreatorMonetizationView(
         onBack = onBack,
-        onNavigateToWallet = onNavigateToWallet
+        onNavigateToWallet = onNavigateToWallet,
+        onNavigateToAnalytics = onNavigateToAnalytics,
+        onNavigateToBrandCollabs = onNavigateToBrandCollabs,
+        onNavigateToLeaderboard = onNavigateToLeaderboard,
+        onNavigateToVerification = onNavigateToVerification,
+        onNavigateToUpload = onNavigateToUpload,
+        onNavigateToPromotePost = onNavigateToPromotePost,
+        onOpenPost = onOpenPost
     )
 }
 
@@ -440,22 +454,31 @@ fun ActionCard(
 
 @Composable
 fun CreatorEarningsCalculatorCard(
+    settings: com.example.model.MonetizationSettings = com.example.model.MonetizationSettings(),
     onNavigateToWallet: () -> Unit = {}
 ) {
     var viewsSliderValue by remember { mutableFloatStateOf(25000f) }
     var followersSliderValue by remember { mutableFloatStateOf(1500f) }
     var selectedEngagementMultiplier by remember { mutableFloatStateOf(1.0f) }
+    var selectedKind by remember { mutableStateOf(com.example.model.PostMediaKind.REEL) }
     var isExpandedRateGuide by remember { mutableStateOf(false) }
 
     val views = viewsSliderValue.toLong()
     val followers = followersSliderValue.toLong()
 
-    // Rates according to MonetizationSettings
-    val baseCpm = 40.0 // average of ₹35 (reels) and ₹45 (videos) per 1000 views
-    val estimatedAdRevenue = (views / 1000.0) * baseCpm * selectedEngagementMultiplier
-    val estimatedGiftEarnings = if (followers >= 1000) (followers * 0.15 * 0.70) else 0.0 // 15% active fans, ₹0.70/gift
-    val estimatedEngagementBonus = if (selectedEngagementMultiplier > 1.0f) estimatedAdRevenue * 0.15 else 0.0
-    val totalEstimatedEarnings = estimatedAdRevenue + estimatedGiftEarnings + estimatedEngagementBonus
+    val projection = remember(views, followers, selectedEngagementMultiplier, settings, selectedKind) {
+        com.example.model.CreatorMonetizationEngine.calculateProjectedEarnings(
+            monthlyViews = views,
+            followers = followers,
+            engagementMultiplier = selectedEngagementMultiplier,
+            settings = settings,
+            contentMix = selectedKind
+        )
+    }
+    val estimatedAdRevenue = projection.adRevenueInr
+    val estimatedGiftEarnings = projection.giftEarningsInr
+    val estimatedEngagementBonus = projection.engagementBonusInr
+    val totalEstimatedEarnings = projection.totalMonthlyInr
 
     Card(
         modifier = Modifier
@@ -493,8 +516,8 @@ fun CreatorEarningsCalculatorCard(
                             fontSize = 16.sp
                         )
                         Text(
-                            text = "Views, Likes & Followers Payout Guide",
-                            fontSize = 11.sp,
+                            text = "Live CPM: ₹${settings.videoCpmInr.toInt()} Video • ₹${settings.reelCpmInr.toInt()} Reel • ₹${settings.photoCpmInr.toInt()} Photo",
+                            fontSize = 10.5.sp,
                             color = Color.Gray
                         )
                     }
@@ -526,6 +549,38 @@ fun CreatorEarningsCalculatorCard(
                 }
             }
 
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Format selector (Reels / Video / Photo)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                com.example.model.PostMediaKind.entries.forEach { kind ->
+                    val active = selectedKind == kind
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { selectedKind = kind },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (active) Color(0xFF1877F2).copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (active) Color(0xFF1877F2) else Color.Transparent
+                        )
+                    ) {
+                        Text(
+                            text = kind.label,
+                            fontSize = 11.5.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) Color(0xFF1877F2) else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(vertical = 7.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(14.dp))
 
             // Explanation / Rate Table if expanded
@@ -544,14 +599,11 @@ fun CreatorEarningsCalculatorCard(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "• Views: ₹35 – ₹45 per 1,000 views (1K = ₹40 avg, 100K = ₹4,000, 1M = ₹40,000)\n" +
-                                   "• Likes & Engagement: >10% likes unlocks +15% CPM bonus and Explore push\n" +
-                                   "• Followers Milestones:\n" +
-                                   "   - 100 Followers: Basic monetization unlocked\n" +
-                                   "   - 1,000 Followers: Live Gifts & Virtual Badges (70% share)\n" +
-                                   "   - 5,000 Followers: Paid monthly subscriptions (₹49/mo)\n" +
-                                   "   - 10,000+ Followers: Official Brand sponsorships\n" +
-                                   "• Minimum Withdrawal: ₹100 direct to Bank/UPI",
+                            text = "• Video CPM: ₹${settings.videoCpmInr.toInt()}/1K views | Reel CPM: ₹${settings.reelCpmInr.toInt()}/1K | Photo: ₹${settings.photoCpmInr.toInt()}/1K\n" +
+                                   "• Engagement Boost: >10% unlocks +15% bonus estimate\n" +
+                                   "• Live Gifts & Stars: ${(settings.liveGiftRevenueShare * 100).toInt()}% creator share\n" +
+                                   "• Exclusive Unlocks: ${(100 - settings.exclusiveCommissionPct).toInt()}% creator share\n" +
+                                   "• Minimum Withdrawal: ₹${settings.minWithdrawalInr.toInt()} (Next cycle: ${settings.scheduledPayoutDayOfMonth}th)",
                             fontSize = 11.sp,
                             lineHeight = 16.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

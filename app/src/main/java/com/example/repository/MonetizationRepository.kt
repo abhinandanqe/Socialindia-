@@ -691,7 +691,10 @@ object MonetizationRepository {
                      fraudDetectionEnabled = doc.getBoolean("fraudDetectionEnabled") ?: true,
                      minFollowersForMonetization = doc.getLong("minFollowersForMonetization")?.toInt() ?: 100,
                      minViewsForMonetization = doc.getLong("minViewsForMonetization")?.toInt() ?: 1000,
-                     coinIconUrl = doc.getString("coinIconUrl") ?: ""
+                     coinIconUrl = doc.getString("coinIconUrl") ?: "",
+                     exclusiveCommissionPct = (doc.getDouble("exclusiveCommissionPct") ?: 15.0).coerceIn(0.0, 50.0),
+                     exclusiveMinPriceInr = (doc.getDouble("exclusiveMinPriceInr") ?: 10.0).coerceAtLeast(10.0),
+                     exclusiveMaxPriceInr = (doc.getDouble("exclusiveMaxPriceInr") ?: 5000.0).coerceAtLeast(10.0)
                  )
              } else {
                  MonetizationSettings()
@@ -737,7 +740,10 @@ object MonetizationRepository {
                                 fraudDetectionEnabled = boolVal("fraudDetectionEnabled", true),
                                 minFollowersForMonetization = intVal("minFollowersForMonetization", 100),
                                 minViewsForMonetization = intVal("minViewsForMonetization", 1000),
-                                coinIconUrl = (snapshot.get("coinIconUrl") as? String) ?: ""
+                                coinIconUrl = (snapshot.get("coinIconUrl") as? String) ?: "",
+                                exclusiveCommissionPct = dbl("exclusiveCommissionPct", 15.0).coerceIn(0.0, 50.0),
+                                exclusiveMinPriceInr = dbl("exclusiveMinPriceInr", 10.0).coerceAtLeast(10.0),
+                                exclusiveMaxPriceInr = dbl("exclusiveMaxPriceInr", 5000.0).coerceAtLeast(10.0)
                             )
                             trySend(settings)
                         } catch (_: Exception) {
@@ -933,5 +939,134 @@ object MonetizationRepository {
 
             firestore.collection("analytics_events").document(eventId).set(payload, SetOptions.merge())
         } catch (e: Exception) {}
+    }
+
+    /**
+     * Loads the creator's real Videos, Reels, and Posts merged with any server-reported
+     * content_monetization rows so every item displays real views, RPM, estimate vs finalized ₹.
+     */
+    suspend fun getCreatorMonetizationPosts(
+        userId: String,
+        settings: MonetizationSettings,
+        accountMonetized: Boolean
+    ): List<MonetizedPostItem> {
+        if (userId.isBlank()) return emptyList()
+        return try {
+            val postsSnap = firestore.collection("posts")
+                .whereEqualTo("userId", userId)
+                .get()
+                .await()
+            val serverMonSnap = try {
+                firestore.collection("content_monetization")
+                    .whereEqualTo("creatorId", userId)
+                    .get()
+                    .await()
+            } catch (_: Exception) {
+                null
+            }
+            val serverMap = serverMonSnap?.documents?.mapNotNull { doc ->
+                try {
+                    val rec = doc.toObject(ContentMonetization::class.java)
+                    val key = rec?.postId?.ifBlank { doc.id } ?: doc.id
+                    if (rec != null) key to rec else null
+                } catch (_: Exception) {
+                    null
+                }
+            }?.toMap().orEmpty()
+
+            postsSnap.documents.mapNotNull { doc ->
+                try {
+                    val post = doc.toObject(FirebasePost::class.java)?.copy(id = doc.id) ?: return@mapNotNull null
+                    if (post.isDeleted) return@mapNotNull null
+                    CreatorMonetizationEngine.evaluatePostMonetization(
+                        post = post,
+                        settings = settings,
+                        accountMonetized = accountMonetized,
+                        serverRecord = serverMap[post.id]
+                    )
+                } catch (_: Exception) {
+                    null
+                }
+            }.sortedByDescending { it.createdAtMillis }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Owner-scoped update for per-video/post monetization controls (ads, gifts, branded content tag).
+     * Never modifies server-protected monetary counters (unlockCount, exclusiveRevenue).
+     */
+    suspend fun updatePostMonetizationPreferences(
+        postId: String,
+        monetizationEnabled: Boolean,
+        inStreamAdsEnabled: Boolean,
+        giftsEnabled: Boolean,
+        isBrandedContent: Boolean,
+        brandPartnerName: String
+    ): Result<Unit> {
+        if (postId.isBlank()) return Result.failure(IllegalArgumentException("Invalid post ID"))
+        val currentUid = RepositoryManager.getCurrentUserId()
+        if (currentUid.isBlank()) return Result.failure(IllegalStateException("Sign in required"))
+        return try {
+            val cleanPartner = if (isBrandedContent) brandPartnerName.trim().take(80) else ""
+            val updates = mapOf(
+                "monetizationEnabled" to monetizationEnabled,
+                "inStreamAdsEnabled" to inStreamAdsEnabled,
+                "giftsEnabled" to giftsEnabled,
+                "isBrandedContent" to isBrandedContent,
+                "brandPartnerName" to cleanPartner
+            )
+            firestore.collection("posts").document(postId)
+                .update(updates)
+                .await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Summarizes real brand collaboration bookings for the creator from Firestore `brand_collabs`.
+     */
+    suspend fun getBrandCollabSummary(userId: String): BrandCollabSummary {
+        if (userId.isBlank()) return BrandCollabSummary()
+        return try {
+            val snap = firestore.collection("brand_collabs")
+                .whereEqualTo("creatorId", userId)
+                .get()
+                .await()
+            val bookings = snap.documents.mapNotNull { doc ->
+                try {
+                    doc.toObject(CollabBooking::class.java)?.copy(id = doc.id)
+                } catch (_: Exception) {
+                    null
+                }
+            }.sortedByDescending { it.createdAt }
+            val activeStatuses = setOf("ESCROW_HELD", "ACCEPTED", "DELIVERED")
+            val active = bookings.filter { it.status.uppercase() in activeStatuses }
+            val completed = bookings.filter { it.status.equals("COMPLETED", ignoreCase = true) }
+            BrandCollabSummary(
+                activeDealsCount = active.size,
+                completedDealsCount = completed.size,
+                escrowCoins = active.sumOf { it.amountCoins.toLong().coerceAtLeast(0L) },
+                completedCoins = completed.sumOf { it.amountCoins.toLong().coerceAtLeast(0L) },
+                recentBookings = bookings.take(8)
+            )
+        } catch (_: Exception) {
+            BrandCollabSummary()
+        }
+    }
+
+    suspend fun hasCreatorRateCard(userId: String): Boolean {
+        if (userId.isBlank()) return false
+        return try {
+            val doc = firestore.collection("users").document(userId).get().await()
+            val rateCardMap = doc.get("rateCard") as? Map<*, *>
+            val enabled = rateCardMap?.get("enabled") as? Boolean
+            enabled == true
+        } catch (_: Exception) {
+            false
+        }
     }
 }

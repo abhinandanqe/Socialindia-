@@ -51,23 +51,32 @@ class ActiveCallForegroundService : Service() {
         createChannel()
         val notif = buildNotification(peerName, isVideo, statusLabel)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val fgsTypes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                if (isVideo) {
-                    types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val fgsTypes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    var types = 0
+                    val hasMic = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                    val hasCam = checkSelfPermission(android.Manifest.permission.CAMERA) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (hasMic) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                    if (isVideo && hasCam) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                    types
+                } else {
+                    0
                 }
-                types
-            } else {
-                0
-            }
-            if (fgsTypes != 0) {
-                startForeground(NOTIFICATION_ID, notif, fgsTypes)
+                if (fgsTypes != 0) {
+                    startForeground(NOTIFICATION_ID, notif, fgsTypes)
+                } else {
+                    startForeground(NOTIFICATION_ID, notif)
+                }
             } else {
                 startForeground(NOTIFICATION_ID, notif)
             }
-        } else {
-            startForeground(NOTIFICATION_ID, notif)
+        } catch (se: SecurityException) {
+            android.util.Log.w("ActiveCallFGS", "FGS start blocked: ${se.message}")
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         updateProximityLock(enableProximity)

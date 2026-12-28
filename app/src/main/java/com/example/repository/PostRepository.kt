@@ -63,7 +63,12 @@ class PostRepository {
         mediaId: String = "",
         mediaMimeType: String = "",
         mediaSize: Long = 0L,
-        posterId: String = ""
+        posterId: String = "",
+        monetizationEnabled: Boolean = true,
+        inStreamAdsEnabled: Boolean = true,
+        giftsEnabled: Boolean = true,
+        isBrandedContent: Boolean = false,
+        brandPartnerName: String = ""
     ): Boolean {
         var savedToFirestore = false
         return try {
@@ -223,7 +228,12 @@ class PostRepository {
                 "isFilterBaked" to isFilterBaked,
                 "locationName" to locationName,
                 "latitude" to latitude,
-                "longitude" to longitude
+                "longitude" to longitude,
+                "monetizationEnabled" to monetizationEnabled,
+                "inStreamAdsEnabled" to inStreamAdsEnabled,
+                "giftsEnabled" to giftsEnabled,
+                "isBrandedContent" to isBrandedContent,
+                "brandPartnerName" to if (isBrandedContent) brandPartnerName.trim().take(80) else ""
             )
             db.collection("posts").document(postId).set(post).await()
             savedToFirestore = true

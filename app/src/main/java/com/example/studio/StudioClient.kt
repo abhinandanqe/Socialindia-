@@ -76,9 +76,15 @@ internal object StudioClient {
             if (RepositoryManager.auth.currentUser?.uid != user.uid)
                 throw StudioError("Account changed")
             http.newCall(request).execute().use { response ->
-                val result = JSONObject(response.body?.string() ?: throw IOException())
                 if (response.code >= 500 || response.code == 408 || response.code == 429)
                     throw IOException("Temporary Studio error")
+                val rawBody = response.body?.string() ?: throw IOException()
+                val result = try {
+                    JSONObject(rawBody)
+                } catch (_: Exception) {
+                    if (!response.isSuccessful) throw StudioError("Try again later")
+                    throw IOException("Invalid Studio response")
+                }
                 if (!response.isSuccessful)
                     throw StudioError(result.label("error", "Try again later"))
                 if (RepositoryManager.auth.currentUser?.uid != user.uid)

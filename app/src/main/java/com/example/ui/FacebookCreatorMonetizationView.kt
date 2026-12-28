@@ -37,6 +37,9 @@ import com.example.repository.ExclusiveContentRepository
 import com.example.repository.MonetizationRepository
 import com.example.utils.NumberFormatUtils
 import com.example.utils.bounceClick
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
@@ -56,7 +59,14 @@ import java.util.*
 @Composable
 fun FacebookCreatorMonetizationView(
     onBack: () -> Unit,
-    onNavigateToWallet: () -> Unit = {}
+    onNavigateToWallet: () -> Unit = {},
+    onNavigateToAnalytics: () -> Unit = {},
+    onNavigateToBrandCollabs: () -> Unit = {},
+    onNavigateToLeaderboard: () -> Unit = {},
+    onNavigateToVerification: () -> Unit = {},
+    onNavigateToUpload: () -> Unit = {},
+    onNavigateToPromotePost: (String) -> Unit = {},
+    onOpenPost: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -73,33 +83,112 @@ fun FacebookCreatorMonetizationView(
     val minViewsReq = monetizationSettings.minViewsForMonetization.coerceAtLeast(0)
 
     var user by remember { mutableStateOf<User?>(null) }
+    var rawPosts by remember { mutableStateOf<List<FirebasePost>>(emptyList()) }
+    var monetizedPosts by remember { mutableStateOf<List<MonetizedPostItem>>(emptyList()) }
     var analytics by remember { mutableStateOf(CreatorAnalyticsSummary()) }
     var transactions by remember { mutableStateOf<List<EarningTransaction>>(emptyList()) }
     var subscriptionPlan by remember { mutableStateOf<CreatorSubscriptionPlan?>(null) }
     var exclusiveStats by remember { mutableStateOf(CreatorExclusiveDashboardStats()) }
+    var collabSummary by remember { mutableStateOf(BrandCollabSummary()) }
+    var hasRateCard by remember { mutableStateOf(false) }
+    var hasUpiConfigured by remember { mutableStateOf(false) }
     var activeSubscribersCount by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(true) }
     var showRequestDialog by remember { mutableStateOf(false) }
     var showSubscriptionPlanDialog by remember { mutableStateOf(false) }
     var showTaxDialog by remember { mutableStateOf(false) }
-    var selectedTab by remember { mutableIntStateOf(0) } // 0: Overview, 1: Exclusive, 2: Ledger, 3: Subscriptions, 4: Criteria
+    var selectedTab by remember { mutableIntStateOf(0) } // 0: Overview, 1: Videos & Posts, 2: Bonuses, 3: Exclusive, 4: Brand Deals, 5: Ledger, 6: Subscriptions, 7: Criteria
 
     val refreshData: () -> Unit = {
         coroutineScope.launch {
             if (currentUserId.isNotEmpty()) {
                 try {
                     val userDoc = RepositoryManager.firestore.collection("users").document(currentUserId).get().await()
-                    user = userDoc.toObject(User::class.java)?.copy(id = userDoc.id)
-                    analytics = MonetizationRepository.getCreatorAnalytics(currentUserId, 30)
-                    transactions = MonetizationRepository.getCreatorEarningTransactions(currentUserId)
-                    subscriptionPlan = MonetizationRepository.getSubscriptionPlan(currentUserId)
-                    exclusiveStats = ExclusiveContentRepository.getCreatorExclusiveStats(currentUserId)
+                    val loadedUser = userDoc.toObject(User::class.java)?.copy(id = userDoc.id)
+                    user = loadedUser
+                    hasUpiConfigured = !userDoc.getString("creatorUpiId").isNullOrBlank() ||
+                        !userDoc.getString("upiId").isNullOrBlank() ||
+                        !userDoc.getString("bankAccountNumber").isNullOrBlank()
 
-                    val subsSnap = RepositoryManager.firestore.collection("subscriptions")
-                        .whereEqualTo("creatorId", currentUserId)
-                        .whereEqualTo("active", true)
-                        .get().await()
-                    activeSubscribersCount = subsSnap.size()
+                    val loadedSettings = MonetizationRepository.getMonetizationSettings()
+                    val rateCardMap = userDoc.get("rateCard") as? Map<*, *>
+                    hasRateCard = (rateCardMap?.get("enabled") as? Boolean) == true
+
+                    val isApprovedNow = loadedUser?.isMonetized == true ||
+                        loadedUser?.monetizationStatus.equals("ACTIVE", ignoreCase = true) ||
+                        loadedUser?.monetizationStatus.equals("Approved", ignoreCase = true) ||
+                        authDoc?.status.equals("ACTIVE", ignoreCase = true) ||
+                        authDoc?.status.equals("APPROVED", ignoreCase = true)
+
+                    coroutineScope {
+                        val analyticsDeferred = async(Dispatchers.IO) {
+                            MonetizationRepository.getCreatorAnalytics(currentUserId, 30)
+                        }
+                        val txnsDeferred = async(Dispatchers.IO) {
+                            MonetizationRepository.getCreatorEarningTransactions(currentUserId)
+                        }
+                        val planDeferred = async(Dispatchers.IO) {
+                            MonetizationRepository.getSubscriptionPlan(currentUserId)
+                        }
+                        val exclusiveDeferred = async(Dispatchers.IO) {
+                            ExclusiveContentRepository.getCreatorExclusiveStats(currentUserId)
+                        }
+                        val collabDeferred = async(Dispatchers.IO) {
+                            MonetizationRepository.getBrandCollabSummary(currentUserId)
+                        }
+                        val postsDeferred = async(Dispatchers.IO) {
+                            try {
+                                RepositoryManager.firestore.collection("posts")
+                                    .whereEqualTo("userId", currentUserId)
+                                    .get()
+                                    .await()
+                                    .documents.mapNotNull { doc ->
+                                        try { doc.toObject(FirebasePost::class.java)?.copy(id = doc.id) } catch (_: Exception) { null }
+                                    }.filter { !it.isDeleted }
+                            } catch (_: Exception) { emptyList() }
+                        }
+                        val serverMonDeferred = async(Dispatchers.IO) {
+                            try {
+                                RepositoryManager.firestore.collection("content_monetization")
+                                    .whereEqualTo("creatorId", currentUserId)
+                                    .get()
+                                    .await()
+                                    .documents.mapNotNull { doc ->
+                                        try {
+                                            val rec = doc.toObject(ContentMonetization::class.java)
+                                            val key = rec?.postId?.ifBlank { doc.id } ?: doc.id
+                                            if (rec != null) key to rec else null
+                                        } catch (_: Exception) { null }
+                                    }.toMap()
+                            } catch (_: Exception) { emptyMap() }
+                        }
+                        val subsDeferred = async(Dispatchers.IO) {
+                            try {
+                                RepositoryManager.firestore.collection("subscriptions")
+                                    .whereEqualTo("creatorId", currentUserId)
+                                    .whereEqualTo("active", true)
+                                    .get().await().size()
+                            } catch (_: Exception) { 0 }
+                        }
+
+                        val fetchedPosts = postsDeferred.await()
+                        val serverMonMap = serverMonDeferred.await()
+                        rawPosts = fetchedPosts
+                        monetizedPosts = fetchedPosts.map { post ->
+                            CreatorMonetizationEngine.evaluatePostMonetization(
+                                post = post,
+                                settings = loadedSettings,
+                                accountMonetized = isApprovedNow,
+                                serverRecord = serverMonMap[post.id]
+                            )
+                        }.sortedByDescending { it.createdAtMillis }
+                        analytics = analyticsDeferred.await()
+                        transactions = txnsDeferred.await()
+                        subscriptionPlan = planDeferred.await()
+                        exclusiveStats = exclusiveDeferred.await()
+                        collabSummary = collabDeferred.await()
+                        activeSubscribersCount = subsDeferred.await()
+                    }
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }
@@ -425,6 +514,61 @@ fun FacebookCreatorMonetizationView(
                 }
             }
 
+            val collabRevenueInr = remember(collabSummary, monetizationSettings.coinsToInrRate) {
+                collabSummary.completedCoins * monetizationSettings.coinsToInrRate
+            }
+            val revenueMix = remember(analytics, exclusiveStats.totalNetRevenue, collabRevenueInr) {
+                CreatorMonetizationEngine.computeRevenueMix(
+                    analytics = analytics,
+                    exclusiveNetRevenue = exclusiveStats.totalNetRevenue,
+                    collabRevenueInr = collabRevenueInr
+                )
+            }
+            val policyHealth = remember(currentUser, rawPosts, authDoc) {
+                CreatorMonetizationEngine.evaluatePolicyHealth(
+                    user = currentUser,
+                    posts = rawPosts,
+                    authDoc = authDoc
+                )
+            }
+            val reelsCount = remember(monetizedPosts) {
+                monetizedPosts.count { it.mediaKind == PostMediaKind.REEL }
+            }
+            val bonusMilestones = remember(currentUser.followerCount, analytics.totalViews, reelsCount, analytics.engagementRate, policyHealth.score) {
+                CreatorMonetizationEngine.computeBonusMilestones(
+                    followers = currentUser.followerCount,
+                    totalViews = analytics.totalViews,
+                    reelsCount = reelsCount,
+                    engagementRatePct = analytics.engagementRate,
+                    policyHealthy = policyHealth.score >= 70
+                )
+            }
+            val payoutReadiness = remember(currentUser, isMonetizationActive, monetizationSettings, policyHealth.score, hasUpiConfigured) {
+                CreatorMonetizationEngine.evaluatePayoutReadiness(
+                    user = currentUser,
+                    isMonetizationActive = isMonetizationActive,
+                    settings = monetizationSettings,
+                    policyHealthy = policyHealth.score >= 70,
+                    hasPayoutAccountOverride = hasUpiConfigured
+                )
+            }
+            val mediaKit = remember(currentUser, monetizedPosts, analytics.engagementRate) {
+                CreatorMonetizationEngine.buildMediaKit(
+                    user = currentUser,
+                    posts = monetizedPosts,
+                    engagementRatePct = analytics.engagementRate
+                )
+            }
+            val growthTips = remember(monetizedPosts, subscriptionPlan, exclusiveStats.items.size, hasUpiConfigured, hasRateCard) {
+                CreatorMonetizationEngine.buildGrowthTips(
+                    posts = monetizedPosts,
+                    subscriptionPlan = subscriptionPlan,
+                    exclusiveCount = exclusiveStats.items.size,
+                    hasPayoutAccount = hasUpiConfigured,
+                    hasRateCard = hasRateCard
+                )
+            }
+
             // Tab Navigation
             ScrollableTabRow(
                 selectedTabIndex = selectedTab,
@@ -440,6 +584,28 @@ fun FacebookCreatorMonetizationView(
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
+                    modifier = Modifier.testTag("creator_dashboard_videos_tab"),
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Default.OndemandVideo, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Text("Videos & Posts", fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal)
+                        }
+                    }
+                )
+                Tab(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    modifier = Modifier.testTag("creator_dashboard_bonuses_tab"),
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color(0xFFEC4899), modifier = Modifier.size(15.dp))
+                            Text("Bonuses", fontWeight = if (selectedTab == 2) FontWeight.Bold else FontWeight.Normal)
+                        }
+                    }
+                )
+                Tab(
+                    selected = selectedTab == 3,
+                    onClick = { selectedTab = 3 },
                     modifier = Modifier.testTag("creator_dashboard_exclusive_tab"),
                     text = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -451,26 +617,31 @@ fun FacebookCreatorMonetizationView(
                             )
                             Text(
                                 "Exclusive",
-                                color = if (selectedTab == 1) ExclusiveGoldMid else MaterialTheme.colorScheme.onSurface,
-                                fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal
+                                color = if (selectedTab == 3) ExclusiveGoldMid else MaterialTheme.colorScheme.onSurface,
+                                fontWeight = if (selectedTab == 3) FontWeight.Bold else FontWeight.Normal
                             )
                         }
                     }
                 )
                 Tab(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    text = { Text("Ledger", fontWeight = if (selectedTab == 2) FontWeight.Bold else FontWeight.Normal) }
-                )
-                Tab(
-                    selected = selectedTab == 3,
-                    onClick = { selectedTab = 3 },
-                    text = { Text("Subscriptions", fontWeight = if (selectedTab == 3) FontWeight.Bold else FontWeight.Normal) }
-                )
-                Tab(
                     selected = selectedTab == 4,
                     onClick = { selectedTab = 4 },
-                    text = { Text("Criteria", fontWeight = if (selectedTab == 4) FontWeight.Bold else FontWeight.Normal) }
+                    text = { Text("Brand Deals", fontWeight = if (selectedTab == 4) FontWeight.Bold else FontWeight.Normal) }
+                )
+                Tab(
+                    selected = selectedTab == 5,
+                    onClick = { selectedTab = 5 },
+                    text = { Text("Ledger", fontWeight = if (selectedTab == 5) FontWeight.Bold else FontWeight.Normal) }
+                )
+                Tab(
+                    selected = selectedTab == 6,
+                    onClick = { selectedTab = 6 },
+                    text = { Text("Subscriptions", fontWeight = if (selectedTab == 6) FontWeight.Bold else FontWeight.Normal) }
+                )
+                Tab(
+                    selected = selectedTab == 7,
+                    onClick = { selectedTab = 7 },
+                    text = { Text("Criteria", fontWeight = if (selectedTab == 7) FontWeight.Bold else FontWeight.Normal) }
                 )
             }
 
@@ -478,7 +649,7 @@ fun FacebookCreatorMonetizationView(
 
             when (selectedTab) {
                 0 -> {
-                    // TAB 0: Overview & Earnings (Strictly gated for monetized creators)
+                    // TAB 0: Overview & Professional Suite Hub
                     CreatorOverviewTab(
                         currentUser = currentUser,
                         analytics = analytics,
@@ -489,13 +660,49 @@ fun FacebookCreatorMonetizationView(
                         minFollowersReq = minFollowersReq,
                         minViewsReq = minViewsReq,
                         videoCpmInr = monetizationSettings.videoCpmInr,
+                        settings = monetizationSettings,
+                        revenueMix = revenueMix,
+                        policyHealth = policyHealth,
+                        growthTips = growthTips,
+                        monetizedPostsCount = monetizedPosts.count { it.state == PostMonetizationState.MONETIZED },
+                        unlockedBonusesCount = bonusMilestones.count { it.unlocked },
+                        exclusiveCount = exclusiveStats.items.size,
+                        activeCollabsCount = collabSummary.activeDealsCount,
                         onNavigateToWallet = onNavigateToWallet,
-                        onOpenSubscriptions = { selectedTab = 3 },
+                        onOpenVideos = { selectedTab = 1 },
+                        onOpenBonuses = { selectedTab = 2 },
+                        onOpenExclusive = { selectedTab = 3 },
+                        onOpenBrandDeals = { selectedTab = 4 },
+                        onOpenSubscriptions = { selectedTab = 6 },
+                        onOpenAnalytics = onNavigateToAnalytics,
+                        onNavigateToBrandCollabs = onNavigateToBrandCollabs,
+                        onNavigateToUpload = onNavigateToUpload,
                         onApplyMonetization = { showRequestDialog = true }
                     )
                 }
                 1 -> {
-                    // TAB 1: Exclusive Content Earnings, Unlocks & Price Management
+                    // TAB 1: Per-Video, Reel & Post Monetization Manager
+                    CreatorContentMonetizationTab(
+                        posts = monetizedPosts,
+                        settings = monetizationSettings,
+                        isMonetizationActive = isMonetizationActive,
+                        onPostUpdated = { refreshData() },
+                        onPromotePost = onNavigateToPromotePost,
+                        onOpenPost = onOpenPost
+                    )
+                }
+                2 -> {
+                    // TAB 2: Reels Play Bonus Milestones & Payout Readiness
+                    CreatorBonusesAndMilestonesTab(
+                        milestones = bonusMilestones,
+                        readiness = payoutReadiness,
+                        settings = monetizationSettings,
+                        onNavigateToWallet = onNavigateToWallet,
+                        onNavigateToVerification = onNavigateToVerification
+                    )
+                }
+                3 -> {
+                    // TAB 3: Exclusive Content Earnings, Unlocks & Price Management
                     CreatorExclusiveSalesTab(
                         stats = exclusiveStats,
                         commissionPct = monetizationSettings.exclusiveCommissionPct,
@@ -505,15 +712,26 @@ fun FacebookCreatorMonetizationView(
                         onPriceUpdated = { refreshData() }
                     )
                 }
-                2 -> {
-                    // TAB 2: Real Immutable Transaction Ledger
+                4 -> {
+                    // TAB 4: Brand Collabs & Live Shareable Media Kit
+                    CreatorBrandDealsTab(
+                        summary = collabSummary,
+                        mediaKit = mediaKit,
+                        hasRateCard = hasRateCard,
+                        coinsToInrRate = monetizationSettings.coinsToInrRate,
+                        onOpenBrandCollabs = onNavigateToBrandCollabs,
+                        onOpenLeaderboard = onNavigateToLeaderboard
+                    )
+                }
+                5 -> {
+                    // TAB 5: Real Immutable Transaction Ledger
                     CreatorTransactionsLedgerTab(
                         transactions = transactions,
                         onNavigateToWallet = onNavigateToWallet
                     )
                 }
-                3 -> {
-                    // TAB 3: Subscriptions Management
+                6 -> {
+                    // TAB 6: Subscriptions Management
                     CreatorSubscriptionsTab(
                         plan = subscriptionPlan,
                         isMonetizationActive = isMonetizationActive,
@@ -522,8 +740,10 @@ fun FacebookCreatorMonetizationView(
                         onApplyMonetization = { showRequestDialog = true }
                     )
                 }
-                4 -> {
-                    // TAB 4: Criteria & Tools
+                7 -> {
+                    // TAB 7: Criteria, Policy Health & Tools
+                    CreatorPolicyHealthCard(report = policyHealth)
+                    Spacer(modifier = Modifier.height(14.dp))
                     CreatorCriteriaAndToolsTab(
                         currentUser = currentUser,
                         analytics = analytics,
@@ -651,8 +871,23 @@ private fun CreatorOverviewTab(
     minFollowersReq: Int,
     minViewsReq: Int,
     videoCpmInr: Double,
+    settings: MonetizationSettings,
+    revenueMix: RevenueMixSummary,
+    policyHealth: PolicyHealthReport,
+    growthTips: List<CreatorGrowthTip>,
+    monetizedPostsCount: Int,
+    unlockedBonusesCount: Int,
+    exclusiveCount: Int,
+    activeCollabsCount: Int,
     onNavigateToWallet: () -> Unit,
+    onOpenVideos: () -> Unit,
+    onOpenBonuses: () -> Unit,
+    onOpenExclusive: () -> Unit,
+    onOpenBrandDeals: () -> Unit,
     onOpenSubscriptions: () -> Unit,
+    onOpenAnalytics: () -> Unit,
+    onNavigateToBrandCollabs: () -> Unit,
+    onNavigateToUpload: () -> Unit,
     onApplyMonetization: () -> Unit
 ) {
     val isPending = effectiveStatus == AuthoritativeMonetizationState.PENDING ||
@@ -1059,13 +1294,55 @@ private fun CreatorOverviewTab(
             }
         }
 
+        Spacer(modifier = Modifier.height(14.dp))
+        CreatorToolsQuickGrid(
+            monetizedPostsCount = monetizedPostsCount,
+            unlockedBonusesCount = unlockedBonusesCount,
+            exclusiveCount = exclusiveCount,
+            activeSubscribers = activeSubscribers,
+            activeCollabsCount = activeCollabsCount,
+            onOpenVideosTab = onOpenVideos,
+            onOpenBonusesTab = onOpenBonuses,
+            onOpenExclusiveTab = onOpenExclusive,
+            onOpenSubscriptionsTab = onOpenSubscriptions,
+            onOpenBrandDealsTab = onOpenBrandDeals,
+            onOpenAnalytics = onOpenAnalytics
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+        CreatorRevenueMixCard(mix = revenueMix)
+
+        Spacer(modifier = Modifier.height(14.dp))
+        CreatorPolicyHealthCard(report = policyHealth)
+
+        if (growthTips.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(14.dp))
+            CreatorGrowthTipsCard(
+                tips = growthTips,
+                onAction = { key ->
+                    when (key) {
+                        "upload" -> onNavigateToUpload()
+                        "subscriptions" -> onOpenSubscriptions()
+                        "exclusive" -> onOpenExclusive()
+                        "brand_collabs" -> onNavigateToBrandCollabs()
+                        "videos" -> onOpenVideos()
+                        "wallet" -> onNavigateToWallet()
+                        else -> onOpenVideos()
+                    }
+                }
+            )
+        }
+
         // Daily Earning Missions & Revenue Calculator ONLY for Monetized Creators
         if (isMonetizationActive) {
             Spacer(modifier = Modifier.height(14.dp))
             DailyCreatorMissionsCard()
 
             Spacer(modifier = Modifier.height(14.dp))
-            CreatorEarningsCalculatorCard(onNavigateToWallet = onNavigateToWallet)
+            CreatorEarningsCalculatorCard(
+                settings = settings,
+                onNavigateToWallet = onNavigateToWallet
+            )
         }
     }
 }
@@ -1223,10 +1500,23 @@ private fun CreatorTransactionsLedgerTab(
     transactions: List<EarningTransaction>,
     onNavigateToWallet: () -> Unit
 ) {
+    val context = LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var selectedSource by remember { mutableStateOf("All") }
+    val sourceOptions = listOf("All", "SUBSCRIPTION", "GIFT", "PAID_POST", "AD")
+    val filtered = remember(transactions, selectedSource) {
+        if (selectedSource == "All") transactions
+        else transactions.filter { it.sourceType.contains(selectedSource, ignoreCase = true) }
+    }
+    val totalGross = remember(filtered) { filtered.sumOf { it.grossAmount } }
+    val totalFee = remember(filtered) { filtered.sumOf { it.platformFee } }
+    val totalNet = remember(filtered) { filtered.sumOf { it.creatorAmount } }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1234,16 +1524,86 @@ private fun CreatorTransactionsLedgerTab(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("Real Earnings Ledger", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            TextButton(onClick = onNavigateToWallet) {
-                Text("Payout History", fontSize = 12.sp, color = Color(0xFF1877F2))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (filtered.isNotEmpty()) {
+                    IconButton(onClick = {
+                        val csv = buildString {
+                            appendLine("Date,Source,Gross INR,Platform Fee INR,Net INR,Status")
+                            val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+                            filtered.forEach { t ->
+                                appendLine("${fmt.format(Date(t.createdAt))},${t.sourceType},${t.grossAmount},${t.platformFee},${t.creatorAmount},${t.status}")
+                            }
+                        }
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(csv))
+                        Toast.makeText(context, "Ledger statement copied (CSV)", Toast.LENGTH_SHORT).show()
+                    }) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = "Copy CSV", tint = Color(0xFF1877F2), modifier = Modifier.size(18.dp))
+                    }
+                }
+                TextButton(onClick = onNavigateToWallet) {
+                    Text("Payout History", fontSize = 12.sp, color = Color(0xFF1877F2))
+                }
             }
         }
 
-        if (transactions.isEmpty()) {
+        // Source Filter Chips
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            sourceOptions.forEach { src ->
+                val label = when (src) {
+                    "SUBSCRIPTION" -> "Subscriptions"
+                    "GIFT" -> "Gifts"
+                    "PAID_POST" -> "Exclusive"
+                    "AD" -> "Video Ads"
+                    else -> "All"
+                }
+                FilterChip(
+                    selected = selectedSource == src,
+                    onClick = { selectedSource = src },
+                    label = { Text(label, fontSize = 11.5.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFF1877F2),
+                        selectedLabelColor = Color.White
+                    )
+                )
+            }
+        }
+
+        if (filtered.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text("Gross", fontSize = 10.sp, color = Color.Gray)
+                        Text("₹${String.format(Locale.US, "%.2f", totalGross)}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                    Column {
+                        Text("Platform Fee", fontSize = 10.sp, color = Color.Gray)
+                        Text("-₹${String.format(Locale.US, "%.2f", totalFee)}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFFE65100))
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("Net Creator", fontSize = 10.sp, color = Color.Gray)
+                        Text("₹${String.format(Locale.US, "%.2f", totalNet)}", fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, color = Color(0xFF2E7D32))
+                    }
+                }
+            }
+        }
+
+        if (filtered.isEmpty()) {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 12.dp),
+                    .padding(vertical = 8.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
@@ -1263,7 +1623,7 @@ private fun CreatorTransactionsLedgerTab(
                     Text("No transactions yet", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        "Verified revenue from subscriptions, gifts, and video ads will appear here automatically.",
+                        "Verified revenue from subscriptions, gifts, exclusive unlocks, and video ads will appear here automatically.",
                         fontSize = 12.sp,
                         color = Color.Gray,
                         textAlign = TextAlign.Center
@@ -1272,7 +1632,7 @@ private fun CreatorTransactionsLedgerTab(
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                transactions.forEach { txn ->
+                filtered.forEach { txn ->
                     val dateFormatted = remember(txn.createdAt) {
                         SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(txn.createdAt))
                     }
@@ -1293,6 +1653,7 @@ private fun CreatorTransactionsLedgerTab(
                                 color = when (txn.sourceType) {
                                     "SUBSCRIPTION" -> Color(0xFF7B1FA2).copy(alpha = 0.15f)
                                     "GIFT" -> Color(0xFFFFB300).copy(alpha = 0.15f)
+                                    "PAID_POST" -> Color(0xFFF59E0B).copy(alpha = 0.15f)
                                     else -> Color(0xFF1877F2).copy(alpha = 0.15f)
                                 },
                                 modifier = Modifier.size(40.dp)
@@ -1302,12 +1663,14 @@ private fun CreatorTransactionsLedgerTab(
                                         imageVector = when (txn.sourceType) {
                                             "SUBSCRIPTION" -> Icons.Default.Loyalty
                                             "GIFT" -> Icons.Default.Star
+                                            "PAID_POST" -> Icons.Default.WorkspacePremium
                                             else -> Icons.Default.PlayCircle
                                         },
                                         contentDescription = null,
                                         tint = when (txn.sourceType) {
                                             "SUBSCRIPTION" -> Color(0xFF7B1FA2)
                                             "GIFT" -> Color(0xFFFFB300)
+                                            "PAID_POST" -> Color(0xFFF59E0B)
                                             else -> Color(0xFF1877F2)
                                         },
                                         modifier = Modifier.size(20.dp)
@@ -1324,7 +1687,7 @@ private fun CreatorTransactionsLedgerTab(
                                     fontSize = 13.sp
                                 )
                                 Text(
-                                    text = dateFormatted,
+                                    text = "$dateFormatted • Gross ₹${String.format(Locale.US, "%.0f", txn.grossAmount)}",
                                     fontSize = 11.sp,
                                     color = Color.Gray
                                 )
@@ -1332,7 +1695,7 @@ private fun CreatorTransactionsLedgerTab(
 
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    text = "+₹${txn.creatorAmount.toInt()}",
+                                    text = "+₹${String.format(Locale.US, "%.2f", txn.creatorAmount)}",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
                                     color = Color(0xFF2E7D32)
@@ -1341,7 +1704,7 @@ private fun CreatorTransactionsLedgerTab(
                                     text = txn.status,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (txn.status == "AVAILABLE") Color(0xFF2E7D32) else Color(0xFFE65100)
+                                    color = if (txn.status == "AVAILABLE" || txn.status == "COMPLETED") Color(0xFF2E7D32) else Color(0xFFE65100)
                                 )
                             }
                         }

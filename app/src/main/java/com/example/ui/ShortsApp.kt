@@ -1741,6 +1741,34 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                         onBack = { navController.safePopBackStack() },
                         onNavigateToWallet = {
                             navController.safeNavigate("wallet") { launchSingleTop = true }
+                        },
+                        onNavigateToAnalytics = {
+                            navController.safeNavigate("professional_dashboard") { launchSingleTop = true }
+                        },
+                        onNavigateToBrandCollabs = {
+                            navController.safeNavigate("brand_collabs") { launchSingleTop = true }
+                        },
+                        onNavigateToLeaderboard = {
+                            navController.safeNavigate("leaderboard") { launchSingleTop = true }
+                        },
+                        onNavigateToVerification = {
+                            navController.safeNavigate("verification") { launchSingleTop = true }
+                        },
+                        onNavigateToUpload = {
+                            navController.safeNavigate("upload") { launchSingleTop = true }
+                        },
+                        onNavigateToPromotePost = { postId ->
+                            if (postId.isNotBlank()) {
+                                navController.safeNavigate("create_advertisement/$postId") { launchSingleTop = true }
+                            } else {
+                                navController.safeNavigate("create_advertisement") { launchSingleTop = true }
+                            }
+                        },
+                        onOpenPost = { postId ->
+                            if (postId.isNotBlank()) {
+                                com.example.viewmodel.VideoViewModel.selectedVideoIdToPlay = postId
+                                navController.safeNavigate("reels") { launchSingleTop = true }
+                            }
                         }
                     )
                 }

@@ -257,7 +257,9 @@ private fun PrivateViewer(id: String, close: () -> Unit) {
                             .toRequestBody("application/json".toMediaType())
                     )
             privateRequest("view", req) { body ->
-                if (body.contentLength() !in 1L..33554432L) throw IOException()
+                val maxBytes = 33_554_432L
+                val advertised = body.contentLength()
+                if (advertised > maxBytes || advertised == 0L) throw IOException("Invalid media size")
                 val video = body.contentType()?.type == "video"
                 val output =
                     File.createTempFile(
@@ -266,7 +268,20 @@ private fun PrivateViewer(id: String, close: () -> Unit) {
                         context.cacheDir,
                     )
                 temp = output
-                body.byteStream().use { input -> output.outputStream().use { input.copyTo(it) } }
+                body.byteStream().use { input ->
+                    output.outputStream().use { out ->
+                        val buffer = ByteArray(16 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            total += read
+                            if (total > maxBytes) throw IOException("Media exceeds 32 MiB limit")
+                            out.write(buffer, 0, read)
+                        }
+                        if (total == 0L) throw IOException("Empty media body")
+                    }
+                }
             }
             ensureActive()
             media = temp

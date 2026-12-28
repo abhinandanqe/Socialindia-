@@ -313,7 +313,12 @@ class MediaUploadWorker(
                 mediaId = primaryMeta?.fileId.orEmpty(),
                 mediaMimeType = primaryMeta?.mimeType.orEmpty(),
                 mediaSize = primaryMeta?.sizeBytes ?: 0L,
-                posterId = posterFileId
+                posterId = posterFileId,
+                monetizationEnabled = specJson.optBoolean("monetizationEnabled", true),
+                inStreamAdsEnabled = specJson.optBoolean("inStreamAdsEnabled", true),
+                giftsEnabled = specJson.optBoolean("giftsEnabled", true),
+                isBrandedContent = specJson.optBoolean("isBrandedContent", false),
+                brandPartnerName = specJson.optString("brandPartnerName", "")
             )
 
             if (!createdOk) {

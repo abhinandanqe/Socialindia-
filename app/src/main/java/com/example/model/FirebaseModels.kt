@@ -76,7 +76,12 @@ data class FirebasePost(
     val isFilterBaked: Boolean = false,
     val locationName: String = "",
     val latitude: Double = 0.0,
-    val longitude: Double = 0.0
+    val longitude: Double = 0.0,
+    val monetizationEnabled: Boolean = true,
+    val inStreamAdsEnabled: Boolean = true,
+    val giftsEnabled: Boolean = true,
+    val isBrandedContent: Boolean = false,
+    val brandPartnerName: String = ""
 )
 
 @Stable

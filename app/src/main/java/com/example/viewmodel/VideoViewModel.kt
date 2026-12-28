@@ -1029,12 +1029,14 @@ class VideoViewModel : ViewModel() {
         clearPageListeners()
         storiesSnapshotListener?.remove()
         storiesSnapshotListener = null
+        com.example.model.GlobalUploadManager.onUploadSuccessCallback = null
     }
 
     companion object {
         const val INITIAL_FEED_LIMIT = 10
         const val PAGE_SIZE = 10
         const val MAX_FEED_LIMIT = 250
+        @Volatile
         var selectedVideoIdToPlay: String? = null
 
         fun mergePaginatedPosts(pages: Map<Int, List<com.example.model.FirebasePost>>): List<com.example.model.FirebasePost> {
