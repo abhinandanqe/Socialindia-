@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.47.1",
-    versionCode: 174,
-    fileSizeMb: 93.21,
-    releaseDate: "2026-12-27",
-    apkName: "SocialIndia-v12.47.1-code174.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.47.1-c174-b137/SocialIndia-v12.47.1-code174.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.47.1-c174-b137",
+    versionName: "12.48.0",
+    versionCode: 175,
+    fileSizeMb: 76.96,
+    releaseDate: "2026-12-28",
+    apkName: "SocialIndia-v12.48.0-code175.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.48.0-c175-b138/SocialIndia-v12.48.0-code175.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.48.0-c175-b138",
     popupBannerUrl: "",
-    notes: "• Fixes a crash when starting or joining Live after opening the app\n• Makes leaving and retrying Live safer if the video engine is unavailable",
+    notes: "• Open Creator Studio from Home or Profile to view your own posts, views and followers.\n• Read-only preview. Thanks, memberships and creator reviews are not live.\n• Paid gifts, payments, reward boxes and withdrawals are paused in this version.",
   }
 };
 
