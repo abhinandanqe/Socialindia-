@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.48.0",
-    versionCode: 175,
-    fileSizeMb: 76.96,
+    versionName: "12.49.0",
+    versionCode: 176,
+    fileSizeMb: 77.02,
     releaseDate: "2026-12-28",
-    apkName: "SocialIndia-v12.48.0-code175.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.48.0-c175-b138/SocialIndia-v12.48.0-code175.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.48.0-c175-b138",
+    apkName: "SocialIndia-v12.49.0-code176.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.49.0-c176-b139/SocialIndia-v12.49.0-code176.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.49.0-c176-b139",
     popupBannerUrl: "",
-    notes: "• Open Creator Studio from Home or Profile to view your own posts, views and followers.\n• Read-only preview. Thanks, memberships and creator reviews are not live.\n• Paid gifts, payments, reward boxes and withdrawals are paused in this version.",
+    notes: "• Search uses Social India verification badges. Comments check badges against the author's profile.\n• Identity document uploads are paused. Creator Studio shows your existing reports in read-only mode.\n• New creator approvals, subscriber uploads and payments remain unavailable.",
   }
 };
 
