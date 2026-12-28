@@ -10,13 +10,15 @@ plugins {
   alias(libs.plugins.kotlin.serialization)
 }
 
+val studioDeviceCheck = providers.gradleProperty("studioDeviceCheck").orNull == "true"
+
 android {
   namespace = "com.example"
   compileSdk = 35
 
   defaultConfig {
         ndk {
-            abiFilters.addAll(listOf("arm64-v8a", "armeabi-v7a"))
+            abiFilters.addAll(if (studioDeviceCheck) listOf("x86_64") else listOf("arm64-v8a", "armeabi-v7a"))
         }
     applicationId = "com.socialindia"
     minSdk = 26
@@ -27,7 +29,7 @@ android {
     versionCode = 174
     versionName = "12.47.1"
 
-    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    testInstrumentationRunner = if (studioDeviceCheck) "com.example.StudioDeviceRunner" else "androidx.test.runner.AndroidJUnitRunner"
   }
 
   signingConfigs {
@@ -66,6 +68,7 @@ android {
       }
     }
     debug {
+      if (providers.gradleProperty("studioPreview").orNull == "true") versionNameSuffix = "-studio-preview"
       signingConfig = signingConfigs.getByName("debugConfig")
     }
   }
