@@ -312,24 +312,26 @@ class AuthRepository(
                     }
                 }
 
-                transaction.set(
-                    newUsernameRef,
-                    hashMapOf(
-                        "userId" to userId,
-                        "username" to trimmedNew,
-                        "createdAt" to now
+                if (!existingNew.exists()) {
+                    transaction.set(
+                        newUsernameRef,
+                        hashMapOf(
+                            "userId" to userId,
+                            "username" to trimmedNew,
+                            "createdAt" to now
+                        )
                     )
-                )
+                }
 
                 if (oldParamRef != null && oldParamSnap != null && oldParamSnap.exists()) {
                     val holderId = oldParamSnap.getString("userId").orEmpty()
-                    if (holderId.isEmpty() || holderId == userId) {
+                    if (holderId == userId) {
                         transaction.delete(oldParamRef)
                     }
                 }
                 if (docOldRef != null && docOldSnap != null && docOldSnap.exists()) {
                     val holderId = docOldSnap.getString("userId").orEmpty()
-                    if (holderId.isEmpty() || holderId == userId) {
+                    if (holderId == userId) {
                         transaction.delete(docOldRef)
                     }
                 }

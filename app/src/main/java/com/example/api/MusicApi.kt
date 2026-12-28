@@ -385,9 +385,14 @@ object MusicClient {
         } else filtered
     }
 
-    suspend fun searchIndianTracks(query: String, category: String? = null): ITunesResponse = withContext(Dispatchers.IO) {
+    suspend fun searchIndianTracks(
+        query: String,
+        category: String? = null,
+        page: Int = 1
+    ): ITunesResponse = withContext(Dispatchers.IO) {
+        val safePage = page.coerceAtLeast(1)
         val trimmed = query.trim()
-        
+
         val searchTerm = if (trimmed.isBlank()) {
             when (category) {
                 "🔥 Trending" -> "top hits india"
@@ -401,35 +406,38 @@ object MusicClient {
                 else -> "top songs india"
             }
         } else trimmed
-        
-        // 1. Try S45 (Saavn) Indian Music API first
-        var tracks = tryFetchS45Tracks(searchTerm)
+
+        // 1. Try S45 (Saavn) Indian Music API first with pagination
+        var tracks = tryFetchS45Tracks(searchTerm, safePage)
         if (tracks.isEmpty()) {
-            tracks = tryFetchS45MirrorTracks(searchTerm)
+            tracks = tryFetchS45MirrorTracks(searchTerm, safePage)
         }
 
-        // 2. If S45 didn't return tracks, try online iTunes Search
+        // 2. If S45 didn't return tracks, try online iTunes Search with offset pagination
         if (tracks.isEmpty()) {
-            tracks = tryFetchOnlineTracks(searchTerm, "IN")
+            tracks = tryFetchOnlineTracks(searchTerm, "IN", safePage)
         }
         if (tracks.isEmpty() && trimmed.isNotEmpty()) {
-            tracks = tryFetchOnlineTracks(searchTerm, "US")
+            tracks = tryFetchOnlineTracks(searchTerm, "US", safePage)
         }
         if (tracks.isEmpty() && trimmed.isNotEmpty()) {
-            tracks = tryFetchOnlineTracks(searchTerm, null)
+            tracks = tryFetchOnlineTracks(searchTerm, null, safePage)
         }
 
         if (tracks.isNotEmpty()) {
             ITunesResponse(tracks)
-        } else {
+        } else if (safePage == 1) {
             ITunesResponse(searchFallback(trimmed, category))
+        } else {
+            ITunesResponse(emptyList())
         }
     }
 
-    private fun tryFetchS45Tracks(query: String): List<ITunesTrack> {
+    private fun tryFetchS45Tracks(query: String, page: Int = 1): List<ITunesTrack> {
         try {
             val encoded = URLEncoder.encode(query, "UTF-8")
-            val url = "https://www.jiosaavn.com/api.php?__call=search.getResults&q=$encoded&_format=json&_marker=0&api_version=4&ctx=android&p=1&n=30"
+            val safePage = page.coerceAtLeast(1)
+            val url = "https://www.jiosaavn.com/api.php?__call=search.getResults&q=$encoded&_format=json&_marker=0&api_version=4&ctx=android&p=$safePage&n=30"
             val request = Request.Builder()
                 .url(url)
                 .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36")
@@ -511,10 +519,11 @@ object MusicClient {
         return emptyList()
     }
 
-    private fun tryFetchS45MirrorTracks(query: String): List<ITunesTrack> {
+    private fun tryFetchS45MirrorTracks(query: String, page: Int = 1): List<ITunesTrack> {
         return try {
             val encoded = URLEncoder.encode(query, "UTF-8")
-            val url = "https://saavn.dev/api/search/songs?query=$encoded&limit=25"
+            val safePage = page.coerceAtLeast(1)
+            val url = "https://saavn.dev/api/search/songs?query=$encoded&limit=25&page=$safePage"
             val request = Request.Builder()
                 .url(url)
                 .header("User-Agent", "SocialIndia/1.0 (Android; Mobile)")
@@ -585,11 +594,12 @@ object MusicClient {
         }
     }
 
-    private fun tryFetchOnlineTracks(query: String, countryCode: String?): List<ITunesTrack> {
+    private fun tryFetchOnlineTracks(query: String, countryCode: String?, page: Int = 1): List<ITunesTrack> {
         return try {
             val encodedQuery = URLEncoder.encode(query, "UTF-8")
             val countryParam = if (!countryCode.isNullOrEmpty()) "&country=$countryCode" else ""
-            val urlString = "https://itunes.apple.com/search?term=$encodedQuery&entity=song&limit=40$countryParam"
+            val offset = ((page.coerceAtLeast(1) - 1) * 40).coerceAtLeast(0)
+            val urlString = "https://itunes.apple.com/search?term=$encodedQuery&entity=song&limit=40&offset=$offset$countryParam"
 
             val request = Request.Builder()
                 .url(urlString)

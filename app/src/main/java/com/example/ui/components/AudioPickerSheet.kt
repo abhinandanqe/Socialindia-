@@ -71,12 +71,14 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -166,6 +168,11 @@ fun AudioPickerSheet(
     var apiTracks by remember { mutableStateOf<List<ITunesTrack>>(emptyList()) }
     var originalTracks by remember { mutableStateOf<List<ITunesTrack>>(emptyList()) }
     var isLoadingTracks by remember { mutableStateOf(true) }
+    var isLoadingMoreTracks by remember { mutableStateOf(false) }
+    var currentMusicPage by remember(selectedChip, debouncedQuery) { mutableIntStateOf(1) }
+    var hasMoreTracks by remember(selectedChip, debouncedQuery) { mutableStateOf(true) }
+    var lastOriginalDoc by remember(selectedChip) { mutableStateOf<com.google.firebase.firestore.DocumentSnapshot?>(null) }
+    val musicListState = androidx.compose.foundation.lazy.rememberLazyListState()
 
     val savedTracks by SavedAudioRepository.savedTracks.collectAsStateWithLifecycle()
     val savedKeys by SavedAudioRepository.savedKeys.collectAsStateWithLifecycle()
@@ -347,21 +354,25 @@ fun AudioPickerSheet(
 
     // Load tracks when chip or debounced query changes
     LaunchedEffect(selectedChip, debouncedQuery) {
+        currentMusicPage = 1
+        hasMoreTracks = true
         when (selectedChip) {
             "Saved" -> {
                 isLoadingTracks = false
+                hasMoreTracks = false
             }
             "Original audio" -> {
                 isLoadingTracks = originalTracks.isEmpty()
+                lastOriginalDoc = null
                 try {
-                    val loaded = withContext(Dispatchers.IO) {
+                    val (loaded, lastDoc) = withContext(Dispatchers.IO) {
                         val snap = FirebaseFirestore.getInstance()
                             .collection("posts")
                             .orderBy("timestamp", Query.Direction.DESCENDING)
                             .limit(35)
                             .get()
                             .await()
-                        snap.documents.mapNotNull { doc ->
+                        val list = snap.documents.mapNotNull { doc ->
                             val isVid = doc.getBoolean("isVideo") == true || doc.getString("mediaType") == "video"
                             val videoUrl = doc.getString("videoUrl") ?: doc.getString("postUrl") ?: ""
                             if (!isVid || videoUrl.isBlank()) return@mapNotNull null
@@ -380,9 +391,13 @@ fun AudioPickerSheet(
                                 durationSeconds = 30
                             )
                         }.distinctBy { AudioColorUtils.trackStableKey(it) }
+                        list to snap.documents.lastOrNull()
                     }
                     originalTracks = loaded
+                    lastOriginalDoc = lastDoc
+                    hasMoreTracks = lastDoc != null
                 } catch (_: Exception) {
+                    hasMoreTracks = false
                 } finally {
                     isLoadingTracks = false
                 }
@@ -393,14 +408,93 @@ fun AudioPickerSheet(
                 if (apiTracks.isEmpty()) apiTracks = fallback
                 isLoadingTracks = apiTracks.isEmpty()
                 try {
-                    val resp = MusicClient.searchIndianTracks(debouncedQuery, categoryParam)
+                    val resp = MusicClient.searchIndianTracks(debouncedQuery, categoryParam, page = 1)
                     apiTracks = if (resp.results.isNotEmpty()) resp.results else fallback
+                    hasMoreTracks = resp.results.size >= 10
                 } catch (_: Exception) {
                     if (apiTracks.isEmpty()) apiTracks = fallback
+                    hasMoreTracks = false
                 } finally {
                     isLoadingTracks = false
                 }
             }
+        }
+    }
+
+    val shouldLoadMoreMusic by remember {
+        derivedStateOf {
+            val info = musicListState.layoutInfo
+            val total = info.totalItemsCount
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 0 && lastVisible >= total - 5
+        }
+    }
+
+    LaunchedEffect(shouldLoadMoreMusic, selectedChip, debouncedQuery, hasMoreTracks, isLoadingTracks, isLoadingMoreTracks) {
+        if (!shouldLoadMoreMusic || !hasMoreTracks || isLoadingTracks || isLoadingMoreTracks || selectedChip == "Saved") return@LaunchedEffect
+        isLoadingMoreTracks = true
+        try {
+            if (selectedChip == "Original audio") {
+                val cursor = lastOriginalDoc ?: run {
+                    hasMoreTracks = false
+                    return@LaunchedEffect
+                }
+                val (more, nextDoc) = withContext(Dispatchers.IO) {
+                    val snap = FirebaseFirestore.getInstance()
+                        .collection("posts")
+                        .orderBy("timestamp", Query.Direction.DESCENDING)
+                        .startAfter(cursor)
+                        .limit(35)
+                        .get()
+                        .await()
+                    val list = snap.documents.mapNotNull { doc ->
+                        val isVid = doc.getBoolean("isVideo") == true || doc.getString("mediaType") == "video"
+                        val videoUrl = doc.getString("videoUrl") ?: doc.getString("postUrl") ?: ""
+                        if (!isVid || videoUrl.isBlank()) return@mapNotNull null
+                        val username = doc.getString("username")?.ifBlank { "Creator" } ?: "Creator"
+                        val cover = doc.getString("thumbnailUrl") ?: doc.getString("posterUrl") ?: doc.getString("userAvatar") ?: ""
+                        val trackTitle = doc.getString("music_track")?.takeIf { it.isNotBlank() && !it.equals("Original Audio", true) }
+                            ?: "Original audio - @$username"
+                        val audioUrl = doc.getString("music_track_url")?.takeIf { it.isNotBlank() } ?: videoUrl
+                        ITunesTrack(
+                            id = doc.id.hashCode().toLong(),
+                            name = trackTitle,
+                            artistName = "@$username",
+                            previewUrl = audioUrl,
+                            artworkUrl = cover,
+                            category = "Original audio",
+                            durationSeconds = 30
+                        )
+                    }
+                    list to snap.documents.lastOrNull()
+                }
+                if (nextDoc == null || more.isEmpty()) {
+                    hasMoreTracks = false
+                } else {
+                    lastOriginalDoc = nextDoc
+                    originalTracks = (originalTracks + more).distinctBy { AudioColorUtils.trackStableKey(it) }
+                }
+            } else {
+                val nextPage = currentMusicPage + 1
+                val categoryParam = if (selectedChip == "Trending") "🔥 Trending" else "🎵 Bollywood"
+                val resp = MusicClient.searchIndianTracks(debouncedQuery, categoryParam, page = nextPage)
+                if (resp.results.isEmpty()) {
+                    hasMoreTracks = false
+                } else {
+                    val existingKeys = apiTracks.map { AudioColorUtils.trackStableKey(it) }.toSet()
+                    val uniqueNew = resp.results.filter { AudioColorUtils.trackStableKey(it) !in existingKeys }
+                    if (uniqueNew.isEmpty()) {
+                        hasMoreTracks = false
+                    } else {
+                        apiTracks = apiTracks + uniqueNew
+                        currentMusicPage = nextPage
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            hasMoreTracks = false
+        } finally {
+            isLoadingMoreTracks = false
         }
     }
 
@@ -686,6 +780,7 @@ fun AudioPickerSheet(
                             }
                         } else {
                             LazyColumn(
+                                state = musicListState,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f),
@@ -777,6 +872,22 @@ fun AudioPickerSheet(
                                             ).show()
                                         }
                                     )
+                                }
+                                if (isLoadingMoreTracks) {
+                                    item(key = "music_loading_more_footer") {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 16.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            CircularProgressIndicator(
+                                                color = EqualizerBarColor,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

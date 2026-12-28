@@ -253,7 +253,7 @@ fun FacebookCreatorMonetizationView(
     val statusBadgeText = when (effectiveStatus) {
         AuthoritativeMonetizationState.ACTIVE -> "Monetization Active"
         AuthoritativeMonetizationState.APPROVED -> "Approved & Activated"
-        AuthoritativeMonetizationState.PENDING, AuthoritativeMonetizationState.REQUESTED -> "Under Admin Review"
+        AuthoritativeMonetizationState.PENDING, AuthoritativeMonetizationState.REQUESTED -> "Under Social India Review"
         AuthoritativeMonetizationState.REJECTED -> "Application Rejected"
         AuthoritativeMonetizationState.SUSPENDED -> "Monetization Suspended"
         AuthoritativeMonetizationState.REVOKED -> "Monetization Revoked"
@@ -1116,7 +1116,7 @@ private fun CreatorOverviewTab(
                                 ) {
                                     Icon(Icons.Default.HourglassTop, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Application Under Admin Review", color = Color(0xFFFBBF24), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text("Application Under Social India Review", color = Color(0xFFFBBF24), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                 }
                             }
                         } else {
@@ -1910,7 +1910,7 @@ private fun CreatorCriteriaAndToolsTab(
                         ) {
                             Icon(Icons.Default.HourglassTop, contentDescription = null, tint = Color(0xFFE65100), modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Application Under Admin Review", fontWeight = FontWeight.Bold, color = Color(0xFFE65100))
+                            Text("Application Under Social India Review", fontWeight = FontWeight.Bold, color = Color(0xFFE65100))
                         }
                     }
                 } else {

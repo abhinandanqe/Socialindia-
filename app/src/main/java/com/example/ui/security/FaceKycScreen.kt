@@ -578,7 +578,7 @@ private fun StatusOverviewView(
         Text(
             text = when (status) {
                 "VERIFIED" -> "Your authentic creator identity is confirmed on Social India. Your official Blue Tick badge and monetization payouts are active."
-                "HUMAN_KYC_PASSED" -> "Your live human face check is confirmed (not a bot). Note: Official Blue Tick badge requires verified subscription payment & Admin approval."
+                "HUMAN_KYC_PASSED" -> "Your live human face check is confirmed (not a bot). Note: Official Blue Tick badge requires verified subscription payment & Social India verification."
                 "PENDING", "UNDER_REVIEW" -> "Your human video KYC & appeal are under compliance review. You can also retry Video KYC below if needed."
                 "FAILED", "REJECTED" -> "Your previous verification attempt could not be completed: $failureReason"
                 else -> "Complete a live Social India Video Selfie scan to prove you are a real human. (Blue Tick badge is unlocked separately via verified plan payment.)"
@@ -1254,7 +1254,7 @@ private fun SuccessResultView(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "Live human identity check passed with anti-spoofing tracking. Note: Official Blue Tick verification requires subscription payment & Admin approval.",
+            text = "Live human identity check passed with anti-spoofing tracking. Note: Official Blue Tick verification requires subscription payment & Social India verification.",
             fontSize = 13.sp,
             color = subTextColor,
             textAlign = TextAlign.Center,

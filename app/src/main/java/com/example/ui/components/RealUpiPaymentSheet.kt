@@ -1160,7 +1160,7 @@ fun RealUpiPaymentBottomSheet(
                                             }
                                             else -> {
                                                 isErrorStatus = false
-                                                statusMessage = "Queued for review: ${record.decisionReason.ifBlank { "Sent to Admin review queue" }}"
+                                                statusMessage = "Queued for review: ${record.decisionReason.ifBlank { "Social India verifying your payment" }}"
                                             }
                                         }
                                     }.onFailure { err ->

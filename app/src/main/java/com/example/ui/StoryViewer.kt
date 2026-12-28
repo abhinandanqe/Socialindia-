@@ -467,7 +467,7 @@ fun StoryPlayerOverlay(
                                     } else {
                                         // Right 70% -> Next story segment (or next user)
                                         val repostedPostId = pageStory.repostedPostId
-                                        if (pageStory.isReback && !repostedPostId.isNullOrEmpty() &&
+                                        if (!repostedPostId.isNullOrEmpty() &&
                                             offset.x in (screenWidth * 0.32f)..(screenWidth * 0.68f)
                                         ) {
                                             onDismiss()
@@ -789,8 +789,8 @@ fun StoryPlayerOverlay(
             }
 
             val previewRepostedId = pageStory.repostedPostId
-            if (pageStory.isReback && !previewRepostedId.isNullOrEmpty() && (!isExclusiveStory || isStoryUnlocked)) {
-                var origCreatorUsername by remember(previewRepostedId) { mutableStateOf("") }
+            if (!previewRepostedId.isNullOrEmpty() && (!isExclusiveStory || isStoryUnlocked)) {
+                var origCreatorUsername by remember(previewRepostedId) { mutableStateOf(pageStory.mentionedUsername.orEmpty()) }
                 var origCreatorAvatar by remember(previewRepostedId) { mutableStateOf("") }
                 var origCreatorVerified by remember(previewRepostedId) { mutableStateOf(false) }
                 var origCreatorBadgeUrl by remember(previewRepostedId) { mutableStateOf("") }
@@ -804,19 +804,23 @@ fun StoryPlayerOverlay(
                             postDoc = db.collection("posts").document(previewRepostedId).get().await()
                         }
                         if (postDoc.exists()) {
-                            val ownerId = postDoc.getString("userId")
+                            val ownerId = (postDoc.getString("userId")
                                 ?: postDoc.getString("ownerId")
                                 ?: postDoc.getString("authorId")
-                                ?: ""
+                                ?: pageStory.mentionedUserId).orEmpty()
                             var uname = postDoc.getString("username")
                                 ?: postDoc.getString("authorName")
-                                ?: ""
-                            var avatar = postDoc.getString("avatarUrl")
-                                ?: postDoc.getString("userAvatarUrl")
+                                ?: pageStory.mentionedUsername.orEmpty()
+                            var avatar = postDoc.getString("userAvatarUrl")
+                                ?: postDoc.getString("userProfilePic")
+                                ?: postDoc.getString("avatarUrl")
                                 ?: postDoc.getString("profilePhotoUrl")
                                 ?: ""
-                            var verified = postDoc.getBoolean("isVerified") ?: false
-                            var badgeUrl = postDoc.getString("verificationBadgeUrl").orEmpty()
+                            var verified = postDoc.getBoolean("isUserVerified")
+                                ?: postDoc.getBoolean("isVerified")
+                                ?: false
+                            var badgeUrl = postDoc.getString("userVerificationBadgeUrl")
+                                ?: postDoc.getString("verificationBadgeUrl").orEmpty()
                             val thumb = postDoc.getString("thumbnailUrl")
                                 ?: postDoc.getString("posterUrl")
                                 ?: postDoc.getString("imageUrl")
@@ -832,12 +836,16 @@ fun StoryPlayerOverlay(
                                             ?: userDoc.getString("displayName")
                                             ?: ""
                                     }
-                                    val userAvatar = userDoc.getString("avatarUrl")
+                                    val userAvatar = userDoc.getString("profilePicUrl")
+                                        ?: userDoc.getString("avatarUrl")
                                         ?: userDoc.getString("profilePhotoUrl")
                                         ?: userDoc.getString("photoUrl")
                                         ?: ""
                                     if (userAvatar.isNotBlank()) avatar = userAvatar
-                                    verified = userDoc.getBoolean("isVerified") ?: verified
+                                    val vStatus = userDoc.getString("verificationStatus").orEmpty()
+                                    val isStatusVerified = vStatus.equals("VERIFIED_ACTIVE", ignoreCase = true) ||
+                                        vStatus.equals("approved", ignoreCase = true)
+                                    verified = (userDoc.getBoolean("isVerified") ?: false) || isStatusVerified
                                     val userBadge = userDoc.getString("verificationBadgeUrl").orEmpty()
                                     if (userBadge.isNotBlank()) badgeUrl = userBadge
                                     val suspended = userDoc.getBoolean("verificationSuspended") ?: false

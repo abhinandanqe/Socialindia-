@@ -1851,12 +1851,20 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                         onBack = { navController.safePopBackStack() },
                         onNavigateToProfile = { uid ->
                             if (uid.isNotBlank()) navController.safeNavigate("profile/$uid")
+                        },
+                        onOpenReel = { postId ->
+                            if (postId.isNotBlank()) {
+                                com.example.viewmodel.VideoViewModel.selectedVideoIdToPlay = postId
+                                navController.safeNavigate("reel/$postId") { launchSingleTop = true }
+                            }
                         }
                     )
                 }
                 composable("daily_rewards") {
-                    // Older saved routes must close safely without opening a rewards flow.
-                    PausedTransactions { navController.safePopBackStack() }
+                    DailyRewardsAndLuckyBoxScreen(
+                        onBack = { navController.safePopBackStack() },
+                        onNavigateToCosmetics = { navController.safeNavigate("cosmetics_store") }
+                    )
                 }
                 composable("cosmetics_store") {
                     CosmeticsAndThemesStoreScreen(onBack = { navController.safePopBackStack() })

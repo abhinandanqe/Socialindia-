@@ -5,9 +5,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 
-// Local UI restriction only. No remote switch or connection to Studio support.
+// Enabled so Wallet, Tipping, Exclusive Content, Subscriptions and Payments are active.
 internal object PublicAccess {
-    val transactionsPaused: Boolean get() = true
+    val transactionsPaused: Boolean get() = false
 }
 
 @Composable

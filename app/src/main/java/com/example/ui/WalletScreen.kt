@@ -363,7 +363,7 @@ fun WalletScreen(
                     val friendlyStatus = when (rec.status.lowercase(Locale.ROOT)) {
                         "approved", "completed" -> "Approved • HD Unlocked"
                         "rejected", "refunded" -> "Rejected • Tap to Pay Coins"
-                        else -> "Pending (Admin Approval)"
+                        else -> "Social India Verifying"
                     }
                     UniversalTransaction(
                         id = "EXB_${doc.id}",
@@ -389,7 +389,7 @@ fun WalletScreen(
                     val friendlyStatus = when (rawStatus.uppercase(Locale.ROOT)) {
                         "APPROVED" -> "Approved • HD Unlocked"
                         "REJECTED" -> "Rejected • Tap to Pay Coins"
-                        else -> "Pending (Admin Approval)"
+                        else -> "Social India Verifying"
                     }
                     val pType = doc.getString("productType") ?: "EXCLUSIVE_CONTENT"
                     val titleStr = when (pType) {
@@ -397,7 +397,7 @@ fun WalletScreen(
                         else -> "Exclusive Video Unlock (${doc.getString("productTitle")?.takeIf { it.isNotBlank() } ?: "HD Video"})"
                     }
                     val utrStr = doc.getString("extractedUtr")?.takeIf { it.isNotBlank() }?.let { "UTR: $it" }
-                        ?: (doc.getString("decisionReason")?.takeIf { it.isNotBlank() } ?: "Awaiting Admin Approval")
+                        ?: (doc.getString("decisionReason")?.takeIf { it.isNotBlank() } ?: "Social India verifying your payment")
                     val ts = doc.getTimestamp("uploadedAt")?.toDate()?.time
                         ?: doc.getTimestamp("createdAt")?.toDate()?.time
                         ?: System.currentTimeMillis()
@@ -842,9 +842,9 @@ fun WalletScreen(
                                 Icon(Icons.Default.HourglassTop, contentDescription = null, tint = Color(0xFFD97706), modifier = Modifier.size(22.dp))
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
-                                    Text("Pending Balance (Admin Review)", color = if (isWalletDark) Color(0xFFFBBF24) else Color(0xFFB45309), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("Pending Balance (Social India Verifying)", color = if (isWalletDark) Color(0xFFFBBF24) else Color(0xFFB45309), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     Text(
-                                        text = "Paid Unlocks • Credited to Available on Admin Approval",
+                                        text = "Paid Unlocks • Credited to Available after Social India Verification",
                                         color = if (isWalletDark) Color(0xFFCBD5E1) else Color(0xFF78350F),
                                         fontSize = 11.sp
                                     )
@@ -1414,7 +1414,7 @@ fun WalletScreen(
                                             )
                                             Spacer(modifier = Modifier.height(6.dp))
                                             Text(
-                                                text = if (isMonetizationPending) "Your request is under admin verification."
+                                                text = if (isMonetizationPending) "Your request is under Social India verification."
                                                 else if (remaining == 0) "Requirement met! You can apply for monetization now."
                                                 else "$remaining more followers needed to unlock monetization apply.",
                                                 color = if (remaining == 0) Color(0xFF4ADE80) else Color(0xFF94A3B8),
@@ -2511,7 +2511,7 @@ fun WalletScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = if (vid.isPaid) "PAYOUT CONFIRMED & CREDITED" else "PENDING ADMIN REVIEW",
+                                    text = if (vid.isPaid) "PAYOUT CONFIRMED & CREDITED" else "SOCIAL INDIA VERIFYING",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
                                     color = if (vid.isPaid) Color(0xFF4ADE80) else Color(0xFFFBBF24)
@@ -2520,9 +2520,9 @@ fun WalletScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = if (vid.isPaid)
-                                    "Admin has reviewed and verified ₹${String.format(Locale.US, "%.2f", vid.earningsInr)} for this video. The money is credited to your Cash Wallet and ready for bank withdrawal."
+                                    "Social India has reviewed and verified ₹${String.format(Locale.US, "%.2f", vid.earningsInr)} for this video. The money is credited to your Cash Wallet and ready for bank withdrawal."
                                 else
-                                    "Your video is generating views and CPM revenue. Admin reviews and releases payouts directly to your Cash Wallet every week/month.",
+                                    "Your video is generating views and CPM revenue. Social India reviews and releases payouts directly to your Cash Wallet every week/month.",
                                 color = Color.White,
                                 fontSize = 11.sp,
                                 lineHeight = 16.sp

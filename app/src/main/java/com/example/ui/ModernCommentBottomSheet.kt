@@ -385,6 +385,7 @@ private fun ModernCommentSheetContent(
     var showCreatePollDialog by remember { mutableStateOf(false) }
     var showCommentTipSheet by remember { mutableStateOf(false) }
     var commentTipBurst by remember { mutableStateOf<ContentGiftBurstEvent?>(null) }
+    var postTippers by remember(videoId) { mutableStateOf<List<CommentTipEntry>>(emptyList()) }
     var activePollQuestion by remember(videoId) { mutableStateOf("") }
     var activePollOpt0 by remember(videoId) { mutableStateOf("") }
     var activePollOpt1 by remember(videoId) { mutableStateOf("") }
@@ -409,7 +410,35 @@ private fun ModernCommentSheetContent(
                     }
                 }
         } catch (_: Exception) { null }
-        onDispose { reg?.remove() }
+        val giftsReg = try {
+            if (videoId.isBlank()) null else {
+                RepositoryManager.firestore.collection("gifts")
+                    .whereEqualTo("contentId", videoId)
+                    .limit(40)
+                    .addSnapshotListener { snap, _ ->
+                        if (snap == null) return@addSnapshotListener
+                        val loaded = snap.documents.mapNotNull { d ->
+                            val coins = (d.get("coins") as? Number)?.toInt() ?: 0
+                            if (coins <= 0) return@mapNotNull null
+                            CommentTipEntry(
+                                id = d.id,
+                                senderId = d.getString("senderId").orEmpty(),
+                                senderName = d.getString("senderUsername")?.ifBlank { "Supporter" } ?: "Supporter",
+                                senderAvatar = d.getString("senderAvatar").orEmpty(),
+                                emoji = d.getString("emoji")?.ifBlank { "🎁" } ?: "🎁",
+                                giftName = d.getString("giftName")?.ifBlank { "Gift" } ?: "Gift",
+                                coins = coins,
+                                timestamp = com.example.utils.coerceTimestampMillis(d.get("timestamp")) ?: 0L
+                            )
+                        }.sortedWith(compareByDescending<CommentTipEntry> { it.coins }.thenByDescending { it.timestamp })
+                        postTippers = loaded
+                    }
+            }
+        } catch (_: Exception) { null }
+        onDispose {
+            reg?.remove()
+            giftsReg?.remove()
+        }
     }
 
     val commentVoiceRecorder = remember { com.example.utils.VoiceRecorderHelper(context) }
@@ -729,6 +758,16 @@ private fun ModernCommentSheetContent(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
+                        if (postTippers.isNotEmpty() || (video.userId.isNotBlank() && video.userId != currentUserId)) {
+                            item(key = "comment_tippers_strip") {
+                                CommentTippersStrip(
+                                    tippers = postTippers,
+                                    canTip = video.userId.isNotBlank() && video.userId != currentUserId,
+                                    onTipClick = { showCommentTipSheet = true },
+                                    onProfileClick = onProfileClick
+                                )
+                            }
+                        }
                         if (activePollOpt0.isNotBlank() && activePollOpt1.isNotBlank()) {
                             item(key = "comment_active_poll") {
                                 val totalVotes = (activePollVotes0.size + activePollVotes1.size).coerceAtLeast(0)
@@ -1353,7 +1392,22 @@ private fun ModernCommentSheetContent(
             contentId = videoId,
             contentType = if (video.isMediaAnImage) "POST" else "REEL",
             onDismiss = { showCommentTipSheet = false },
-            onGiftSent = { ev -> commentTipBurst = ev }
+            onGiftSent = { ev ->
+                commentTipBurst = ev
+                val optimistic = CommentTipEntry(
+                    id = "local_${ev.id}",
+                    senderId = currentUserId,
+                    senderName = ev.senderName.ifBlank { "You" },
+                    senderAvatar = "",
+                    emoji = ev.emoji.ifBlank { "🎁" },
+                    giftName = ev.giftName.ifBlank { "Gift" },
+                    coins = ev.coins,
+                    timestamp = ev.id
+                )
+                postTippers = (listOf(optimistic) + postTippers)
+                    .distinctBy { it.id }
+                    .sortedWith(compareByDescending<CommentTipEntry> { it.coins }.thenByDescending { it.timestamp })
+            }
         )
     }
 

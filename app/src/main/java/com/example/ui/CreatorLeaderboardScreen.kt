@@ -41,29 +41,44 @@ import kotlinx.coroutines.CancellationException
 fun CreatorLeaderboardScreen(
     onBack: () -> Unit,
     onNavigateToProfile: (String) -> Unit,
+    onOpenReel: (String) -> Unit = {}
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val account by com.example.auth.MultiAccountManager.activeAccount.collectAsStateWithLifecycle(initialValue = null)
     val currentUserId = RepositoryManager.getCurrentUserId()
 
     var selectedCategory by remember { mutableStateOf("EARNERS") } // EARNERS, SUPPORTERS, TRENDING
     var selectedPeriod by remember { mutableStateOf("WEEKLY") } // WEEKLY, MONTHLY
+    var trendingSubTab by remember { mutableStateOf("PROFILES") } // PROFILES, REELS, SONGS
     var refresh by remember { mutableIntStateOf(0) }
     val viewer = account?.uid ?: currentUserId
     val period = if (selectedCategory == "EARNERS") "ALL_TIME" else selectedPeriod
     var entries by remember(viewer, currentUserId, selectedCategory, period) {
         mutableStateOf<List<LeaderboardEntry>>(emptyList())
     }
-    var isLoading by remember(viewer, currentUserId, selectedCategory, period) { mutableStateOf(true) }
-    var failed by remember(viewer, currentUserId, selectedCategory, period) { mutableStateOf(false) }
+    var trendingReels by remember { mutableStateOf<List<ProCreatorSuiteRepository.TrendingReelRankItem>>(emptyList()) }
+    var trendingSongs by remember { mutableStateOf<List<ProCreatorSuiteRepository.TrendingSongRankItem>>(emptyList()) }
+    var isLoading by remember(viewer, currentUserId, selectedCategory, period, trendingSubTab) { mutableStateOf(true) }
+    var failed by remember(viewer, currentUserId, selectedCategory, period, trendingSubTab) { mutableStateOf(false) }
 
-    LaunchedEffect(viewer, currentUserId, selectedCategory, period, refresh) {
+    DisposableEffect(Unit) {
+        onDispose { com.example.utils.GlobalAudioPreviewManager.stop() }
+    }
+
+    LaunchedEffect(viewer, currentUserId, selectedCategory, period, trendingSubTab, refresh) {
         isLoading = true
         failed = false
         try {
             check(viewer == currentUserId && viewer.isNotBlank() && viewer != "anonymous_user")
-            val result = ProCreatorSuiteRepository.fetchLeaderboard(selectedCategory, period, refresh > 0)
-            check(viewer == RepositoryManager.getCurrentUserId())
-            entries = result
+            if (selectedCategory == "TRENDING" && trendingSubTab == "REELS") {
+                trendingReels = ProCreatorSuiteRepository.fetchTrendingReels(25)
+            } else if (selectedCategory == "TRENDING" && trendingSubTab == "SONGS") {
+                trendingSongs = ProCreatorSuiteRepository.fetchTrendingSongs(25)
+            } else {
+                val result = ProCreatorSuiteRepository.fetchLeaderboard(selectedCategory, period, refresh > 0)
+                check(viewer == RepositoryManager.getCurrentUserId())
+                entries = result
+            }
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
@@ -217,6 +232,37 @@ fun CreatorLeaderboardScreen(
                 }
             }
 
+            if (selectedCategory == "TRENDING") {
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(
+                        "PROFILES" to "Trending Profiles",
+                        "REELS" to "Trending Reels",
+                        "SONGS" to "Trending Songs"
+                    ).forEach { (key, label) ->
+                        val active = trendingSubTab == key
+                        FilterChip(
+                            selected = active,
+                            onClick = { trendingSubTab = key },
+                            label = { Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.Bold) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Color(0xFFFF2A5F),
+                                selectedLabelColor = Color.White,
+                                containerColor = Color(0xFF14141F),
+                                labelColor = Color(0xFFB4B4C8)
+                            ),
+                            modifier = Modifier.testTag("leaderboard_trending_$key")
+                        )
+                    }
+                }
+            }
+
             if (isLoading) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = Color(0xFFFFD700))
@@ -229,6 +275,175 @@ fun CreatorLeaderboardScreen(
                 ) {
                     Text("Couldn’t load rankings", color = Color.White)
                     TextButton(onClick = { refresh++ }) { Text("Try again", color = Color(0xFFFFD700)) }
+                }
+            } else if (selectedCategory == "TRENDING" && trendingSubTab == "REELS") {
+                if (trendingReels.isEmpty()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text("No trending reels yet.", color = Color(0xFF9A9AB2))
+                    }
+                } else {
+                    LazyColumn(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        itemsIndexed(trendingReels, key = { _, item -> item.postId }) { idx, reel ->
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color(0xFF12121E),
+                                border = BorderStroke(1.dp, if (idx < 3) Color(0xFFFFD700).copy(alpha = 0.45f) else Color.White.copy(alpha = 0.08f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenReel(reel.postId) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "#${idx + 1}",
+                                        color = if (idx < 3) Color(0xFFFFD700) else Color(0xFF9A9AB2),
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 15.sp,
+                                        modifier = Modifier.width(34.dp)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(54.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFF1E293B)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (reel.thumbnailUrl.isNotBlank()) {
+                                            coil.compose.AsyncImage(
+                                                model = reel.thumbnailUrl,
+                                                contentDescription = reel.title,
+                                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Icon(Icons.Default.LocalFireDepartment, contentDescription = null, tint = Color(0xFFFF2A5F))
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            reel.title,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            "@${reel.creatorUsername}${if (reel.isVerified) " ✓" else ""}",
+                                            color = Color(0xFFB4B4C8),
+                                            fontSize = 11.5.sp
+                                        )
+                                        Text(
+                                            "${com.example.utils.NumberFormatUtils.formatCount(reel.viewsCount.coerceIn(0, Int.MAX_VALUE.toLong()).toInt())} views · ${com.example.utils.NumberFormatUtils.formatCount(reel.likesCount.coerceIn(0, Int.MAX_VALUE.toLong()).toInt())} likes",
+                                            color = Color(0xFF34D399),
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (selectedCategory == "TRENDING" && trendingSubTab == "SONGS") {
+                val isPreviewing by com.example.utils.GlobalAudioPreviewManager.isPlaying.collectAsStateWithLifecycle()
+                val activeUrl by com.example.utils.GlobalAudioPreviewManager.currentUrl.collectAsStateWithLifecycle()
+                if (trendingSongs.isEmpty()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text("No trending songs yet.", color = Color(0xFF9A9AB2))
+                    }
+                } else {
+                    LazyColumn(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        itemsIndexed(trendingSongs, key = { _, item -> item.key }) { idx, song ->
+                            val playing = isPreviewing && activeUrl == song.previewUrl && song.previewUrl.isNotBlank()
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color(0xFF12121E),
+                                border = BorderStroke(1.dp, if (playing) Color(0xFF38BDF8) else if (idx < 3) Color(0xFFFFD700).copy(alpha = 0.4f) else Color.White.copy(alpha = 0.08f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (song.previewUrl.isNotBlank()) {
+                                            com.example.utils.GlobalAudioPreviewManager.playOrToggle(context, song.previewUrl)
+                                        }
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "#${idx + 1}",
+                                        color = if (idx < 3) Color(0xFFFFD700) else Color(0xFF9A9AB2),
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 15.sp,
+                                        modifier = Modifier.width(34.dp)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF1E293B)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (song.artworkUrl.isNotBlank()) {
+                                            coil.compose.AsyncImage(
+                                                model = song.artworkUrl,
+                                                contentDescription = song.title,
+                                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = Color(0xFF38BDF8))
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            song.title,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            song.artist,
+                                            color = Color(0xFFB4B4C8),
+                                            fontSize = 11.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            "${song.reelsCount} reels · ${com.example.utils.NumberFormatUtils.formatCount(song.totalViews.coerceIn(0, Int.MAX_VALUE.toLong()).toInt())} views",
+                                            color = Color(0xFF38BDF8),
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    if (song.previewUrl.isNotBlank()) {
+                                        Text(
+                                            if (playing) "⏸" else "▶",
+                                            color = Color.White,
+                                            fontSize = 16.sp,
+                                            modifier = Modifier.padding(horizontal = 8.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             } else if (entries.isEmpty()) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

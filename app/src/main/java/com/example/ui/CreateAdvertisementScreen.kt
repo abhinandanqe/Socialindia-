@@ -122,7 +122,7 @@ fun CreateAdvertisementScreen(
                 val adIdToReturn = pendingPaymentAdId ?: ""
                 pendingPaymentCampaignId = null
                 pendingPaymentAdId = null
-                Toast.makeText(context, "UTR $utr submitted! Ad Boost will go live on Admin approval.", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, "UTR $utr submitted! Ad Boost will go live after Social India verification.", Toast.LENGTH_LONG).show()
                 onAdCreated(adIdToReturn)
             }
         )

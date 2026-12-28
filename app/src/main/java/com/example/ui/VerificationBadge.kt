@@ -124,7 +124,7 @@ fun VerificationBadge(
                 "Official Blue Shimmer Verification Badge across the app",
                 "Impersonation Protection & Authenticated Identity",
                 "Boosted Trust in Search, Comments & Messages",
-                "Upgradeable to Gold (Sunhera) Tier via Admin Approval"
+                "Upgradeable to Gold (Sunhera) Tier via Social India Verification"
             )
         }
 

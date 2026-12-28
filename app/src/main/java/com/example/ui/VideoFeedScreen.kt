@@ -988,6 +988,19 @@ fun VideoFeedScreen(
                     scope.launch {
                         selectedCreatorProfile = RepositoryManager.socialRepository.getUser(clickedUser)
                     }
+                },
+                onNavigateToReel = { postId ->
+                    com.example.utils.GlobalMediaSessionManager.releaseFocus(com.example.utils.MediaSource.STORY, context)
+                    selectedStoryGroup = null
+                    if (postId.isNotBlank()) {
+                        com.example.viewmodel.VideoViewModel.selectedVideoIdToPlay = postId
+                        scope.launch {
+                            val idx = videos.indexOfFirst { it.id == postId }
+                            if (idx >= 0) {
+                                pagerState.animateScrollToPage(idx)
+                            }
+                        }
+                    }
                 }
             )
         }
@@ -3594,6 +3607,59 @@ fun VideoOverlay(
                 }
             }
 
+            // Quick Emoji Comment & Instant Quick Share overlays
+            var showQuickEmojiBar by remember(video.id) { mutableStateOf(false) }
+            var showQuickShareBar by remember(video.id) { mutableStateOf(false) }
+            var quickEmojiBurst by remember(video.id) { mutableStateOf<String?>(null) }
+
+            QuickCommentEmojiBar(
+                visible = showQuickEmojiBar,
+                onEmojiSelected = { emoji ->
+                    showQuickEmojiBar = false
+                    if (!isRealUser || currentUserId.isEmpty()) {
+                        Toast.makeText(context, "Please login first to comment!", Toast.LENGTH_SHORT).show()
+                    } else {
+                        quickEmojiBurst = emoji
+                        realTimeCommentsCount += 1
+                        scope.launch {
+                            try {
+                                RepositoryManager.socialRepository.addComment(
+                                    videoId = video.id,
+                                    userId = currentUserId,
+                                    content = emoji
+                                )
+                            } catch (_: Exception) {
+                                realTimeCommentsCount = (realTimeCommentsCount - 1).coerceAtLeast(0)
+                                Toast.makeText(context, "Couldn't post comment. Try again.", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                },
+                onDismiss = { showQuickEmojiBar = false },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 60.dp, bottom = aboveFloatingNavBottom + 185.dp)
+            )
+
+            QuickShareBar(
+                visible = showQuickShareBar,
+                video = video,
+                currentUserId = currentUserId,
+                onOpenFullShare = { onShareClick() },
+                onDismiss = { showQuickShareBar = false },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 60.dp, bottom = aboveFloatingNavBottom + 88.dp)
+            )
+
+            FloatingEmojiBurstOverlay(
+                emoji = quickEmojiBurst,
+                onFinished = { quickEmojiBurst = null },
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(220.dp)
+            )
+
             // Right Side: ReelActionRail at bottom-end, end 8dp, just above the floating dark glass nav
             ReelActionRail(
                 isLiked = isRealTimeLiked,
@@ -3639,8 +3705,15 @@ fun VideoOverlay(
                 },
                 onLikesCountClick = { onShowLikesList() },
                 onCommentClick = {
+                    showQuickEmojiBar = false
+                    showQuickShareBar = false
                     triggerCrispMicroHaptic(context)
                     onCommentClick()
+                },
+                onCommentLongClick = {
+                    showQuickShareBar = false
+                    triggerCrispMicroHaptic(context)
+                    showQuickEmojiBar = !showQuickEmojiBar
                 },
                 onRepostClick = {
                     com.example.utils.SoundManager.playClickSound()
@@ -3666,6 +3739,9 @@ fun VideoOverlay(
                                         video.isReposted = false
                                         video.repostsCount = realTimeRepostsCount
                                         video.repostThought = null
+                                        Toast.makeText(context, "Repost removed", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(context, "Couldn't remove repost. Try again.", Toast.LENGTH_SHORT).show()
                                     }
                                 } else {
                                     val randomEmoji = com.example.model.RepostFlowHelper.pickRandomRepostEmoji()
@@ -3687,6 +3763,9 @@ fun VideoOverlay(
                                         video.repostThought = randomEmoji
                                         showReelRepostPill = false
                                         showRepostThoughtOverlay = true
+                                        Toast.makeText(context, "Reposted $randomEmoji", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(context, "Couldn't repost. Try again.", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             } finally {
@@ -3696,14 +3775,12 @@ fun VideoOverlay(
                     }
                 },
                 onShareClick = {
+                    showQuickEmojiBar = false
                     if (isRealUser && currentUserId.isNotEmpty()) {
-                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                            try {
-                                com.example.model.RepositoryManager.socialRepository.recordUniquePostShare(video.id, currentUserId)
-                            } catch (_: Exception) {}
-                        }
+                        showQuickShareBar = !showQuickShareBar
+                    } else {
+                        onShareClick()
                     }
-                    onShareClick()
                 },
                 onSaveClick = {
                     triggerCrispMicroHaptic(context)
@@ -6107,7 +6184,8 @@ fun ReelActionRail(
     onSaveClick: () -> Unit,
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
-    isRepostBusy: Boolean = false
+    isRepostBusy: Boolean = false,
+    onCommentLongClick: () -> Unit = {}
 ) {
     Column(
         modifier = modifier,
@@ -6151,10 +6229,11 @@ fun ReelActionRail(
             modifier = Modifier
                 .width(48.dp)
                 .bounceClick(enableHaptics = false)
-                .clickable(
+                .combinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onCommentClick
+                    onClick = onCommentClick,
+                    onLongClick = onCommentLongClick
                 )
                 .padding(bottom = 18.dp)
         ) {

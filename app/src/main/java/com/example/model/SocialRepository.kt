@@ -2606,8 +2606,10 @@ class SocialRepository(context: Context) {
         }
         try {
             val repostId = "${contentId}_${currentUserId}"
-            val repostSnap = firestore.collection("reposts").document(repostId).get().await()
-            if (repostSnap.exists()) {
+            val repostSnap = try {
+                firestore.collection("reposts").document(repostId).get().await()
+            } catch (_: Exception) { null }
+            if (repostSnap != null && repostSnap.exists()) {
                 return@withContext SavedRepostRecord(
                     isReposted = true,
                     note = repostSnap.getString("note").orEmpty()
@@ -2641,23 +2643,27 @@ class SocialRepository(context: Context) {
         try {
             val repostId = "${contentId}_${currentUserId}"
             val cleanNote = note.trim().take(60)
-            val repostRef = firestore.collection("reposts").document(repostId)
-            val repostSnap = repostRef.get().await()
-            if (repostSnap.exists()) {
-                repostRef.update("note", cleanNote).await()
-            }
             val postRef = firestore.collection("posts").document(contentId)
-            val postSnap = postRef.get().await()
-            if (postSnap.exists()) {
-                @Suppress("UNCHECKED_CAST")
-                val thoughts = (postSnap.get("repostThoughts") as? Map<String, String>)?.toMutableMap() ?: mutableMapOf()
-                if (cleanNote.isNotEmpty()) {
-                    thoughts[currentUserId] = cleanNote
-                } else {
-                    thoughts.remove(currentUserId)
+            firestore.runTransaction { tx ->
+                val postSnap = tx.get(postRef)
+                if (postSnap.exists()) {
+                    @Suppress("UNCHECKED_CAST")
+                    val thoughts = (postSnap.get("repostThoughts") as? Map<String, String>)?.toMutableMap() ?: mutableMapOf()
+                    if (cleanNote.isNotEmpty()) {
+                        thoughts[currentUserId] = cleanNote
+                    } else {
+                        thoughts.remove(currentUserId)
+                    }
+                    tx.update(postRef, "repostThoughts", thoughts)
                 }
-                postRef.update("repostThoughts", thoughts).await()
-            }
+            }.await()
+            try {
+                val repostRef = firestore.collection("reposts").document(repostId)
+                val repostSnap = repostRef.get().await()
+                if (repostSnap.exists()) {
+                    repostRef.update("note", cleanNote).await()
+                }
+            } catch (_: Exception) { /* optional index */ }
             true
         } catch (e: Exception) {
             Log.e("SocialRepository", "Error updating repost note", e)
@@ -2675,77 +2681,87 @@ class SocialRepository(context: Context) {
         currentUserAvatar: String
     ): Boolean = withContext(Dispatchers.IO) {
         try {
-            if (currentUserId.isEmpty()) return@withContext false
+            if (currentUserId.isEmpty() || contentId.isBlank()) return@withContext false
             val repostId = "${contentId}_${currentUserId}"
-            val repostMap = mutableMapOf<String, Any>(
-                "id" to repostId,
-                "originalContentId" to contentId,
-                "originalContentType" to contentType,
-                "originalOwnerUid" to ownerUid,
-                "repostedByUid" to currentUserId,
-                "reposterUsername" to currentUsername,
-                "reposterAvatarUrl" to currentUserAvatar,
-                "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
-            )
-            if (!note.isNullOrBlank()) {
-                repostMap["note"] = note
-            }
 
-            // Save repost document
-            firestore.collection("reposts").document(repostId).set(repostMap).await()
-
-            // Update post/video document
+            // 1. Authoritatively update post/video document inside a transaction (always allowed by rules)
             val postRef = firestore.collection("posts").document(contentId)
-            val snapshot = postRef.get().await()
-            if (snapshot.exists()) {
-                val currentRepostedUsers = snapshot.get("repostedByUserIds") as? List<*> ?: emptyList<Any>()
-                val newRepostedUsers = currentRepostedUsers.filterIsInstance<String>().toMutableList()
-                if (!newRepostedUsers.contains(currentUserId)) {
-                    newRepostedUsers.add(currentUserId)
-                }
+            firestore.runTransaction { tx ->
+                val snapshot = tx.get(postRef)
+                if (snapshot.exists()) {
+                    val currentRepostedUsers = snapshot.get("repostedByUserIds") as? List<*> ?: emptyList<Any>()
+                    val newRepostedUsers = currentRepostedUsers.filterIsInstance<String>().toMutableList()
+                    if (!newRepostedUsers.contains(currentUserId)) {
+                        newRepostedUsers.add(currentUserId)
+                    }
 
-                @Suppress("UNCHECKED_CAST")
-                val thoughts = (snapshot.get("repostThoughts") as? Map<String, String>)?.toMutableMap() ?: mutableMapOf()
-                if (!note.isNullOrBlank()) {
-                    thoughts[currentUserId] = note
-                } else {
-                    thoughts.remove(currentUserId)
-                }
+                    @Suppress("UNCHECKED_CAST")
+                    val thoughts = (snapshot.get("repostThoughts") as? Map<String, String>)?.toMutableMap() ?: mutableMapOf()
+                    if (!note.isNullOrBlank()) {
+                        thoughts[currentUserId] = note.trim().take(60)
+                    } else {
+                        thoughts.remove(currentUserId)
+                    }
 
-                postRef.update(
-                    mapOf(
-                        "repostedByUserIds" to newRepostedUsers,
-                        "repostThoughts" to thoughts,
-                        "repostsCount" to newRepostedUsers.size
+                    tx.update(
+                        postRef,
+                        mapOf(
+                            "repostedByUserIds" to newRepostedUsers,
+                            "repostThoughts" to thoughts,
+                            "repostsCount" to newRepostedUsers.size
+                        )
                     )
-                ).await()
+                }
+            }.await()
+
+            // 2. Best-effort mirror to reposts index (doesn't abort if rules lag behind)
+            try {
+                val repostMap = mutableMapOf<String, Any>(
+                    "id" to repostId,
+                    "userId" to currentUserId,
+                    "originalContentId" to contentId,
+                    "originalContentType" to contentType,
+                    "originalOwnerUid" to ownerUid,
+                    "repostedByUid" to currentUserId,
+                    "reposterUsername" to currentUsername,
+                    "reposterAvatarUrl" to currentUserAvatar,
+                    "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                )
+                if (!note.isNullOrBlank()) {
+                    repostMap["note"] = note.trim().take(60)
+                }
+                firestore.collection("reposts").document(repostId).set(repostMap).await()
+            } catch (idxErr: Exception) {
+                Log.w("SocialRepository", "Optional reposts index write skipped: ${idxErr.message}")
             }
 
-            // Send notification to owner if different user
+            // 3. Best-effort notification to owner if different user
             if (ownerUid.isNotEmpty() && ownerUid != currentUserId) {
-                val safeName = currentUsername.trim().takeIf { it.isNotBlank() && !it.equals("User", ignoreCase = true) } ?: "Someone"
-                val notifId = "repost_${contentId}_${currentUserId}"
-                val notifMap = mapOf(
-                    "id" to notifId,
-                    "recipientId" to ownerUid,
-                    "recipientUid" to ownerUid,
-                    "senderId" to currentUserId,
-                    "actorUid" to currentUserId,
-                    "senderName" to safeName,
-                    "actorUsername" to safeName,
-                    "senderProfilePic" to currentUserAvatar,
-                    "actorAvatarUrl" to currentUserAvatar,
-                    "type" to "repost",
-                    "postId" to contentId,
-                    "contentId" to contentId,
-                    "message" to "reposted your post",
-                    "timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
-                    "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
-                    "isRead" to false,
-                    "read" to false
-                )
-                firestore.collection("users").document(ownerUid).collection("notifications").document(notifId).set(notifMap).await()
-                firestore.collection("notifications").document(notifId).set(notifMap).await()
+                try {
+                    val safeName = currentUsername.trim().takeIf { it.isNotBlank() && !it.equals("User", ignoreCase = true) } ?: "Someone"
+                    val notifId = "repost_${contentId}_${currentUserId}"
+                    val notifMap = mapOf(
+                        "id" to notifId,
+                        "recipientId" to ownerUid,
+                        "recipientUid" to ownerUid,
+                        "senderId" to currentUserId,
+                        "actorUid" to currentUserId,
+                        "senderName" to safeName,
+                        "actorUsername" to safeName,
+                        "senderProfilePic" to currentUserAvatar,
+                        "actorAvatarUrl" to currentUserAvatar,
+                        "type" to "repost",
+                        "postId" to contentId,
+                        "contentId" to contentId,
+                        "message" to "reposted your post",
+                        "timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                        "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                        "isRead" to false,
+                        "read" to false
+                    )
+                    firestore.collection("users").document(ownerUid).collection("notifications").document(notifId).set(notifMap).await()
+                    firestore.collection("notifications").document(notifId).set(notifMap).await()
+                } catch (_: Exception) {}
             }
 
             true
@@ -2760,32 +2776,37 @@ class SocialRepository(context: Context) {
         currentUserId: String
     ): Boolean = withContext(Dispatchers.IO) {
         try {
-            if (currentUserId.isEmpty()) return@withContext false
+            if (currentUserId.isEmpty() || contentId.isBlank()) return@withContext false
             val repostId = "${contentId}_${currentUserId}"
-            
-            // Delete repost document
-            firestore.collection("reposts").document(repostId).delete().await()
 
-            // Update post/video document
+            // 1. Authoritatively update post/video document inside a transaction
             val postRef = firestore.collection("posts").document(contentId)
-            val snapshot = postRef.get().await()
-            if (snapshot.exists()) {
-                val currentRepostedUsers = snapshot.get("repostedByUserIds") as? List<*> ?: emptyList<Any>()
-                val newRepostedUsers = currentRepostedUsers.filterIsInstance<String>().toMutableList()
-                newRepostedUsers.remove(currentUserId)
+            firestore.runTransaction { tx ->
+                val snapshot = tx.get(postRef)
+                if (snapshot.exists()) {
+                    val currentRepostedUsers = snapshot.get("repostedByUserIds") as? List<*> ?: emptyList<Any>()
+                    val newRepostedUsers = currentRepostedUsers.filterIsInstance<String>().toMutableList()
+                    newRepostedUsers.remove(currentUserId)
 
-                @Suppress("UNCHECKED_CAST")
-                val thoughts = (snapshot.get("repostThoughts") as? Map<String, String>)?.toMutableMap() ?: mutableMapOf()
-                thoughts.remove(currentUserId)
+                    @Suppress("UNCHECKED_CAST")
+                    val thoughts = (snapshot.get("repostThoughts") as? Map<String, String>)?.toMutableMap() ?: mutableMapOf()
+                    thoughts.remove(currentUserId)
 
-                postRef.update(
-                    mapOf(
-                        "repostedByUserIds" to newRepostedUsers,
-                        "repostThoughts" to thoughts,
-                        "repostsCount" to maxOf(0, newRepostedUsers.size)
+                    tx.update(
+                        postRef,
+                        mapOf(
+                            "repostedByUserIds" to newRepostedUsers,
+                            "repostThoughts" to thoughts,
+                            "repostsCount" to maxOf(0, newRepostedUsers.size)
+                        )
                     )
-                ).await()
-            }
+                }
+            }.await()
+
+            // 2. Best-effort delete from reposts index
+            try {
+                firestore.collection("reposts").document(repostId).delete().await()
+            } catch (_: Exception) {}
             true
         } catch (e: Exception) {
             Log.e("SocialRepository", "Error undoing repost", e)

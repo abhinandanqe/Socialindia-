@@ -330,7 +330,7 @@ fun LegacyMonetizationScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("1. Original Content Only: Uploaded Reels, Posts, and Live Streams must be original or properly licensed.", fontSize = 13.sp)
                             Text("2. Authentic Engagement: Artificial view, like, or follower inflation disqualifies accounts from monetization.", fontSize = 13.sp)
-                            Text("3. Payout Verification: All UPI and wallet withdrawals are verified against real 12-digit UTRs and admin approval.", fontSize = 13.sp)
+                            Text("3. Payout Verification: All UPI and wallet withdrawals are verified against real 12-digit UTRs by Social India.", fontSize = 13.sp)
                             Text("4. Community Safety: Content must adhere to Social India safety and copyright standards.", fontSize = 13.sp)
                         }
                     },

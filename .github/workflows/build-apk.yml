@@ -167,6 +167,11 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
+              "• Fixed Edit Profile PERMISSION_DENIED save error & unlocked Wallet, Tipping, Exclusive Content, Subscriptions, Daily Rewards & Payments.\n"
+              "• Fixed Repost button across Feed & Reels + added animated Top Tippers list in comments.\n"
+              "• Added Instagram-style Quick Share bar, long-press Quick Emoji comment burst, infinite-scroll Music Picker, Trending Reels/Profiles/Songs Leaderboard, and fixed Story shared-video creator attribution & tap-to-Reel.\n"
+              "• Payment history now shows Social India verifying status cleanly."
+              if vcode == 178 else
               "• New 8-tab Creator Monetization Hub: Videos & Posts manager, Reels Play Bonuses, Brand Deals & Media Kit, Policy Health score, Revenue Breakdown chart, and live CPM calculator.\n"
               "• Per-video/post controls for Monetization, In-Stream Ads, Stars/Gifts, and Paid Partnership disclosures (also available during Upload).\n"
               "• Smoother performance & crash fixes: parallelized dashboard loading, windowed post pagination, Android 14+ call service guard, chunked Studio media streaming, and ViewModel leak fixes."
@@ -224,6 +229,7 @@ jobs:
             - Package: com.socialindia
             - APK uses the existing update certificate with Android debugging disabled.
 
+            ${{ steps.app_meta.outputs.version_code == '178' && 'Fixes Edit Profile PERMISSION_DENIED save bug and unlocks Wallet, Tipping, Exclusive Content, Subscriptions, Daily Rewards & Payments. Fixes Repost across Feed & Reels, adds animated Top Tippers strip in comments, Instagram-style Quick Share bar, long-press Quick Emoji comment burst, infinite-scroll Music Picker, Trending Reels/Profiles/Songs Leaderboard, Story shared-video creator attribution & tap-to-Reel, and Social India verifying payment labels.' || '' }}
             ${{ steps.app_meta.outputs.version_code == '177' && 'Introduces the upgraded 8-tab Creator Monetization Hub (Videos & Posts controls, Reels Play Bonuses, Brand Deals & Media Kit, Policy Health score, Revenue Breakdown chart, live CPM calculator), per-post Monetization & Paid Partnership upload toggles, parallelized dashboard loading, windowed pagination, and stability/crash fixes.' || '' }}
             ${{ steps.app_meta.outputs.version_code == '176' && 'Search now uses Social India verification badges. Comments check badge status against author profiles. Identity document uploads are paused. Creator Studio remains read-only while its service is offline. New creator approvals, subscriber uploads, paid gifts, payments and withdrawals remain unavailable.' || '' }}
             ${{ steps.app_meta.outputs.version_code == '175' && 'Creator Studio is available from Home and Profile with read-only post and audience reports. Thanks, membership, and admin review require a connected service. Payment, paid gifts, withdrawals and reward boxes are paused.' || '' }}

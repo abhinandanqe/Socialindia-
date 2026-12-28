@@ -19,6 +19,7 @@ import androidx.compose.ui.zIndex
 
 import com.example.viewmodel.StoryViewModel
 
+import android.widget.Toast
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.Image
@@ -1876,7 +1877,7 @@ fun HomeFeedScreen(
                                     ) {
                                         Text(if (membership == PlusStatus.INACTIVE) "Continue with QR Pay (₹99/mo)" else "Done", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                     }
-                                    Text("Cancel anytime • Admin verified access", fontSize = 11.5.sp, color = Color(0xFF6B7280))
+                                    Text("Cancel anytime • Social India verified access", fontSize = 11.5.sp, color = Color(0xFF6B7280))
                                 }
                             }
                         }
@@ -4065,6 +4066,9 @@ fun HomeVideoPostItem(
                                             video.isReposted = false
                                             video.repostsCount = realTimeRepostsCount
                                             video.repostThought = null
+                                            Toast.makeText(context, "Repost removed", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            Toast.makeText(context, "Couldn't remove repost. Try again.", Toast.LENGTH_SHORT).show()
                                         }
                                     } else {
                                         val randomEmoji = com.example.model.RepostFlowHelper.pickRandomRepostEmoji()
@@ -4085,6 +4089,9 @@ fun HomeVideoPostItem(
                                             video.repostsCount = realTimeRepostsCount
                                             video.repostThought = randomEmoji
                                             showPostRepostOverlay = true
+                                            Toast.makeText(context, "Reposted $randomEmoji", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            Toast.makeText(context, "Couldn't repost. Try again.", Toast.LENGTH_SHORT).show()
                                         }
                                     }
                                 } finally {

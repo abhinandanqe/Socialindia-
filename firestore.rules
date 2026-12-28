@@ -522,6 +522,20 @@ service cloud.firestore {
       allow update: if isAdmin();
     }
 
+    // Reposts Index (used by Repost button across Feed and Reels)
+    match /reposts/{repostId} {
+      allow read: if true;
+      allow create: if isSignedIn() && (
+                      request.resource.data.get('repostedByUid', '') == request.auth.uid ||
+                      request.resource.data.get('userId', '') == request.auth.uid
+                    );
+      allow update, delete: if isSignedIn() && (
+                              resource.data.get('repostedByUid', '') == request.auth.uid ||
+                              resource.data.get('userId', '') == request.auth.uid ||
+                              isAdmin()
+                            );
+    }
+
     // Support Appeals Tickets
     match /support_tickets/{ticketId} {
       allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;

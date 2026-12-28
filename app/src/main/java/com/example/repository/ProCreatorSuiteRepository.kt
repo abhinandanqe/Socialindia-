@@ -423,6 +423,122 @@ object ProCreatorSuiteRepository {
         }
     }
 
+    data class TrendingReelRankItem(
+        val postId: String,
+        val title: String,
+        val thumbnailUrl: String,
+        val creatorId: String,
+        val creatorUsername: String,
+        val isVerified: Boolean,
+        val viewsCount: Long,
+        val likesCount: Long,
+        val sharesCount: Long,
+        val score: Long
+    )
+
+    data class TrendingSongRankItem(
+        val key: String,
+        val title: String,
+        val artist: String,
+        val previewUrl: String,
+        val artworkUrl: String,
+        val reelsCount: Int,
+        val totalViews: Long
+    )
+
+    suspend fun fetchTrendingReels(limit: Int = 20): List<TrendingReelRankItem> = withContext(Dispatchers.IO) {
+        try {
+            val snap = db.collection("posts")
+                .limit(120)
+                .get()
+                .await()
+            snap.documents.mapNotNull { doc ->
+                if (doc.getBoolean("isDeleted") == true || doc.getBoolean("isRemovedByAdmin") == true) return@mapNotNull null
+                val vis = doc.getString("visibility").orEmpty()
+                if (vis.equals("PRIVATE", ignoreCase = true)) return@mapNotNull null
+                val url = doc.getString("postUrl") ?: doc.getString("videoUrl") ?: ""
+                val isVideo = doc.getBoolean("isVideo") == true ||
+                    doc.getString("mediaType").equals("video", true) ||
+                    doc.getString("mediaType").equals("reel", true) ||
+                    (url.isNotBlank() && !com.example.utils.MediaResolver.isImage(url))
+                if (!isVideo) return@mapNotNull null
+                val views = (doc.get("viewsCount") as? Number)?.toLong() ?: 0L
+                val likes = (doc.get("likesCount") as? Number)?.toLong() ?: 0L
+                val shares = (doc.get("sharesCount") as? Number)?.toLong() ?: 0L
+                val comments = (doc.get("commentsCount") as? Number)?.toLong() ?: 0L
+                val score = views + (likes * 8L) + (comments * 12L) + (shares * 15L)
+                val thumb = doc.getString("thumbnailUrl")
+                    ?: doc.getString("posterUrl")
+                    ?: doc.getString("blurredThumbnailUrl")
+                    ?: ""
+                TrendingReelRankItem(
+                    postId = doc.id,
+                    title = doc.getString("caption")?.trim()?.takeIf { it.isNotBlank() } ?: "Trending Reel",
+                    thumbnailUrl = thumb,
+                    creatorId = doc.getString("userId").orEmpty(),
+                    creatorUsername = doc.getString("username")?.ifBlank { "creator" } ?: "creator",
+                    isVerified = doc.getBoolean("isUserVerified") ?: doc.getBoolean("isVerified") ?: false,
+                    viewsCount = views,
+                    likesCount = likes,
+                    sharesCount = shares,
+                    score = score
+                )
+            }.sortedByDescending { it.score }.take(limit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("ProCreatorSuiteRepo", "fetchTrendingReels failed", e)
+            emptyList()
+        }
+    }
+
+    suspend fun fetchTrendingSongs(limit: Int = 20): List<TrendingSongRankItem> = withContext(Dispatchers.IO) {
+        try {
+            val snap = db.collection("posts")
+                .limit(150)
+                .get()
+                .await()
+            val buckets = linkedMapOf<String, TrendingSongRankItem>()
+            for (doc in snap.documents) {
+                if (doc.getBoolean("isDeleted") == true) continue
+                val rawTitle = (doc.getString("musicTrack") ?: doc.getString("music_track")).orEmpty().trim()
+                if (rawTitle.isBlank() || rawTitle.equals("Original Audio", ignoreCase = true)) continue
+                val rawUrl = (doc.getString("musicTrackUrl") ?: doc.getString("music_track_url")).orEmpty().trim()
+                val rawArtist = (doc.getString("musicTrackArtist") ?: doc.getString("username")).orEmpty().ifBlank { "Trending Audio" }
+                val rawArt = (doc.getString("musicTrackImageUrl") ?: doc.getString("thumbnailUrl")).orEmpty()
+                val views = (doc.get("viewsCount") as? Number)?.toLong() ?: 0L
+                val key = rawTitle.lowercase(Locale.US)
+                val existing = buckets[key]
+                buckets[key] = if (existing == null) {
+                    TrendingSongRankItem(
+                        key = key,
+                        title = rawTitle,
+                        artist = rawArtist,
+                        previewUrl = rawUrl,
+                        artworkUrl = rawArt,
+                        reelsCount = 1,
+                        totalViews = views
+                    )
+                } else {
+                    existing.copy(
+                        reelsCount = existing.reelsCount + 1,
+                        totalViews = existing.totalViews + views,
+                        previewUrl = existing.previewUrl.ifBlank { rawUrl },
+                        artworkUrl = existing.artworkUrl.ifBlank { rawArt }
+                    )
+                }
+            }
+            buckets.values
+                .sortedWith(compareByDescending<TrendingSongRankItem> { it.reelsCount }.thenByDescending { it.totalViews })
+                .take(limit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("ProCreatorSuiteRepo", "fetchTrendingSongs failed", e)
+            emptyList()
+        }
+    }
+
     suspend fun claimWeeklyLeaderboardBonus(userId: String, rank: Int): Result<Int> = withContext(Dispatchers.IO) {
         if (userId.isBlank()) return@withContext Result.failure(Exception("Sign in required"))
         val res = ServerWalletClient.claimLeaderboardBonus(rank)

@@ -487,7 +487,7 @@ class SubscriptionActivity : AppCompatActivity() {
                     )
                     showPaymentStatusDialog(
                         title = "12-Digit UTR Submitted to Social India Pay ⏳",
-                        message = "UTR #$utr has been logged under Order #${order.orderId} for ₹${effectiveAmount.toInt()}. As soon as Admin approves your UTR in the Admin Panel, your entitlement will activate automatically and you'll receive an instant notification.",
+                        message = "UTR #$utr has been logged under Order #${order.orderId} for ₹${effectiveAmount.toInt()}. Social India is verifying your payment — once verified, your entitlement will activate automatically and you'll receive an instant notification.",
                         isSuccess = false
                     )
                 }.onFailure { e ->

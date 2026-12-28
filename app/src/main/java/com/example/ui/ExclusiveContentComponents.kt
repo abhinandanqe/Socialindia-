@@ -605,7 +605,7 @@ fun ExclusiveLockedOverlay(
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = "Payment Pending Admin Approval • Approve होते ही HD Video खुलेगा",
+                            text = "Social India verifying payment • Verify होते ही HD Video खुलेगा",
                             color = Color(0xFFFDE68A),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold
@@ -873,7 +873,7 @@ fun ExclusiveUnlockBottomSheet(
                         }
                         is ExclusiveUnlockResult.PendingApproval -> {
                             showHistory = true
-                            statusNotice = "Payment submitted! Showing as PENDING in History until Admin approves."
+                            statusNotice = "Payment submitted! Showing as Social India verifying in History."
                             onPendingApproval(res.record)
                         }
                         is ExclusiveUnlockResult.Failure -> {
@@ -886,10 +886,10 @@ fun ExclusiveUnlockBottomSheet(
             onUtrSubmitted = { order, submittedUtr ->
                 showUpiGateway = false
                 showHistory = true
-                statusNotice = "⏳ Payment (UTR: ${submittedUtr.ifBlank { order.orderId }}) is now PENDING in History. High-Quality video will unlock automatically with a notification as soon as Admin approves!"
+                statusNotice = "⏳ Payment (UTR: ${submittedUtr.ifBlank { order.orderId }}) is being verified by Social India. High-Quality video will unlock automatically with a notification once verified!"
                 Toast.makeText(
                     context,
-                    "Payment saved as PENDING in History! Unlocks in High Quality on Admin approval.",
+                    "Payment saved — Social India verifying in History! Unlocks in High Quality once verified.",
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -1203,7 +1203,7 @@ fun ExclusiveUnlockBottomSheet(
 
                             val (statusLabel, statusColor) = when {
                                 isUnlockedRow -> "APPROVED • HD UNLOCKED" to Color(0xFF34D399)
-                                isPendingRow -> "PENDING ADMIN APPROVAL" to Color(0xFFFBBF24)
+                                isPendingRow -> "SOCIAL INDIA VERIFYING" to Color(0xFFFBBF24)
                                 isRejectedRow -> "REJECTED • TAP TO PAY COINS" to Color(0xFFFF5252)
                                 else -> tx.status.uppercase(Locale.US) to Color(0xFF38BDF8)
                             }
@@ -1407,7 +1407,7 @@ private fun postLocalVideoUnlockNotification(
                 "High Quality Video Unlocks",
                 android.app.NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Instant alerts when Admin approves your payment and unlocks High Quality videos"
+                description = "Instant alerts when Social India verifies your payment and unlocks High Quality videos"
             }
             nm.createNotificationChannel(channel)
         }
