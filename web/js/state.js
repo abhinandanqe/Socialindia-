@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.50.0",
-    versionCode: 177,
-    fileSizeMb: 77.12,
+    versionName: "12.51.0",
+    versionCode: 178,
+    fileSizeMb: 77.17,
     releaseDate: "2026-12-28",
-    apkName: "SocialIndia-v12.50.0-code177.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.50.0-c177-b140/SocialIndia-v12.50.0-code177.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.50.0-c177-b140",
+    apkName: "SocialIndia-v12.51.0-code178.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.51.0-c178-b141/SocialIndia-v12.51.0-code178.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.51.0-c178-b141",
     popupBannerUrl: "",
-    notes: "• New 8-tab Creator Monetization Hub: Videos & Posts manager, Reels Play Bonuses, Brand Deals & Media Kit, Policy Health score, Revenue Breakdown chart, and live CPM calculator.\n• Per-video/post controls for Monetization, In-Stream Ads, Stars/Gifts, and Paid Partnership disclosures (also available during Upload).\n• Smoother performance & crash fixes: parallelized dashboard loading, windowed post pagination, Android 14+ call service guard, chunked Studio media streaming, and ViewModel leak fixes.",
+    notes: "• Fixed Edit Profile PERMISSION_DENIED save error & unlocked Wallet, Tipping, Exclusive Content, Subscriptions, Daily Rewards & Payments.\n• Fixed Repost button across Feed & Reels + added animated Top Tippers list in comments.\n• Added Instagram-style Quick Share bar, long-press Quick Emoji comment burst, infinite-scroll Music Picker, Trending Reels/Profiles/Songs Leaderboard, and fixed Story shared-video creator attribution & tap-to-Reel.\n• Payment history now shows Social India verifying status cleanly.",
   }
 };
 
