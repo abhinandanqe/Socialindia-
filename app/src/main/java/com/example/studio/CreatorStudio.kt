@@ -54,8 +54,12 @@ internal fun validDates(start: String, end: String, today: LocalDate): Boolean =
 
 @Composable
 internal fun CreatorStudio(initial: String, back: () -> Unit) {
+    val available = remember {
+        if (StudioClient.enabled) tabs
+        else tabs.filterKeys { it in setOf("overview", "content", "analytics", "audience") }
+    }
     var tab by
-        rememberSaveable(initial) { mutableStateOf(initial.takeIf { it in tabs } ?: "overview") }
+        rememberSaveable(initial) { mutableStateOf(initial.takeIf { it in available } ?: "overview") }
     val a = actions()
     val today = LocalDate.now(ZoneOffset.UTC)
     var start by rememberSaveable { mutableStateOf(today.minusDays(27).toString()) }
@@ -76,15 +80,15 @@ internal fun CreatorStudio(initial: String, back: () -> Unit) {
         }
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().padding(horizontal = 16.dp)) {
-            Choices(tabs.values.toList(), tabs.getValue(tab)) { name ->
-                tab = tabs.entries.first { it.value == name }.key
+            Choices(available.values.toList(), available.getValue(tab)) { name ->
+                tab = available.entries.first { it.value == name }.key
                 a.success = ""
                 a.error = ""
             }
             Feedback(a)
             if (!StudioClient.enabled)
                 Caption(
-                    "Read-only • Studio service is not configured. Only existing profile and post data are available."
+                    "Read-only preview • Based on your profile and published posts."
                 )
             key(tab) {
                 Column(
@@ -139,7 +143,10 @@ internal fun CreatorStudio(initial: String, back: () -> Unit) {
                                                 "Requirements will appear when Studio is connected."
                                             )
                                     "audience" -> {
-                                        Metrics(
+                                        if (!StudioClient.enabled) {
+                                            Heading("Audience")
+                                            Metric("Followers", summary.label("followers"), Modifier.fillMaxWidth())
+                                        } else Metrics(
                                             listOf(
                                                 "Followers" to summary.label("followers"),
                                                 "Community members" to
@@ -203,19 +210,18 @@ internal fun Overview(s: JSONObject, manage: () -> Unit) {
             letterSpacing = 1.5.sp,
             style = MaterialTheme.typography.labelMedium,
         )
-        Heading("Monetization preview")
-        Status(s.label("status"))
+        Heading(if (configured) "Monetization preview" else "Your channel")
+        if (configured) Status(s.label("status"))
         if (configured) Button(onClick = manage) { Text("View requirements") }
     }
     Metrics(
         listOf(
             "Total reported views" to s.label("reportedViews"),
-            "Qualified views" to s.label("views", empty),
+            if (configured) "Qualified views" to s.label("views", empty) else null,
             "Total followers" to s.label("followers"),
-            "Watch time" to
-                if (configured) "${s.optLong("seconds")/60}m ${s.optLong("seconds")%60}s" else "—",
-            "Total supporters" to s.label("supporters", empty),
-        )
+            if (configured) "Watch time" to "${s.optLong("seconds")/60}m ${s.optLong("seconds")%60}s" else null,
+            if (configured) "Total supporters" to s.label("supporters", empty) else null,
+        ).filterNotNull()
     )
     if (configured)
         Panel {

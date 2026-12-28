@@ -103,6 +103,11 @@ class SubscriptionActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (PublicAccess.transactionsPaused) {
+            Toast.makeText(this, "Payments are unavailable in this version.", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
         setContentView(R.layout.activity_subscription)
         OnDevicePaymentTracker.init(this)
 

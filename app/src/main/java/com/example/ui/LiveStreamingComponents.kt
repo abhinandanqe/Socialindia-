@@ -967,6 +967,10 @@ fun LiveGiftBottomSheet(
     onDismiss: () -> Unit,
     onGiftSelected: (LiveGift) -> Unit
 ) {
+    if (com.example.ui.PublicAccess.transactionsPaused) {
+        com.example.ui.PausedTransactions(onDismiss)
+        return
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF181818),

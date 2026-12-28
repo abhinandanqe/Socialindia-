@@ -35,7 +35,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build & Publish Social India Debug APK
+    name: Build & Publish Social India APK
     runs-on: ubuntu-latest
 
     steps:
@@ -100,7 +100,7 @@ jobs:
       - name: Run App Crash Audit & Unit Tests
         run: |
           python3 -m unittest discover -s scripts -p 'test_release_site.py'
-          gradle :app:testDebugUnitTest --tests "com.example.AppCrashAuditTest" --tests "com.example.SocialIndiaFlowsTest" --tests "com.example.ExampleUnitTest" --tests "com.example.InstagramFilterPipelineTest" --tests "com.example.MediaMultiUploadFixTest" --tests "com.example.payments.PaymentVerificationUnitTest" --tests "com.example.Real3DAIFilterEngineTest" --tests "com.example.V117FeaturesTest" --tests "com.example.V118FeaturesTest" --tests "com.example.V119FeaturesTest" --tests "com.example.V120FeaturesTest" --tests "com.example.SecurityAuditV121Test" --tests "com.example.V128DriveEffectsCallsTest" --tests "com.example.V129UploadAndUiFixTest" --tests "com.example.V130PerformanceAndRecoveryTest" --tests "com.example.V131MasterUiAndSecurityTest" --tests "com.example.V132FixesAndMediaSyncTest" --tests "com.example.IosObsidianUpgradeTest" --tests "com.example.utils.FirestoreSafeExtensionsTest" --tests "com.example.ui.ChatPowerUpsTest" --tests "com.example.repository.CoinErrorMapperTest" --tests "com.example.repository.StoryRingStateEvaluatorTest" --tests "com.example.utils.AudioColorUtilsTest" --tests "com.example.FeedRecoveryTest" --tests "com.example.ProfileTrialsTest" --tests "com.example.Social170Test" --tests "com.example.GalleryPlaybackTest" --tests "com.example.GalleryControlsTest" --tests "com.example.repository.VideoCreatorRankingTest" --tests "com.example.Creation172Test" --tests "com.example.Live173Test" --tests "com.example.LiveEngineBindingTest" --stacktrace
+          gradle :app:testDebugUnitTest --tests "com.example.AppCrashAuditTest" --tests "com.example.SocialIndiaFlowsTest" --tests "com.example.ExampleUnitTest" --tests "com.example.InstagramFilterPipelineTest" --tests "com.example.MediaMultiUploadFixTest" --tests "com.example.payments.PaymentVerificationUnitTest" --tests "com.example.Real3DAIFilterEngineTest" --tests "com.example.V117FeaturesTest" --tests "com.example.V118FeaturesTest" --tests "com.example.V119FeaturesTest" --tests "com.example.V120FeaturesTest" --tests "com.example.SecurityAuditV121Test" --tests "com.example.V128DriveEffectsCallsTest" --tests "com.example.V129UploadAndUiFixTest" --tests "com.example.V130PerformanceAndRecoveryTest" --tests "com.example.V131MasterUiAndSecurityTest" --tests "com.example.V132FixesAndMediaSyncTest" --tests "com.example.IosObsidianUpgradeTest" --tests "com.example.utils.FirestoreSafeExtensionsTest" --tests "com.example.ui.ChatPowerUpsTest" --tests "com.example.repository.CoinErrorMapperTest" --tests "com.example.repository.StoryRingStateEvaluatorTest" --tests "com.example.utils.AudioColorUtilsTest" --tests "com.example.FeedRecoveryTest" --tests "com.example.ProfileTrialsTest" --tests "com.example.Social170Test" --tests "com.example.GalleryPlaybackTest" --tests "com.example.GalleryControlsTest" --tests "com.example.repository.VideoCreatorRankingTest" --tests "com.example.Creation172Test" --tests "com.example.Live173Test" --tests "com.example.LiveEngineBindingTest" --tests "com.example.StudioTest" --stacktrace
 
       - name: Print Unit Test Failure Details
         if: failure()
@@ -116,8 +116,10 @@ jobs:
                       print((fail.text or "")[:1800])
           PY
 
-      - name: Build Debug APK
-        run: gradle :app:assembleDebug --stacktrace
+      - name: Build and check non-debuggable update APK
+        run: |
+          gradle -PpublicApk=true :app:assembleDebug --stacktrace
+          bash scripts/verify_public_apk.sh app/build/outputs/apk/debug/app-debug.apk
 
       - name: Build Play Store Bundle (R8 Release AAB)
         run: gradle :app:bundleRelease --stacktrace
@@ -159,6 +161,10 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
+              "• Open Creator Studio from Home or Profile to view your own posts, views and followers.\n"
+              "• Read-only preview. Thanks, memberships and creator reviews are not live.\n"
+              "• Paid gifts, payments, reward boxes and withdrawals are paused in this version."
+              if vcode == 175 else
               "• Fixes a crash when starting or joining Live after opening the app\n"
               "• Makes leaving and retrying Live safer if the video engine is unavailable"
               if vcode == 174 else f"Social India v{vname} (Build {vcode})"
@@ -201,7 +207,11 @@ jobs:
             - Version: ${{ steps.app_meta.outputs.version_name }}
             - Version Code: ${{ steps.app_meta.outputs.version_code }}
             - Package: com.socialindia
-            - Build Type: Debug APK
+            - APK uses the existing update certificate with Android debugging disabled.
+
+            ${{ steps.app_meta.outputs.version_code == '175' && 'Creator Studio is available from Home and Profile with read-only post and audience reports. Thanks, membership, and admin review require a connected service. Payment, paid gifts, withdrawals and reward boxes are paused.' || '' }}
+
+            For safety, download from this repository and verify the asset digest. The legacy signing key was publicly accessible, so the signature alone cannot confirm publisher identity.
 
             Download **${{ steps.app_meta.outputs.apk_name }}** below. Existing users with GitHub Auto-Sync enabled will get the automatic update popup on launch.
           files: |

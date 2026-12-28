@@ -60,6 +60,10 @@ fun DailyRewardsAndLuckyBoxScreen(
     onNavigateToCosmetics: () -> Unit = {},
     spinEnabledOverride: Boolean? = null
 ) {
+    if (com.example.ui.PublicAccess.transactionsPaused) {
+        com.example.ui.PausedTransactions(onBack)
+        return
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val currentUserId = remember { RepositoryManager.getCurrentUserId() }

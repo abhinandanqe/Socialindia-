@@ -1543,7 +1543,6 @@ fun ProfileScreen(
                                         Triple("✨ Themes", "cosmetics_store", Color(0xFF9C27B0)),
                                         Triple("🤝 Collabs", "brand_collabs", Color(0xFF10B981)),
                                         Triple("🏆 Leaderboard", "leaderboard", Color(0xFFFFB300)),
-                                        Triple("🎁 Lucky Box", "daily_rewards", Color(0xFFFF2A6D)),
                                         Triple("🔥 Templates", "templates", Color(0xFFEE1D52))
                                     )
                                     items(profileTools.size) { idx ->

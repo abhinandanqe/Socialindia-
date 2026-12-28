@@ -64,6 +64,10 @@ fun WalletScreen(
     onNavigateToMonetization: () -> Unit = {},
     onNavigateToExclusiveRequests: () -> Unit = {}
 ) {
+    if (com.example.ui.PublicAccess.transactionsPaused) {
+        com.example.ui.PausedTransactions(onBack)
+        return
+    }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val currentUid = RepositoryManager.getCurrentUserId()

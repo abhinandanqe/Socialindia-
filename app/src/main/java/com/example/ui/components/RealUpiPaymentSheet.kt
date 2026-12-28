@@ -91,6 +91,10 @@ fun RealUpiPaymentBottomSheet(
     onPaymentVerified: (PaymentOrder) -> Unit,
     onUtrSubmitted: (PaymentOrder, String) -> Unit = { _, _ -> }
 ) {
+    if (com.example.ui.PublicAccess.transactionsPaused) {
+        com.example.ui.PausedTransactions(onDismiss)
+        return
+    }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()

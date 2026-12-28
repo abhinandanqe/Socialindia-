@@ -26,8 +26,8 @@ android {
     val studioHost = providers.environmentVariable("STUDIO_API_HOST").orNull.orEmpty()
     require(studioHost.isEmpty() || studioHost.matches(Regex("[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)+")))
     buildConfigField("String", "STUDIO_API_HOST", "\"$studioHost\"")
-    versionCode = 174
-    versionName = "12.47.1"
+    versionCode = 175
+    versionName = "12.48.0"
 
     testInstrumentationRunner = if (studioDeviceCheck) "com.example.StudioDeviceRunner" else "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -68,6 +68,7 @@ android {
       }
     }
     debug {
+      if (providers.gradleProperty("publicApk").orNull == "true") isDebuggable = false
       if (providers.gradleProperty("studioPreview").orNull == "true") versionNameSuffix = "-studio-preview"
       signingConfig = signingConfigs.getByName("debugConfig")
     }

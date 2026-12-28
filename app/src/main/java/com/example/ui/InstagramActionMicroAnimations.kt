@@ -1174,6 +1174,10 @@ fun CreatorSuperTipSheet(
     onDismiss: () -> Unit,
     onTipSuccess: (Int) -> Unit
 ) {
+    if (com.example.ui.PublicAccess.transactionsPaused) {
+        com.example.ui.PausedTransactions(onDismiss)
+        return
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val currentUid = remember { RepositoryManager.getCurrentUserId() }

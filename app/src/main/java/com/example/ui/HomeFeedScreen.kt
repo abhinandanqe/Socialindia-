@@ -576,10 +576,7 @@ fun HomeFeedScreen(
                             thickness = 0.5.dp
                         )
                         // Creator Pro Suite Quick-Launch Strip (Crisp Vector Icons)
-                        val isSpinEnabled by remember {
-                            com.example.repository.ProCreatorSuiteRepository.observeSpinEnabled()
-                        }.collectAsStateWithLifecycle(initialValue = true)
-                        val proSuiteShortcuts = remember(isSpinEnabled) {
+                        val proSuiteShortcuts = remember {
                             listOf(
                                 Triple("Go Live", "__go_live__", Color(0xFFE52357) to Icons.Filled.Sensors),
                                 Triple("Quick Story", "__quick_story__", Color(0xFFFF3366) to Icons.Filled.AutoAwesome),
@@ -588,11 +585,7 @@ fun HomeFeedScreen(
                                 Triple("World Map", "world_map", Color(0xFF00B8D4) to Icons.Filled.Public),
                                 Triple("Social India AI", "ai_hub", Color(0xFF7928CA) to Icons.Filled.AutoAwesome),
                                 Triple("Leaderboard", "leaderboard", Color(0xFFFFB300) to Icons.Filled.EmojiEvents),
-                                Triple(
-                                    if (isSpinEnabled) "Daily Spin & Box" else "Lucky Boxes",
-                                    "daily_rewards",
-                                    Color(0xFFFF2A6D) to Icons.Filled.CardGiftcard
-                                ),
+                                Triple("Creator Studio", "creator_studio/overview", Color(0xFF008FA3) to Icons.Filled.Insights),
                                 Triple("Frames & Themes", "cosmetics_store", Color(0xFF9C27B0) to Icons.Filled.Palette),
                                 Triple("Brand Collabs", "brand_collabs", Color(0xFF10B981) to Icons.Filled.Handshake),
                                 Triple("Watch Party", "watch_party/new", Color(0xFF00BCD4) to Icons.Filled.LiveTv),

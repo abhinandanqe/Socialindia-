@@ -1356,6 +1356,10 @@ fun VerificationPaymentDialog(
     onDismiss: () -> Unit,
     onSubmit: (reference: String, proofUri: Uri?) -> Unit
 ) {
+    if (com.example.ui.PublicAccess.transactionsPaused) {
+        com.example.ui.PausedTransactions(onDismiss)
+        return
+    }
     val clipboardManager = LocalClipboardManager.current
     var paymentRef by remember { mutableStateOf(request?.paymentReference ?: "") }
     var proofUri by remember { mutableStateOf<Uri?>(null) }

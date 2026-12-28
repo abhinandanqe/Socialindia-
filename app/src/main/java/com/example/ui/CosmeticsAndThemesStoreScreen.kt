@@ -211,8 +211,7 @@ fun VipEntranceBadgePill(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CosmeticsAndThemesStoreScreen(
-    onBack: () -> Unit,
-    onNavigateToDailyRewards: () -> Unit = {}
+    onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -278,7 +277,6 @@ fun CosmeticsAndThemesStoreScreen(
                 },
                 actions = {
                     Surface(
-                        onClick = onNavigateToDailyRewards,
                         shape = RoundedCornerShape(50),
                         color = Color(0xFF231D0A),
                         border = BorderStroke(1.dp, Color(0xFFFFD700).copy(alpha = 0.55f)),

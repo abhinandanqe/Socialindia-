@@ -257,6 +257,10 @@ fun CreatorGiftBottomSheet(
     onDismiss: () -> Unit,
     onGiftSent: (ContentGiftBurstEvent) -> Unit
 ) {
+    if (com.example.ui.PublicAccess.transactionsPaused) {
+        com.example.ui.PausedTransactions(onDismiss)
+        return
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val giftRepo = remember { GiftRepository() }

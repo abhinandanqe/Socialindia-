@@ -1827,16 +1827,11 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                     )
                 }
                 composable("daily_rewards") {
-                    DailyRewardsAndLuckyBoxScreen(
-                        onBack = { navController.safePopBackStack() },
-                        onNavigateToCosmetics = { navController.safeNavigate("cosmetics_store") }
-                    )
+                    // Older saved routes must close safely without opening a rewards flow.
+                    PausedTransactions { navController.safePopBackStack() }
                 }
                 composable("cosmetics_store") {
-                    CosmeticsAndThemesStoreScreen(
-                        onBack = { navController.safePopBackStack() },
-                        onNavigateToDailyRewards = { navController.safeNavigate("daily_rewards") }
-                    )
+                    CosmeticsAndThemesStoreScreen(onBack = { navController.safePopBackStack() })
                 }
                 composable("brand_collabs") {
                     BrandCollabsMarketplaceScreen(

@@ -82,6 +82,30 @@ class StudioTest {
     }
 
     @Test
+    fun readOnlyOverviewOmitsUnavailableActionsAndIncome() {
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    Overview(data("followers" to 23, "reportedViews" to 321)) { fail() }
+                }
+            }
+        }
+        compose.onNodeWithText("23").assertExists()
+        compose.onNodeWithText("321").assertExists()
+        compose.onNodeWithText("View requirements").assertDoesNotExist()
+        compose.onNodeWithText("Estimated earnings", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun pausedNoticeClosesWithoutStartingAnyTransaction() {
+        var closed = false
+        assertTrue(com.example.ui.PublicAccess.transactionsPaused)
+        compose.setContent { MaterialTheme { com.example.ui.PausedTransactions { closed = true } } }
+        compose.onNodeWithText("Close").performClick()
+        compose.runOnIdle { assertTrue(closed) }
+    }
+
+    @Test
     fun darkOverviewSupportsNarrowScreens() {
         var clicked = false
         compose.setContent {
