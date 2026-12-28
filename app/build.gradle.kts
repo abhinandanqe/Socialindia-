@@ -26,8 +26,8 @@ android {
     val studioHost = providers.environmentVariable("STUDIO_API_HOST").orNull.orEmpty()
     require(studioHost.isEmpty() || studioHost.matches(Regex("[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)+")))
     buildConfigField("String", "STUDIO_API_HOST", "\"$studioHost\"")
-    versionCode = 175
-    versionName = "12.48.0"
+    versionCode = 176
+    versionName = "12.49.0"
 
     testInstrumentationRunner = if (studioDeviceCheck) "com.example.StudioDeviceRunner" else "androidx.test.runner.AndroidJUnitRunner"
   }

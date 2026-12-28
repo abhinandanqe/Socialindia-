@@ -89,6 +89,7 @@ jobs:
           VNAME=$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
           VCODE=${VCODE:-100}
           VNAME=${VNAME:-10.0.0}
+          grep -Fxq "VERSION_CODE=$VCODE" version.properties
           RELEASE_DATE=$(date -u +%Y-%m-%d)
           APK_NAME="SocialIndia-v${VNAME}-code${VCODE}.apk"
           echo "version_code=$VCODE" >> "$GITHUB_OUTPUT"
@@ -118,8 +119,13 @@ jobs:
 
       - name: Build and check non-debuggable update APK
         run: |
+          if [[ "${{ steps.app_meta.outputs.version_code }}" == 176 ]]; then
+            test -z "${STUDIO_API_HOST:-}"
+          fi
           gradle -PpublicApk=true :app:assembleDebug --stacktrace
           bash scripts/verify_public_apk.sh app/build/outputs/apk/debug/app-debug.apk
+          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign -type f | sort -V | tail -1)
+          "$ZIPALIGN" -c -P 16 4 app/build/outputs/apk/debug/app-debug.apk
 
       - name: Build Play Store Bundle (R8 Release AAB)
         run: gradle :app:bundleRelease --stacktrace
@@ -161,6 +167,10 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
+              "• Search uses Social India verification badges. Comments check badges against the author's profile.\n"
+              "• Identity document uploads are paused. Creator Studio shows your existing reports in read-only mode.\n"
+              "• New creator approvals, subscriber uploads and payments remain unavailable."
+              if vcode == 176 else
               "• Open Creator Studio from Home or Profile to view your own posts, views and followers.\n"
               "• Read-only preview. Thanks, memberships and creator reviews are not live.\n"
               "• Paid gifts, payments, reward boxes and withdrawals are paused in this version."
@@ -197,6 +207,7 @@ jobs:
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         uses: softprops/action-gh-release@v2
         with:
+          target_commitish: ${{ github.sha }}
           tag_name: v${{ steps.app_meta.outputs.version_name }}-c${{ steps.app_meta.outputs.version_code }}-b${{ github.run_number }}
           name: Social India v${{ steps.app_meta.outputs.version_name }} (Build ${{ steps.app_meta.outputs.version_code }})
           fail_on_unmatched_files: true
@@ -209,6 +220,7 @@ jobs:
             - Package: com.socialindia
             - APK uses the existing update certificate with Android debugging disabled.
 
+            ${{ steps.app_meta.outputs.version_code == '176' && 'Search now uses Social India verification badges. Comments check badge status against author profiles. Identity document uploads are paused. Creator Studio remains read-only while its service is offline. New creator approvals, subscriber uploads, paid gifts, payments and withdrawals remain unavailable.' || '' }}
             ${{ steps.app_meta.outputs.version_code == '175' && 'Creator Studio is available from Home and Profile with read-only post and audience reports. Thanks, membership, and admin review require a connected service. Payment, paid gifts, withdrawals and reward boxes are paused.' || '' }}
 
             For safety, download from this repository and verify the asset digest. The legacy signing key was publicly accessible, so the signature alone cannot confirm publisher identity.
