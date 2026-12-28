@@ -12,18 +12,40 @@ if (!projectId || !appId || process.env.FIRESTORE_EMULATOR_HOST || process.env.F
   throw Error("Set the project and Android application ID. Do not run this server against emulators.")
 const app = initializeApp({ projectId, credential: applicationDefault() })
 const db = getFirestore(app)
-const bucket=process.env.STUDIO_PRIVATE_BUCKET ? getStorage(app).bucket(process.env.STUDIO_PRIVATE_BUCKET) : null
-studioServer(db, appId, getAuth(app), getAppCheck(app),bucket?{
-  async save(key,data,mime){
-    await bucket.file(key).save(data,{resumable:false,validation:"crc32c",metadata:{contentType:mime,cacheControl:"private, no-store"}})
-  },
-  async read(key){return (await bucket.file(key).download())[0]}
-}:undefined).listen(Number(process.env.PORT ?? 8080))
+const bucket = process.env.STUDIO_PRIVATE_BUCKET
+  ? getStorage(app).bucket(process.env.STUDIO_PRIVATE_BUCKET)
+  : null
+studioServer(
+  db,
+  appId,
+  getAuth(app),
+  getAppCheck(app),
+  bucket
+    ? {
+        async save(key, data, mime) {
+          await bucket
+            .file(key)
+            .save(data, {
+              resumable: false,
+              validation: "crc32c",
+              metadata: { contentType: mime, cacheControl: "private, no-store" },
+            })
+        },
+        async read(key) {
+          return (await bucket.file(key).download())[0]
+        },
+      }
+    : undefined,
+).listen(Number(process.env.PORT ?? 8080))
 
 // A sleeping host catches up on the next active cycle. No second run overlaps locally.
 async function notifications() {
-  try { await notifySubscribers(db) }
-  catch { console.error("Studio notification batch deferred") }
-  finally { setTimeout(notifications,60000).unref() }
+  try {
+    await notifySubscribers(db)
+  } catch {
+    console.error("Studio notification batch deferred")
+  } finally {
+    setTimeout(notifications, 60000).unref()
+  }
 }
-if(process.env.STUDIO_NOTIFICATIONS==="enabled")void notifications()
+if (process.env.STUDIO_NOTIFICATIONS === "enabled") void notifications()

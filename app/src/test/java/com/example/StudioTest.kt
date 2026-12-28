@@ -28,15 +28,16 @@ class StudioTest {
     @Test
     fun interruptedCommandKeepsOneRequestIdAcrossSignInAndRetry() = runTest {
         val ids = mutableListOf<String>()
-        val a = StudioActions(this) { op, input ->
-            assertEquals("publish", op)
-            ids.add(input.getString("request"))
-            when (ids.size) {
-                1 -> throw IOException("Response lost")
-                2 -> throw StudioError("Sign in again")
-                else -> data()
+        val a =
+            StudioActions(this) { op, input ->
+                assertEquals("publish", op)
+                ids.add(input.getString("request"))
+                when (ids.size) {
+                    1 -> throw IOException("Response lost")
+                    2 -> throw StudioError("Sign in again")
+                    else -> data()
+                }
             }
-        }
         repeat(4) {
             a.send("publish", data("message" to "Welcome"))
             a.send("publish", data("message" to "Welcome"))
@@ -53,11 +54,12 @@ class StudioTest {
     fun editedCommandStartsFreshAfterFailure() = runTest {
         val ids = mutableListOf<String>()
         val messages = mutableListOf<String>()
-        val a = StudioActions(this) { _, input ->
-            ids.add(input.getString("request"))
-            messages.add(input.getString("message"))
-            throw IOException()
-        }
+        val a =
+            StudioActions(this) { _, input ->
+                ids.add(input.getString("request"))
+                messages.add(input.getString("message"))
+                throw IOException()
+            }
         val body = data("message" to "First")
         a.send("publish", body)
         body.put("message", "Edited")
@@ -85,9 +87,7 @@ class StudioTest {
     fun readOnlyOverviewOmitsUnavailableActionsAndIncome() {
         compose.setContent {
             MaterialTheme {
-                Column {
-                    Overview(data("followers" to 23, "reportedViews" to 321)) { fail() }
-                }
+                Column { Overview(data("followers" to 23, "reportedViews" to 321)) { fail() } }
             }
         }
         compose.onNodeWithText("23").assertExists()
@@ -108,23 +108,29 @@ class StudioTest {
     @Test
     fun rewardCardSeparatesPaidAndUnsettledApprovals() {
         compose.setContent {
-            MaterialTheme(colorScheme=darkColorScheme()) {
+            MaterialTheme(colorScheme = darkColorScheme()) {
                 Column(Modifier.width(310.dp).verticalScroll(rememberScrollState())) {
-                    RewardCard(data("approved" to 4520, "paid" to 300, "monthly" to 4100, "pending" to 150))
+                    RewardCard(
+                        data("approved" to 4520, "paid" to 300, "monthly" to 4100, "pending" to 150)
+                    )
                 }
             }
         }
-        listOf("₹45.20","₹42.20","₹41.00","₹1.50","₹3.00").forEach { compose.onNodeWithText(it).assertExists() }
+        listOf("₹45.20", "₹42.20", "₹41.00", "₹1.50", "₹3.00").forEach {
+            compose.onNodeWithText(it).assertExists()
+        }
     }
 
     @Test
     fun identityReviewDoesNotAskForDocumentsOrResubmitPending() {
-        compose.setContent { MaterialTheme {
-            Column {
-                VerificationCard(actions(),data("status" to "Pending"))
-                ExclusiveLabel("subscription")
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    VerificationCard(actions(), data("status" to "Pending"))
+                    ExclusiveLabel("subscription")
+                }
             }
-        } }
+        }
         compose.onNodeWithText("Pending").assertExists()
         compose.onNodeWithText("Apply for verification").assertDoesNotExist()
         compose.onNodeWithText("Exclusive subscribers").assertExists()
@@ -144,8 +150,7 @@ class StudioTest {
         }
         compose.onNodeWithText("Approved").assertIsDisplayed()
         compose.onNodeWithText("View requirements").performScrollTo().performClick()
-        compose
-            .onNodeWithText("SIMULATION ONLY", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("SIMULATION ONLY", substring = true).assertDoesNotExist()
         compose.runOnIdle { assertTrue(clicked) }
     }
 

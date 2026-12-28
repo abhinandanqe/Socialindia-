@@ -206,7 +206,7 @@ fun UploadScreen(
     val monetizationSettings by com.example.repository.MonetizationRepository.observeMonetizationSettings()
         .collectAsStateWithLifecycle(initialValue = com.example.model.MonetizationSettings())
     var privateAudience by remember { mutableStateOf("") }
-    var selectedAudience by remember { mutableStateOf("Everyone can view this post") }
+    var selectedAudience by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("Everyone can view this post") }
     var hideLikesCount by remember { mutableStateOf(false) }
     var descriptionValue by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
     val description = descriptionValue.text

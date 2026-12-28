@@ -369,7 +369,7 @@ fun UserSearchResultRow(
                 Text(user.username, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 if (user.isVerified) {
                     Spacer(modifier = Modifier.width(4.dp))
-                    Icon(Icons.Default.Verified, contentDescription = "Verified", tint = Color(0xFF1DA1F2), modifier = Modifier.size(14.dp))
+                    VerificationBadge(user = user, modifier = Modifier.size(14.dp), showDialogOnClick = false)
                 }
             }
             Text("@${user.username}", color = Color.Gray, fontSize = 13.sp)

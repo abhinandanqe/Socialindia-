@@ -48,12 +48,13 @@ internal fun studioRoute(tab: String?) =
 internal fun progress(have: Long, need: Long) =
     if (need <= 0L) 1f else (have.toFloat() / need).coerceIn(0f, 1f)
 
-internal fun validDates(start: String, end: String, today: LocalDate): Boolean = runCatching {
-    val first = LocalDate.parse(start)
-    val last = LocalDate.parse(end)
-    first <= last && last <= today && first >= last.minusDays(89)
-}
-    .getOrDefault(false)
+internal fun validDates(start: String, end: String, today: LocalDate): Boolean =
+    runCatching {
+            val first = LocalDate.parse(start)
+            val last = LocalDate.parse(end)
+            first <= last && last <= today && first >= last.minusDays(89)
+        }
+        .getOrDefault(false)
 
 @Composable
 internal fun CreatorStudio(initial: String, back: () -> Unit) {
@@ -62,7 +63,9 @@ internal fun CreatorStudio(initial: String, back: () -> Unit) {
         else tabs.filterKeys { it in setOf("overview", "content", "analytics", "audience") }
     }
     var tab by
-        rememberSaveable(initial) { mutableStateOf(initial.takeIf { it in available } ?: "overview") }
+        rememberSaveable(initial) {
+            mutableStateOf(initial.takeIf { it in available } ?: "overview")
+        }
     val a = actions()
     val today = LocalDate.now(ZoneOffset.UTC)
     var start by rememberSaveable { mutableStateOf(today.minusDays(27).toString()) }
@@ -90,9 +93,7 @@ internal fun CreatorStudio(initial: String, back: () -> Unit) {
             }
             Feedback(a)
             if (!StudioClient.enabled)
-                Caption(
-                    "Read-only preview • Based on your profile and published posts."
-                )
+                Caption("Read-only preview • Based on your profile and published posts.")
             key(tab) {
                 Column(
                     Modifier.fillMaxSize()
@@ -151,27 +152,32 @@ internal fun CreatorStudio(initial: String, back: () -> Unit) {
                                     "audience" -> {
                                         if (!StudioClient.enabled) {
                                             Heading("Audience")
-                                            Metric("Followers", summary.label("followers"), Modifier.fillMaxWidth())
-                                        } else Metrics(
-                                            listOf(
-                                                "Followers" to summary.label("followers"),
-                                                "Community members" to
-                                                    summary.label(
-                                                        "members",
-                                                        if (StudioClient.enabled) "0" else "—",
-                                                    ),
-                                                "Unique supporters" to
-                                                    summary.label(
-                                                        "supporters",
-                                                        if (StudioClient.enabled) "0" else "—",
-                                                    ),
-                                                "Thanks" to
-                                                    summary.label(
-                                                        "thanks",
-                                                        if (StudioClient.enabled) "0" else "—",
-                                                    ),
+                                            Metric(
+                                                "Followers",
+                                                summary.label("followers"),
+                                                Modifier.fillMaxWidth(),
                                             )
-                                        )
+                                        } else
+                                            Metrics(
+                                                listOf(
+                                                    "Followers" to summary.label("followers"),
+                                                    "Community members" to
+                                                        summary.label(
+                                                            "members",
+                                                            if (StudioClient.enabled) "0" else "—",
+                                                        ),
+                                                    "Unique supporters" to
+                                                        summary.label(
+                                                            "supporters",
+                                                            if (StudioClient.enabled) "0" else "—",
+                                                        ),
+                                                    "Thanks" to
+                                                        summary.label(
+                                                            "thanks",
+                                                            if (StudioClient.enabled) "0" else "—",
+                                                        ),
+                                                )
+                                            )
                                         if (
                                             summary.optString("status") == "Approved" &&
                                                 summary.optBoolean("open", true)
@@ -221,13 +227,16 @@ internal fun Overview(s: JSONObject, manage: () -> Unit) {
     }
     Metrics(
         listOf(
-            "Total reported views" to s.label("reportedViews"),
-            if (configured) "Qualified views" to s.label("views", empty) else null,
-            "Total followers" to s.label("followers"),
-            if(configured) "Unique viewers" to s.label("unique","0") else null,
-            if (configured) "Watch time" to "${s.optLong("seconds")/60}m ${s.optLong("seconds")%60}s" else null,
-            if (configured) "Total supporters" to s.label("supporters", empty) else null,
-        ).filterNotNull()
+                "Total reported views" to s.label("reportedViews"),
+                if (configured) "Qualified views" to s.label("views", empty) else null,
+                "Total followers" to s.label("followers"),
+                if (configured) "Unique viewers" to s.label("unique", "0") else null,
+                if (configured)
+                    "Watch time" to "${s.optLong("seconds")/60}m ${s.optLong("seconds")%60}s"
+                else null,
+                if (configured) "Total supporters" to s.label("supporters", empty) else null,
+            )
+            .filterNotNull()
     )
     if (configured) RewardCard(s)
 }
@@ -236,9 +245,10 @@ internal fun Overview(s: JSONObject, manage: () -> Unit) {
 private fun Dates(start: String, end: String, today: LocalDate, change: (String, String) -> Unit) {
     var custom by rememberSaveable { mutableStateOf(false) }
     val presets = listOf(7L, 28L, 90L)
-    val match = presets.firstOrNull {
-        today.minusDays(it - 1).toString() == start && end == today.toString()
-    }
+    val match =
+        presets.firstOrNull {
+            today.minusDays(it - 1).toString() == start && end == today.toString()
+        }
     Choices(
         presets.map { "$it days" } + "Custom",
         if (match == null || custom) "Custom" else "$match days",
@@ -392,9 +402,7 @@ private fun Eligibility(s: JSONObject, a: StudioActions) {
                                 "Policy · ${s.label("policy")}\n${s.label("reason","Awaiting an administrator review")}"
                             )
                         },
-                        confirmButton = {
-                            TextButton(onClick = { open = false }) { Text("Close") }
-                        },
+                        confirmButton = { TextButton(onClick = { open = false }) { Text("Close") } },
                     )
             }
         }
@@ -423,20 +431,32 @@ internal fun MediaPanel(row: JSONObject, a: StudioActions) {
                     "${row.optLong("views")} qualified views · ${row.optLong("seconds")} seconds watched"
                 )
                 Text("Copyright check · ${row.label("copyright","Awaiting review")}")
-                Text("Unique viewers · "+row.label("unique","0"))
-                if(row.optBoolean("insights")) {
-                    resource("engagement",data("post" to row.getString("id")),a.revision){ report ->
-                        Metrics(listOf("Likes" to report.label("likes"),"Comments" to report.label("comments"),
-                            "Sharers" to report.label("shares"),"Engagement" to report.label("rate")))
-                        Caption("Likes, comments and sharers per reported view. These figures never determine a grant.")
+                Text("Unique viewers · " + row.label("unique", "0"))
+                if (row.optBoolean("insights")) {
+                    resource("engagement", data("post" to row.getString("id")), a.revision) { report
+                        ->
+                        Metrics(
+                            listOf(
+                                "Likes" to report.label("likes"),
+                                "Comments" to report.label("comments"),
+                                "Sharers" to report.label("shares"),
+                                "Engagement" to report.label("rate"),
+                            )
+                        )
+                        Caption(
+                            "Likes, comments and sharers per reported view. These figures never determine a grant."
+                        )
                     }
                 }
                 if (row.optString("reason").isNotBlank()) Text(row.optString("reason"))
                 if (!ok) Caption("Review requires an approved creator and a public video.")
             } else Caption("Existing reported views are separate from qualified Studio activity.")
         }
-        if (ok && StudioClient.enabled && status !in listOf("Pending","Approved")) {
-            Button(enabled=!a.busy,onClick={a.send("review",data("post" to row.getString("id")))}) {
+        if (ok && StudioClient.enabled && status !in listOf("Pending", "Approved")) {
+            Button(
+                enabled = !a.busy,
+                onClick = { a.send("review", data("post" to row.getString("id"))) },
+            ) {
                 Text("Request editorial review")
             }
         }

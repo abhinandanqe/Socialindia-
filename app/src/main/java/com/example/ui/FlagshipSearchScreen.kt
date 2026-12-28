@@ -151,6 +151,8 @@ fun FlagshipSearchScreen(
                                 avatarUrl = doc.getString("profilePicUrl") ?: doc.getString("avatar_url") ?: "",
                                 isVerified = verified,
                                 verificationBadgeUrl = doc.getString("verificationBadgeUrl") ?: "",
+                                verificationSuspended = doc.getBoolean("verificationSuspended") ?: false,
+                                verificationExpiryTimestamp = doc.getLong("verificationExpiryTimestamp") ?: 0L,
                                 followerCount = followers,
                                 creatorBadgeTier = badgeTier,
                                 weeklyScore = weeklyPts
@@ -366,6 +368,8 @@ fun FlagshipSearchScreen(
                             avatarUrl = doc.getString("profilePicUrl") ?: doc.getString("avatar_url") ?: "",
                             displayName = doc.getString("displayName") ?: doc.getString("username") ?: "User",
                             verificationBadgeUrl = doc.getString("verificationBadgeUrl") ?: "",
+                                verificationSuspended = doc.getBoolean("verificationSuspended") ?: false,
+                                verificationExpiryTimestamp = doc.getLong("verificationExpiryTimestamp") ?: 0L,
                             isVerified = doc.getBoolean("isVerified") ?: false
                         )
                     }
@@ -641,12 +645,7 @@ fun FlagshipSearchScreen(
                                             )
                                             if (creator.isVerified) {
                                                 Spacer(modifier = Modifier.width(3.dp))
-                                                Icon(
-                                                    imageVector = Icons.Default.Verified,
-                                                    contentDescription = "Verified",
-                                                    tint = Color(0xFF0095F6),
-                                                    modifier = Modifier.size(13.dp)
-                                                )
+                                                VerificationBadge(user = creator, modifier = Modifier.size(13.dp), showDialogOnClick = false)
                                             }
                                         }
                                         Text(
@@ -1381,7 +1380,7 @@ fun SearchUserRow(
                 )
                 if (user.isVerified) {
                     Spacer(modifier = Modifier.width(4.dp))
-                    Icon(Icons.Default.Verified, contentDescription = "Verified", tint = Color(0xFF1DA1F2), modifier = Modifier.size(14.dp))
+                    VerificationBadge(user = user, modifier = Modifier.size(14.dp), showDialogOnClick = false)
                 }
             }
             Text(

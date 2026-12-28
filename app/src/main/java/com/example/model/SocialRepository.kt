@@ -1717,22 +1717,20 @@ class SocialRepository(context: Context) {
             close()
             return@callbackFlow
         }
+        var badgeJob: Job? = null
         val listener = firestore.collection("posts").document(videoId).collection("comments")
             .limit(150)
             .addSnapshotListener { snapshot, error ->
                 if (error == null && snapshot != null) {
+                    badgeJob?.cancel()
                     val nowMs = System.currentTimeMillis()
                     val rawList = snapshot.documents.mapNotNull { doc ->
                         val c = doc.toObject(com.example.model.Comment::class.java)
                         if (c != null) {
-                            val cached = commentAuthorVerifyCache[c.userId]
-                            val docVerified = doc.getBoolean("isVerified") ?: doc.getBoolean("verified") ?: c.isVerified
-                            val docBadge = doc.getString("verificationBadgeUrl") ?: c.verificationBadgeUrl
-                            c.copy(
-                                id = doc.id,
-                                isVerified = cached?.first ?: docVerified,
-                                verificationBadgeUrl = cached?.second?.ifBlank { docBadge } ?: docBadge
-                            )
+                            // Never take verification from an author's client-supplied comment.
+                            val cached = commentAuthorVerifyCache[c.userId]?.takeIf { nowMs - it.third in 0..60_000L }
+                            c.copy(id = doc.id, isVerified = cached?.first == true,
+                                verificationBadgeUrl = cached?.second.orEmpty())
                         } else null
                     }
                     val sorted = rawList.sortedWith(
@@ -1747,7 +1745,8 @@ class SocialRepository(context: Context) {
                         cached == null || (nowMs - cached.third) > 60_000L
                     }
                     if (missingUids.isNotEmpty()) {
-                        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                        badgeJob = launch(Dispatchers.IO) {
+                            if (commentAuthorVerifyCache.size > 1200) commentAuthorVerifyCache.clear()
                             var anyUpdated = false
                             for (chunk in missingUids.chunked(10)) {
                                 try {
@@ -1758,7 +1757,8 @@ class SocialRepository(context: Context) {
                                     usersSnap.documents.forEach { uDoc ->
                                         val vStatus = uDoc.getString("verificationStatus") ?: ""
                                         val vSuspended = uDoc.getBoolean("verificationSuspended") ?: false
-                                        val liveVerified = !vSuspended && (
+                                        val expiry = uDoc.getLong("verificationExpiryTimestamp") ?: 0L
+                                        val liveVerified = !vSuspended && expiry !in 1..nowMs && (
                                             (uDoc.getBoolean("isVerified") ?: false) ||
                                             vStatus == "approved" ||
                                             vStatus == com.example.model.VerificationStatus.VERIFIED_ACTIVE
@@ -1767,15 +1767,17 @@ class SocialRepository(context: Context) {
                                         commentAuthorVerifyCache[uDoc.id] = Triple(liveVerified, liveBadge, System.currentTimeMillis())
                                         anyUpdated = true
                                     }
-                                } catch (_: Exception) {}
+                                } catch (cancelled: CancellationException) { throw cancelled }
+                                catch (_: Exception) { /* Never assert a badge on a failed read. */ }
                             }
                             if (anyUpdated) {
+                                ensureActive()
                                 val enriched = sorted.map { c ->
-                                    val cached = commentAuthorVerifyCache[c.userId]
+                                    val cached = commentAuthorVerifyCache[c.userId]?.takeIf { System.currentTimeMillis() - it.third in 0..60_000L }
                                     if (cached != null) {
                                         c.copy(
                                             isVerified = cached.first,
-                                            verificationBadgeUrl = cached.second.ifBlank { c.verificationBadgeUrl }
+                                            verificationBadgeUrl = cached.second
                                         )
                                     } else c
                                 }
@@ -1785,7 +1787,7 @@ class SocialRepository(context: Context) {
                     }
                 }
             }
-        awaitClose { listener.remove() }
+        awaitClose { listener.remove(); badgeJob?.cancel() }
     }
 
     // Comment Likes

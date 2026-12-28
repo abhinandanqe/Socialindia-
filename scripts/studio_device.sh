@@ -9,4 +9,4 @@ adb install -t app/build/outputs/apk/debug/app-debug.apk
 adb install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w -r -e class com.example.StudioDeviceTest \
     com.socialindia.test/com.example.StudioDeviceRunner | tee studio-device-results.txt
-grep -Fq 'OK (2 tests)' studio-device-results.txt
+grep -Fq 'OK (5 tests)' studio-device-results.txt

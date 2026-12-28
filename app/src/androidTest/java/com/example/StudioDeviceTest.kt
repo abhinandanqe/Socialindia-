@@ -16,8 +16,13 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.runner.AndroidJUnitRunner
 import com.example.studio.CreatorStudio
+import com.example.studio.PrivatePublish
+import com.example.studio.ProgramAdminRow
+import com.example.studio.RewardCard
 import com.example.studio.ThanksForm
+import com.example.studio.VerificationCard
 import com.example.studio.actions
+import com.example.studio.data
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -33,12 +38,11 @@ class StudioDeviceRunner : AndroidJUnitRunner() {
 class StudioDeviceTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun studioNavigationWorksWithoutAConnectedAccount() {
+    @Test
+    fun studioNavigationWorksWithoutAConnectedAccount() {
         var exits = 0
         compose.setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                CreatorStudio("overview") { exits++ }
-            }
+            MaterialTheme(colorScheme = darkColorScheme()) { CreatorStudio("overview") { exits++ } }
         }
         compose.onNodeWithText("Creator Studio").assertIsDisplayed()
         compose.onNodeWithText("Content").performClick()
@@ -48,7 +52,8 @@ class StudioDeviceTest {
         compose.runOnIdle { assertEquals(1, exits) }
     }
 
-    @Test fun freeThanksFormEnforcesTextAndHeartSelection() {
+    @Test
+    fun freeThanksFormEnforcesTextAndHeartSelection() {
         val submissions = mutableListOf<Pair<Int, String>>()
         compose.setContent {
             MaterialTheme(colorScheme = lightColorScheme()) {
@@ -62,5 +67,58 @@ class StudioDeviceTest {
         compose.onNode(hasSetTextAction()).performTextInput("  Thank you  ")
         compose.onNodeWithTag("studio_send").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(listOf(3 to "Thank you"), submissions) }
+    }
+
+    @Test
+    fun verificationAndRewardsRespectNarrowLayouts() {
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                Column(Modifier.width(310.dp).verticalScroll(rememberScrollState())) {
+                    RewardCard(data("approved" to 1300L, "paid" to 300L))
+                    VerificationCard(actions(), data("status" to "Pending"))
+                }
+            }
+        }
+        compose.onNodeWithText("₹10.00").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Pending").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Apply for verification").assertDoesNotExist()
+    }
+
+    @Test
+    fun reviewNeedsReasonAndAmount() {
+        compose.setContent {
+            MaterialTheme(colorScheme = lightColorScheme()) {
+                Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
+                    ProgramAdminRow(
+                        "grants",
+                        data("id" to "test", "post" to "post", "status" to "Pending"),
+                        actions(),
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Approve").assertIsNotEnabled()
+        compose.onNodeWithText("Reject").assertIsNotEnabled()
+        compose.onNodeWithText("Hold").assertIsNotEnabled()
+    }
+
+    @Test
+    fun privateUploadCanBeCancelledBeforeReadingMedia() {
+        var cancelled = false
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                PrivatePublish(
+                    android.net.Uri.EMPTY,
+                    "photo",
+                    "subscription",
+                    "Photo",
+                    { cancelled = true },
+                    { error("Unexpected upload") },
+                )
+            }
+        }
+        compose.onNodeWithText("Exclusive subscribers").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle { assertEquals(true, cancelled) }
     }
 }

@@ -37,7 +37,8 @@ service firebase.storage {
           firestore.get(/databases/(default)/documents/content_entitlements/$(request.auth.uid + '_' + contentId)).data.active == true
         )
       );
-      allow write: if isSignedIn() &&
+      allow create: if isSignedIn() &&
+        firestore.get(/databases/(default)/documents/exclusive_media_vault/$(contentId)).data.creatorId == request.auth.uid &&
         request.resource.size <= 250 * 1024 * 1024;
     }
 
