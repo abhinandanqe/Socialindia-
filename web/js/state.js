@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.51.0",
-    versionCode: 178,
+    versionName: "12.52.0",
+    versionCode: 179,
     fileSizeMb: 77.17,
     releaseDate: "2026-12-28",
-    apkName: "SocialIndia-v12.51.0-code178.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.51.0-c178-b141/SocialIndia-v12.51.0-code178.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.51.0-c178-b141",
+    apkName: "SocialIndia-v12.52.0-code179.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.52.0-c179-b142/SocialIndia-v12.52.0-code179.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.52.0-c179-b142",
     popupBannerUrl: "",
-    notes: "• Fixed Edit Profile PERMISSION_DENIED save error & unlocked Wallet, Tipping, Exclusive Content, Subscriptions, Daily Rewards & Payments.\n• Fixed Repost button across Feed & Reels + added animated Top Tippers list in comments.\n• Added Instagram-style Quick Share bar, long-press Quick Emoji comment burst, infinite-scroll Music Picker, Trending Reels/Profiles/Songs Leaderboard, and fixed Story shared-video creator attribution & tap-to-Reel.\n• Payment history now shows Social India verifying status cleanly.",
+    notes: "• Fixed Reels video rotation & aspect-ratio fit (including Comments shrink preview), added 1-tap Fit/Full & Rotate 90° controls + OEM TextureView relayout.\n• Added direct gold Gift button on Reels rail & Options menu, fixed '1 Coin' grammar, insufficient-coins banner & explicit gift server status message.\n• Fixed Reel caption edit targeting the posts collection.",
   }
 };
 
