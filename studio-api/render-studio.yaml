@@ -1,0 +1,24 @@
+# Use this Blueprint path only, with the reviewed Studio branch selected.
+# Set up a dedicated staging identity as a Render secret file before first start.
+services:
+  - type: web
+    name: socialindia-creator-studio
+    runtime: node
+    plan: free
+    branch: features/social-playback-studio-175
+    rootDir: studio-api
+    autoDeployTrigger: "off"
+    buildCommand: npm ci --omit=dev --ignore-scripts --no-fund --no-audit
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "24.12.0"
+      - key: NODE_ENV
+        value: production
+      - key: GOOGLE_CLOUD_PROJECT
+        sync: false
+      - key: STUDIO_ANDROID_APP_ID
+        sync: false
+      - key: GOOGLE_APPLICATION_CREDENTIALS
+        value: /etc/secrets/studio-identity.json
