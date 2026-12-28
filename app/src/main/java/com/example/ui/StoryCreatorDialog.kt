@@ -481,7 +481,22 @@ fun StoryCreatorDialog(
     }
 
     // Story Upload Action
+    var privateStory by remember { mutableStateOf("") }
+    val secureStudio=com.example.studio.StudioClient.enabled
+    if(privateStory.isNotEmpty() && selectedMediaUri!=null) {
+        com.example.studio.PrivatePublish(selectedMediaUri!!,"story",privateStory,
+            textElements.firstOrNull()?.text.orEmpty(),{privateStory=""}){
+                privateStory=""
+                Toast.makeText(context,"Story shared in private library",Toast.LENGTH_SHORT).show()
+                onDismiss()
+            }
+    }
     fun publishStory(isCloseFriends: Boolean) {
+        if (secureStudio && isCloseFriends) {
+            if(selectedMediaUri!=null) privateStory="close"
+            else Toast.makeText(context,"Select a photo or video for a private story",Toast.LENGTH_LONG).show()
+            return
+        }
         if (isPublishingStory) return
         val effectiveExclusiveStory = isVerifiedCreator && isExclusiveStory
         val minExPrice = monetizationSettings.exclusiveMinPriceInr.coerceAtLeast(10.0)
@@ -975,7 +990,7 @@ fun StoryCreatorDialog(
                                     Toast.makeText(context, "Story saved to device!", Toast.LENGTH_SHORT).show()
                                 }
                             )
-                            LabeledStoryTool(
+                            if (!PublicAccess.transactionsPaused) LabeledStoryTool(
                                 label = "Exclusive",
                                 icon = Icons.Default.Lock,
                                 tint = if (isExclusiveStory) Color.Black else Color(0xFFFFD54F),
@@ -1206,6 +1221,14 @@ fun StoryCreatorDialog(
                             }
                         }
 
+                        if (secureStudio && selectedMediaUri!=null) {
+                            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                androidx.compose.material3.FilledTonalButton(onClick={privateStory="followers"}){Text("Followers")}
+                                if(isVerifiedCreator) androidx.compose.material3.FilledTonalButton(onClick={privateStory="subscription"}){
+                                    Text("Exclusive")
+                                }
+                            }
+                        }
                         // Caption shortcut pill (Image 13)
                         Surface(
                             shape = RoundedCornerShape(22.dp),

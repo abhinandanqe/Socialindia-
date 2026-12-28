@@ -121,13 +121,13 @@ test("community posts stay private across join and leave", async () => {
   await call(u, "leave", { owner })
   assert.deepEqual((await community()).rows, [])
 })
-test("only a reviewed current video may preview; proposals remain separate", async () => {
+test("ad previews stay disabled even after review; proposals remain separate", async () => {
   const preview = () => call(owner, "preview", { post: "a", enabled: true })
   await assert.rejects(preview())
   await call(owner, "review", { post: "a" })
   const target = (await db.collection(base + "reviews").get()).docs[0].id
   await admin("decide", { queue: "reviews", target, status: "Approved", reason: "Reviewed" })
-  await preview()
+  await assert.rejects(preview())
   await db.doc("posts/a").update({ postUrl: "different" })
   await assert.rejects(preview())
   await admin("campaign", { title: "Nature", requirements: "Film a park", budget: 100 })
@@ -289,3 +289,122 @@ test("server activity totals, review queues and campaign analytics agree", async
   assert.equal(report.approved, 1)
   assert.equal(report.pending, 0)
 })
+
+import { putPrivate,getPrivate, type PrivateStore } from "../program.ts"
+const budgetData={target:new Date(time).toISOString().slice(0,7),trend:1,viral:2,limit:1000,shareBps:8500}
+const viewer=(op:string,b:Row,now=time)=>call("fan",op,b,now)
+test("views require an interval, per-person counts stay unique and counters cannot create grants",async()=>{
+  await db.doc("users/fan").set({username:"fan"})
+  await assert.rejects(viewer("setBudget",budgetData))
+  await admin("setBudget",budgetData)
+  for(const post of ["music","short"]) {
+    await db.doc("posts/"+post).set({userId:owner,mediaType:post==="music"?"video":"reel",status:"PUBLISHED",
+      visibility:"PUBLIC",postUrl:"test-"+post,likesCount:345,viewsCount:1000000})
+    await call(owner,"review",{post})
+    const review=(await db.collection(base+"reviews").where("post","==",post).get()).docs[0]
+    await admin("decide",{queue:"reviews",target:review.id,status:"Approved",reason:"Editorial review"})
+    const request=randomUUID()
+    await viewer("start",{post,request})
+    assert.equal((await db.collection(base+"grants").where("post","==",post).get()).size,0)
+    for(const delta of [10000,20000])await viewer("tick",{post,session:request},time+delta)
+    const item=((await call(owner,"content",{post})).rows as Row[])[0]
+    assert.equal(item.unique,1)
+    assert.equal(item.likes,undefined)
+    assert.equal(item.views,1)
+    assert.equal(item.seconds,20)
+  }
+  await db.doc("users/fan2").set({username:"fan2"})
+  await call("fan2","start",{post:"short",request:"peerTick"})
+  await call("fan2","tick",{post:"short",session:"peerTick"},time+10000)
+  const queue=await admin("admin",{queue:"grants"})
+  assert.equal(queue.viral,1)
+  assert.equal(queue.pendingGrants,2)
+  assert.equal((await db.collection(base+"ledger").get()).size,0)
+})
+test("holds, blocked self approval, suspension and race for the final monthly allowance",async()=>{
+  const grants=(await admin("admin",{queue:"grants"})).rows as Row[]
+  const cmd={target:grants[0].id,status:"Approved",amount:700,reason:"Reviewed"}
+  await assert.rejects(viewer("judgeGrant",cmd))
+  await assert.rejects(studio(db,{uid:owner,admin:true},{op:"judgeGrant",...cmd,request:randomUUID()}))
+  await admin("judgeGrant",{...cmd,status:"Under Review"})
+  assert.equal((await call(owner,"program")).pending,700)
+  await admin("freezeGrants",{target:owner,enabled:true})
+  await assert.rejects(admin("judgeGrant",cmd))
+  await admin("freezeGrants",{target:owner,enabled:false})
+  await assert.rejects(admin("judgeGrant",{...cmd,amount:0.4}))
+  await assert.rejects(admin("judgeGrant",{...cmd,status:"Paid"}))
+  const results=await Promise.allSettled(grants.map(x=>admin("judgeGrant",{...cmd,target:x.id})))
+  assert.equal(results.filter(r=>r.status==="fulfilled").length,1)
+  const already=grants[results.findIndex(r=>r.status==="fulfilled")]
+  await assert.rejects(admin("judgeGrant",{...cmd,target:already.id}))
+  await assert.rejects(admin("setBudget",{...budgetData,limit:100}))
+  await admin("judgeGrant",{...cmd,target:grants.find(x=>x!==already)!.id,status:"Rejected"})
+  const summary=await call(owner,"program")
+  assert.equal(summary.approved,700)
+  assert.equal(summary.pending,0)
+  assert.equal(summary.paid,0)
+  assert.equal(summary.monthly,700)
+  assert.equal((await db.collection(base+"ledger").get()).size,1)
+  assert.equal((await call(owner,"myPayments")).more,false)
+})
+test("provider proof is private, time bound and independent of grant approval",async()=>{
+  await call(owner,"requestBlue",{verified:true,proof:"forged"})
+  const cmd={target:owner,status:"Approved",reason:"Identity checked"}
+  await assert.rejects(viewer("blueDecision",cmd))
+  await assert.rejects(admin("blueDecision",cmd))
+  const ref=db.doc(base+"identityProofs/creator")
+  await ref.set({owner,verified:true,expires:time-1,checkedAt:time,providerRef:"emulator-only"})
+  await assert.rejects(admin("blueDecision",cmd))
+  await ref.update({expires:time+dayMs})
+  await admin("blueDecision",cmd)
+  assert.equal((await db.doc("users/creator").get()).get("blueTick"),true)
+  assert.equal(JSON.stringify(await call(owner,"program")).includes("emulator-only"),false)
+  assert.equal((await call(owner,"program")).paid,0)
+})
+const dayMs=86400000
+const bytes=Buffer.from("ffd8ff001122","hex")
+const blobs=new Map<string,Buffer>()
+const store:PrivateStore={save:async(k,v)=>{blobs.set(k,v)},read:async k=>blobs.get(k)!}
+test("private content rejects guessing, expired access, blocks, cancelled members and disabled features",async()=>{
+  await call(owner,"setPlan",{enabled:true,title:"Circle",benefit:"Behind the scenes",days:2})
+  const item={kind:"photo",request:randomUUID(),audience:"subscription",title:"My private post"}
+  const post=await putPrivate(db,store,owner,item,bytes,time)
+  assert.equal((await putPrivate(db,store,owner,item,bytes,time)).id,post.id)
+  await assert.rejects(putPrivate(db,store,owner,{...item,title:"Changed"},bytes,time))
+  const read=(t=time)=>getPrivate(db,store,"fan",post.id,t)
+  await assert.rejects(read())
+  await assert.rejects(getPrivate(db,store,"fan","fake",time))
+  const locked=await viewer("library",{owner})
+  assert.equal((locked.rows as Row[])[0].locked,true)
+  assert(!JSON.stringify(locked).includes("My private post"))
+  await viewer("subscribe",{target:owner})
+  await assert.rejects(viewer("subscribe",{target:owner}))
+  assert.deepEqual((await read()).bytes,bytes)
+  const block=db.doc("users/fan/blockedUsers/creator")
+  await block.set({blocked:true})
+  await assert.rejects(read())
+  await block.delete()
+  await assert.rejects(read(time+dayMs*2))
+  await admin("switchFeature",{feature:"photo",target:owner,enabled:false})
+  await assert.rejects(read())
+  await admin("switchFeature",{feature:"photo",target:owner,enabled:true})
+  await viewer("unsubscribe",{target:owner})
+  await assert.rejects(read())
+})
+test("private audiences check canonical relationships, removal and 24-hour stories",async()=>{
+  const fields={title:"Hello",kind:"story",request:"story",audience:"close"}
+  const post=await putPrivate(db,store,owner,fields,bytes,time)
+  await assert.rejects(getPrivate(db,store,u,post.id,time))
+  await db.doc("users/creator").update({closeFriends:[u]})
+  await getPrivate(db,store,u,post.id,time)
+  await assert.rejects(getPrivate(db,store,u,post.id,time+dayMs))
+  const f=await putPrivate(db,store,owner,{...fields,request:"followers",audience:"followers"},bytes,time)
+  await getPrivate(db,store,u,f.id,time)
+  await assert.rejects(getPrivate(db,store,"fan",f.id,time))
+  await admin("takeDown",{target:f.id})
+  await assert.rejects(getPrivate(db,store,u,f.id,time))
+  await admin("blueDecision",{target:owner,status:"Revoked",reason:"Expired evidence"})
+  await assert.rejects(putPrivate(db,store,owner,{...fields,request:"private",audience:"subscription"},bytes,time))
+  assert.equal((await db.doc("users/creator").get()).get("blueTick"),false)
+})
+

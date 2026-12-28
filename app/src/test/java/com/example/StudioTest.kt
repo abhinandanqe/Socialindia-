@@ -78,7 +78,7 @@ class StudioTest {
         assertEquals("creator_studio/support", studioRoute("support"))
         assertEquals("creator_studio/overview", studioRoute("../admin"))
         assertEquals(1f, progress(110, 100), 0f)
-        assertEquals("₹1.25", simulation(125))
+        assertEquals("₹1.25", rupees(125))
     }
 
     @Test
@@ -106,6 +106,31 @@ class StudioTest {
     }
 
     @Test
+    fun rewardCardSeparatesPaidAndUnsettledApprovals() {
+        compose.setContent {
+            MaterialTheme(colorScheme=darkColorScheme()) {
+                Column(Modifier.width(310.dp).verticalScroll(rememberScrollState())) {
+                    RewardCard(data("approved" to 4520, "paid" to 300, "monthly" to 4100, "pending" to 150))
+                }
+            }
+        }
+        listOf("₹45.20","₹42.20","₹41.00","₹1.50","₹3.00").forEach { compose.onNodeWithText(it).assertExists() }
+    }
+
+    @Test
+    fun identityReviewDoesNotAskForDocumentsOrResubmitPending() {
+        compose.setContent { MaterialTheme {
+            Column {
+                VerificationCard(actions(),data("status" to "Pending"))
+                ExclusiveLabel("subscription")
+            }
+        } }
+        compose.onNodeWithText("Pending").assertExists()
+        compose.onNodeWithText("Apply for verification").assertDoesNotExist()
+        compose.onNodeWithText("Exclusive subscribers").assertExists()
+    }
+
+    @Test
     fun darkOverviewSupportsNarrowScreens() {
         var clicked = false
         compose.setContent {
@@ -120,9 +145,7 @@ class StudioTest {
         compose.onNodeWithText("Approved").assertIsDisplayed()
         compose.onNodeWithText("View requirements").performScrollTo().performClick()
         compose
-            .onNodeWithText("SIMULATION ONLY", substring = true)
-            .performScrollTo()
-            .assertIsDisplayed()
+            .onNodeWithText("SIMULATION ONLY", substring = true).assertDoesNotExist()
         compose.runOnIdle { assertTrue(clicked) }
     }
 
@@ -144,7 +167,7 @@ class StudioTest {
     }
 
     @Test
-    fun dateFilteredSimulationIgnoresReportedTotals() {
+    fun dateFilteredCountsIgnoreReportedTotals() {
         compose.setContent {
             MaterialTheme {
                 Column {
@@ -162,7 +185,7 @@ class StudioTest {
             }
         }
         compose.onNodeWithText("1m 30s").assertExists()
-        compose.onNodeWithText("₹0.80").assertExists()
+        compose.onNodeWithText("₹", substring = true).assertDoesNotExist()
         compose.onNodeWithText("5").assertExists()
     }
 }

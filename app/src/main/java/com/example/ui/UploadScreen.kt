@@ -205,6 +205,7 @@ fun UploadScreen(
     } == true
     val monetizationSettings by com.example.repository.MonetizationRepository.observeMonetizationSettings()
         .collectAsStateWithLifecycle(initialValue = com.example.model.MonetizationSettings())
+    var privateAudience by remember { mutableStateOf("") }
     var selectedAudience by remember { mutableStateOf("Everyone can view this post") }
     var hideLikesCount by remember { mutableStateOf(false) }
     var descriptionValue by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
@@ -476,6 +477,16 @@ fun UploadScreen(
 
 
     if (selectedMediaUris.isNotEmpty() && isReadyToPost) {
+        if(privateAudience.isNotBlank()) {
+            val source=selectedMediaUris.first()
+            com.example.studio.PrivatePublish(source,if(isVideoUri(context,source)) "reel" else "photo",
+                privateAudience,description,{privateAudience=""}){
+                privateAudience=""
+                selectedMediaUris=emptyList()
+                Toast.makeText(context,"Published in your private library",Toast.LENGTH_SHORT).show()
+                onNavigateToProfile()
+            }
+        }
         // Post Screen
         var showMoreOptions by remember { mutableStateOf(false) }
         var showFullScreenPreview by remember { mutableStateOf(false) }
@@ -1215,7 +1226,8 @@ fun UploadScreen(
                     selectedAudience = when (selectedAudience) {
                         "Everyone can view this post" -> "Followers Only"
                         "Followers Only" -> "Close Friends ★"
-                        "Close Friends ★" -> "Only Me (Private)"
+                        "Close Friends ★" -> if(com.example.studio.StudioClient.enabled && isVerifiedCreator) "Exclusive subscribers" else "Only Me (Private)"
+                        "Exclusive subscribers" -> "Only Me (Private)"
                         else -> "Everyone can view this post"
                     }
                     android.widget.Toast.makeText(context, "Visibility set to: $selectedAudience", android.widget.Toast.LENGTH_SHORT).show()
@@ -1287,7 +1299,7 @@ fun UploadScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Get a Verification Badge to unlock Trial Reels, Subscribers Only & Exclusive Pay-to-Unlock content.",
+                                    text = "Apply for verification to unlock creator tools.",
                                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp
@@ -1348,6 +1360,7 @@ fun UploadScreen(
                     )
                 }
 
+                if (!PublicAccess.transactionsPaused) {
                 // 6. Monetization & Subscribers Only (Verified Creators Only)
                 Row(
                     modifier = Modifier
@@ -1612,6 +1625,7 @@ fun UploadScreen(
                     }
                 }
 
+                }
                 // 7. Add Yours Prompt Row
                 Row(
                     modifier = Modifier
@@ -1777,6 +1791,17 @@ fun UploadScreen(
                     
                     Button(
                         onClick = {
+                            val audience=when {
+                                selectedAudience.startsWith("Exclusive")->"subscription"
+                                selectedAudience.startsWith("Followers")->"followers"
+                                selectedAudience.startsWith("Close Friends")->"close"
+                                else->""
+                            }
+                            if(audience.isNotEmpty() && com.example.studio.StudioClient.enabled) {
+                                if(selectedMediaUris.size==1) privateAudience=audience
+                                else Toast.makeText(context,"Private publishing supports one file at a time",Toast.LENGTH_LONG).show()
+                                return@Button
+                            }
                             val firstUri = selectedMediaUris.first()
                             val isVideo = isVideoUri(context, firstUri)
                             val urisToUpload = selectedMediaUris.toList()

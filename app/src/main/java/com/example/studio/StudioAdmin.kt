@@ -32,6 +32,7 @@ internal fun StudioAdmin() {
                 listOf(
                     "Applications",
                     "Reviews",
+                    "Grants", "Identities", "Access", "Plans", "Contracts", "Vault", "Ledger", "Payments",
                     "Proposals",
                     "Campaigns",
                     "Flags",
@@ -72,6 +73,7 @@ internal fun StudioAdmin() {
                                         "Thanks" to totals.label("thanks", "0"),
                                     )
                                 )
+                                ProgramAdminHeader(r,queue.lowercase(),a)
                                 if (queue == "Campaigns") NewCampaign(a)
                             },
                         ) { row ->
@@ -185,6 +187,7 @@ private fun AdminRow(queue: String, row: JSONObject, a: StudioActions) {
             if (row.has(field) && row.optString(field).isNotBlank())
                 Text("${field.replaceFirstChar{it.uppercase()}} · ${row.optString(field)}")
         }
+        ProgramAdminRow(queue,row,a)
         if (queue == "flags" && status == "Open")
             Button(enabled = !a.busy, onClick = { a.send("resolve", data("target" to target)) }) {
                 Text("Mark reviewed")

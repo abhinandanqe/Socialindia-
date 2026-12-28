@@ -115,9 +115,11 @@ internal fun Status(text: String) {
             "Eligible",
             "Reviewed",
             "Active" -> Color(0xFF00865A)
+            "Under Review",
             "Pending",
             "Awaiting review" -> Color(0xFFAC6900)
             "Suspended",
+            "Revoked",
             "Rejected",
             "Flagged" -> MaterialTheme.colorScheme.error
             else -> MaterialTheme.colorScheme.primary

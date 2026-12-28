@@ -1,6 +1,11 @@
 {
   "indexes": [
     {
+      "collectionGroup":"contracts",
+      "queryScope":"COLLECTION",
+      "fields":[{"fieldPath":"owner","order":"ASCENDING"},{"fieldPath":"expires","order":"ASCENDING"}]
+    },
+    {
       "collectionGroup": "posts",
       "queryScope": "COLLECTION",
       "fields": [

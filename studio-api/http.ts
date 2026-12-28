@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage } from "node:http"
 import type { Firestore } from "firebase-admin/firestore"
-import { adminClaims, Failure, requireThat, type Row } from "./policy.ts"
+import { id, adminClaims, Failure, requireThat, type Row } from "./policy.ts"
+import { authorizeUpload, getPrivate, maxBytes, putPrivate, type PrivateStore } from "./program.ts"
 import { studio } from "./studio.ts"
 
 type Identity = { verifyIdToken: (token: string, checkRevoked: true) => Promise<{ uid: string } & Row> }
@@ -11,20 +12,48 @@ type Attestation = {
   ) => Promise<{ appId: string; alreadyConsumed?: boolean }>
 }
 
-export function studioServer(db: Firestore, appId: string, auth: Identity, appCheck: Attestation) {
+export function studioServer(db: Firestore, appId: string, auth: Identity, appCheck: Attestation, store?:PrivateStore) {
   async function handle(req: IncomingMessage) {
-    requireThat(req.method === "POST" && req.url === "/v1/studio", "Not found", 404)
-    requireThat(req.headers["content-type"]?.split(";")[0] === "application/json", "Expected JSON", 415)
+    const upload=req.url==="/v1/private/publish", download=req.url==="/v1/private/view"
+    requireThat(req.method === "POST" && (upload||download||req.url==="/v1/studio"), "Not found",404)
+    const expected=upload?"application/octet-stream":"application/json"
+    requireThat(req.headers["content-type"]?.split(";")[0]===expected,"Incorrect media type",415)
     const bearer = req.headers.authorization?.match(/^Bearer ([\w.-]+)$/)?.[1]
     const check = req.headers["x-firebase-appcheck"]
     requireThat(bearer && typeof check === "string", "Authentication required", 401)
+    const [claims, attestation] = await Promise.all([
+      auth.verifyIdToken(bearer, true),
+      appCheck.verifyToken(check, { consume: true }),
+    ]).catch(() => {
+      throw new Failure(401, "Sign in again and verify this device")
+    })
+    requireThat(
+      attestation.alreadyConsumed === false && attestation.appId === appId,
+      "App verification failed",
+      401,
+    )
+    const uid=id(claims.uid)
+    if(upload||download){
+      requireThat(store,"Private storage unavailable",503)
+      const limit=db.doc("creatorStudio/v1/studioLimits/blob_"+uid+"_"+Math.floor(Date.now()/60000))
+      await db.runTransaction(async tx=>{
+        const count=(await tx.get(limit)).get("count")??0
+        requireThat(count<20,"Try again later",429)
+        tx.set(limit,{count:count+1,expires:new Date(Date.now()+86400000)})
+      })
+    }
+    if(upload)await authorizeUpload(db,uid,id(req.headers["x-audience"]),id(req.headers["x-kind"]),Date.now())
     const chunks: Buffer[] = []
     let size = 0
     for await (const chunk of req) {
       size += chunk.length
-      requireThat(size <= 4096, "Body too large", 413)
+      requireThat(size <= (upload?maxBytes:4096), "Body too large", 413)
       chunks.push(chunk)
     }
+    if(upload)return putPrivate(db,store!,uid,{
+      request:req.headers["x-request"],kind:req.headers["x-kind"],audience:req.headers["x-audience"],
+      title:Buffer.from(String(req.headers["x-title"]??""),"base64").toString("utf8")
+    },Buffer.concat(chunks),Date.now())
     let body: Row
     try {
       body = JSON.parse(Buffer.concat(chunks).toString("utf8"))
@@ -39,26 +68,21 @@ export function studioServer(db: Firestore, appId: string, auth: Identity, appCh
       "Invalid request",
       400,
     )
-    const [claims, attestation] = await Promise.all([
-      auth.verifyIdToken(bearer, true),
-      appCheck.verifyToken(check, { consume: true }),
-    ]).catch(() => {
-      throw new Failure(401, "Sign in again and verify this device")
-    })
-    requireThat(
-      attestation.alreadyConsumed === false && attestation.appId === appId,
-      "App verification failed",
-      401,
-    )
-    return studio(db, { uid: claims.uid, admin: adminClaims(claims, Date.now() / 1000) }, body)
+    if(download)return getPrivate(db,store!,uid,id(body.content),Date.now())
+    return studio(db, { uid, admin: adminClaims(claims, Date.now() / 1000) }, body,Date.now(),!!store)
   }
-  return createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (req, res) => {
+  return createServer({ requestTimeout: 120000, headersTimeout: 10000 }, async (req, res) => {
     res.setHeader("Cache-Control", "no-store")
     res.setHeader("Content-Type", "application/json")
     res.setHeader("X-Content-Type-Options", "nosniff")
     if (req.url === "/health" && req.method === "GET") return res.end('{"ok":true}')
     try {
-      res.end(JSON.stringify(await handle(req)))
+      const result=await handle(req)
+      if("bytes" in result && Buffer.isBuffer(result.bytes)){
+        res.setHeader("Content-Type",String(result.mime))
+        res.setHeader("Content-Length",result.bytes.length)
+        res.end(result.bytes)
+      } else res.end(JSON.stringify(result))
     } catch (e) {
       res.statusCode = e instanceof Failure ? e.status : 503
       res.end(

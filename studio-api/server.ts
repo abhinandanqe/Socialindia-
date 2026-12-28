@@ -1,3 +1,4 @@
+import { getStorage } from "firebase-admin/storage"
 import { initializeApp, applicationDefault } from "firebase-admin/app"
 import { getAuth } from "firebase-admin/auth"
 import { getFirestore } from "firebase-admin/firestore"
@@ -10,4 +11,10 @@ if (!projectId || !appId || process.env.FIRESTORE_EMULATOR_HOST || process.env.F
   throw Error("Set the project and Android application ID. Do not run this server against emulators.")
 const app = initializeApp({ projectId, credential: applicationDefault() })
 const db = getFirestore(app)
-studioServer(db, appId, getAuth(app), getAppCheck(app)).listen(Number(process.env.PORT ?? 8080))
+const bucket=process.env.STUDIO_PRIVATE_BUCKET ? getStorage(app).bucket(process.env.STUDIO_PRIVATE_BUCKET) : null
+studioServer(db, appId, getAuth(app), getAppCheck(app),bucket?{
+  async save(key,data,mime){
+    await bucket.file(key).save(data,{resumable:false,validation:"crc32c",metadata:{contentType:mime,cacheControl:"private, no-store"}})
+  },
+  async read(key){return (await bucket.file(key).download())[0]}
+}:undefined).listen(Number(process.env.PORT ?? 8080))

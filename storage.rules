@@ -61,9 +61,13 @@ service firebase.storage {
         request.resource.contentType.matches('image/.*');
     }
 
+    // Only the authenticated Studio proxy can access these objects.
+    match /studio_private/{path=**} {
+      allow read, write: if false;
+    }
+    // A broader allow would override every narrower rule above.
     match /{allPaths=**} {
-      allow read: if true;
-      allow write: if isSignedIn() && request.resource.size <= 250 * 1024 * 1024;
+      allow read, write: if false;
     }
   }
 }

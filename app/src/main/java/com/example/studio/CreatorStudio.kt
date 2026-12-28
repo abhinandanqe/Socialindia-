@@ -35,6 +35,9 @@ private val tabs =
         "analytics" to "Analytics",
         "monetization" to "Monetization",
         "audience" to "Audience",
+        "rewards" to "Earnings",
+        "verification" to "Verification",
+        "exclusive" to "Exclusive",
         "support" to "Support history",
         "settings" to "Settings",
     )
@@ -103,6 +106,9 @@ internal fun CreatorStudio(initial: String, back: () -> Unit) {
                                 MediaPanel(it, a)
                             }
                         "support" -> History(a)
+                        "verification" -> Identity(a)
+                        "exclusive" -> OwnerLibrary(a)
+                        "rewards" -> Earnings(a)
                         else -> {
                             if (StudioClient.enabled && (tab == "analytics" || tab == "overview"))
                                 Dates(start, end, today) { s, e ->
@@ -189,7 +195,6 @@ internal fun CreatorStudio(initial: String, back: () -> Unit) {
 @Composable
 internal fun Overview(s: JSONObject, manage: () -> Unit) {
     val configured = s.has("config")
-    val views = s.optLong("views")
     val empty = if (configured) "0" else "—"
     Column(
         Modifier.fillMaxWidth()
@@ -210,7 +215,7 @@ internal fun Overview(s: JSONObject, manage: () -> Unit) {
             letterSpacing = 1.5.sp,
             style = MaterialTheme.typography.labelMedium,
         )
-        Heading(if (configured) "Monetization preview" else "Your channel")
+        Heading(if (configured) "Creator performance" else "Your channel")
         if (configured) Status(s.label("status"))
         if (configured) Button(onClick = manage) { Text("View requirements") }
     }
@@ -219,22 +224,13 @@ internal fun Overview(s: JSONObject, manage: () -> Unit) {
             "Total reported views" to s.label("reportedViews"),
             if (configured) "Qualified views" to s.label("views", empty) else null,
             "Total followers" to s.label("followers"),
+            if(configured) "Unique viewers" to s.label("unique","0") else null,
             if (configured) "Watch time" to "${s.optLong("seconds")/60}m ${s.optLong("seconds")%60}s" else null,
             if (configured) "Total supporters" to s.label("supporters", empty) else null,
         ).filterNotNull()
     )
-    if (configured)
-        Panel {
-            Caption("Estimated earnings · SIMULATION ONLY")
-            Heading(simulation(views))
-            Caption(
-                "Example rate of ₹10 per 1,000 qualified views. No ads, income or payouts. Totals cover recorded Studio activity."
-            )
-        }
+    if (configured) RewardCard(s)
 }
-
-internal fun simulation(views: Long) =
-    "₹" + java.math.BigDecimal.valueOf(views.coerceAtLeast(0), 2).toPlainString()
 
 @Composable
 private fun Dates(start: String, end: String, today: LocalDate, change: (String, String) -> Unit) {
@@ -283,10 +279,8 @@ internal fun RangeReport(s: JSONObject) {
             "Qualified views" to views.toString(),
             "Watch time" to "${seconds/60}m ${seconds%60}s",
             "Thanks" to days.sumOf { it.optLong("thanks") }.toString(),
-            "Simulation only" to simulation(views),
         )
     )
-    Caption("Example at ₹10 per 1,000 qualified views. No actual earnings.")
 }
 
 @Composable
@@ -412,25 +406,13 @@ internal fun MediaPanel(row: JSONObject, a: StudioActions) {
     var expanded by remember { mutableStateOf(false) }
     val ok =
         row.optBoolean("public") &&
-            row.optString("type") == "video" &&
+            row.optString("type").lowercase() in listOf("video", "reel") &&
             row.optBoolean("approvedCreator")
     val status = row.label("status", if (ok) "Not reviewed" else "Not eligible")
-    val preview = row.optBoolean("preview") && ok && status == "Approved"
     Panel {
         Heading(row.label("title", "Video"))
         Caption("${row.label("type")} · ${row.label("reported")} reported views")
         if (StudioClient.enabled) Status(status)
-        if (preview) {
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Text(
-                    "Pre-roll preview  •  Ad placement before video\nSimulation only",
-                    Modifier.padding(16.dp),
-                )
-            }
-        }
         TextButton(onClick = { expanded = !expanded }) {
             Text(if (expanded) "Hide details" else "View analytics & details")
         }
@@ -441,26 +423,23 @@ internal fun MediaPanel(row: JSONObject, a: StudioActions) {
                     "${row.optLong("views")} qualified views · ${row.optLong("seconds")} seconds watched"
                 )
                 Text("Copyright check · ${row.label("copyright","Awaiting review")}")
-                Caption(
-                    "Simulation only · ${simulation(row.optLong("views"))} at ₹10 per 1,000 qualified views"
-                )
+                Text("Unique viewers · "+row.label("unique","0"))
+                if(row.optBoolean("insights")) {
+                    Caption("Reported likes · "+row.label("likes")+"   Comments · "+row.label("comments")+"   Shares · "+row.label("shares"))
+                    val fields=listOf("likes","comments","shares")
+                    val views=row.optLong("reported")
+                    if(views>0 && fields.all{!row.isNull(it)}) {
+                        val engagement=fields.sumOf{row.optLong(it)}*100.0/views
+                        Caption("Reported engagement · %.2f%%".format(engagement))
+                    }
+                }
                 if (row.optString("reason").isNotBlank()) Text(row.optString("reason"))
-                if (!ok) Caption("Only approved creators can request a preview for a public video.")
+                if (!ok) Caption("Review requires an approved creator and a public video.")
             } else Caption("Existing reported views are separate from qualified Studio activity.")
         }
-        if (ok && status != "Pending") {
-            Button(
-                enabled = !a.busy,
-                onClick = {
-                    val post = data("post" to row.getString("id"))
-                    if (status == "Approved") a.send("preview", post.put("enabled", !preview))
-                    else a.send("review", post)
-                },
-            ) {
-                Text(
-                    if (status != "Approved") "Request review"
-                    else if (preview) "Disable preview" else "Enable preview"
-                )
+        if (ok && StudioClient.enabled && status !in listOf("Pending","Approved")) {
+            Button(enabled=!a.busy,onClick={a.send("review",data("post" to row.getString("id")))}) {
+                Text("Request editorial review")
             }
         }
     }

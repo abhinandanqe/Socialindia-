@@ -1579,7 +1579,10 @@ fun ProfileScreen(
                                     onClick = { onNavigate("creator_studio/overview") },
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                                 ) { Text("Creator Studio") }
-                            } else com.example.studio.CommunityEntry(targetProfileUid)
+                            } else {
+                                com.example.studio.SubscriberEntry(targetProfileUid)
+                                com.example.studio.CommunityEntry(targetProfileUid)
+                            }
 
                             // Professional Creator Dashboard Card (Reach, Impressions, Engagement, Real Monetization Status)
                             if (isCurrentUser) {

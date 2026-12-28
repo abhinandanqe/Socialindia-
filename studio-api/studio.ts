@@ -1,3 +1,4 @@
+import { controls, changes, reports, reviewQueues, recordInterval, adminNumbers, programReport, programChange, fingerprint as version, isVideo } from "./program.ts"
 import {
   AggregateField,
   FieldPath,
@@ -32,13 +33,13 @@ import {
 const inc = FieldValue.increment
 const key = (...parts: string[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex")
 const expires = (now: number) => Timestamp.fromMillis(now + 86400000)
-const adminOps = ["configure", "decide", "campaign", "resolve", "admin"]
-const reads = ["summary", "history", "content", "community", "highlights", "campaigns", "admin"]
+const adminOps = [...controls, "configure", "decide", "campaign", "resolve", "admin"]
+const reads = [...reports, "summary", "history", "content", "community", "highlights", "campaigns", "admin"]
 const actions = [
   ...adminOps,
   ...reads,
   "apply",
-  "preview",
+  ...changes,
   "review",
   "thanks",
   "join",
@@ -58,7 +59,7 @@ async function page(q: Query, b: Row, order = "at") {
   const docs = (await q.limit(PAGE + 1).get()).docs
   return { rows: docs.slice(0, PAGE).map((d) => ({ ...d.data(), id: d.id })), more: docs.length > PAGE }
 }
-export async function studio(db: Firestore, actor: Actor, b: Row, now = Date.now()): Promise<Row> {
+export async function studio(db: Firestore, actor: Actor, b: Row, now = Date.now(), storage = false): Promise<Row> {
   const uid = id(actor.uid),
     op = choice(b.op, actions),
     isAdmin = adminOps.includes(op)
@@ -143,6 +144,7 @@ export async function studio(db: Firestore, actor: Actor, b: Row, now = Date.now
     requireThat(active(account))
     if (op === "admin") {
       const name = choice(b.queue ?? "applications", [
+        ...reviewQueues,
         "applications",
         "reviews",
         "proposals",
@@ -169,6 +171,7 @@ export async function studio(db: Firestore, actor: Actor, b: Row, now = Date.now
       ])
       return {
         ...result,
+        ...(reviewQueues.includes(name)?await adminNumbers(db,now):{}),
         config,
         total: all.data().count,
         approved: approved.data().count,
@@ -179,9 +182,10 @@ export async function studio(db: Firestore, actor: Actor, b: Row, now = Date.now
       }
     }
     requireThat(config.enabled, "Creator Studio is paused", 503)
+    if (reports.includes(op))return programReport(db,uid,op,b,now,storage)
     if (op === "summary") {
       const { start, end } = dateRange(b, now)
-      const [count, timeline, reported] = await Promise.all([
+      const [count, timeline, reported, grants] = await Promise.all([
         followers(uid, config.followers, true),
         me
           .collection("days")
@@ -198,6 +202,7 @@ export async function studio(db: Firestore, actor: Actor, b: Row, now = Date.now
           .get()
           .then((result) => result.data().total)
           .catch(() => null),
+        me.collection("months").doc(today.slice(0,7)).get(),
       ])
       const ok = eligible(config, account!, metrics, count.qualified)
       if (metrics.eligible !== ok)
@@ -225,6 +230,7 @@ export async function studio(db: Firestore, actor: Actor, b: Row, now = Date.now
         reportedViews: reported,
         followers: count.reported,
         qualifiedFollowers: count.qualified,
+        monthly:grants.get("approved")??0,month:today.slice(0,7),
         ...metrics,
         eligible: ok,
         status: state(metrics.status, ok),
@@ -243,6 +249,7 @@ export async function studio(db: Firestore, actor: Actor, b: Row, now = Date.now
       requireThat(docs.every((d) => d.get("userId") === uid))
       const posts = docs.slice(0, PAGE)
       const media = posts.length ? await db.getAll(...posts.map((d) => me.collection("media").doc(d.id))) : []
+      const feature=(await col("access").doc(uid).get()).data()
       const rows = posts.map((d, index) => {
         const p = d.data()!,
           r = media[index].data()
@@ -251,6 +258,7 @@ export async function studio(db: Firestore, actor: Actor, b: Row, now = Date.now
           title: String(p.caption || p.mediaType || "Post").slice(0, 100),
           type: p.mediaType,
           reported: p.viewsCount,
+          ...(feature?.verified&&feature.insights?{insights:true, likes:p.likesCount??null, comments:p.commentsCount??null, shares:p.sharesCount??null}:{}),
           public: visible(p),
           approvedCreator: metrics.status === "Approved",
           ...r,
@@ -349,7 +357,10 @@ export async function studio(db: Firestore, actor: Actor, b: Row, now = Date.now
     }
     const totals = col("reports").doc(receipt.id.slice(0, 2))
     const result: Row = { ok: true }
-    if (op === "configure") tx.set(root, settings(b))
+    if(controls.includes(op)||changes.includes(op)){
+      if(op==="subscribe")await pair(id(b.target),tx)
+      result.details=await programChange(db,tx,uid,op,b,now,receipt,notice)
+    } else if (op === "configure") tx.set(root, settings(b),{merge:true})
     else if (op === "preferences") {
       requireThat(
         typeof b.open === "boolean" && typeof b.allowThanks === "boolean",
@@ -473,10 +484,10 @@ export async function studio(db: Firestore, actor: Actor, b: Row, now = Date.now
         media = ref.collection("media").doc(pid)
       const [c, m] = await tx.getAll(ref, media)
       const daily = ref.collection("days").doc(today)
-      if (op === "review" || op === "preview") {
-        requireThat(owner === uid && self.status === "Approved" && p.mediaType === "video")
+      if (op === "review") {
+        requireThat(owner === uid && self.status === "Approved" && isVideo(p))
         const v = version(p)
-        if (op === "review") {
+
           requireThat(
             m.get("version") !== v || !["Pending", "Approved"].includes(m.get("status")),
             "Already submitted",
@@ -491,13 +502,6 @@ export async function studio(db: Firestore, actor: Actor, b: Row, now = Date.now
             title: String(p.caption || "Video").slice(0, 100),
           })
           merge(media, { version: v, status: "Pending", copyright: "Pending", preview: false, reason: "" })
-        } else {
-          requireThat(
-            typeof b.enabled === "boolean" &&
-              (!b.enabled || (m.get("status") === "Approved" && m.get("version") === v)),
-          )
-          merge(media, { preview: b.enabled })
-        }
       } else if (op === "hide") {
         requireThat(uid === owner || uid === b.sender)
         const highlight = media.collection("highlights").doc(id(b.sender))
@@ -562,7 +566,7 @@ export async function studio(db: Firestore, actor: Actor, b: Row, now = Date.now
           merge(totals, { thanks: inc(1) })
           notice(owner, "support", "New Thanks from @" + entry.username)
         } else {
-          requireThat(p.mediaType === "video")
+          requireThat(isVideo(p))
           const session = col("studioSessions").doc(uid),
             unique = col("studioDailyViews").doc(key(uid, pid, today))
           const [s, u] = await tx.getAll(session, unique)
@@ -589,6 +593,7 @@ export async function studio(db: Firestore, actor: Actor, b: Row, now = Date.now
               tx.delete(session)
               result.stop = true
             } else {
+              await recordInterval(db,tx,owner,uid,pid,p,!u.exists,now,notice)
               const delta = { views: inc(u.exists ? 0 : 1), seconds: inc(10) }
               merge(unique, { seconds: inc(10), expires: expires(now) })
               tx.update(session, { at: now })
@@ -603,6 +608,7 @@ export async function studio(db: Firestore, actor: Actor, b: Row, now = Date.now
     }
     if (isAdmin)
       tx.create(col("audit").doc(receipt.id), {
+        details: result.details??{},
         actor: uid,
         at: now,
         title: op,
@@ -615,9 +621,4 @@ export async function studio(db: Firestore, actor: Actor, b: Row, now = Date.now
     tx.create(receipt, { fingerprint, result, expires: expires(now) })
     return result
   })
-}
-function version(p: Row) {
-  return key(
-    ...["postUrl", "mediaId", "caption", "musicTrackUrl", "mediaType"].map((k) => String(p[k] ?? "")),
-  )
 }

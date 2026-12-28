@@ -53,6 +53,10 @@ fun VerificationScreen(
     onBack: () -> Unit,
     viewModel: VerificationViewModel = viewModel()
 ) {
+    if (PublicAccess.transactionsPaused || com.example.studio.StudioClient.enabled) {
+        com.example.studio.VerificationPage(onBack)
+        return
+    }
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
