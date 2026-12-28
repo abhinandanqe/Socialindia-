@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.49.0",
-    versionCode: 176,
-    fileSizeMb: 77.02,
+    versionName: "12.50.0",
+    versionCode: 177,
+    fileSizeMb: 77.12,
     releaseDate: "2026-12-28",
-    apkName: "SocialIndia-v12.49.0-code176.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.49.0-c176-b139/SocialIndia-v12.49.0-code176.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.49.0-c176-b139",
+    apkName: "SocialIndia-v12.50.0-code177.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.50.0-c177-b140/SocialIndia-v12.50.0-code177.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.50.0-c177-b140",
     popupBannerUrl: "",
-    notes: "• Search uses Social India verification badges. Comments check badges against the author's profile.\n• Identity document uploads are paused. Creator Studio shows your existing reports in read-only mode.\n• New creator approvals, subscriber uploads and payments remain unavailable.",
+    notes: "• New 8-tab Creator Monetization Hub: Videos & Posts manager, Reels Play Bonuses, Brand Deals & Media Kit, Policy Health score, Revenue Breakdown chart, and live CPM calculator.\n• Per-video/post controls for Monetization, In-Stream Ads, Stars/Gifts, and Paid Partnership disclosures (also available during Upload).\n• Smoother performance & crash fixes: parallelized dashboard loading, windowed post pagination, Android 14+ call service guard, chunked Studio media streaming, and ViewModel leak fixes.",
   }
 };
 
