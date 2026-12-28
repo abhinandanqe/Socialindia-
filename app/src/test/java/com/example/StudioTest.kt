@@ -9,7 +9,10 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.example.studio.*
+import java.io.IOException
 import java.time.LocalDate
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -21,6 +24,50 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class StudioTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun interruptedCommandKeepsOneRequestIdAcrossSignInAndRetry() = runTest {
+        val ids = mutableListOf<String>()
+        val a = StudioActions(this) { op, input ->
+            assertEquals("publish", op)
+            ids.add(input.getString("request"))
+            when (ids.size) {
+                1 -> throw IOException("Response lost")
+                2 -> throw StudioError("Sign in again")
+                else -> data()
+            }
+        }
+        repeat(4) {
+            a.send("publish", data("message" to "Welcome"))
+            a.send("publish", data("message" to "Welcome"))
+            yield()
+        }
+        assertEquals(4, ids.size)
+        assertEquals(1, ids.take(3).distinct().size)
+        assertNotEquals(ids[2], ids[3])
+        assertEquals(2, a.revision)
+        assertFalse(a.busy)
+    }
+
+    @Test
+    fun editedCommandStartsFreshAfterFailure() = runTest {
+        val ids = mutableListOf<String>()
+        val messages = mutableListOf<String>()
+        val a = StudioActions(this) { _, input ->
+            ids.add(input.getString("request"))
+            messages.add(input.getString("message"))
+            throw IOException()
+        }
+        val body = data("message" to "First")
+        a.send("publish", body)
+        body.put("message", "Edited")
+        yield()
+        a.send("publish", body)
+        yield()
+        assertEquals(listOf("First", "Edited"), messages)
+        assertNotEquals(ids.first(), ids.last())
+        assertEquals(0, a.revision)
+    }
 
     @Test
     fun rangeProgressAndRouting() {

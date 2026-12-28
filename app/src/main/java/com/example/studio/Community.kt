@@ -52,6 +52,7 @@ private fun ThanksContent(video: Video, uid: String) {
         } catch (e: StudioError) {
             result = null
         } catch (e: Exception) {
+            result = null
             networkError = true
         }
     }

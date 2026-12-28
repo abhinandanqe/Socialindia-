@@ -73,8 +73,12 @@ internal object StudioClient {
                     .post(json.toString().toRequestBody("application/json".toMediaType()))
                     .build()
             ensureActive()
+            if (RepositoryManager.auth.currentUser?.uid != user.uid)
+                throw StudioError("Account changed")
             http.newCall(request).execute().use { response ->
                 val result = JSONObject(response.body?.string() ?: throw IOException())
+                if (response.code >= 500 || response.code == 408 || response.code == 429)
+                    throw IOException("Temporary Studio error")
                 if (!response.isSuccessful)
                     throw StudioError(result.label("error", "Try again later"))
                 if (RepositoryManager.auth.currentUser?.uid != user.uid)
@@ -88,9 +92,8 @@ internal object StudioClient {
         val db = RepositoryManager.firestore
         if (op == "summary") {
             val followers =
-                db.collection("users")
-                    .document(uid)
-                    .collection("followers")
+                db.collection("follows")
+                    .whereEqualTo("followingId", uid)
                     .count()
                     .get(AggregateSource.SERVER)
                     .await()

@@ -25,7 +25,10 @@ import java.util.UUID
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
-internal class StudioActions(private val scope: CoroutineScope) {
+internal class StudioActions(
+    private val scope: CoroutineScope,
+    private val submit: suspend (String, JSONObject) -> JSONObject = StudioClient::call,
+) {
     var revision by mutableIntStateOf(0)
     var busy by mutableStateOf(false)
     var error by mutableStateOf("")
@@ -34,7 +37,8 @@ internal class StudioActions(private val scope: CoroutineScope) {
 
     fun send(op: String, body: JSONObject, done: () -> Unit = {}) {
         if (busy) return
-        val payload = op + body.toString()
+        val snapshot = body.toString()
+        val payload = op + snapshot
         val request =
             pending?.takeIf { it.first == payload }?.second ?: UUID.randomUUID().toString()
         pending = payload to request
@@ -43,7 +47,7 @@ internal class StudioActions(private val scope: CoroutineScope) {
         success = ""
         scope.launch {
             try {
-                StudioClient.call(op, JSONObject(body.toString()).put("request", request))
+                submit(op, JSONObject(snapshot).put("request", request))
                 pending = null
                 revision++
                 success = if (op == "thanks") "Thanks sent" else "Saved"
@@ -51,7 +55,8 @@ internal class StudioActions(private val scope: CoroutineScope) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (e is StudioError) pending = null
+                // A failed retry (including an expired login) cannot tell us whether
+                // the first submission committed. Keep its ID until success or an edit.
                 error = e.feedback()
             } finally {
                 busy = false
