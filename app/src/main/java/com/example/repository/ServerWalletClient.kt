@@ -374,7 +374,17 @@ object ServerWalletClient {
             put("contentType", contentType)
             put("transactionId", transactionId)
         }
-        return callFunction("sendGiftOrTip", payload).map { it.optDouble("newBalance", 0.0) }
+        val res = callFunction("sendGiftOrTip", payload).map { it.optDouble("newBalance", 0.0) }
+        val err = res.exceptionOrNull()
+        if (err is CloudFunctionNotDeployedException) {
+            return Result.failure(
+                CloudFunctionNotDeployedException(
+                    err.functionName,
+                    "Gift server not connected yet. Deploy functions/server.js (free) or Cloud Functions and set app_config/wallet_server."
+                )
+            )
+        }
+        return res
     }
 
     suspend fun redeemReferralCode(code: String): Result<String> {

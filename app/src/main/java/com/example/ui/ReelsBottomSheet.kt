@@ -63,7 +63,12 @@ fun ReelsOptionsBottomSheet(
     onHideAccount: () -> Unit,
     onDeleteVideo: () -> Unit = {},
     onNavigateToProfile: (String) -> Unit = {},
-    onRemixClick: () -> Unit = {}
+    onRemixClick: () -> Unit = {},
+    isFitMode: Boolean = false,
+    onToggleFitMode: () -> Unit = {},
+    rotationDegrees: Int = 0,
+    onRotateVideo: () -> Unit = {},
+    onSendGift: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -305,6 +310,42 @@ fun ReelsOptionsBottomSheet(
                         onDismiss()
                     }
                 )
+
+                // Fit / Fill Frame Toggle
+                ReelSwitchItem(
+                    icon = Icons.Default.FitScreen,
+                    title = "Fit Full Video Frame",
+                    subtitle = if (isFitMode) "Showing full uncropped frame" else "Zoomed to fill screen edges",
+                    checked = isFitMode,
+                    onCheckedChange = {
+                        onToggleFitMode()
+                        Toast.makeText(context, if (isFitMode) "Switched to Fill" else "Switched to Full Fit", Toast.LENGTH_SHORT).show()
+                    }
+                )
+
+                // Rotate Video 90° Action
+                ReelActionListItem(
+                    icon = Icons.Default.RotateRight,
+                    title = "Rotate Video 90°",
+                    subtitle = if (rotationDegrees == 0) "Fix sideways video orientation" else "Currently rotated ${rotationDegrees}° (tap to rotate)",
+                    onClick = {
+                        onRotateVideo()
+                        Toast.makeText(context, "Rotated video (${(rotationDegrees + 90) % 360}°)", Toast.LENGTH_SHORT).show()
+                    }
+                )
+
+                // Send Super Gift / Tip Creator
+                if (!isOwner) {
+                    ReelActionListItem(
+                        icon = Icons.Default.CardGiftcard,
+                        title = "Send Super Gift / Tip",
+                        subtitle = "Support @${video.user.username} with coins",
+                        onClick = {
+                            onDismiss()
+                            onSendGift()
+                        }
+                    )
+                }
 
                 // Earn Button Toggle
                 ReelSwitchItem(

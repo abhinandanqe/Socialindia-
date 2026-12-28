@@ -167,6 +167,10 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
+              "• Fixed Reels video rotation & aspect-ratio fit (including Comments shrink preview), added 1-tap Fit/Full & Rotate 90° controls + OEM TextureView relayout.\n"
+              "• Added direct gold Gift button on Reels rail & Options menu, fixed '1 Coin' grammar, insufficient-coins banner & explicit gift server status message.\n"
+              "• Fixed Reel caption edit targeting the posts collection."
+              if vcode == 179 else
               "• Fixed Edit Profile PERMISSION_DENIED save error & unlocked Wallet, Tipping, Exclusive Content, Subscriptions, Daily Rewards & Payments.\n"
               "• Fixed Repost button across Feed & Reels + added animated Top Tippers list in comments.\n"
               "• Added Instagram-style Quick Share bar, long-press Quick Emoji comment burst, infinite-scroll Music Picker, Trending Reels/Profiles/Songs Leaderboard, and fixed Story shared-video creator attribution & tap-to-Reel.\n"
@@ -229,6 +233,7 @@ jobs:
             - Package: com.socialindia
             - APK uses the existing update certificate with Android debugging disabled.
 
+            ${{ steps.app_meta.outputs.version_code == '179' && 'Fixes Reels video rotation & aspect-ratio fit (including Comments shrink preview with OEM TextureView relayout), adds 1-tap Fit/Full & Rotate 90° controls, adds a direct gold Gift button on the Reels rail & Options menu, improves gift server connection diagnostics & insufficient-coins banner, fixes "1 Coin" grammar, and fixes Reel caption editing to update the posts collection.' || '' }}
             ${{ steps.app_meta.outputs.version_code == '178' && 'Fixes Edit Profile PERMISSION_DENIED save bug and unlocks Wallet, Tipping, Exclusive Content, Subscriptions, Daily Rewards & Payments. Fixes Repost across Feed & Reels, adds animated Top Tippers strip in comments, Instagram-style Quick Share bar, long-press Quick Emoji comment burst, infinite-scroll Music Picker, Trending Reels/Profiles/Songs Leaderboard, Story shared-video creator attribution & tap-to-Reel, and Social India verifying payment labels.' || '' }}
             ${{ steps.app_meta.outputs.version_code == '177' && 'Introduces the upgraded 8-tab Creator Monetization Hub (Videos & Posts controls, Reels Play Bonuses, Brand Deals & Media Kit, Policy Health score, Revenue Breakdown chart, live CPM calculator), per-post Monetization & Paid Partnership upload toggles, parallelized dashboard loading, windowed pagination, and stability/crash fixes.' || '' }}
             ${{ steps.app_meta.outputs.version_code == '176' && 'Search now uses Social India verification badges. Comments check badge status against author profiles. Identity document uploads are paused. Creator Studio remains read-only while its service is offline. New creator approvals, subscriber uploads, paid gifts, payments and withdrawals remain unavailable.' || '' }}

@@ -269,6 +269,7 @@ fun CreatorGiftBottomSheet(
 
     var selectedGift by remember { mutableStateOf(GiftRepository.DEFAULT_GIFTS.first()) }
     var isSending by remember { mutableStateOf(false) }
+    var giftErrorMessage by remember { mutableStateOf<String?>(null) }
     var isClaimingDaily by remember { mutableStateOf(false) }
     var claimedDailyToday by remember { mutableStateOf(false) }
     var directCoins by remember(currentUid) { mutableStateOf<Long?>(null) }
@@ -497,12 +498,40 @@ fun CreatorGiftBottomSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            val hasInsufficientCoins = animatedLiveCoins > 0 && selectedGift.coins > animatedLiveCoins
+            if (hasInsufficientCoins || !giftErrorMessage.isNullOrBlank()) {
+                val bannerText = giftErrorMessage
+                    ?: "Need ${selectedGift.coins - animatedLiveCoins} more coins to send ${selectedGift.name}."
+                val isServerSetup = bannerText.contains("Gift server", ignoreCase = true)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isServerSetup) Color(0xFFFFF3E0) else Color(0xFFFFEBEE),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isServerSetup) Color(0xFFFFB74D) else Color(0xFFEF9A9A)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp)
+                ) {
+                    Text(
+                        text = bannerText,
+                        color = if (isServerSetup) Color(0xFF9A3412) else Color(0xFFB71C1C),
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
 
             // Send Super Gift Button
             Button(
                 onClick = {
                     if (isSending || sentGiftCelebration != null) return@Button
+                    giftErrorMessage = null
                     if (currentUid.isEmpty()) {
                         Toast.makeText(context, "Please log in again", Toast.LENGTH_SHORT).show()
                         return@Button
@@ -530,12 +559,10 @@ fun CreatorGiftBottomSheet(
                         }
                         if (resolvedCreatorId.isEmpty() || resolvedCreatorId == currentUid) {
                             isSending = false
-                            Toast.makeText(
-                                context,
-                                if (resolvedCreatorId == currentUid) "You cannot gift your own content"
-                                else "Creator account unavailable right now",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                            val msg = if (resolvedCreatorId == currentUid) "You cannot gift your own content"
+                            else "Creator account unavailable right now"
+                            giftErrorMessage = msg
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                             return@launch
                         }
                         val senderName = currentUser?.username?.ifBlank { RepositoryManager.currentUsername } ?: "Fan"
@@ -551,6 +578,7 @@ fun CreatorGiftBottomSheet(
                         )
                         isSending = false
                         res.onSuccess {
+                            giftErrorMessage = null
                             optimisticCoinDelta -= giftToSend.coins.toLong()
                             sentGiftCelebration = giftToSend
                             onGiftSent(
@@ -565,12 +593,10 @@ fun CreatorGiftBottomSheet(
                             delay(650L)
                             onDismiss()
                         }.onFailure { err ->
-                            Toast.makeText(
-                                context,
-                                err.message?.takeIf { it.isNotBlank() }
-                                    ?: "Could not send the gift, please try again",
-                                Toast.LENGTH_LONG
-                            ).show()
+                            val msg = err.message?.takeIf { it.isNotBlank() }
+                                ?: "Could not send the gift, please try again"
+                            giftErrorMessage = msg
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                         }
                     }
                 },
@@ -601,8 +627,9 @@ fun CreatorGiftBottomSheet(
                             modifier = Modifier.size(22.dp)
                         )
                     } else {
+                        val coinWord = if (selectedGift.coins == 1) "Coin" else "Coins"
                         Text(
-                            text = "Send ${selectedGift.emoji} ${selectedGift.name} (${selectedGift.coins} Coins • ₹${selectedGift.coins})",
+                            text = "Send ${selectedGift.emoji} ${selectedGift.name} (${selectedGift.coins} $coinWord • ₹${selectedGift.coins})",
                             color = Color.White,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.sp

@@ -1315,8 +1315,12 @@ fun VideoPlayerItem(
         )
     }
     var userFitMode by remember(video.id) {
-        mutableStateOf("zoom")
+        val initialRatio = if (video.aspectRatio > 0f) video.aspectRatio
+            else if (video.videoHeight > 0) video.videoWidth.toFloat() / video.videoHeight.toFloat()
+            else 0f
+        mutableStateOf(if (initialRatio >= 0.72f) "fit" else "zoom")
     }
+    var manualRotationDegrees by remember(video.id) { mutableIntStateOf(0) }
     
     val reelUnlockedKeys by com.example.repository.EntitlementRepository.unlockedKeysFlow.collectAsStateWithLifecycle()
     val reelPurchaseStatusMap by com.example.repository.EntitlementRepository.purchaseStatusMapFlow.collectAsStateWithLifecycle()
@@ -1489,9 +1493,13 @@ fun VideoPlayerItem(
                                 }
                                 override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
                                     if (videoSize.width > 0 && videoSize.height > 0) {
-                                        val ratio = videoSize.width.toFloat() / videoSize.height.toFloat()
+                                        val rot = ((videoSize.unappliedRotationDegrees % 360) + 360) % 360
+                                        val effW = if (rot == 90 || rot == 270) videoSize.height.toFloat() else videoSize.width.toFloat()
+                                        val effH = if (rot == 90 || rot == 270) videoSize.width.toFloat() else videoSize.height.toFloat()
+                                        val par = if (videoSize.pixelWidthHeightRatio > 0f) videoSize.pixelWidthHeightRatio else 1f
+                                        val ratio = (effW * par) / effH
                                         detectedAspectRatio = ratio
-                                        if (ratio >= 1.15f) {
+                                        if (ratio >= 0.72f) {
                                             userFitMode = "fit"
                                         }
                                     }
@@ -1870,8 +1878,9 @@ fun VideoPlayerItem(
                                 )
                             }
                         }
-                        // Ambient background for non-vertical videos without GPU blur stalls
-                        if (userFitMode == "fit" && detectedAspectRatio >= 0.70f) {
+                        // Ambient background for fitted/rotated videos without GPU blur stalls
+                        val effectiveFitMode = if (hideOverlays || manualRotationDegrees % 180 != 0) "fit" else userFitMode
+                        if (effectiveFitMode == "fit") {
                             val ambientImg = video.musicTrackImageUrl?.takeIf { it.isNotBlank() }
                                 ?: video.user.avatarUrl.takeIf { it.isNotBlank() }
                             if (ambientImg != null) {
@@ -1901,12 +1910,13 @@ fun VideoPlayerItem(
                             }
                         }
 
+                        val rotScale = if (manualRotationDegrees % 180 != 0) 0.5625f else 1f
                         AndroidView(
                             factory = { ctx ->
                                 val view = android.view.LayoutInflater.from(ctx).inflate(com.example.R.layout.texture_player_view, null, false) as androidx.media3.ui.PlayerView
                                 view.apply {
                                     player = exoPlayer
-                                    resizeMode = if (userFitMode == "zoom") {
+                                    resizeMode = if (effectiveFitMode == "zoom") {
                                         androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                                     } else {
                                         androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -1931,13 +1941,23 @@ fun VideoPlayerItem(
                                         } catch (_: Exception) {}
                                     }
                                 }
-                                val targetResizeMode = if (userFitMode == "zoom") {
+                                val targetResizeMode = if (effectiveFitMode == "zoom") {
                                     androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                                 } else {
                                     androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 }
-                                if (playerView.resizeMode != targetResizeMode) {
+                                val layoutKey = "$effectiveFitMode|$hideOverlays|$manualRotationDegrees|$detectedAspectRatio"
+                                if (playerView.resizeMode != targetResizeMode || playerView.getTag(com.example.R.id.player_view) != layoutKey) {
                                     playerView.resizeMode = targetResizeMode
+                                    playerView.setTag(com.example.R.id.player_view, layoutKey)
+                                    // Ensure TextureView / AspectRatioFrameLayout recomputes exact aspect matrix on OEM decoders
+                                    playerView.post {
+                                        try {
+                                            playerView.requestLayout()
+                                            playerView.videoSurfaceView?.requestLayout()
+                                            playerView.invalidate()
+                                        } catch (_: Exception) {}
+                                    }
                                 }
                                 if (!video.isFilterBaked) {
                                     com.example.filters.InstagramFilterPipeline.applyVideoRenderFilter(
@@ -1950,7 +1970,13 @@ fun VideoPlayerItem(
                             onRelease = { playerView ->
                                 playerView.player = null
                             },
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    rotationZ = manualRotationDegrees.toFloat()
+                                    scaleX = rotScale
+                                    scaleY = rotScale
+                                }
                         )
                         com.example.filters.FilterEffectOverlay(
                             filterId = video.filterId,
@@ -2022,12 +2048,17 @@ fun VideoPlayerItem(
                                 intensity = video.filterIntensity,
                                 isFilterBaked = video.isFilterBaked
                             )
+                            val posterFitMode = if (hideOverlays || manualRotationDegrees % 180 != 0) "fit" else userFitMode
                             coil.compose.AsyncImage(
                                 model = posterRequest,
                                 contentDescription = "Video Thumbnail",
-                                contentScale = ContentScale.Crop,
+                                contentScale = if (posterFitMode == "zoom") ContentScale.Crop else ContentScale.Fit,
                                 colorFilter = reelPosterColorFilter,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        rotationZ = manualRotationDegrees.toFloat()
+                                    }
                             )
                             com.example.filters.FilterEffectOverlay(
                                 filterId = video.filterId,
@@ -2470,7 +2501,17 @@ fun VideoPlayerItem(
                 audioPlayer?.let { musicPlayer ->
                     musicPlayer.seekTo(musicPosition(targetMs, musicPlayer.duration))
                 }
-            }
+            },
+            isFitMode = userFitMode == "fit",
+            onToggleFitMode = {
+                userFitMode = if (userFitMode == "fit") "zoom" else "fit"
+            },
+            rotationDegrees = manualRotationDegrees,
+            onRotateVideo = {
+                manualRotationDegrees = (manualRotationDegrees + 90) % 360
+                if (manualRotationDegrees % 180 != 0) userFitMode = "fit"
+            },
+            showFitPill = detectedAspectRatio >= 0.72f || userFitMode == "fit" || manualRotationDegrees != 0
         )
 
         val reelProgressBottom = (if (hideOverlays) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 74.dp).coerceAtLeast(0.dp)
@@ -3124,7 +3165,12 @@ fun VideoOverlay(
     onDeleteVideo: () -> Unit = {},
     onRemixClick: () -> Unit = {},
     onUserMentionClick: (com.example.model.User) -> Unit = {},
-    onSeekToMs: (Long) -> Unit = {}
+    onSeekToMs: (Long) -> Unit = {},
+    isFitMode: Boolean = false,
+    onToggleFitMode: () -> Unit = {},
+    rotationDegrees: Int = 0,
+    onRotateVideo: () -> Unit = {},
+    showFitPill: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -3288,6 +3334,63 @@ fun VideoOverlay(
                     },
                     modifier = Modifier.padding(bottom = 2.dp)
                 )
+                if (showFitPill) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            onClick = { onToggleFitMode() },
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color.Black.copy(alpha = 0.52f),
+                            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.30f))
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isFitMode) Icons.Default.Fullscreen else Icons.Default.FitScreen,
+                                    contentDescription = if (isFitMode) "Fill screen" else "Fit frame",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (isFitMode) "Full" else "Fit",
+                                    color = Color.White,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = { onRotateVideo() },
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color.Black.copy(alpha = 0.52f),
+                            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.30f))
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.RotateRight,
+                                    contentDescription = "Rotate video",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (rotationDegrees == 0) "Rotate" else "${rotationDegrees}°",
+                                    color = Color.White,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
                 val attached = com.example.api.attachedPostAudioUrl(video.musicTrackUrl, video.musicTrack)
                 val hasCustomTrack = attached != null
                 Surface(
@@ -3801,7 +3904,17 @@ fun VideoOverlay(
                         }
                     }
                 },
-                onMoreClick = { showMoreOptionsDialog = true }
+                onMoreClick = { showMoreOptionsDialog = true },
+                onGiftClick = if (currentUserId.isNotEmpty() && currentUserId != video.userId) {
+                    {
+                        triggerCrispMicroHaptic(context)
+                        if (!isRealUser) {
+                            Toast.makeText(context, "Please login first to send gifts!", Toast.LENGTH_SHORT).show()
+                        } else {
+                            showReelGiftSheet = true
+                        }
+                    }
+                } else null
             )
         }
 
@@ -3944,6 +4057,17 @@ fun VideoOverlay(
             onRemixClick = {
                 onRemixClick()
                 showMoreOptionsDialog = false
+            },
+            isFitMode = isFitMode,
+            onToggleFitMode = onToggleFitMode,
+            rotationDegrees = rotationDegrees,
+            onRotateVideo = onRotateVideo,
+            onSendGift = {
+                if (!isRealUser || currentUserId.isEmpty()) {
+                    Toast.makeText(context, "Please login first to send gifts!", Toast.LENGTH_SHORT).show()
+                } else {
+                    showReelGiftSheet = true
+                }
             }
         )
     }
@@ -4243,7 +4367,7 @@ fun MoreOptionsBottomSheet(
                 TextButton(onClick = {
                     scope.launch {
                         try {
-                            RepositoryManager.firestore.collection("videos").document(video.id).update("description", editCaptionText).await()
+                            RepositoryManager.firestore.collection("posts").document(video.id).update("description", editCaptionText).await()
                             Toast.makeText(context, "Caption updated successfully", Toast.LENGTH_SHORT).show()
                             showEditDialog = false
                             onDismiss()
@@ -6185,7 +6309,8 @@ fun ReelActionRail(
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
     isRepostBusy: Boolean = false,
-    onCommentLongClick: () -> Unit = {}
+    onCommentLongClick: () -> Unit = {},
+    onGiftClick: (() -> Unit)? = null
 ) {
     Column(
         modifier = modifier,
@@ -6312,6 +6437,41 @@ fun ReelActionRail(
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1
             )
+        }
+
+        if (onGiftClick != null) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(48.dp)
+                    .bounceClick(enableHaptics = false)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onGiftClick
+                    )
+                    .padding(bottom = 14.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFFFF2A6D).copy(alpha = 0.85f), Color(0xFFFFB300).copy(alpha = 0.9f))
+                            )
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CardGiftcard,
+                        contentDescription = "Send Gift",
+                        tint = Color.White,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
         }
 
         Column(
