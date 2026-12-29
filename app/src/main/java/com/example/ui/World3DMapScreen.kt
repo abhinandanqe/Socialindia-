@@ -251,8 +251,8 @@ fun World3DMapScreen(
                         if (doc.getBoolean("isDeleted") == true || doc.getBoolean("isArchived") == true || doc.getBoolean("isRemovedByAdmin") == true || doc.getBoolean("isAuthorBanned") == true) {
                             return@mapNotNull null
                         }
-                        val lat = doc.getDouble("latitude") ?: 0.0
-                        val lon = doc.getDouble("longitude") ?: 0.0
+                        val lat = (doc.get("latitude") as? Number)?.toDouble() ?: 0.0
+                        val lon = (doc.get("longitude") as? Number)?.toDouble() ?: 0.0
                         val locName = doc.getString("locationName").orEmpty()
                         val resolvedCoords = if (lat in -85.0..85.0 && lon in -180.0..180.0 && (lat != 0.0 || lon != 0.0))
                             lat to lon else resolveCoordsForLocationName(locName)
@@ -270,7 +270,7 @@ fun World3DMapScreen(
                             lat = resolvedCoords.first,
                             lon = resolvedCoords.second,
                             isVideo = !mediaType.equals("image", ignoreCase = true),
-                            likesCount = (doc.getLong("likesCount") ?: 0L).toInt()
+                            likesCount = ((doc.get("likesCount") as? Number)?.toLong() ?: 0L).toInt()
                         )
                     }
                     mergeUsersAndPosts()
@@ -293,21 +293,21 @@ fun World3DMapScreen(
                         if (com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(
                                 doc.getBoolean("isBanned") ?: false,
                                 doc.getString("accountStatus"),
-                                doc.getLong("suspendedUntil") ?: 0L
+                                (doc.get("suspendedUntil") as? Number)?.toLong() ?: 0L
                             )
                         ) return@mapIndexedNotNull null
                         val uid = doc.id
                         val username = doc.getString("username").orEmpty().ifBlank { "user_${uid.take(5)}" }
-                        val lat = doc.getDouble("latitude") ?: 0.0
-                        val lon = doc.getDouble("longitude") ?: 0.0
+                        val lat = (doc.get("latitude") as? Number)?.toDouble() ?: 0.0
+                        val lon = (doc.get("longitude") as? Number)?.toDouble() ?: 0.0
                         val locName = doc.getString("locationName")
                             ?: doc.getString("city")
                             ?: doc.getString("country")
                             ?: ""
                         val status = doc.getString("status")
                         val isOnlineFlag = doc.getBoolean("isOnline")
-                        val lastSeen = doc.getLong("lastSeen")
-                            ?: doc.getLong("last_seen")
+                        val lastSeen = com.example.utils.coerceTimestampMillis(doc.get("lastSeen"))
+                            ?: com.example.utils.coerceTimestampMillis(doc.get("last_seen"))
                             ?: 0L
                         val onlineNow = resolveUserOnlineState(status, isOnlineFlag, lastSeen, now)
                         if (lat !in -85.0..85.0 || lon !in -180.0..180.0 || (lat == 0.0 && lon == 0.0)) return@mapIndexedNotNull null
@@ -324,7 +324,7 @@ fun World3DMapScreen(
                             isOnline = onlineNow,
                             lastSeenMs = lastSeen,
                             isVerified = doc.getBoolean("isVerified") ?: false,
-                            followersCount = (doc.getLong("followerCount") ?: 0L).toInt()
+                            followersCount = ((doc.get("followerCount") as? Number)?.toLong() ?: 0L).toInt()
                         )
                     }
                     mergeUsersAndPosts()

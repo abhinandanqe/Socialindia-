@@ -1709,12 +1709,19 @@ fun StoryPlayerOverlay(
                                 Toast.makeText(context, "Error deleting story", Toast.LENGTH_SHORT).show()
                             }
                         }
-                        val updated = activeStories.toMutableList().apply { removeAt(currentStoryIndex) }
+                        val updated = activeStories.toMutableList().apply {
+                            val delIdx = indexOfFirst { it.id == targetStory.id }
+                            if (delIdx in indices) {
+                                removeAt(delIdx)
+                            } else if (currentStoryIndex in indices) {
+                                removeAt(currentStoryIndex)
+                            }
+                        }
                         if (updated.isEmpty()) {
                             onDismiss()
                         } else {
                             activeStories = updated
-                            currentStoryIndex = currentStoryIndex.coerceAtMost(updated.size - 1)
+                            currentStoryIndex = currentStoryIndex.coerceIn(0, updated.size - 1)
                             isPaused = false
                         }
                     }
@@ -1737,8 +1744,11 @@ fun StoryPlayerOverlay(
                     },
                     onStoryUpdated = { updatedStory ->
                         val updated = activeStories.toMutableList()
-                        updated[currentStoryIndex] = updatedStory
-                        activeStories = updated
+                        val idx = updated.indexOfFirst { it.id == currentStory.id }
+                        if (idx in updated.indices) {
+                            updated[idx] = updatedStory
+                            activeStories = updated
+                        }
                         showEditStoryDialog = false
                         isPaused = false
                     }
@@ -1757,8 +1767,11 @@ fun StoryPlayerOverlay(
                     },
                     onPrivacyUpdated = { isCloseFriends ->
                         val updated = activeStories.toMutableList()
-                        updated[currentStoryIndex] = currentStory.copy(isCloseFriendsOnly = isCloseFriends)
-                        activeStories = updated
+                        val idx = updated.indexOfFirst { it.id == currentStory.id }
+                        if (idx in updated.indices) {
+                            updated[idx] = currentStory.copy(isCloseFriendsOnly = isCloseFriends)
+                            activeStories = updated
+                        }
                         showPrivacySettingsDialog = false
                         isPaused = false
                     }

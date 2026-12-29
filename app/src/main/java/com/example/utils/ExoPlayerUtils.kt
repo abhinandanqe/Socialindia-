@@ -306,10 +306,22 @@ object ExoPlayerUtils {
         }
     }
 
-    // Warm ExoPlayer pool (max 2 instances) to eliminate main-thread MediaCodec creation/release freezes during scrolling
+    // Warm ExoPlayer pool bounded adaptively by device RAM tier (1 on low-RAM, 2 on mid/high)
     private const val MAX_POOL_SIZE = 2
     private val recycledPlayerPool = java.util.concurrent.ConcurrentLinkedQueue<ExoPlayer>()
+    private val poolSize = java.util.concurrent.atomic.AtomicInteger(0)
     private val boundItemListeners = java.util.concurrent.ConcurrentHashMap<ExoPlayer, Player.Listener>()
+    private val softwareDecoderPlayers = java.util.Collections.newSetFromMap(java.util.WeakHashMap<ExoPlayer, Boolean>())
+    private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    @Volatile private var lastPoolLimit: Int = MAX_POOL_SIZE
+
+    fun markSoftwareDecoderPlayer(player: ExoPlayer) {
+        synchronized(softwareDecoderPlayers) { softwareDecoderPlayers.add(player) }
+    }
+
+    private fun isSoftwareDecoderPlayer(player: ExoPlayer): Boolean {
+        return synchronized(softwareDecoderPlayers) { softwareDecoderPlayers.contains(player) }
+    }
 
     fun bindItemListener(player: ExoPlayer, listener: Player.Listener) {
         boundItemListeners.remove(player)?.let { old ->
@@ -321,9 +333,12 @@ object ExoPlayerUtils {
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun acquireRecycledPlayer(context: Context, isMusic: Boolean = false): ExoPlayer {
+        val appCtx = context.applicationContext
+        lastPoolLimit = DevicePerformanceManager.exoPlayerPoolSize(appCtx).coerceIn(1, MAX_POOL_SIZE)
         if (!isMusic) {
             while (true) {
                 val pooled = recycledPlayerPool.poll() ?: break
+                poolSize.decrementAndGet().coerceAtLeast(0).let { if (it == 0) poolSize.set(0) }
                 try {
                     boundItemListeners.remove(pooled)?.let { pooled.removeListener(it) }
                     pooled.stop()
@@ -338,7 +353,7 @@ object ExoPlayerUtils {
                 }
             }
         }
-        return createExoPlayer(context.applicationContext, isMusic).also {
+        return createExoPlayer(appCtx, isMusic).also {
             it.volume = 1.0f
             if (!isMusic) applyLiteModeConstraints(it)
         }
@@ -346,28 +361,55 @@ object ExoPlayerUtils {
 
     fun releaseToPool(player: ExoPlayer?) {
         if (player == null) return
-        try {
-            boundItemListeners.remove(player)?.let { player.removeListener(it) }
-            player.playWhenReady = false
-            player.volume = 0f
-            player.stop()
-            player.clearMediaItems()
-            player.clearVideoSurface()
-            if (recycledPlayerPool.size < MAX_POOL_SIZE) {
-                recycledPlayerPool.offer(player)
-                return
-            }
-        } catch (_: Throwable) {}
-        safeRelease(player)
+        val doRelease = Runnable {
+            try {
+                boundItemListeners.remove(player)?.let { player.removeListener(it) }
+                player.playWhenReady = false
+                player.volume = 0f
+                player.stop()
+                player.clearMediaItems()
+                player.clearVideoSurface()
+                val limit = lastPoolLimit.coerceIn(1, MAX_POOL_SIZE)
+                if (!isSoftwareDecoderPlayer(player) && poolSize.incrementAndGet() <= limit) {
+                    recycledPlayerPool.offer(player)
+                    return@Runnable
+                }
+                if (!isSoftwareDecoderPlayer(player)) {
+                    poolSize.decrementAndGet()
+                }
+            } catch (_: Throwable) {}
+            safeRelease(player)
+        }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            doRelease.run()
+        } else {
+            mainHandler.post(doRelease)
+        }
+    }
+
+    fun safeReleaseDeferred(player: ExoPlayer?) {
+        if (player == null) return
+        mainHandler.post { safeRelease(player) }
     }
 
     fun evictIdlePooledPlayers() {
-        while (recycledPlayerPool.isNotEmpty()) {
-            val p = recycledPlayerPool.poll()
-            if (p != null) {
+        val toRelease = mutableListOf<ExoPlayer>()
+        while (true) {
+            val p = recycledPlayerPool.poll() ?: break
+            toRelease.add(p)
+        }
+        poolSize.set(0)
+        if (toRelease.isEmpty()) return
+        val releaseAll = Runnable {
+            toRelease.forEach { p ->
                 boundItemListeners.remove(p)
                 safeRelease(p)
             }
+        }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            releaseAll.run()
+        } else {
+            mainHandler.post(releaseAll)
         }
     }
 
@@ -604,7 +646,6 @@ object ExoPlayerUtils {
         return try {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 kotlinx.coroutines.withTimeoutOrNull(6500L) {
-                    val retriever = android.media.MediaMetadataRetriever()
                     try {
                         val candidates = buildList {
                             add(resolvedUrl)
@@ -617,13 +658,14 @@ object ExoPlayerUtils {
                         val driveId = MediaResolver.extractGoogleDriveFileId(rawVideoUrl)
                         var extractedRawBmp: android.graphics.Bitmap? = null
                         for (candidate in candidates) {
+                            val candidateRetriever = android.media.MediaMetadataRetriever()
                             try {
                                 when {
                                     candidate.startsWith("content://") -> {
-                                        retriever.setDataSource(appCtx, android.net.Uri.parse(candidate))
+                                        candidateRetriever.setDataSource(appCtx, android.net.Uri.parse(candidate))
                                     }
                                     candidate.startsWith("file://") || candidate.startsWith("/") -> {
-                                        retriever.setDataSource(candidate.removePrefix("file://"))
+                                        candidateRetriever.setDataSource(candidate.removePrefix("file://"))
                                     }
                                     else -> {
                                         val headers = when {
@@ -633,52 +675,65 @@ object ExoPlayerUtils {
                                                 mapOf("Referer" to "https://qu.ax/")
                                             else -> emptyMap()
                                         }
-                                        retriever.setDataSource(candidate, headers)
+                                        candidateRetriever.setDataSource(candidate, headers)
                                     }
                                 }
-                                extractedRawBmp = retriever.getFrameAtTime(500_000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                                    ?: retriever.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                                    ?: retriever.frameAtTime
+                                extractedRawBmp = candidateRetriever.getFrameAtTime(500_000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                    ?: candidateRetriever.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                    ?: candidateRetriever.frameAtTime
                                 if (extractedRawBmp != null) break
-                            } catch (_: Throwable) {}
+                            } catch (_: Throwable) {
+                            } finally {
+                                runCatching { candidateRetriever.release() }
+                            }
                         }
                         if (extractedRawBmp == null && !driveId.isNullOrBlank() && !bearer.isNullOrBlank()) {
-                            runCatching {
-                                retriever.setDataSource(
+                            val driveRetriever = android.media.MediaMetadataRetriever()
+                            try {
+                                driveRetriever.setDataSource(
                                     "https://www.googleapis.com/drive/v3/files/$driveId?alt=media",
                                     mapOf("Authorization" to "Bearer $bearer")
                                 )
-                                extractedRawBmp = retriever.getFrameAtTime(500_000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                                    ?: retriever.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                                    ?: retriever.frameAtTime
+                                extractedRawBmp = driveRetriever.getFrameAtTime(500_000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                    ?: driveRetriever.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                    ?: driveRetriever.frameAtTime
+                            } catch (_: Throwable) {
+                            } finally {
+                                runCatching { driveRetriever.release() }
                             }
                         }
                         val rawBmp = extractedRawBmp ?: return@withTimeoutOrNull null
-                        val maxSide = 720
-                        val scale = minOf(1f, maxSide.toFloat() / maxOf(rawBmp.width, rawBmp.height).coerceAtLeast(1))
-                        val finalBmp = if (scale < 0.99f) {
-                            android.graphics.Bitmap.createScaledBitmap(
-                                rawBmp,
-                                (rawBmp.width * scale).toInt().coerceAtLeast(1),
-                                (rawBmp.height * scale).toInt().coerceAtLeast(1),
-                                true
-                            )
-                        } else {
-                            rawBmp
+                        var finalBmp: android.graphics.Bitmap? = null
+                        try {
+                            val maxSide = 720
+                            val scale = minOf(1f, maxSide.toFloat() / maxOf(rawBmp.width, rawBmp.height).coerceAtLeast(1))
+                            finalBmp = if (scale < 0.99f) {
+                                android.graphics.Bitmap.createScaledBitmap(
+                                    rawBmp,
+                                    (rawBmp.width * scale).toInt().coerceAtLeast(1),
+                                    (rawBmp.height * scale).toInt().coerceAtLeast(1),
+                                    true
+                                )
+                            } else {
+                                rawBmp
+                            }
+                            java.io.FileOutputStream(cachedFile).use { out ->
+                                finalBmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+                            }
+                            val uriStr = android.net.Uri.fromFile(cachedFile).toString()
+                            extractedPosterMap[key] = uriStr
+                            uriStr
+                        } finally {
+                            if (finalBmp != null && finalBmp !== rawBmp && !finalBmp.isRecycled) {
+                                runCatching { finalBmp.recycle() }
+                            }
+                            if (!rawBmp.isRecycled) {
+                                runCatching { rawBmp.recycle() }
+                            }
                         }
-                        java.io.FileOutputStream(cachedFile).use { out ->
-                            finalBmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
-                        }
-                        if (finalBmp != rawBmp) finalBmp.recycle()
-                        rawBmp.recycle()
-                        val uriStr = android.net.Uri.fromFile(cachedFile).toString()
-                        extractedPosterMap[key] = uriStr
-                        uriStr
                     } catch (_: Throwable) {
                         failedPosterUrls.add(key)
                         null
-                    } finally {
-                        runCatching { retriever.release() }
                     }
                 }
             }

@@ -1045,10 +1045,12 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                     val room = entry.arguments?.getString("roomId")
                     LaunchedEffect(room) {
                         if (com.example.model.liveViewerRoute(room) != null) {
-                            context.startActivity(android.content.Intent(context, LiveActivity::class.java).apply {
-                                putExtra("liveID", room)
-                                putExtra("isHost", false)
-                            })
+                            runCatching {
+                                context.startActivity(android.content.Intent(context, LiveActivity::class.java).apply {
+                                    putExtra("liveID", room)
+                                    putExtra("isHost", false)
+                                })
+                            }
                         }
                         navController.safePopBackStack()
                     }

@@ -164,12 +164,16 @@ class CallActivity : AppCompatActivity() {
             }
         }
 
-        ActiveCallForegroundService.start(
-            context = this,
-            peerName = peerName,
-            isVideo = isVideoCall,
-            status = if (isOutgoing) "Calling..." else "Connecting..."
-        )
+        val hasMicAtStart = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val hasCamAtStart = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (hasMicAtStart || (isVideoCall && hasCamAtStart)) {
+            ActiveCallForegroundService.start(
+                context = this,
+                peerName = peerName,
+                isVideo = isVideoCall,
+                status = if (isOutgoing) "Calling..." else "Connecting..."
+            )
+        }
 
         publishRoomPresence(myUid, myName, isMuted = false, isCameraOn = isVideoCall)
         listenForRemoteEndSignal(currentUid.ifBlank { myUid })

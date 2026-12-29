@@ -559,7 +559,7 @@ fun GroupChatScreen(
                 }
 
                 // Local Pending Uploads
-                items(localPendingUploads, key = { it.id }) { pending ->
+                items(localPendingUploads.distinctBy { it.id }, key = { "pending_${it.id}" }) { pending ->
                     PendingUploadBubble(
                         pending = pending,
                         progress = uploadProgress,
@@ -569,7 +569,7 @@ fun GroupChatScreen(
                 }
 
                 // Failed Uploads
-                items(failedUploads, key = { it.id }) { failed ->
+                items(failedUploads.distinctBy { it.id }, key = { "failed_${it.id}" }) { failed ->
                     PendingUploadBubble(
                         pending = failed,
                         progress = 0,

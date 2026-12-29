@@ -278,9 +278,25 @@ fun TrackRetention(player: Player, id: String, author: String) {
     val viewer = RepositoryManager.getCurrentUserId()
     if (viewer.isBlank() || id.isBlank() || author.isBlank() || viewer == author) return
 
+    var lastWatchedMs by remember(player, id) { mutableLongStateOf(0L) }
+    var lastDurationMs by remember(player, id) { mutableLongStateOf(0L) }
+    LaunchedEffect(player, id) {
+        while (true) {
+            runCatching {
+                val pos = player.currentPosition
+                val dur = player.duration
+                if (pos > lastWatchedMs) lastWatchedMs = pos
+                if (dur > 0L) lastDurationMs = dur
+            }
+            kotlinx.coroutines.delay(1000L)
+        }
+    }
+
     DisposableEffect(player, id) {
         onDispose {
-            val bucket = watchBucket(player.currentPosition, player.duration)
+            val pos = runCatching { player.currentPosition }.getOrDefault(lastWatchedMs).coerceAtLeast(lastWatchedMs)
+            val dur = runCatching { player.duration }.getOrDefault(lastDurationMs).let { if (it > 0L) it else lastDurationMs }
+            val bucket = watchBucket(pos, dur)
             if (bucket >= 10) {
                 RepositoryManager.launchSafeIO {
                     service151("retention", "post" to id, "bucket" to bucket)

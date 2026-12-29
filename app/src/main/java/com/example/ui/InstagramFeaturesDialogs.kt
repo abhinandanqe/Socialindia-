@@ -260,7 +260,7 @@ fun ChatSharedMediaGallerySheet(
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable {
                                             onDismiss()
-                                            onPhotoClick(msg.mediaUrl!!)
+                                            msg.mediaUrl?.let { onPhotoClick(it) }
                                         }
                                 )
                             }
@@ -287,7 +287,7 @@ fun ChatSharedMediaGallerySheet(
                                         .background(Color.Black)
                                         .clickable {
                                             onDismiss()
-                                            onVideoClick(msg.mediaUrl!!)
+                                            msg.mediaUrl?.let { onVideoClick(it) }
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {

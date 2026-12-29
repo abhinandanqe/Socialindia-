@@ -527,7 +527,7 @@ fun ModernShareBottomSheet(
                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable {
                                         if (isSelected) selectedUsers.removeAll { it.id == user.id }
-                                        else selectedUsers.add(user)
+                                        else if (selectedUsers.none { it.id == user.id }) selectedUsers.add(user)
                                     }
                                     .padding(vertical = 4.dp, horizontal = 4.dp)
                             ) {
@@ -604,7 +604,7 @@ fun ModernShareBottomSheet(
                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable {
                                         if (isSelected) selectedGroups.removeAll { it.id == group.id }
-                                        else selectedGroups.add(group)
+                                        else if (selectedGroups.none { it.id == group.id }) selectedGroups.add(group)
                                     }
                                     .padding(vertical = 4.dp, horizontal = 4.dp)
                             ) {

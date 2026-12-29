@@ -128,8 +128,8 @@ fun InboxScreen(
                             isAdmin = doc.getBoolean("isAdmin") ?: false,
                             isVerified = doc.getBoolean("isVerified") ?: false,
                             status = doc.visiblePresence().status,
-                            lastSeen = doc.getLong("lastSeen") ?: 0L,
-                            dmStreakCount = doc.getLong("dmStreakCount")?.toInt() ?: 0,
+                            lastSeen = com.example.utils.coerceTimestampMillis(doc.get("lastSeen")) ?: 0L,
+                            dmStreakCount = ((doc.get("dmStreakCount") as? Number)?.toLong() ?: 0L).toInt(),
                             liveActivityStatus = doc.getString("liveActivityStatus") ?: "",
                             verificationBadgeUrl = doc.getString("verificationBadgeUrl") ?: ""
                         )
@@ -218,7 +218,7 @@ fun InboxScreen(
                                     } ?: "",
                                     isVerified = doc.getBoolean("isVerified") ?: false,
                                     status = doc.visiblePresence().status,
-                                    lastSeen = doc.getLong("lastSeen") ?: 0L,
+                                    lastSeen = com.example.utils.coerceTimestampMillis(doc.get("lastSeen")) ?: 0L,
                                     verificationBadgeUrl = doc.getString("verificationBadgeUrl") ?: ""
                                 )
                             )
@@ -836,8 +836,8 @@ fun InboxScreen(
                                         isAdmin = doc.getBoolean("isAdmin") ?: false,
                                         isVerified = doc.getBoolean("isVerified") ?: false,
                                         status = doc.visiblePresence().status,
-                                        lastSeen = doc.getLong("lastSeen") ?: 0L,
-                                        dmStreakCount = doc.getLong("dmStreakCount")?.toInt() ?: 0,
+                                        lastSeen = com.example.utils.coerceTimestampMillis(doc.get("lastSeen")) ?: 0L,
+                                        dmStreakCount = ((doc.get("dmStreakCount") as? Number)?.toLong() ?: 0L).toInt(),
                                         liveActivityStatus = doc.getString("liveActivityStatus") ?: "",
                                         verificationBadgeUrl = doc.getString("verificationBadgeUrl") ?: ""
                                     )

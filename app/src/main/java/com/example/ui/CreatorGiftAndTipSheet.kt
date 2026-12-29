@@ -286,12 +286,11 @@ fun CreatorGiftBottomSheet(
             val userReg = RepositoryManager.firestore.collection("users").document(currentUid)
                 .addSnapshotListener { snap, err ->
                     if (err == null && snap != null && snap.exists()) {
-                        directCoins = snap.getLong("coins")
-                            ?: snap.getDouble("coins")?.toLong()
-                            ?: snap.getLong("coinBalance")
+                        directCoins = (snap.get("coins") as? Number)?.toLong()
+                            ?: (snap.get("coinBalance") as? Number)?.toLong()
                             ?: 0L
-                        directWalletCash = snap.getDouble("walletBalance")
-                            ?: snap.getDouble("earnings")
+                        directWalletCash = (snap.get("walletBalance") as? Number)?.toDouble()
+                            ?: (snap.get("earnings") as? Number)?.toDouble()
                             ?: 0.0
                         optimisticCoinDelta = 0L
                     }
@@ -299,10 +298,8 @@ fun CreatorGiftBottomSheet(
             val walletReg = RepositoryManager.firestore.collection("wallets").document(currentUid)
                 .addSnapshotListener { snap, err ->
                     if (err == null && snap != null && snap.exists()) {
-                        walletDocCoins = snap.getLong("coinsBalance")
-                            ?: snap.getDouble("coinsBalance")?.toLong()
-                            ?: 0L
-                        walletDocCash = snap.getDouble("availableBalance") ?: 0.0
+                        walletDocCoins = (snap.get("coinsBalance") as? Number)?.toLong() ?: 0L
+                        walletDocCash = (snap.get("availableBalance") as? Number)?.toDouble() ?: 0.0
                         optimisticCoinDelta = 0L
                     }
                 }

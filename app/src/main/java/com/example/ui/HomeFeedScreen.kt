@@ -622,7 +622,9 @@ fun HomeFeedScreen(
                                                     putExtra("hostUsername", currentUsername)
                                                     putExtra("hostAvatar", userAvatar)
                                                 }
-                                                context.startActivity(intent)
+                                                runCatching { context.startActivity(intent) }.onFailure {
+                                                    Toast.makeText(context, "Could not open Live Studio", Toast.LENGTH_SHORT).show()
+                                                }
                                             }
                                         } else {
                                             onNavigate(route)
@@ -680,6 +682,7 @@ fun HomeFeedScreen(
                                         !com.example.utils.MediaResolver.isDummyOrSampleUrl(it.videoUrl) &&
                                         !com.example.utils.MediaResolver.isEphemeralDeadHost(it.videoUrl)
                                 }
+                                .distinctBy { it.id }
                                 .take(10)
                         }
                         if (quickReels.isNotEmpty()) {
@@ -1195,7 +1198,7 @@ fun HomeFeedScreen(
 
                             if ((index + 1) % 6 == 0) {
                                 val inlineReels = remember(displayedVideos, index) {
-                                    val vids = displayedVideos.filter { it.videoUrl.isNotBlank() && !it.isExclusiveContent && !it.isPaidPost }
+                                    val vids = displayedVideos.filter { it.videoUrl.isNotBlank() && !it.isExclusiveContent && !it.isPaidPost }.distinctBy { it.id }
                                     if (vids.size <= 3) vids else vids.drop((index / 2) % (vids.size - 2)).take(6)
                                 }
                                 if (inlineReels.isNotEmpty()) {
@@ -1870,7 +1873,9 @@ fun HomeFeedScreen(
                                                     putExtra("purpose", "VIP_SUBSCRIPTION")
                                                     putExtra("amount", "99")
                                                 }
-                                                context.startActivity(intent)
+                                                runCatching { context.startActivity(intent) }.onFailure {
+                                                    Toast.makeText(context, "Could not open membership screen", Toast.LENGTH_SHORT).show()
+                                                }
                                                 }
                                         },
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),

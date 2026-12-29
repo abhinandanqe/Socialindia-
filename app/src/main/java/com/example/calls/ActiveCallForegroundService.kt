@@ -183,6 +183,16 @@ class ActiveCallForegroundService : Service() {
         const val EXTRA_ENABLE_PROXIMITY = "enable_proximity"
 
         fun start(context: Context, peerName: String, isVideo: Boolean, status: String = "Connected") {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val hasMic = context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                val hasCam = context.checkSelfPermission(android.Manifest.permission.CAMERA) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (!hasMic && !(isVideo && hasCam)) {
+                    android.util.Log.w("ActiveCallFGS", "Deferring FGS start until mic/camera permission granted")
+                    return
+                }
+            }
             runCatching {
                 val intent = Intent(context, ActiveCallForegroundService::class.java).apply {
                     action = ACTION_START

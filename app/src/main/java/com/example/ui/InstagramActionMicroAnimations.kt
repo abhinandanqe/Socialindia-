@@ -1224,16 +1224,15 @@ fun CreatorSuperTipSheet(
             val db = FirebaseFirestore.getInstance()
             val uReg = db.collection("users").document(currentUid).addSnapshotListener { snap, _ ->
                 if (snap != null && snap.exists()) {
-                    liveUserCoins = snap.getLong("coins")
-                        ?: snap.getDouble("coins")?.toLong()
-                        ?: snap.getLong("coinBalance")
+                    liveUserCoins = (snap.get("coins") as? Number)?.toLong()
+                        ?: (snap.get("coinBalance") as? Number)?.toLong()
                         ?: 0L
                     senderUsername = snap.getString("username")?.ifBlank { null } ?: senderUsername
                 }
             }
             val wReg = db.collection("wallets").document(currentUid).addSnapshotListener { snap, _ ->
                 if (snap != null && snap.exists()) {
-                    liveWalletCoins = snap.getLong("coinsBalance") ?: 0L
+                    liveWalletCoins = (snap.get("coinsBalance") as? Number)?.toLong() ?: 0L
                 }
             }
             onDispose {
@@ -1836,7 +1835,10 @@ fun CoWatchPartyOverlay(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize()
                 ) { page ->
-                    val reel = allReels[page]
+                    val reel = allReels.getOrNull(page) ?: return@VerticalPager
+                    val resolvedVideoUrl = remember(reel.videoUrl) {
+                        com.example.utils.MediaResolver.resolveVideoUrl(reel.videoUrl).ifBlank { reel.videoUrl }
+                    }
                     Box(modifier = Modifier.fillMaxSize()) {
                         AsyncImage(
                             model = reel.thumbnailUrl.ifEmpty { reel.mediaUrls.firstOrNull() ?: reel.videoUrl },
@@ -1844,32 +1846,34 @@ fun CoWatchPartyOverlay(
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop
                         )
-                        if (reel.videoUrl.isNotBlank() && !com.example.utils.MediaResolver.isImage(reel.videoUrl)) {
-                            val isCurrentPage = pagerState.currentPage == page
-                            val exoPlayer = remember(reel.videoUrl) {
-                                com.example.utils.ExoPlayerUtils.createExoPlayer(context).apply {
-                                    val mediaItem = androidx.media3.common.MediaItem.fromUri(reel.videoUrl)
-                                    setMediaItem(mediaItem)
-                                    repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
-                                    prepare()
+                        val isCurrentPage = pagerState.currentPage == page
+                        if (isCurrentPage && resolvedVideoUrl.isNotBlank() && !com.example.utils.MediaResolver.isImage(resolvedVideoUrl)) {
+                            val exoPlayer = remember(resolvedVideoUrl) {
+                                com.example.utils.ExoPlayerUtils.acquireRecycledPlayer(context.applicationContext).apply {
+                                    runCatching {
+                                        val mediaItem = androidx.media3.common.MediaItem.fromUri(resolvedVideoUrl)
+                                        setMediaItem(mediaItem)
+                                        repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
+                                        prepare()
+                                        playWhenReady = true
+                                    }
                                 }
                             }
-                            LaunchedEffect(isCurrentPage) {
-                                exoPlayer.playWhenReady = isCurrentPage
-                            }
-                            DisposableEffect(reel.videoUrl) {
+                            DisposableEffect(resolvedVideoUrl) {
                                 onDispose {
-                                    exoPlayer.release()
+                                    com.example.utils.ExoPlayerUtils.releaseToPool(exoPlayer)
                                 }
                             }
                             androidx.compose.ui.viewinterop.AndroidView(
                                 factory = { ctx ->
-                                    androidx.media3.ui.PlayerView(ctx).apply {
-                                        useController = false
-                                        resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                    com.example.utils.ExoPlayerUtils.createTexturePlayerView(
+                                        ctx,
+                                        androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                    ).apply {
                                         player = exoPlayer
                                     }
                                 },
+                                onRelease = { pv -> pv.player = null },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }

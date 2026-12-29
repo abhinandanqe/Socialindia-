@@ -233,7 +233,7 @@ fun FlagshipChatWindow(
                             verificationStatus = doc.getString("verificationStatus") ?: resolvedOtherUser.verificationStatus,
                             verificationBadgeUrl = doc.getString("verificationBadgeUrl") ?: resolvedOtherUser.verificationBadgeUrl,
                             status = doc.visiblePresence().status,
-                            lastSeen = doc.getLong("lastSeen") ?: resolvedOtherUser.lastSeen
+                            lastSeen = com.example.utils.coerceTimestampMillis(doc.get("lastSeen")) ?: resolvedOtherUser.lastSeen
                         )
                     }
                 }
@@ -1340,7 +1340,7 @@ fun FlagshipChatWindow(
             }
 
             // Local Pending Uploads Bubbles
-            items(localPendingUploads, key = { it.id }) { pending ->
+            items(localPendingUploads.distinctBy { it.id }, key = { "pending_${it.id}" }) { pending ->
                 PendingUploadBubble(
                     pending = pending,
                     progress = uploadProgress,
@@ -1350,7 +1350,7 @@ fun FlagshipChatWindow(
             }
 
             // Failed Uploads Bubbles
-            items(failedUploads, key = { it.id }) { failed ->
+            items(failedUploads.distinctBy { it.id }, key = { "failed_${it.id}" }) { failed ->
                 PendingUploadBubble(
                     pending = failed,
                     progress = 0,

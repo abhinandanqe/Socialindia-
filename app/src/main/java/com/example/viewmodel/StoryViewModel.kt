@@ -457,21 +457,37 @@ class StoryViewModel : ViewModel() {
                         filterId != com.example.filters.InstagramFilterCatalog.ORIGINAL_ID && filterIntensity > 0.01f
                     ) {
                         try {
-                            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 1 }
-                            val rawBmp = if (mediaUri.scheme == "file" && mediaUri.path != null) {
-                                android.graphics.BitmapFactory.decodeFile(mediaUri.path!!, opts)
+                            val boundsOpts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            val filePath = if (mediaUri.scheme == "file") mediaUri.path else null
+                            if (filePath != null) {
+                                android.graphics.BitmapFactory.decodeFile(filePath, boundsOpts)
+                            } else {
+                                appContext.contentResolver.openInputStream(mediaUri)?.use {
+                                    android.graphics.BitmapFactory.decodeStream(it, null, boundsOpts)
+                                }
+                            }
+                            var sampleSize = 1
+                            while (maxOf(boundsOpts.outWidth, boundsOpts.outHeight) / sampleSize > 1600) {
+                                sampleSize *= 2
+                            }
+                            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                            val rawBmp = if (filePath != null) {
+                                android.graphics.BitmapFactory.decodeFile(filePath, opts)
                             } else {
                                 appContext.contentResolver.openInputStream(mediaUri)?.use {
                                     android.graphics.BitmapFactory.decodeStream(it, null, opts)
                                 }
                             }
                             if (rawBmp != null) {
-                                val baked = com.example.filters.InstagramFilterPipeline.applyFilterToBitmap(
-                                    source = rawBmp,
-                                    filterId = filterId,
-                                    intensity = filterIntensity
-                                )
-                                rawBmp.recycle()
+                                val baked = try {
+                                    com.example.filters.InstagramFilterPipeline.applyFilterToBitmap(
+                                        source = rawBmp,
+                                        filterId = filterId,
+                                        intensity = filterIntensity
+                                    )
+                                } finally {
+                                    if (!rawBmp.isRecycled) rawBmp.recycle()
+                                }
                                 val outFile = java.io.File(appContext.cacheDir, "story_filtered_${storyId}.jpg")
                                 java.io.FileOutputStream(outFile).use { fos ->
                                     baked.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, fos)

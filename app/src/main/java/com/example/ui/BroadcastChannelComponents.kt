@@ -971,7 +971,7 @@ fun BroadcastChannelMusicPickerDialog(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(tracks, key = { it.id ?: (it.name.hashCode().toLong()) }) { track ->
+                        itemsIndexed(tracks, key = { idx, it -> it.id ?: "idx_${idx}_${it.name.hashCode()}" }) { _, track ->
                             val isThisPlaying = playingTrackId == track.id
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
@@ -1273,7 +1273,11 @@ fun BroadcastChannelShareDialog(
                                 putExtra(Intent.EXTRA_TEXT, "Join my broadcast channel \"${channel.title}\" on Social India:\n$channelLink")
                                 type = "text/plain"
                             }
-                            context.startActivity(Intent.createChooser(sendIntent, "Share Channel via"))
+                            runCatching {
+                                context.startActivity(Intent.createChooser(sendIntent, "Share Channel via"))
+                            }.onFailure {
+                                Toast.makeText(context, "No app available to share", Toast.LENGTH_SHORT).show()
+                            }
                             onDismiss()
                         },
                         shape = RoundedCornerShape(10.dp),

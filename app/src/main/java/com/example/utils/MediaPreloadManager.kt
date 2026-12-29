@@ -219,9 +219,10 @@ object MediaPreloadManager {
                     return@launch
                 }
 
-                val dataSourceFactory = getCacheDataSourceFactory(appCtx)
-                val cacheDataSource = dataSourceFactory.createDataSource() as? CacheDataSource
-                    ?: CacheDataSource(cache, dataSourceFactory.createDataSource())
+                val upstreamHttp = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(VideoCacheManager.getSharedDriveOkHttpClient())
+                    .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+                val upstreamFactory = DefaultDataSource.Factory(appCtx, upstreamHttp)
+                val cacheDataSource = CacheDataSource(cache, upstreamFactory.createDataSource())
                 val dataSpec = DataSpec(uri, 0L, targetBytes)
                 CacheWriter(cacheDataSource, dataSpec, null, null).cache()
             } catch (_: CancellationException) {

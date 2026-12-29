@@ -140,8 +140,9 @@ fun VideoFeedScreen(
     val feedType by viewModel.feedType.collectAsStateWithLifecycle()
     val lowMemoryFeed = remember(context) { com.example.utils.DevicePerformanceManager.isConstrained(context) }
     val savedReelPage = remember { GlobalState.getPagerPage("reels_feed") }
+    val currentVideos by rememberUpdatedState(videos)
     val pagerState = rememberPagerState(
-        initialPage = savedReelPage.coerceAtMost((videos.size - 1).coerceAtLeast(0)),
+        initialPage = savedReelPage.coerceIn(0, (videos.size - 1).coerceAtLeast(0)),
         pageCount = { videos.size }
     )
     DisposableEffect(pagerState) {
@@ -179,7 +180,7 @@ fun VideoFeedScreen(
         GlobalState.homeFeedRefreshTrigger.collect { triggerTime ->
             if (triggerTime > 0L) {
                 viewModel.refreshVideos(randomize = false)
-                if (videos.isNotEmpty()) {
+                if (currentVideos.isNotEmpty()) {
                     try {
                         pagerState.scrollToPage(0)
                     } catch (_: Exception) {}
@@ -192,7 +193,7 @@ fun VideoFeedScreen(
         GlobalState.reelsRandomShuffleTrigger.collect { triggerTime ->
             if (triggerTime > 0L) {
                 viewModel.shuffleFeedRandomly()
-                if (videos.isNotEmpty()) {
+                if (currentVideos.isNotEmpty()) {
                     try {
                         pagerState.scrollToPage(0)
                     } catch (_: Exception) {}
@@ -1397,14 +1398,19 @@ fun VideoPlayerItem(
         isManuallyPaused, isExclusiveReelLocked, isPlayerErrorFallback)
     com.example.studio.MeasurePlayback(video, exoPlayer, canPlay && !isImage && hasRenderedFirstFrame)
     val playNow by rememberUpdatedState(canPlay)
-    fun releaseForRetry() {
-        exoPlayer?.let {
-            if (it.currentPosition > 0L) retryPosition = it.currentPosition
-            com.example.utils.ExoPlayerUtils.releaseToPool(it)
-        }
+    fun releaseForRetry(isErrorCallback: Boolean = false) {
+        val old = exoPlayer
         exoPlayer = null
         exoPlayerState = androidx.media3.common.Player.STATE_IDLE
         hasRenderedFirstFrame = false
+        if (old != null) {
+            runCatching { if (old.currentPosition > 0L) retryPosition = old.currentPosition }
+            if (isErrorCallback) {
+                com.example.utils.ExoPlayerUtils.safeReleaseDeferred(old)
+            } else {
+                com.example.utils.ExoPlayerUtils.releaseToPool(old)
+            }
+        }
     }
     val reelMediaRecoveryGen by com.example.utils.GlobalFeedAudioState.mediaRecoveryGeneration.collectAsStateWithLifecycle()
     LaunchedEffect(reelMediaRecoveryGen) {
@@ -1470,10 +1476,13 @@ fun VideoPlayerItem(
                         }
                     } else {
                         var fallbackUrlIndex = 0
+                        val appCtx = context.applicationContext
                         val player = (if (reelRetryAttempt > 0) {
-                            com.example.utils.ExoPlayerUtils.createExoPlayer(context, isMusic = false, forceSoftwareDecoder = true)
+                            com.example.utils.ExoPlayerUtils.createExoPlayer(appCtx, isMusic = false, forceSoftwareDecoder = true).also {
+                                com.example.utils.ExoPlayerUtils.markSoftwareDecoderPlayer(it)
+                            }
                         } else {
-                            com.example.utils.ExoPlayerUtils.acquireRecycledPlayer(context)
+                            com.example.utils.ExoPlayerUtils.acquireRecycledPlayer(appCtx)
                         }).apply {
                             val audioAttrs = androidx.media3.common.AudioAttributes.Builder()
                                 .setUsage(androidx.media3.common.C.USAGE_MEDIA)
@@ -1509,7 +1518,7 @@ fun VideoPlayerItem(
                                     if (state == androidx.media3.common.Player.STATE_READY) {
                                         isPlayerErrorFallback = false
                                         com.example.utils.ExoPlayerUtils.syncPlayerAudio(
-                                            context = context,
+                                            context = appCtx,
                                             player = this@apply,
                                             musicOverlayPlayer = audioPlayer,
                                             isSoundEnabled = com.example.utils.GlobalFeedAudioState.isSoundOn() && isVisible,
@@ -1531,10 +1540,10 @@ fun VideoPlayerItem(
                                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                                     android.util.Log.w("VideoFeedScreen", "ExoPlayer error [${error.errorCodeName}]")
                                     if (com.example.utils.shouldInvalidateVideo(error.errorCode)) {
-                                        com.example.utils.VideoCacheManager.evictFromCache(context, playUrl)
+                                        com.example.utils.VideoCacheManager.evictFromCache(appCtx, playUrl)
                                     }
                                     if (com.example.utils.needsSoftwareVideo(error.errorCode) && reelRetryAttempt == 0) {
-                                        releaseForRetry()
+                                        releaseForRetry(isErrorCallback = true)
                                         isReelAutoRetrying = false
                                         isPlayerErrorFallback = false
                                         reelRetryAttempt++
@@ -1547,7 +1556,7 @@ fun VideoPlayerItem(
                                             com.example.utils.MediaResolver.extractGoogleDriveFileId(video.videoUrl)?.let { fid ->
                                                 com.example.utils.GoogleDrivePermissionRepairManager.repairPermissionAsync(fid)
                                             }
-                                            setMediaSource(com.example.utils.VideoCacheManager.buildUncachedMediaSource(context, nextUrl))
+                                            setMediaSource(com.example.utils.VideoCacheManager.buildUncachedMediaSource(appCtx, nextUrl))
                                             prepare()
                                             playWhenReady = playNow
                                             return
@@ -1565,9 +1574,9 @@ fun VideoPlayerItem(
                             })
 
                             val videoSource = if (reelRetryAttempt > 0) {
-                                com.example.utils.VideoCacheManager.buildUncachedMediaSource(context, playUrl)
+                                com.example.utils.VideoCacheManager.buildUncachedMediaSource(appCtx, playUrl)
                             } else {
-                                com.example.utils.MediaPreloadManager.buildCachedMediaSource(context, playUrl)
+                                com.example.utils.MediaPreloadManager.buildCachedMediaSource(appCtx, playUrl)
                             }
                             val reelMix = com.example.api.MusicClient.computeDualAudioMix(
                                 isMuted = !isVisible || isMuted,
@@ -1593,7 +1602,7 @@ fun VideoPlayerItem(
                         isMuted = !isVisible || isMuted,
                         hasSelectedMusic = true
                     )
-                    val player = com.example.utils.ExoPlayerUtils.createExoPlayer(context, isMusic = true).apply {
+                    val player = com.example.utils.ExoPlayerUtils.createExoPlayer(context.applicationContext, isMusic = true).apply {
                         repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL
                         val speedToSet = if (isLongPress2x) 2.0f else currentSpeed
                         setPlaybackSpeed(speedToSet)
@@ -1913,16 +1922,13 @@ fun VideoPlayerItem(
                         val rotScale = if (manualRotationDegrees % 180 != 0) 0.5625f else 1f
                         AndroidView(
                             factory = { ctx ->
-                                val view = android.view.LayoutInflater.from(ctx).inflate(com.example.R.layout.texture_player_view, null, false) as androidx.media3.ui.PlayerView
-                                view.apply {
+                                val initMode = if (effectiveFitMode == "zoom") {
+                                    androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                } else {
+                                    androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                }
+                                com.example.utils.ExoPlayerUtils.createTexturePlayerView(ctx, initMode).apply {
                                     player = exoPlayer
-                                    resizeMode = if (effectiveFitMode == "zoom") {
-                                        androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                    } else {
-                                        androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                    }
-                                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
                                     isClickable = false
                                     isFocusable = false
                                     setOnTouchListener { _, _ -> false }
@@ -4272,9 +4278,10 @@ fun MoreOptionsBottomSheet(
                     item { QuickActionItem(Icons.Default.TrendingUp, "Boost") { Toast.makeText(context, "Opening Boost options...", Toast.LENGTH_SHORT).show(); onDismiss() } }
                     item { QuickActionItem(Icons.Default.Download, "Save") {
                         val resolvedUrl = com.example.utils.MediaResolver.resolveVideoUrl(video.videoUrl).ifBlank { video.videoUrl }
-                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                        val appCtx = context.applicationContext
+                        scope.launch {
                             com.example.utils.VideoDownloadWatermarkManager.saveVideoToGalleryWithWatermark(
-                                context = context,
+                                context = appCtx,
                                 videoUrl = resolvedUrl,
                                 creatorUsername = video.user.username.ifBlank { "SocialIndia" }
                             )
@@ -4284,18 +4291,19 @@ fun MoreOptionsBottomSheet(
                     item { QuickActionItem(Icons.Default.Settings, "Settings") { Toast.makeText(context, "Video settings...", Toast.LENGTH_SHORT).show(); onDismiss() } }
                 } else {
                     item { QuickActionItem(Icons.Default.Reply, "Share") { onShareClick(); onDismiss() } }
-                    item { QuickActionItem(Icons.Default.Link, "Copy Link") { 
-        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-        val clip = android.content.ClipData.newPlainText("Reel Link", "https://shorts.app/reel/${video.id}")
-        clipboard.setPrimaryClip(clip)
-        Toast.makeText(context, "Link copied to clipboard", Toast.LENGTH_SHORT).show()
-        onDismiss()
- } }
+                    item { QuickActionItem(Icons.Default.Link, "Copy Link") {
+                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                        val clip = android.content.ClipData.newPlainText("Reel Link", "https://shorts.app/reel/${video.id}")
+                        clipboard?.setPrimaryClip(clip)
+                        Toast.makeText(context, "Link copied to clipboard", Toast.LENGTH_SHORT).show()
+                        onDismiss()
+                    } }
                     item { QuickActionItem(Icons.Default.Download, "Save") {
                         val resolvedUrl = com.example.utils.MediaResolver.resolveVideoUrl(video.videoUrl).ifBlank { video.videoUrl }
-                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                        val appCtx = context.applicationContext
+                        scope.launch {
                             com.example.utils.VideoDownloadWatermarkManager.saveVideoToGalleryWithWatermark(
-                                context = context,
+                                context = appCtx,
                                 videoUrl = resolvedUrl,
                                 creatorUsername = video.user.username.ifBlank { "SocialIndia" }
                             )
@@ -5010,23 +5018,11 @@ fun CommentItemRow(
                                 .background(Color(0xFF22222A))
                         ) {
                             val context = androidx.compose.ui.platform.LocalContext.current
-                            val imageLoader = remember {
-                                coil.ImageLoader.Builder(context)
-                                    .components {
-                                        if (android.os.Build.VERSION.SDK_INT >= 28) {
-                                            add(coil.decode.ImageDecoderDecoder.Factory())
-                                        } else {
-                                            add(coil.decode.GifDecoder.Factory())
-                                        }
-                                    }
-                                    
-                            }
                             AsyncImage(
                                 model = coil.request.ImageRequest.Builder(context)
                                     .data(comment.gifUrl)
-                                    
-.crossfade(true).build(),
-                                imageLoader = imageLoader.build(),
+                                    .crossfade(true)
+                                    .build(),
                                 contentDescription = "Comment GIF",
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp)
@@ -5198,23 +5194,11 @@ fun CommentItemRow(
                                     .background(Color(0xFF22222A))
                             ) {
                                 val context = androidx.compose.ui.platform.LocalContext.current
-                                val imageLoader = remember {
-                                    coil.ImageLoader.Builder(context)
-                                        .components {
-                                            if (android.os.Build.VERSION.SDK_INT >= 28) {
-                                                add(coil.decode.ImageDecoderDecoder.Factory())
-                                            } else {
-                                                add(coil.decode.GifDecoder.Factory())
-                                            }
-                                        }
-                                        
-                                }
                                 AsyncImage(
                                     model = coil.request.ImageRequest.Builder(context)
                                         .data(reply.gifUrl)
-                                        
-.crossfade(true).build(),
-                                    imageLoader = imageLoader.build(),
+                                        .crossfade(true)
+                                        .build(),
                                     contentDescription = "GIF",
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier.fillMaxWidth().heightIn(max = 150.dp)
@@ -5723,12 +5707,12 @@ fun CreatorProfileOverlay(
                         
                         androidx.compose.ui.viewinterop.AndroidView(
                             factory = { ctx ->
-                                val view = android.view.LayoutInflater.from(ctx).inflate(com.example.R.layout.texture_player_view, null, false) as androidx.media3.ui.PlayerView
-                                view.apply {
+                                com.example.utils.ExoPlayerUtils.createTexturePlayerView(
+                                    ctx,
+                                    androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                ).apply {
                                     useController = true
                                     player = videoPlayer
-                                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
                                 }
                             },
                             onRelease = { playerView ->

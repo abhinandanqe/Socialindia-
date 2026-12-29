@@ -282,7 +282,11 @@ fun ReferralRewardsScreen(
                                         type = "text/plain"
                                         putExtra(Intent.EXTRA_TEXT, shareText)
                                     }
-                                    context.startActivity(Intent.createChooser(sendIntent, "Invite Friends to Social India (GitHub APK)"))
+                                    runCatching {
+                                        context.startActivity(Intent.createChooser(sendIntent, "Invite Friends to Social India (GitHub APK)"))
+                                    }.onFailure {
+                                        Toast.makeText(context, "No app available to share", Toast.LENGTH_SHORT).show()
+                                    }
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()

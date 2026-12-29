@@ -625,6 +625,11 @@ private fun ModernCommentSheetContent(
 
         com.example.studio.CommentThanks(video, currentUserId)
             // --- REAL-TIME TYPING INDICATOR BANNER ---
+            var lastTypingUser by remember { mutableStateOf("") }
+            val currentTyping = typingUsers.firstOrNull()
+            if (!currentTyping.isNullOrBlank()) {
+                lastTypingUser = currentTyping
+            }
             AnimatedVisibility(
                 visible = typingUsers.isNotEmpty(),
                 enter = expandVertically() + fadeIn(),
@@ -640,7 +645,7 @@ private fun ModernCommentSheetContent(
                     BouncingDotsIndicator()
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "${typingUsers.first()} is typing...",
+                        text = "${currentTyping ?: lastTypingUser.ifBlank { "Someone" }} is typing...",
                         color = Color(0xFF3897F0),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -899,11 +904,11 @@ private fun ModernCommentSheetContent(
                                 }
                             }
                         }
-                        items(
+                        itemsIndexed(
                             items = pagedTopLevelComments,
-                            key = { comment -> comment.id.ifBlank { "${comment.userId}_${comment.timestamp?.time ?: 0L}_${comment.text.hashCode()}" } },
-                            contentType = { "comment_row" }
-                        ) { comment ->
+                            key = { idx, comment -> comment.id.ifBlank { "idx_${idx}_${comment.userId}_${comment.timestamp?.time ?: 0L}_${comment.text.hashCode()}" } },
+                            contentType = { _, _ -> "comment_row" }
+                        ) { _, comment ->
                             ModernCommentItem(
                                 comment = comment,
                                 currentUserId = currentUserId,
@@ -959,7 +964,7 @@ private fun ModernCommentSheetContent(
                             contentPadding = PaddingValues(horizontal = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(mentionSuggestions, key = { it.id }) { user ->
+                            items(mentionSuggestions.distinctBy { it.id }, key = { it.id }) { user ->
                                 Surface(
                                     color = Color.White.copy(alpha = 0.08f),
                                     shape = RoundedCornerShape(20.dp),
@@ -2462,17 +2467,6 @@ fun CommentGifPlayer(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val imageLoader = remember {
-        ImageLoader.Builder(context)
-            .components {
-                if (Build.VERSION.SDK_INT >= 28) {
-                    add(ImageDecoderDecoder.Factory())
-                } else {
-                    add(GifDecoder.Factory())
-                }
-            }
-            .build()
-    }
 
     Box(
         modifier = modifier
@@ -2486,7 +2480,6 @@ fun CommentGifPlayer(
                 .data(gifUrl)
                 .crossfade(true)
                 .build(),
-            imageLoader = imageLoader,
             contentDescription = "Comment GIF",
             contentScale = ContentScale.Fit,
             modifier = Modifier

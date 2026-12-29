@@ -247,11 +247,11 @@ fun InstagramLiveEngineScreen(
         val sessionRef = db.collection("liveSessions").document(liveId)
         val regSession = sessionRef.addSnapshotListener { snap, _ ->
             if (snap != null && snap.exists()) {
-                val vc = (snap.getLong("viewerCount") ?: 0L).toInt().coerceAtLeast(0)
+                val vc = ((snap.get("viewerCount") as? Number)?.toLong() ?: 0L).toInt().coerceAtLeast(0)
                 viewersCount = vc
                 if (vc > peakViewers) peakViewers = vc
-                likesCount = snap.getLong("likesCount") ?: likesCount
-                giftCoinsTotal = snap.getLong("giftCoinsTotal") ?: giftCoinsTotal
+                likesCount = (snap.get("likesCount") as? Number)?.toLong() ?: likesCount
+                giftCoinsTotal = (snap.get("giftCoinsTotal") as? Number)?.toLong() ?: giftCoinsTotal
                 val st = snap.getString("status") ?: "LIVE"
                 if (!isHost && st.equals("ENDED", ignoreCase = true)) {
                     showSummary = true
@@ -273,7 +273,7 @@ fun InstagramLiveEngineScreen(
                             isSystem = d.getBoolean("isSystem") ?: false,
                             isPinned = d.getBoolean("isPinned") ?: false,
                             isVerified = d.getBoolean("isVerified") ?: false,
-                            timestamp = d.getLong("timestamp") ?: 0L
+                            timestamp = (d.get("timestamp") as? Number)?.toLong() ?: 0L
                         )
                     }
                     commentsList.clear()
@@ -293,7 +293,7 @@ fun InstagramLiveEngineScreen(
                                 username = d.getString("username") ?: "Guest",
                                 avatarUrl = d.getString("avatarUrl").orEmpty(),
                                 status = d.getString("status") ?: "PENDING",
-                                requestedAt = d.getLong("requestedAt") ?: 0L
+                                requestedAt = (d.get("requestedAt") as? Number)?.toLong() ?: 0L
                             )
                         }
                     )
@@ -306,7 +306,7 @@ fun InstagramLiveEngineScreen(
                     val totals = mutableMapOf<String, Long>()
                     snap.documents.forEach { d ->
                         val name = d.getString("senderUsername") ?: "Fan"
-                        val coins = d.getLong("coins") ?: 0L
+                        val coins = (d.get("coins") as? Number)?.toLong() ?: 0L
                         if (coins > 0L) totals[name] = (totals[name] ?: 0L) + coins
                     }
                     topSupporters.clear()
@@ -339,6 +339,9 @@ fun InstagramLiveEngineScreen(
             else -> "Live room join failed ($code). Tap Retry."
         }
     }
+
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    var liveScreenDisposed by remember { mutableStateOf(false) }
 
     // Real ZegoExpressEngine lifecycle with Token04 auth & immediate host camera preview
     LaunchedEffect(liveId, hasUnlockedTicket, retryCounter) {
@@ -378,10 +381,13 @@ fun InstagramLiveEngineScreen(
                     errorCode: Int,
                     extendedData: JSONObject?
                 ) {
-                    isConnected = reason == ZegoRoomStateChangedReason.LOGINED
-                    isReconnecting = reason == ZegoRoomStateChangedReason.RECONNECTING
-                    if (reason == ZegoRoomStateChangedReason.LOGIN_FAILED) {
-                        engineError = formatZegoLiveError(errorCode, appId, hasValidAppSign)
+                    mainHandler.post {
+                        if (liveScreenDisposed || engine == null) return@post
+                        isConnected = reason == ZegoRoomStateChangedReason.LOGINED
+                        isReconnecting = reason == ZegoRoomStateChangedReason.RECONNECTING
+                        if (reason == ZegoRoomStateChangedReason.LOGIN_FAILED) {
+                            engineError = formatZegoLiveError(errorCode, appId, hasValidAppSign)
+                        }
                     }
                 }
 
@@ -391,20 +397,25 @@ fun InstagramLiveEngineScreen(
                     streamList: ArrayList<ZegoStream>,
                     extendedData: JSONObject?
                 ) {
-                    if (updateType == ZegoUpdateType.ADD && !isHost) {
-                        val hostStream = streamList.firstOrNull { it.streamID != localStreamId }
-                        if (hostStream != null) {
-                            activeRemoteStreamId = hostStream.streamID
-                            activeTextureView?.let { tv ->
-                                val canvas = ZegoCanvas(tv).apply { viewMode = ZegoViewMode.ASPECT_FILL }
-                                engine?.startPlayingStream(hostStream.streamID, canvas)
+                    val snapshot = ArrayList(streamList)
+                    mainHandler.post {
+                        val activeEng = engine ?: return@post
+                        if (liveScreenDisposed) return@post
+                        if (updateType == ZegoUpdateType.ADD && !isHost) {
+                            val hostStream = snapshot.firstOrNull { it.streamID != localStreamId }
+                            if (hostStream != null) {
+                                activeRemoteStreamId = hostStream.streamID
+                                activeTextureView?.let { tv ->
+                                    val canvas = ZegoCanvas(tv).apply { viewMode = ZegoViewMode.ASPECT_FILL }
+                                    runCatching { activeEng.startPlayingStream(hostStream.streamID, canvas) }
+                                }
                             }
-                        }
-                    } else if (updateType == ZegoUpdateType.DELETE && !isHost) {
-                        streamList.forEach { s ->
-                            if (s.streamID == activeRemoteStreamId) {
-                                activeRemoteStreamId = ""
-                                engine?.stopPlayingStream(s.streamID)
+                        } else if (updateType == ZegoUpdateType.DELETE && !isHost) {
+                            snapshot.forEach { s ->
+                                if (s.streamID == activeRemoteStreamId) {
+                                    activeRemoteStreamId = ""
+                                    runCatching { activeEng.stopPlayingStream(s.streamID) }
+                                }
                             }
                         }
                     }
@@ -456,22 +467,25 @@ fun InstagramLiveEngineScreen(
                 if (token.isNotBlank()) this.token = token
             }
             created.loginRoom(liveId, ZegoUser(zegoUserId, currentUsername.ifBlank { "User" }), roomCfg) { code, _ ->
-                if (code == 0) {
-                    engineError = null
-                    isConnected = true
-                    if (isHost) {
-                        if (!isCameraOff) {
-                            activeTextureView?.let { tv ->
-                                val canvas = ZegoCanvas(tv).apply { viewMode = ZegoViewMode.ASPECT_FILL }
-                                runCatching { created.startPreview(canvas) }
+                mainHandler.post {
+                    if (liveScreenDisposed || engine !== created) return@post
+                    if (code == 0) {
+                        engineError = null
+                        isConnected = true
+                        if (isHost) {
+                            if (!isCameraOff) {
+                                activeTextureView?.let { tv ->
+                                    val canvas = ZegoCanvas(tv).apply { viewMode = ZegoViewMode.ASPECT_FILL }
+                                    runCatching { created.startPreview(canvas) }
+                                }
                             }
+                            runCatching { created.startPublishingStream(localStreamId) }
                         }
-                        runCatching { created.startPublishingStream(localStreamId) }
+                    } else {
+                        Log.w(TAG_IG_LIVE, "loginRoom failed ($code) authMode=${if (hasValidAppSign) "appSign" else "token04"}")
+                        isConnected = false
+                        engineError = formatZegoLiveError(code, appId, hasValidAppSign)
                     }
-                } else {
-                    Log.w(TAG_IG_LIVE, "loginRoom failed ($code) authMode=${if (hasValidAppSign) "appSign" else "token04"}")
-                    isConnected = false
-                    engineError = formatZegoLiveError(code, appId, hasValidAppSign)
                 }
             }
         } catch (t: Throwable) {
@@ -500,6 +514,8 @@ fun InstagramLiveEngineScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            liveScreenDisposed = true
+            mainHandler.removeCallbacksAndMessages(null)
             engine?.let { eng ->
                 runCatching { eng.stopPreview() }
                 runCatching { eng.stopPublishingStream() }

@@ -557,8 +557,8 @@ class LiveActivity : AppCompatActivity() {
             .addSnapshotListener { snap, err ->
                 if (err != null || snap == null || !snap.exists()) return@addSnapshotListener
                 val status = snap.getString("status") ?: "LIVE"
-                val viewers = (snap.getLong("viewerCount") ?: 0L).toInt().coerceAtLeast(0)
-                val likes = snap.getLong("likesCount") ?: 0L
+                val viewers = ((snap.get("viewerCount") as? Number)?.toLong() ?: 0L).toInt().coerceAtLeast(0)
+                val likes = (snap.get("likesCount") as? Number)?.toLong() ?: 0L
                 val title = snap.getString("title")
                 val category = snap.getString("category")
                 val startedMs = com.example.utils.coerceTimestampMillis(snap.get("startedAtMs")) ?: liveStartedAtMsState.value

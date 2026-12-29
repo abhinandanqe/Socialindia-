@@ -77,6 +77,7 @@
 -keep class com.example.utils.** { *; }
 -keep class com.example.viewmodel.** { *; }
 -keep class com.example.zego.** { *; }
+-keep class com.example.security.** { *; }
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }

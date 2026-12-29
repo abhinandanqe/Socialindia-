@@ -54,7 +54,7 @@ fun boundedImage(ctx: Context, uri: Uri, limit: Int = 1280): Bitmap {
         inJustDecodeBounds = true
         inSampleSize = 1
     }
-    ctx.contentResolver.openInputStream(uri)!!.use { input ->
+    requireNotNull(ctx.contentResolver.openInputStream(uri)) { "Unable to open image stream" }.use { input ->
         BitmapFactory.decodeStream(input, null, options)
     }
     require(options.outWidth > 0 && options.outHeight > 0)
@@ -62,12 +62,12 @@ fun boundedImage(ctx: Context, uri: Uri, limit: Int = 1280): Bitmap {
         options.inSampleSize *= 2
     }
     options.inJustDecodeBounds = false
-    val raw = ctx.contentResolver.openInputStream(uri)!!.use { input ->
+    val raw = requireNotNull(ctx.contentResolver.openInputStream(uri)) { "Unable to open image stream" }.use { input ->
         BitmapFactory.decodeStream(input, null, options)
     } ?: error("Bad image")
 
     val angle = runCatching {
-        ctx.contentResolver.openInputStream(uri)!!.use { input ->
+        ctx.contentResolver.openInputStream(uri)?.use { input ->
             when (ExifInterface(input).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
                 ExifInterface.ORIENTATION_ROTATE_180 -> 180f
                 ExifInterface.ORIENTATION_ROTATE_90 -> 90f
@@ -75,7 +75,7 @@ fun boundedImage(ctx: Context, uri: Uri, limit: Int = 1280): Bitmap {
                 else -> 0f
             }
         }
-    }.getOrDefault(0f)
+    }.getOrNull() ?: 0f
 
     if (angle == 0f) return raw
     val matrix = Matrix().apply { postRotate(angle) }

@@ -1094,7 +1094,12 @@ fun RealUpiPaymentBottomSheet(
                                 TextButton(
                                     onClick = {
                                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        val pasted = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                                        val clip = cm?.primaryClip
+                                        val pasted = if (clip != null && clip.itemCount > 0) {
+                                            clip.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                                        } else {
+                                            ""
+                                        }
                                         val digits = pasted.filter { it.isDigit() }.take(12)
                                         if (digits.isNotBlank()) {
                                             utrInput = digits

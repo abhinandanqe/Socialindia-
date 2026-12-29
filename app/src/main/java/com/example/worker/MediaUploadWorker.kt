@@ -186,13 +186,15 @@ class MediaUploadWorker(
                 if (!VideoTranscoder.isValidRemoteMediaUrl(secureUrl)) {
                     throw IllegalStateException("Upload failed — check internet connection and tap Retry")
                 }
+                val validSecureUrl = requireNotNull(secureUrl) { "Upload failed — empty media URL" }
                 if (primaryMeta == null) primaryMeta = uploadedMeta
-                uploadedUrls.add(secureUrl!!)
+                uploadedUrls.add(validSecureUrl)
             }
 
             updateProgress(85, "Preparing thumbnail & preview...", UploadStatus.PROCESSING)
 
-            val mainMediaUrl = uploadedUrls.first()
+            val mainMediaUrl = uploadedUrls.firstOrNull()
+                ?: throw IllegalStateException("Upload failed — no media uploaded")
             var generatedThumbnailUrl: String? = null
             var posterFileId = ""
             val customCoverStr = specJson.optString("customCoverUri", "")

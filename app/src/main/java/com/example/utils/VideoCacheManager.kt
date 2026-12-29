@@ -362,18 +362,19 @@ object VideoCacheManager {
     @Synchronized
     fun init(context: Context) {
         if (simpleCache == null) {
+            val appCtx = context.applicationContext
             try {
                 // Purge legacy cache directories that may contain poisoned entries
-                CoroutineScope(Dispatchers.IO).launch {
+                prefetchScope.launch {
                     try {
-                        File(context.cacheDir, "video_cache").deleteRecursively()
-                        File(context.cacheDir, "video_cache_v2").deleteRecursively()
-                        File(context.cacheDir, "video_cache_v3").deleteRecursively()
+                        File(appCtx.cacheDir, "video_cache").deleteRecursively()
+                        File(appCtx.cacheDir, "video_cache_v2").deleteRecursively()
+                        File(appCtx.cacheDir, "video_cache_v3").deleteRecursively()
                     } catch (_: Exception) {}
                 }
-                val cacheDir = File(context.cacheDir, "video_cache_v4")
-                val evictor = LeastRecentlyUsedCacheEvictor(DevicePerformanceManager.videoDiskCacheBytes(context))
-                val databaseProvider = StandaloneDatabaseProvider(context)
+                val cacheDir = File(appCtx.cacheDir, "video_cache_v4")
+                val evictor = LeastRecentlyUsedCacheEvictor(DevicePerformanceManager.videoDiskCacheBytes(appCtx))
+                val databaseProvider = StandaloneDatabaseProvider(appCtx)
                 simpleCache = SimpleCache(cacheDir, evictor, databaseProvider)
             } catch (e: Exception) {
                 android.util.Log.e("VideoCacheManager", "Failed to initialize cache", e)
@@ -526,8 +527,9 @@ object VideoCacheManager {
             return
         }
 
-        val wifi = isWifi(context)
-        val lowRam = isLowRam(context)
+        val appCtx = context.applicationContext
+        val wifi = isWifi(appCtx)
+        val lowRam = isLowRam(appCtx)
         val liteMode = NetworkMonitor.effectiveLiteMode.value
         
         // Adaptive prefetch chunk size to cut RAM & data drain on constrained devices
@@ -537,7 +539,7 @@ object VideoCacheManager {
             else -> 768 * 1024L
         }
 
-        val maxConcurrent = DevicePerformanceManager.maxPrefetchVideos(context)
+        val maxConcurrent = DevicePerformanceManager.maxPrefetchVideos(appCtx)
         if (activePrefetches.size >= maxConcurrent) {
             val oldestKey = activePrefetches.keys().toList().firstOrNull()
             if (oldestKey != null) {
@@ -545,12 +547,13 @@ object VideoCacheManager {
             }
         }
 
-        val job = prefetchScope.launch {
+        lateinit var job: kotlinx.coroutines.Job
+        job = prefetchScope.launch {
             try {
                 val uri = Uri.parse(resolvedUrl)
                 val upstreamFactory = OkHttpDataSource.Factory(okHttpClient)
                     .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
-                val dataSource = DefaultDataSource.Factory(context, upstreamFactory).createDataSource()
+                val dataSource = DefaultDataSource.Factory(appCtx, upstreamFactory).createDataSource()
                 val dataSpec = androidx.media3.datasource.DataSpec(uri, 0, chunkSize)
                 
                 val cacheWriter = androidx.media3.datasource.cache.CacheWriter(
@@ -565,9 +568,9 @@ object VideoCacheManager {
             } catch (e: Exception) {
                 android.util.Log.w("VideoCacheManager", "Prefetch aborted (${e.javaClass.simpleName})")
             } finally {
-                activePrefetches.remove(resolvedUrl)
+                activePrefetches.remove(resolvedUrl, job)
             }
         }
-        activePrefetches[resolvedUrl] = job
+        activePrefetches.put(resolvedUrl, job)?.cancel()
     }
 }

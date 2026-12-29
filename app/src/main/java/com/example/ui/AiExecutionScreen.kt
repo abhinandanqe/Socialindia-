@@ -416,7 +416,11 @@ private fun shareAiText(context: Context, text: String) {
         type = "text/plain"
         putExtra(android.content.Intent.EXTRA_TEXT, text)
     }
-    context.startActivity(android.content.Intent.createChooser(intent, "Share AI Result"))
+    runCatching {
+        context.startActivity(android.content.Intent.createChooser(intent, "Share AI Result"))
+    }.onFailure {
+        Toast.makeText(context, "No app available to share", Toast.LENGTH_SHORT).show()
+    }
 }
 
 @Composable
