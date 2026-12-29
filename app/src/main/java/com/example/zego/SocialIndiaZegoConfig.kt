@@ -71,7 +71,7 @@ object SocialIndiaZegoConfig {
     private const val CONFIG_COLLECTION = "app_config"
     private const val CONFIG_DOCUMENT = "zego_live_config"
 
-    const val DEFAULT_APP_ID: Long = 0L
+    const val DEFAULT_APP_ID: Long = 145426235L
     const val DEFAULT_APP_SIGN: String = ""
 
     private val _liveConfig = MutableStateFlow(DynamicZegoLiveConfig(appId = fallbackAppId(), appSign = fallbackAppSign()))
@@ -82,7 +82,7 @@ object SocialIndiaZegoConfig {
     private fun fallbackAppId(): Long {
         return try {
             val configured = BuildConfig.ZEGO_APP_ID.trim()
-            configured.toLongOrNull() ?: DEFAULT_APP_ID
+            configured.toLongOrNull()?.takeIf { it > 0L } ?: DEFAULT_APP_ID
         } catch (_: Exception) {
             DEFAULT_APP_ID
         }
@@ -91,17 +91,22 @@ object SocialIndiaZegoConfig {
     private fun fallbackAppSign(): String {
         return try {
             val configured = BuildConfig.ZEGO_APP_SIGN.trim()
-            if (configured.length >= 32) configured else DEFAULT_APP_SIGN
+            if (isValidAppSign(configured)) configured else DEFAULT_APP_SIGN
         } catch (_: Exception) {
             DEFAULT_APP_SIGN
         }
+    }
+
+    fun isValidAppSign(candidate: String): Boolean {
+        val trimmed = candidate.trim()
+        return trimmed.length == 64 && trimmed.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
     }
 
     val appId: Long
         get() = _liveConfig.value.appId.takeIf { it > 0L } ?: fallbackAppId()
 
     val appSign: String
-        get() = _liveConfig.value.appSign.takeIf { it.length >= 32 } ?: fallbackAppSign()
+        get() = _liveConfig.value.appSign.takeIf { isValidAppSign(it) } ?: fallbackAppSign()
 
     val isLiveEnabled: Boolean
         get() = _liveConfig.value.isLiveEnabled

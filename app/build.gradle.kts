@@ -26,8 +26,8 @@ android {
     val studioHost = providers.environmentVariable("STUDIO_API_HOST").orNull.orEmpty()
     require(studioHost.isEmpty() || studioHost.matches(Regex("[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)+")))
     buildConfigField("String", "STUDIO_API_HOST", "\"$studioHost\"")
-    versionCode = 181
-    versionName = "12.54.0"
+    versionCode = 182
+    versionName = "12.55.0"
 
     testInstrumentationRunner = if (studioDeviceCheck) "com.example.StudioDeviceRunner" else "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -95,6 +95,7 @@ android {
 secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
+  ignoreList.addAll(listOf("ZEGO_SERVER_SECRET", "ZEGO_CALLBACK_SECRET"))
 }
 
 googleServices {

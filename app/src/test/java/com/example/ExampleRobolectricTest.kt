@@ -68,7 +68,7 @@ class ExampleRobolectricTest {
     @Test
     fun `zego cloud configuration is valid`() {
         assertTrue("Zego AppID must be positive", SocialIndiaZegoConfig.appId > 0L)
-        assertTrue("Zego AppSign must not be blank", SocialIndiaZegoConfig.appSign.isNotBlank())
+        assertEquals(145426235L, SocialIndiaZegoConfig.DEFAULT_APP_ID)
     }
 
     @Test

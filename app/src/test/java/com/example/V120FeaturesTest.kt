@@ -51,11 +51,11 @@ class V120FeaturesTest {
     @Test
     fun `world map waits for painted tiles and includes street fallback`() {
         val html = buildWorldMapHtml(isSatellite = true)
-        assertTrue(html.contains("leaflet@1.9.4"))
+        assertTrue(html.contains("assets/leaflet/leaflet.js"))
         assertTrue(html.contains("tileload"))
         assertTrue(html.contains("notifyReadyOnce"))
         assertTrue(html.contains("AndroidMapBridge.onMapError()"))
-        assertTrue(html.contains("basemaps.cartocdn.com/light_all"))
+        assertTrue(html.contains("Canvas/World_Light_Gray_Base/MapServer/tile"))
         assertTrue(html.contains("tile.openstreetmap.org"))
         assertTrue(html.contains("World_Imagery/MapServer/tile"))
     }

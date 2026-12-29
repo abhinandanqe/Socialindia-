@@ -66,6 +66,8 @@ object ServerWalletClient {
     fun newTransactionId(prefix: String): String =
         "${prefix}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().replace("-", "").take(10).uppercase()}"
 
+    suspend fun getServerBaseUrl(): String = resolveCustomServerBaseUrl()
+
     private suspend fun resolveCustomServerBaseUrl(): String {
         val now = System.currentTimeMillis()
         if (cachedServerFetchedAtMs > 0L && now - cachedServerFetchedAtMs < SERVER_CONFIG_TTL_MS) {

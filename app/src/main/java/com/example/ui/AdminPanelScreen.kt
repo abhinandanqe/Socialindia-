@@ -1263,7 +1263,29 @@ service cloud.firestore {
                             }
                         }
                     } else if (currentTab == 9) {
-                        AdminZegoCloudTab()
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    "Live Streaming Built-In",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "ZEGOCLOUD AppID ${com.example.zego.SocialIndiaZegoConfig.DEFAULT_APP_ID} is integrated directly into Social India with secure server-side Token04 auth (10,000 free mins/month). Manual Admin key configuration has been removed.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     } else if (currentTab == 10) {
                         AdminStickerManagementTab()
                     } else if (currentTab == 11) {

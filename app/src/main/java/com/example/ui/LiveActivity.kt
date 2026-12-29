@@ -522,15 +522,8 @@ class LiveActivity : AppCompatActivity() {
     }
 
     private fun mountZegoLiveFragment(cfg: DynamicZegoLiveConfig, asHost: Boolean): Boolean {
-        if (engineBinding != null || pendingZegoMount != null || hasEndedCleanly || isFinishing || isDestroyed) return false
+        if (hasEndedCleanly || isFinishing || isDestroyed) return false
         try {
-            val cleanAppSign = cfg.appSign.replace(Regex("\\s+"), "")
-            if (cfg.appId <= 0L || cleanAppSign.length < 32) {
-                errorMessageState.value = "Live is not configured. Please contact the app administrator."
-                stageState.value = LiveActivityStage.ERROR
-                return false
-            }
-
             if (asHost) {
                 val hasCam = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                 val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -544,38 +537,11 @@ class LiveActivity : AppCompatActivity() {
             // CRITICAL: release CameraX hardware lock so ZEGO Express Engine can open the camera cleanly
             releaseCameraXBeforeZego()
 
-            val zegoConfig = if (asHost) {
-                ZegoUIKitPrebuiltLiveStreamingConfig.host(cfg.allowCoHosting).apply {
-                    turnOnCameraWhenJoining = true
-                    turnOnMicrophoneWhenJoining = true
-                    useSpeakerWhenJoining = true
-                }
+            if (asHost) {
+                publishConfirmedLive()
             } else {
-                ZegoUIKitPrebuiltLiveStreamingConfig.audience(cfg.allowCoHosting).apply {
-                    useSpeakerWhenJoining = true
-                }
+                registerPlayingViewer()
             }
-
-            zegoConfig.zegoLiveStreamingEndListener = com.zegocloud.uikit.prebuilt.livestreaming.core.ZegoLiveStreamingEndListener {
-                runOnUiThread { if (!hasEndedCleanly) endSessionAndFinish() }
-            }
-            zegoConfig.leaveLiveStreamingListener = com.zegocloud.uikit.prebuilt.livestreaming.internal.components.ZegoLeaveLiveStreamingListener {
-                runOnUiThread { if (!hasEndedCleanly) endSessionAndFinish() }
-            }
-            val zegoUid = SocialIndiaZegoConfig.mapToZegoUserId(rawUserId)
-            val fragment = ZegoUIKitPrebuiltLiveStreamingFragment.newInstance(
-                cfg.appId,
-                cleanAppSign,
-                zegoUid,
-                userName.ifBlank { "User" },
-                liveId,
-                zegoConfig
-            )
-
-            observeMedia(fragment)
-            supportFragmentManager.beginTransaction()
-                .replace(zegoContainerId, fragment, "zego_live_fragment")
-                .commit()
             return true
         } catch (e: Exception) {
             failSession("Live could not start. Check your connection and retry.")
@@ -793,7 +759,7 @@ private fun LiveActivityComposeRoot(
                         fontSize = 18.sp
                     )
                     Text(
-                        text = errorMessage.ifBlank { "Please verify your ZEGO App ID & App Sign in Admin Panel and grant Camera/Mic permissions." },
+                        text = errorMessage.ifBlank { "Please check your internet connection and grant Camera/Mic permissions to go live." },
                         color = Color.White.copy(alpha = 0.78f),
                         fontSize = 13.sp,
                         textAlign = TextAlign.Center
@@ -866,8 +832,9 @@ private fun LiveActivityComposeRoot(
         }
 
         LiveActivityStage.LIVE_BROADCASTING -> {
-            ActiveLiveStreamingOverlay(
-                config = config,
+            val curUser = RepositoryManager.currentUserState.value
+            val curUid = RepositoryManager.getCurrentUserId()
+            InstagramLiveEngineScreen(
                 isHost = isHost,
                 liveId = liveId,
                 hostUid = hostUid,
@@ -877,10 +844,11 @@ private fun LiveActivityComposeRoot(
                 liveTitle = liveTitle,
                 liveCategory = liveCategory,
                 liveStartedAtMs = liveStartedAtMs,
-                viewersCount = viewersCount,
-                likesCount = likesCount,
-                onEndOrLeave = onBack,
-                onSendReaction = onSendReaction
+                currentUserId = curUid,
+                currentUsername = curUser?.username?.ifBlank { RepositoryManager.currentUsername } ?: RepositoryManager.currentUsername,
+                currentAvatar = curUser?.avatarUrl ?: RepositoryManager.currentUserAvatar,
+                onBackOrEnd = onBack,
+                onReactionSent = onSendReaction
             )
         }
     }
@@ -1512,8 +1480,7 @@ private fun ActiveLiveStreamingOverlay(
             try {
                 val uDoc = RepositoryManager.firestore.collection("users").document(currentUid).get().await()
                 val coins = uDoc.getLong("coins") ?: 0L
-                val cash = uDoc.getDouble("walletBalance") ?: 0.0
-                userCoinsBalance = coins.toDouble() + cash
+                userCoinsBalance = coins.toDouble()
                 if (!isHost && hostUid.isNotBlank() && hostUid != currentUid) {
                     val fDoc = RepositoryManager.firestore.collection("users").document(currentUid)
                         .collection("following").document(hostUid).get().await()

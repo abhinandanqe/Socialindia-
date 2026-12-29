@@ -103,10 +103,11 @@ class V119FeaturesTest {
         assertTrue(!satHtml.contains("globe"))
         assertTrue(satHtml.contains("World_Imagery/MapServer/tile"))
         assertTrue(satHtml.contains("World_Boundaries_and_Places/MapServer/tile"))
-        assertTrue(satHtml.contains("basemaps.cartocdn.com"))
+        assertTrue(satHtml.contains("Canvas/World_Light_Gray_Base/MapServer/tile"))
+        assertTrue(satHtml.contains("World_Street_Map/MapServer/tile"))
         assertTrue(satHtml.contains("startMap();"))
-        assertTrue(satHtml.contains("cdn.jsdelivr.net/npm/leaflet@1.9.4"))
-        assertTrue(satHtml.contains("unpkg.com/leaflet@1.9.4"))
+        assertTrue(satHtml.contains("assets/leaflet/leaflet.js"))
+        assertTrue(satHtml.contains("assets/leaflet/leaflet.css"))
     }
 
     @Test

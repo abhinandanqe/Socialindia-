@@ -76,6 +76,14 @@ const FUNCTION_MAP = {
   adminScanWrongBalances: "adminScanWrongBalances",
 };
 
+const {
+  generateToken04,
+  buildRoomTokenPayload,
+  verifyZegoCallbackSignature,
+} = require("./zegoToken");
+
+const DEFAULT_ZEGO_APP_ID = Number(process.env.ZEGO_APP_ID || 145426235);
+
 function mapErrorStatus(code) {
   switch (String(code || "").toLowerCase()) {
     case "unauthenticated":
@@ -170,7 +178,8 @@ const server = http.createServer(async (req, res) => {
       ok: true,
       service: "social-india-wallet-server",
       projectId: app.options.projectId || "socialindia-2cdf0",
-      endpoints: Object.keys(FUNCTION_MAP),
+      zegoTokenConfigured: Boolean((process.env.ZEGO_SERVER_SECRET || "").trim()),
+      endpoints: [...Object.keys(FUNCTION_MAP), "zego/token", "zego/callback"],
     });
     return;
   }
@@ -181,6 +190,78 @@ const server = http.createServer(async (req, res) => {
   }
 
   const fnName = path.slice("/api/".length).trim();
+
+  // ZEGOCLOUD Webhook Callback (signature-verified via ZEGO_CALLBACK_SECRET)
+  if (fnName === "zego/callback") {
+    try {
+      const data = await readJsonBody(req);
+      const cbSecret = (process.env.ZEGO_CALLBACK_SECRET || "").trim();
+      if (!cbSecret) {
+        sendJson(res, 503, { error: { code: "unavailable", message: "ZEGO_CALLBACK_SECRET not configured" } });
+        return;
+      }
+      const ok = verifyZegoCallbackSignature({
+        signature: data.signature || reqUrl.searchParams.get("signature"),
+        timestamp: data.timestamp || reqUrl.searchParams.get("timestamp"),
+        nonce: data.nonce || reqUrl.searchParams.get("nonce"),
+        callbackSecret: cbSecret,
+      });
+      if (!ok) {
+        sendJson(res, 401, { error: { code: "unauthenticated", message: "Invalid ZEGO callback signature" } });
+        return;
+      }
+      console.log(`[zego-callback] event=${data.event || "unknown"} room=${data.room_id || ""}`);
+      sendJson(res, 200, { code: 0, message: "ok" });
+      return;
+    } catch (err) {
+      sendJson(res, mapErrorStatus(err?.code), { error: { code: "CALLBACK_ERROR", message: err?.message || "Invalid callback" } });
+      return;
+    }
+  }
+
+  // ZEGOCLOUD Short-Lived Token04 Endpoint (requires valid Firebase ID token)
+  if (fnName === "zego/token") {
+    try {
+      const authHeader = String(req.headers.authorization || "");
+      if (!authHeader.startsWith("Bearer ")) {
+        sendJson(res, 401, { error: { code: "unauthenticated", message: "Missing Firebase ID token" } });
+        return;
+      }
+      const idToken = authHeader.slice("Bearer ".length).trim();
+      const decodedToken = await admin.auth(app).verifyIdToken(idToken);
+      const serverSecret = (process.env.ZEGO_SERVER_SECRET || "").trim();
+      if (!serverSecret) {
+        sendJson(res, 503, {
+          error: {
+            code: "FAILED_PRECONDITION",
+            message: "ZEGO_SERVER_SECRET is not configured on the server yet.",
+          },
+        });
+        return;
+      }
+      const data = await readJsonBody(req);
+      const requestedUserId = String(data.userId || "").trim();
+      const expectedUserId = `social_${decodedToken.uid}`;
+      const zegoUserId = requestedUserId && requestedUserId.includes(decodedToken.uid)
+        ? requestedUserId.slice(0, 64)
+        : expectedUserId.slice(0, 64);
+      const roomId = String(data.roomId || "").trim();
+      const canPublish = data.canPublish !== false;
+      const ttl = Math.min(Math.max(Number(data.effectiveTimeSeconds || 3600), 60), 14400);
+      const payload = roomId ? buildRoomTokenPayload(roomId, { canLogin: true, canPublish }) : "";
+      const result = generateToken04(DEFAULT_ZEGO_APP_ID, zegoUserId, serverSecret, ttl, payload);
+      sendJson(res, 200, { data: result });
+      return;
+    } catch (err) {
+      const code = err?.code || "internal";
+      console.warn(`[zego-token] failed (${code}): ${err?.message}`);
+      sendJson(res, mapErrorStatus(code), {
+        error: { code: String(code).toUpperCase().replace(/-/g, "_"), message: err?.message || "Token generation failed" },
+      });
+      return;
+    }
+  }
+
   const handlerKey = FUNCTION_MAP[fnName];
   if (!handlerKey || typeof handlers[handlerKey] !== "function") {
     sendJson(res, 404, { error: { code: "not-found", message: `Unknown function: ${fnName}` } });

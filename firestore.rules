@@ -389,9 +389,9 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
-    // Public App Configuration (Update info, ZEGO live flags, spin config) — Admin-only writes
+    // Public App Configuration (Update info, spin config) — Admin-only writes; ZEGO secrets restricted to Admin
     match /app_config/{configId} {
-      allow read: if true;
+      allow read: if configId != 'zego_live_config' || isAdmin();
       allow write: if isAdmin();
     }
 
@@ -1006,7 +1006,22 @@ service cloud.firestore {
     match /liveSessions/{sessionId} {
       allow read: if true;
       allow create: if isSignedIn();
-      allow update, delete: if isSignedIn() && (resource.data.hostUid == request.auth.uid || resource.data.userId == request.auth.uid || isAdmin());
+      allow update: if isSignedIn() && (
+                      resource.data.hostUid == request.auth.uid ||
+                      resource.data.userId == request.auth.uid ||
+                      isAdmin() ||
+                      request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                        'viewerCount',
+                        'likesCount',
+                        'giftCoinsTotal',
+                        'peakViewerCount',
+                        'lastHeartbeat',
+                        'totalComments',
+                        'isTicketed',
+                        'ticketPriceInr'
+                      ])
+                    );
+      allow delete: if isSignedIn() && (resource.data.hostUid == request.auth.uid || resource.data.userId == request.auth.uid || isAdmin());
       match /{sub=**} {
         allow read, write: if isSignedIn();
       }

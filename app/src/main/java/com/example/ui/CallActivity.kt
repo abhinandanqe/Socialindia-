@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
 import com.example.auth.MultiAccountManager
 import com.example.calls.ActiveCallForegroundService
 import com.example.calls.CallAudioRoute
@@ -248,111 +249,127 @@ class CallActivity : AppCompatActivity() {
     }
 
     private fun initAndJoinCallEngine() {
-        val appId = SocialIndiaZegoConfig.appId
-        val appSign = SocialIndiaZegoConfig.appSign
-        if (appId <= 0L || appSign.length < 32) {
-            mediaErrorState.value = "Call server keys not configured (app_config/zego_live_config)"
-            Log.w(TAG, "ZEGO credentials missing — cannot start audio/video engine")
-            return
-        }
-        try {
-            val profile = ZegoEngineProfile().apply {
-                this.appID = appId
-                this.appSign = appSign
-                this.scenario = if (isVideoCall) ZegoScenario.STANDARD_VIDEO_CALL else ZegoScenario.STANDARD_VOICE_CALL
-                this.application = application
+        val appId = SocialIndiaZegoConfig.appId.takeIf { it > 0L } ?: SocialIndiaZegoConfig.DEFAULT_APP_ID
+        val appSign = SocialIndiaZegoConfig.appSign.replace(Regex("\\s+"), "")
+        val hasValidAppSign = SocialIndiaZegoConfig.isValidAppSign(appSign)
+
+        lifecycleScope.launch {
+            val zegoToken = if (hasValidAppSign) {
+                ""
+            } else {
+                val res = com.example.zego.SocialIndiaZegoTokenService.fetchToken(
+                    roomId = callID,
+                    userId = myUid,
+                    canPublish = true
+                )
+                if (res.token.isNullOrBlank()) {
+                    mediaErrorState.value = res.errorMessage ?: "Live call server token unavailable"
+                    Log.w(TAG, "ZEGO token missing: ${res.errorMessage}")
+                    return@launch
+                }
+                res.token
             }
-            val engine = ZegoExpressEngine.createEngine(profile, object : IZegoEventHandler() {
-                override fun onRoomStreamUpdate(
-                    roomID: String,
-                    updateType: ZegoUpdateType,
-                    streamList: ArrayList<ZegoStream>,
-                    extendedData: JSONObject?
-                ) {
+            if (isEnding || isFinishing || isDestroyed) return@launch
+            try {
+                val profile = ZegoEngineProfile().apply {
+                    this.appID = appId
+                    if (hasValidAppSign) this.appSign = appSign
+                    this.scenario = if (isVideoCall) ZegoScenario.STANDARD_VIDEO_CALL else ZegoScenario.STANDARD_VOICE_CALL
+                    this.application = application
+                }
+                val engine = ZegoExpressEngine.createEngine(profile, object : IZegoEventHandler() {
+                    override fun onRoomStreamUpdate(
+                        roomID: String,
+                        updateType: ZegoUpdateType,
+                        streamList: ArrayList<ZegoStream>,
+                        extendedData: JSONObject?
+                    ) {
+                        runOnUiThread {
+                            if (isEnding || isFinishing || isDestroyed) return@runOnUiThread
+                            if (updateType == ZegoUpdateType.ADD) {
+                                streamList.forEach { s ->
+                                    if (s.streamID != localStreamId && !activeRemoteStreams.contains(s.streamID)) {
+                                        activeRemoteStreams.add(s.streamID)
+                                    }
+                                }
+                                if (activeRemoteStreams.isNotEmpty()) {
+                                    markConnected()
+                                    attachRemoteStreamIfReady()
+                                }
+                            } else if (updateType == ZegoUpdateType.DELETE) {
+                                streamList.forEach { s ->
+                                    activeRemoteStreams.remove(s.streamID)
+                                    if (currentPlayingStreamId == s.streamID) {
+                                        runCatching { zegoEngine?.stopPlayingStream(s.streamID) }
+                                        currentPlayingStreamId = ""
+                                    }
+                                }
+                                if (activeRemoteStreams.isEmpty() && isMediaConnectedState.value && !peerId.startsWith("group_")) {
+                                    handleCallTermination("remote_stream_ended")
+                                }
+                            }
+                        }
+                    }
+
+                    override fun onPublisherStateUpdate(
+                        streamID: String,
+                        state: ZegoPublisherState,
+                        errorCode: Int,
+                        extendedData: JSONObject?
+                    ) {
+                        runOnUiThread {
+                            if (state == ZegoPublisherState.PUBLISHING && errorCode == 0) {
+                                isEngineReadyState.value = true
+                            } else if (state == ZegoPublisherState.NO_PUBLISH && errorCode != 0) {
+                                Log.w(TAG, "Publisher error $errorCode on $streamID")
+                                mediaErrorState.value = "Audio/video publish error ($errorCode)"
+                            }
+                        }
+                    }
+
+                    override fun onPlayerStateUpdate(
+                        streamID: String,
+                        state: ZegoPlayerState,
+                        errorCode: Int,
+                        extendedData: JSONObject?
+                    ) {
+                        runOnUiThread {
+                            if (state == ZegoPlayerState.PLAYING && errorCode == 0) {
+                                markConnected()
+                            } else if (state == ZegoPlayerState.NO_PLAY && errorCode != 0) {
+                                Log.w(TAG, "Player error $errorCode on $streamID")
+                            }
+                        }
+                    }
+                }) ?: return@launch
+
+                zegoEngine = engine
+                engine.enableCamera(isVideoCall)
+                engine.muteMicrophone(false)
+                engine.setAudioRouteToSpeaker(isVideoCall)
+
+                val roomConfig = ZegoRoomConfig().apply {
+                    isUserStatusNotify = true
+                    if (zegoToken.isNotBlank()) token = zegoToken
+                }
+                val zUser = ZegoUser(myUid, myName)
+                engine.loginRoom(callID, zUser, roomConfig) { errorCode, _ ->
                     runOnUiThread {
                         if (isEnding || isFinishing || isDestroyed) return@runOnUiThread
-                        if (updateType == ZegoUpdateType.ADD) {
-                            streamList.forEach { s ->
-                                if (s.streamID != localStreamId && !activeRemoteStreams.contains(s.streamID)) {
-                                    activeRemoteStreams.add(s.streamID)
-                                }
-                            }
-                            if (activeRemoteStreams.isNotEmpty()) {
-                                markConnected()
-                                attachRemoteStreamIfReady()
-                            }
-                        } else if (updateType == ZegoUpdateType.DELETE) {
-                            streamList.forEach { s ->
-                                activeRemoteStreams.remove(s.streamID)
-                                if (currentPlayingStreamId == s.streamID) {
-                                    runCatching { zegoEngine?.stopPlayingStream(s.streamID) }
-                                    currentPlayingStreamId = ""
-                                }
-                            }
-                            if (activeRemoteStreams.isEmpty() && isMediaConnectedState.value && !peerId.startsWith("group_")) {
-                                handleCallTermination("remote_stream_ended")
-                            }
-                        }
-                    }
-                }
-
-                override fun onPublisherStateUpdate(
-                    streamID: String,
-                    state: ZegoPublisherState,
-                    errorCode: Int,
-                    extendedData: JSONObject?
-                ) {
-                    runOnUiThread {
-                        if (state == ZegoPublisherState.PUBLISHING && errorCode == 0) {
+                        if (errorCode == 0) {
                             isEngineReadyState.value = true
-                        } else if (state == ZegoPublisherState.NO_PUBLISH && errorCode != 0) {
-                            Log.w(TAG, "Publisher error $errorCode on $streamID")
-                            mediaErrorState.value = "Audio/video publish error ($errorCode)"
+                            if (isVideoCall) attachLocalPreview()
+                            runCatching { engine.startPublishingStream(localStreamId) }
+                        } else {
+                            Log.w(TAG, "loginRoom failed ($errorCode)")
+                            mediaErrorState.value = "Could not join call room ($errorCode)"
                         }
                     }
                 }
-
-                override fun onPlayerStateUpdate(
-                    streamID: String,
-                    state: ZegoPlayerState,
-                    errorCode: Int,
-                    extendedData: JSONObject?
-                ) {
-                    runOnUiThread {
-                        if (state == ZegoPlayerState.PLAYING && errorCode == 0) {
-                            markConnected()
-                        } else if (state == ZegoPlayerState.NO_PLAY && errorCode != 0) {
-                            Log.w(TAG, "Player error $errorCode on $streamID")
-                        }
-                    }
-                }
-            }) ?: return
-
-            zegoEngine = engine
-            engine.enableCamera(isVideoCall)
-            engine.muteMicrophone(false)
-            engine.setAudioRouteToSpeaker(isVideoCall)
-
-            val roomConfig = ZegoRoomConfig().apply {
-                isUserStatusNotify = true
+            } catch (t: Throwable) {
+                Log.e(TAG, "Failed to init ZegoExpressEngine for call", t)
+                mediaErrorState.value = "Call engine failed to start"
             }
-            val zUser = ZegoUser(myUid, myName)
-            engine.loginRoom(callID, zUser, roomConfig) { errorCode, _ ->
-                runOnUiThread {
-                    if (isEnding || isFinishing || isDestroyed) return@runOnUiThread
-                    if (errorCode == 0) {
-                        isEngineReadyState.value = true
-                        if (isVideoCall) attachLocalPreview()
-                        runCatching { engine.startPublishingStream(localStreamId) }
-                    } else {
-                        Log.w(TAG, "loginRoom failed ($errorCode)")
-                        mediaErrorState.value = "Could not join call room ($errorCode)"
-                    }
-                }
-            }
-        } catch (t: Throwable) {
-            Log.e(TAG, "Failed to init ZegoExpressEngine for call", t)
-            mediaErrorState.value = "Call engine failed to start"
         }
     }
 

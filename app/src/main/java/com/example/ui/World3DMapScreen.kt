@@ -241,7 +241,11 @@ fun World3DMapScreen(
         val postsReg = db.collection("posts")
             .whereEqualTo("visibility", "PUBLIC")
             .limit(80)
-            .addSnapshotListener { snap, _ ->
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    isLoadingPins = false
+                    return@addSnapshotListener
+                }
                 if (snap != null) {
                     latestPosts = snap.documents.mapNotNull { doc ->
                         if (doc.getBoolean("isDeleted") == true || doc.getBoolean("isArchived") == true || doc.getBoolean("isRemovedByAdmin") == true || doc.getBoolean("isAuthorBanned") == true) {
@@ -276,7 +280,11 @@ fun World3DMapScreen(
         val usersReg = db.collection("users")
             .whereEqualTo("shareLocationOnMap", true)
             .limit(120)
-            .addSnapshotListener { snap, _ ->
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    isLoadingPins = false
+                    return@addSnapshotListener
+                }
                 if (snap != null) {
                     val now = System.currentTimeMillis()
                     latestUsersRaw = snap.documents.mapIndexedNotNull { _, doc ->
@@ -435,19 +443,24 @@ fun World3DMapScreen(
                         .graphicsLayer { alpha = webViewAlpha },
                     factory = { ctx ->
                         WebView(ctx).apply {
-                            setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
                             setBackgroundColor(AndroidColor.parseColor("#EEF2F6"))
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
-                            settings.databaseEnabled = true
                             settings.allowFileAccess = false
                             settings.cacheMode = WebSettings.LOAD_DEFAULT
                             settings.useWideViewPort = true
                             settings.loadWithOverviewMode = true
                             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             settings.allowContentAccess = false
-                            settings.userAgentString = "SocialIndiaAndroid/12.54 (Android; Mobile)"
-                            webChromeClient = WebChromeClient()
+                            settings.userAgentString = "${settings.userAgentString} SocialIndiaAndroid/12.55"
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onConsoleMessage(msg: android.webkit.ConsoleMessage?): Boolean {
+                                    if (msg != null) {
+                                        android.util.Log.d("WorldMapWebView", "[${msg.messageLevel()}] ${msg.message()} (${msg.lineNumber()})")
+                                    }
+                                    return true
+                                }
+                            }
                             addJavascriptInterface(
                                 object {
                                     @JavascriptInterface
@@ -479,15 +492,63 @@ fun World3DMapScreen(
                                 "AndroidMapBridge"
                             )
                             webViewClient = object : WebViewClient() {
+                                override fun shouldInterceptRequest(
+                                    view: WebView?,
+                                    request: WebResourceRequest?
+                                ): android.webkit.WebResourceResponse? {
+                                    val urlStr = request?.url?.toString().orEmpty()
+                                    if (urlStr.startsWith("https://socialindia-l.github.io/assets/leaflet/")) {
+                                        val assetFile = urlStr.substringAfter("assets/leaflet/").substringBefore("?")
+                                        val safeFile = if (assetFile == "leaflet.js" || assetFile == "leaflet.css") assetFile else return null
+                                        val mime = if (safeFile.endsWith(".css")) "text/css" else "application/javascript"
+                                        return try {
+                                            val stream = ctx.assets.open("leaflet/$safeFile")
+                                            android.webkit.WebResourceResponse(mime, "UTF-8", stream)
+                                        } catch (e: Exception) {
+                                            android.util.Log.w("WorldMapWebView", "Missing local asset leaflet/$safeFile: ${e.message}")
+                                            null
+                                        }
+                                    }
+                                    return super.shouldInterceptRequest(view, request)
+                                }
+
                                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?) = true
+
                                 override fun onReceivedError(
                                     view: WebView?,
                                     request: WebResourceRequest?,
                                     error: WebResourceError?
                                 ) {
+                                    android.util.Log.w("WorldMapWebView", "Resource error ${error?.errorCode}: ${error?.description} (${request?.url})")
                                     if (request?.isForMainFrame == true) {
-                                        mapUnavailable = true
+                                        post { mapUnavailable = true }
                                     }
+                                }
+
+                                override fun onReceivedHttpError(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                    errorResponse: android.webkit.WebResourceResponse?
+                                ) {
+                                    android.util.Log.w("WorldMapWebView", "HTTP ${errorResponse?.statusCode} for ${request?.url}")
+                                }
+
+                                override fun onReceivedSslError(
+                                    view: WebView?,
+                                    handler: android.webkit.SslErrorHandler?,
+                                    error: android.net.http.SslError?
+                                ) {
+                                    android.util.Log.w("WorldMapWebView", "SSL error: ${error?.primaryError}")
+                                    handler?.cancel()
+                                }
+
+                                override fun onRenderProcessGone(
+                                    view: WebView?,
+                                    detail: android.webkit.RenderProcessGoneDetail?
+                                ): Boolean {
+                                    android.util.Log.e("WorldMapWebView", "WebView render process gone; showing retry")
+                                    post { mapUnavailable = true }
+                                    return true
                                 }
                             }
                             loadDataWithBaseURL(
@@ -1018,7 +1079,7 @@ internal fun buildWorldMapHtml(isSatellite: Boolean): String {
 <html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<link href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" rel="stylesheet" />
+<link href="https://socialindia-l.github.io/assets/leaflet/leaflet.css" rel="stylesheet" />
 <style>
   html, body, #map { margin:0; padding:0; width:100%; height:100%; background:#EEF2F6; overflow:hidden; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; touch-action:none; }
   .si-user-pin { display:flex; align-items:center; gap:5px; background:rgba(255,255,255,0.95); color:#0F172A; border-radius:20px; padding:3px 9px 3px 4px; border:1.5px solid #CBD5E1; box-shadow:0 4px 14px rgba(15,23,42,0.16); cursor:pointer; }
@@ -1030,7 +1091,7 @@ internal fun buildWorldMapHtml(isSatellite: Boolean): String {
   .si-post-pin { background:#FF2D5F; color:#fff; border-radius:14px; padding:3px 8px; font-size:10px; font-weight:800; border:1.5px solid #fff; box-shadow:0 3px 10px rgba(255,45,95,0.38); white-space:nowrap; cursor:pointer; }
   .si-me-dot { width:16px; height:16px; border-radius:50%; background:#0A84FF; border:3px solid #fff; box-shadow:0 0 12px rgba(10,132,255,0.7); }
   .leaflet-div-icon { background:transparent !important; border:none !important; }
-  .leaflet-control-attribution { background:rgba(255,255,255,0.82) !important; color:#475569 !important; font-size:9px !important; border-radius:6px 0 0 0; }
+  .leaflet-control-attribution { background:rgba(255,255,255,0.85) !important; color:#475569 !important; font-size:9px !important; border-radius:6px 0 0 0; }
 </style>
 </head>
 <body>
@@ -1053,7 +1114,9 @@ internal fun buildWorldMapHtml(isSatellite: Boolean): String {
   let latestMarkersState = { users: [], posts: [], myLat: null, myLon: null };
   let isSatState = ${if (isSatellite) "true" else "false"};
   let notifiedReady = false;
+  let hasAnyTile = false;
   function notifyReadyOnce() {
+    hasAnyTile = true;
     if (!notifiedReady) {
       notifiedReady = true;
       try { AndroidMapBridge.onMapLoaded(); } catch (e) {}
@@ -1062,6 +1125,7 @@ internal fun buildWorldMapHtml(isSatellite: Boolean): String {
 
   function startMap() {
     window._siLoadScript([
+      'https://socialindia-l.github.io/assets/leaflet/leaflet.js',
       'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',
       'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
     ], function() {
@@ -1070,43 +1134,76 @@ internal fun buildWorldMapHtml(isSatellite: Boolean): String {
         document.getElementById('map').innerHTML = '';
         const lMap = L.map('map', { zoomControl: false, worldCopyJump: true, fadeAnimation: true }).setView([20.59, 78.96], 4);
         lMap.attributionControl.setPrefix(false);
-        lMap.attributionControl.addAttribution('© OpenStreetMap · CARTO · Esri');
+        lMap.attributionControl.addAttribution('© Esri · © OpenStreetMap contributors');
+
         const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
         const refLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
-        const streetLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { subdomains: 'abcd', maxZoom: 19 });
+        const lightBaseLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16 });
+        const lightRefLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16 });
+        const esriStreetFallback = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
         const osmStreetFallback = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 });
-        let tileErrCount = 0;
+
+        let lightErrCount = 0;
         let streetErrCount = 0;
-        satLayer.on('tileload', notifyReadyOnce);
-        streetLayer.on('tileload', notifyReadyOnce);
-        osmStreetFallback.on('tileload', notifyReadyOnce);
-        streetLayer.on('tileerror', () => {
+        let osmErrCount = 0;
+        let satErrCount = 0;
+
+        [satLayer, lightBaseLayer, esriStreetFallback, osmStreetFallback].forEach(layer => {
+          layer.on('tileload', notifyReadyOnce);
+        });
+
+        lightBaseLayer.on('tileerror', () => {
+          lightErrCount++;
+          if (!hasAnyTile && lightErrCount >= 3 && !isSatState && !lMap.hasLayer(esriStreetFallback)) {
+            if (lMap.hasLayer(lightBaseLayer)) lMap.removeLayer(lightBaseLayer);
+            if (lMap.hasLayer(lightRefLayer)) lMap.removeLayer(lightRefLayer);
+            esriStreetFallback.addTo(lMap);
+          }
+        });
+        esriStreetFallback.on('tileerror', () => {
           streetErrCount++;
-          if (streetErrCount > 2 && !isSatState && !lMap.hasLayer(osmStreetFallback)) {
+          if (!hasAnyTile && streetErrCount >= 3 && !lMap.hasLayer(osmStreetFallback)) {
             osmStreetFallback.addTo(lMap);
           }
         });
-        satLayer.on('tileerror', () => {
-          if (++tileErrCount > 3 && isSatState) AndroidMapBridge.onMapError();
+        osmStreetFallback.on('tileerror', () => {
+          osmErrCount++;
+          if (!hasAnyTile && osmErrCount >= 4) {
+            AndroidMapBridge.onMapError();
+          }
         });
-        if (isSatState) { satLayer.addTo(lMap); refLayer.addTo(lMap); } else { streetLayer.addTo(lMap); }
-        setTimeout(notifyReadyOnce, 120);
+        satLayer.on('tileerror', () => {
+          satErrCount++;
+          if (!hasAnyTile && satErrCount >= 4 && isSatState && !lMap.hasLayer(esriStreetFallback)) {
+            if (lMap.hasLayer(satLayer)) lMap.removeLayer(satLayer);
+            if (lMap.hasLayer(refLayer)) lMap.removeLayer(refLayer);
+            esriStreetFallback.addTo(lMap);
+          }
+        });
+
+        if (isSatState) {
+          satLayer.addTo(lMap);
+          refLayer.addTo(lMap);
+        } else {
+          lightBaseLayer.addTo(lMap);
+          lightRefLayer.addTo(lMap);
+        }
 
         let lMarkers = [];
         window.setMapStyle = function(isSat) {
           isSatState = !!isSat;
+          [satLayer, refLayer, lightBaseLayer, lightRefLayer, esriStreetFallback, osmStreetFallback].forEach(layer => {
+            if (lMap.hasLayer(layer)) lMap.removeLayer(layer);
+          });
           if (isSatState) {
-            if (lMap.hasLayer(streetLayer)) lMap.removeLayer(streetLayer);
-            if (lMap.hasLayer(osmStreetFallback)) lMap.removeLayer(osmStreetFallback);
-            if (!lMap.hasLayer(satLayer)) satLayer.addTo(lMap);
-            if (!lMap.hasLayer(refLayer)) refLayer.addTo(lMap);
+            satLayer.addTo(lMap);
+            refLayer.addTo(lMap);
           } else {
-            if (lMap.hasLayer(satLayer)) lMap.removeLayer(satLayer);
-            if (lMap.hasLayer(refLayer)) lMap.removeLayer(refLayer);
-            if (!lMap.hasLayer(streetLayer)) streetLayer.addTo(lMap);
+            lightBaseLayer.addTo(lMap);
+            lightRefLayer.addTo(lMap);
           }
         };
-        window.zoomMapBy = function(delta) { lMap.setZoom(Math.min(19, Math.max(2, lMap.getZoom() + delta))); };
+        window.zoomMapBy = function(delta) { lMap.setZoom(Math.min(18, Math.max(2, lMap.getZoom() + delta))); };
         window.flyToLocation = function(lat, lon, z) { lMap.flyTo([lat, lon], z || 13, { duration: 0.9 }); };
         window.updateWorldMarkers = function(users, posts, myLat, myLon) {
           latestMarkersState = { users: users || [], posts: posts || [], myLat, myLon };
