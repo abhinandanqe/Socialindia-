@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.57.0",
-    versionCode: 184,
+    versionName: "12.58.0",
+    versionCode: 185,
     fileSizeMb: 77.3,
     releaseDate: "2026-12-29",
-    apkName: "SocialIndia-v12.57.0-code184.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.57.0-c184-b148/SocialIndia-v12.57.0-code184.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.57.0-c184-b148",
+    apkName: "SocialIndia-v12.58.0-code185.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.58.0-c185-b149/SocialIndia-v12.58.0-code185.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.58.0-c185-b149",
     popupBannerUrl: "",
-    notes: "• Major Reels & App-Wide Crash Fix Release: eliminated per-recomposition Coil ImageLoader leaks (Comments & Replies GIF OOM / pthread_create crash), fixed NoSuchElementException on comment typing exit animation, fixed TrackRetention crash on released ExoPlayer, and fixed double CacheDataSource deadlock in MediaPreloadManager.\n• Hardened ExoPlayer pool & low-RAM stability: adaptive RAM-tier pool cap, atomic tracking, never pooling software-fallback/errored players, deferred error release outside onPlayerError, main-thread eviction, fresh MediaMetadataRetriever per candidate with safe Bitmap recycle, and Activity context leak fixes across VideoCacheManager & Downloads.\n• Fixed Android 14+ Call ForegroundServiceDidNotStartInTimeException, dispatched all ZEGO Live callbacks on the main thread with disposed guards, kept com.example.security.** in R8 release builds, and hardened CoWatchPartyOverlay playback.\n• Replaced unsafe Firestore getLong/getDouble casts across Live, Maps, Gifts, Chat & Inbox; fixed duplicate LazyColumn/LazyRow keys in HomeFeed, Comments, Share, Chat & Broadcasts; bounds-checked StoryViewer mutations, empty clipboard paste, Bitmap OOM downsampling, unsafe !! casts & unguarded startActivity calls.",
+    notes: "• Live Streaming, Video Call & Audio Call now work out-of-the-box with built-in ZEGOCLOUD AppID 145426235 + encrypted build-time AppSign authentication (matching the official ZEGOCLOUD Android example — zero server secret required to start).\n• Smart dual-mode auth: automatically upgrades to short-lived Render Token04 whenever ZEGO_SERVER_SECRET is configured on the server.\n• Fixed black screen in CallActivity: video calls now initialize ZegoExpressEngine and display the local camera preview immediately before room login completes.\n• Zero secrets committed in the public GitHub repository (ServerSecret/CallbackSecret remain server-only).",
   }
 };
 
