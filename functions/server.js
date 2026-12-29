@@ -240,11 +240,8 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       const data = await readJsonBody(req);
-      const requestedUserId = String(data.userId || "").trim();
-      const expectedUserId = `social_${decodedToken.uid}`;
-      const zegoUserId = requestedUserId && requestedUserId.includes(decodedToken.uid)
-        ? requestedUserId.slice(0, 64)
-        : expectedUserId.slice(0, 64);
+      const sanitizedUid = String(decodedToken.uid || "").replace(/[^a-zA-Z0-9_]/g, "_");
+      const zegoUserId = (sanitizedUid.startsWith("social_") ? sanitizedUid : `social_${sanitizedUid}`).slice(0, 64);
       const roomId = String(data.roomId || "").trim();
       const canPublish = data.canPublish !== false;
       const ttl = Math.min(Math.max(Number(data.effectiveTimeSeconds || 3600), 60), 14400);

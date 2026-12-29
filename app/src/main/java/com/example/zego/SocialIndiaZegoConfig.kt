@@ -103,10 +103,10 @@ object SocialIndiaZegoConfig {
     }
 
     val appId: Long
-        get() = _liveConfig.value.appId.takeIf { it > 0L } ?: fallbackAppId()
+        get() = fallbackAppId()
 
     val appSign: String
-        get() = _liveConfig.value.appSign.takeIf { isValidAppSign(it) } ?: fallbackAppSign()
+        get() = fallbackAppSign()
 
     val isLiveEnabled: Boolean
         get() = _liveConfig.value.isLiveEnabled
@@ -335,43 +335,20 @@ object SocialIndiaZegoConfig {
 
     private fun parseConfig(data: Map<String, Any>?): DynamicZegoLiveConfig {
         if (data == null) return _liveConfig.value
-        val activeAppId = (data["appId"] as? Number)?.toLong()
-            ?: (data["appId"] as? String)?.toLongOrNull()
-            ?: fallbackAppId()
-        val activeAppSign = (data["appSign"] as? String)
-            ?.replace(Regex("\\s+"), "")
-            ?.takeIf { it.length >= 32 } ?: fallbackAppSign()
-        val activeProfileId = (data["activeProfileId"] as? String)?.ifBlank { "primary" } ?: "primary"
-        val rawProfiles = data["keyProfiles"] as? List<*>
-        val parsedProfiles = rawProfiles?.mapNotNull { item ->
-            val m = item as? Map<*, *> ?: return@mapNotNull null
-            val id = m["id"] as? String ?: return@mapNotNull null
-            val appIdNum = (m["appId"] as? Number)?.toLong()
-                ?: (m["appId"] as? String)?.toLongOrNull()
-                ?: return@mapNotNull null
-            val signStr = (m["appSign"] as? String)
-                ?.replace(Regex("\\s+"), "")
-                ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        // Ignore stale Firestore appId/appSign keys so old Admin Panel entries can never cause 1001005 auth failures.
+        val activeAppId = fallbackAppId()
+        val activeAppSign = fallbackAppSign()
+        val activeProfileId = "primary"
+        val parsedProfiles = listOf(
             ZegoKeyProfile(
-                id = id,
-                label = (m["label"] as? String)?.ifBlank { "ZEGO Account" } ?: "ZEGO Account",
-                appId = appIdNum,
-                appSign = signStr,
-                monthlyQuotaMinutes = (m["monthlyQuotaMinutes"] as? Number)?.toInt() ?: 10000,
-                usedMinutes = (m["usedMinutes"] as? Number)?.toDouble() ?: 0.0
+                id = activeProfileId,
+                label = "Social India Built-in (10K free mins)",
+                appId = activeAppId,
+                appSign = activeAppSign,
+                monthlyQuotaMinutes = (data["monthlyFreeQuotaMinutes"] as? Number)?.toInt() ?: 10000,
+                usedMinutes = (data["usedMinutesThisMonth"] as? Number)?.toDouble() ?: 0.0
             )
-        }.orEmpty().ifEmpty {
-            listOf(
-                ZegoKeyProfile(
-                    id = activeProfileId,
-                    label = "Primary Free Plan (10K mins)",
-                    appId = activeAppId,
-                    appSign = activeAppSign,
-                    monthlyQuotaMinutes = (data["monthlyFreeQuotaMinutes"] as? Number)?.toInt() ?: 10000,
-                    usedMinutes = (data["usedMinutesThisMonth"] as? Number)?.toDouble() ?: 0.0
-                )
-            )
-        }
+        )
         return DynamicZegoLiveConfig(
             activeProfileId = activeProfileId,
             appId = activeAppId,

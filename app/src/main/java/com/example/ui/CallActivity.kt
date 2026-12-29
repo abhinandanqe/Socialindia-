@@ -252,6 +252,7 @@ class CallActivity : AppCompatActivity() {
         val appId = SocialIndiaZegoConfig.appId.takeIf { it > 0L } ?: SocialIndiaZegoConfig.DEFAULT_APP_ID
         val appSign = SocialIndiaZegoConfig.appSign.replace(Regex("\\s+"), "")
         val hasValidAppSign = SocialIndiaZegoConfig.isValidAppSign(appSign)
+        val zegoUserId = SocialIndiaZegoConfig.mapToZegoUserId(myUid)
 
         lifecycleScope.launch {
             val zegoToken = if (hasValidAppSign) {
@@ -259,7 +260,7 @@ class CallActivity : AppCompatActivity() {
             } else {
                 val res = com.example.zego.SocialIndiaZegoTokenService.fetchToken(
                     roomId = callID,
-                    userId = myUid,
+                    userId = zegoUserId,
                     canPublish = true
                 )
                 if (res.token.isNullOrBlank()) {
@@ -347,12 +348,13 @@ class CallActivity : AppCompatActivity() {
                 engine.enableCamera(isVideoCall)
                 engine.muteMicrophone(false)
                 engine.setAudioRouteToSpeaker(isVideoCall)
+                if (isVideoCall) attachLocalPreview()
 
                 val roomConfig = ZegoRoomConfig().apply {
                     isUserStatusNotify = true
                     if (zegoToken.isNotBlank()) token = zegoToken
                 }
-                val zUser = ZegoUser(myUid, myName)
+                val zUser = ZegoUser(zegoUserId, myName)
                 engine.loginRoom(callID, zUser, roomConfig) { errorCode, _ ->
                     runOnUiThread {
                         if (isEnding || isFinishing || isDestroyed) return@runOnUiThread
@@ -362,7 +364,11 @@ class CallActivity : AppCompatActivity() {
                             runCatching { engine.startPublishingStream(localStreamId) }
                         } else {
                             Log.w(TAG, "loginRoom failed ($errorCode)")
-                            mediaErrorState.value = "Could not join call room ($errorCode)"
+                            mediaErrorState.value = if (errorCode == 1001005) {
+                                "Call auth failed (1001005). Check ZEGO_SERVER_SECRET on Render."
+                            } else {
+                                "Could not join call room ($errorCode)"
+                            }
                         }
                     }
                 }

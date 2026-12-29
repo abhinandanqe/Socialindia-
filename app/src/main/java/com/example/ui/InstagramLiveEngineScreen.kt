@@ -327,37 +327,51 @@ fun InstagramLiveEngineScreen(
         }
     }
 
-    // Real ZegoExpressEngine lifecycle with Token04 auth
+    fun formatZegoLiveError(code: Int, appId: Long, usedAppSign: Boolean): String {
+        return when (code) {
+            1001005 -> if (usedAppSign) {
+                "Auth failed (1001005): AppSign mismatch for AppID $appId. Remove old keys & Retry."
+            } else {
+                "Auth failed (1001005): Invalid Token04 for AppID $appId. Check ZEGO_SERVER_SECRET on Render & Retry."
+            }
+            1002033, 1002050 -> "Live token expired or invalid ($code). Tap Retry."
+            1002052 -> "Network error joining live room ($code). Check internet & Retry."
+            else -> "Live room join failed ($code). Tap Retry."
+        }
+    }
+
+    // Real ZegoExpressEngine lifecycle with Token04 auth & immediate host camera preview
     LaunchedEffect(liveId, hasUnlockedTicket, retryCounter) {
         if (!hasUnlockedTicket) return@LaunchedEffect
         engineError = null
+        isConnected = false
+        isReconnecting = false
+
+        // Ensure stale/poisoned engine singleton is torn down cleanly on retry
+        engine?.let { oldEng ->
+            runCatching { oldEng.stopPreview() }
+            runCatching { oldEng.stopPublishingStream() }
+            if (activeRemoteStreamId.isNotBlank()) runCatching { oldEng.stopPlayingStream(activeRemoteStreamId) }
+            runCatching { oldEng.logoutRoom(liveId) }
+        }
+        engine = null
+        if (retryCounter > 0) {
+            runCatching { ZegoExpressEngine.destroyEngine(null) }
+            delay(180L)
+        }
+
         val appId = SocialIndiaZegoConfig.appId.takeIf { it > 0L } ?: SocialIndiaZegoConfig.DEFAULT_APP_ID
         val appSign = SocialIndiaZegoConfig.appSign.replace(Regex("\\s+"), "")
         val hasValidAppSign = SocialIndiaZegoConfig.isValidAppSign(appSign)
 
-        val token = if (hasValidAppSign) {
-            ""
-        } else {
-            val tRes = SocialIndiaZegoTokenService.fetchToken(
-                roomId = liveId,
-                userId = zegoUserId,
-                canPublish = isHost
-            )
-            if (tRes.token.isNullOrBlank()) {
-                engineError = tRes.errorMessage ?: "Live token server is not ready yet. Set ZEGO_SERVER_SECRET on Render."
-                return@LaunchedEffect
-            }
-            tRes.token
-        }
-
-        try {
+        val created: ZegoExpressEngine = try {
             val profile = ZegoEngineProfile().apply {
                 this.appID = appId
                 if (hasValidAppSign) this.appSign = appSign
                 this.scenario = ZegoScenario.BROADCAST
                 this.application = app
             }
-            val created = ZegoExpressEngine.createEngine(profile, object : IZegoEventHandler() {
+            ZegoExpressEngine.createEngine(profile, object : IZegoEventHandler() {
                 override fun onRoomStateChanged(
                     roomID: String,
                     reason: ZegoRoomStateChangedReason,
@@ -367,7 +381,7 @@ fun InstagramLiveEngineScreen(
                     isConnected = reason == ZegoRoomStateChangedReason.LOGINED
                     isReconnecting = reason == ZegoRoomStateChangedReason.RECONNECTING
                     if (reason == ZegoRoomStateChangedReason.LOGIN_FAILED) {
-                        engineError = "Couldn't join live room ($errorCode)"
+                        engineError = formatZegoLiveError(errorCode, appId, hasValidAppSign)
                     }
                 }
 
@@ -395,37 +409,92 @@ fun InstagramLiveEngineScreen(
                         }
                     }
                 }
-            }) ?: return@LaunchedEffect
+            }) ?: run {
+                engineError = "Could not start live video engine. Tap Retry."
+                return@LaunchedEffect
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG_IG_LIVE, "Engine init failed", t)
+            engineError = t.localizedMessage ?: "Live streaming engine error"
+            return@LaunchedEffect
+        }
 
-            engine = created
-            created.enableEffectsBeauty(beautyEnabled)
-            created.setAudioRouteToSpeaker(true)
-            created.enableCamera(isHost && !isCameraOff)
-            created.muteMicrophone(!isHost || isMicMuted)
-            created.useFrontCamera(isFrontCamera)
+        engine = created
+        runCatching { created.enableEffectsBeauty(beautyEnabled) }
+        runCatching { created.setAudioRouteToSpeaker(true) }
+        runCatching { created.enableCamera(isHost && !isCameraOff) }
+        runCatching { created.muteMicrophone(!isHost || isMicMuted) }
+        runCatching { created.useFrontCamera(isFrontCamera) }
 
+        // Start host camera preview IMMEDIATELY so host never sees a black screen
+        if (isHost && !isCameraOff) {
+            activeTextureView?.let { tv ->
+                val canvas = ZegoCanvas(tv).apply { viewMode = ZegoViewMode.ASPECT_FILL }
+                runCatching { created.startPreview(canvas) }
+            }
+        }
+
+        // Fetch Token04 from Render backend when not using explicit BuildConfig AppSign
+        val token = if (hasValidAppSign) {
+            ""
+        } else {
+            val tRes = SocialIndiaZegoTokenService.fetchToken(
+                roomId = liveId,
+                userId = zegoUserId,
+                canPublish = isHost
+            )
+            if (tRes.token.isNullOrBlank()) {
+                engineError = tRes.errorMessage ?: "Live token server is not ready yet. Set ZEGO_SERVER_SECRET on Render."
+                return@LaunchedEffect
+            }
+            tRes.token
+        }
+
+        try {
             val roomCfg = ZegoRoomConfig().apply {
                 isUserStatusNotify = true
                 if (token.isNotBlank()) this.token = token
             }
             created.loginRoom(liveId, ZegoUser(zegoUserId, currentUsername.ifBlank { "User" }), roomCfg) { code, _ ->
                 if (code == 0) {
+                    engineError = null
                     isConnected = true
                     if (isHost) {
-                        activeTextureView?.let { tv ->
-                            val canvas = ZegoCanvas(tv).apply { viewMode = ZegoViewMode.ASPECT_FILL }
-                            created.startPreview(canvas)
+                        if (!isCameraOff) {
+                            activeTextureView?.let { tv ->
+                                val canvas = ZegoCanvas(tv).apply { viewMode = ZegoViewMode.ASPECT_FILL }
+                                runCatching { created.startPreview(canvas) }
+                            }
                         }
-                        created.startPublishingStream(localStreamId)
+                        runCatching { created.startPublishingStream(localStreamId) }
                     }
                 } else {
-                    Log.w(TAG_IG_LIVE, "loginRoom failed ($code)")
-                    engineError = "Live room join failed ($code)"
+                    Log.w(TAG_IG_LIVE, "loginRoom failed ($code) authMode=${if (hasValidAppSign) "appSign" else "token04"}")
+                    isConnected = false
+                    engineError = formatZegoLiveError(code, appId, hasValidAppSign)
                 }
             }
         } catch (t: Throwable) {
-            Log.e(TAG_IG_LIVE, "Engine init failed", t)
-            engineError = t.localizedMessage ?: "Live streaming engine error"
+            Log.e(TAG_IG_LIVE, "Room login failed", t)
+            engineError = t.localizedMessage ?: "Live room login error"
+        }
+    }
+
+    // Keep host preview or remote stream attached cleanly whenever TextureView or camera state changes
+    LaunchedEffect(engine, activeTextureView, isHost, isCameraOff, activeRemoteStreamId) {
+        val eng = engine ?: return@LaunchedEffect
+        val tv = activeTextureView ?: return@LaunchedEffect
+        val canvas = ZegoCanvas(tv).apply { viewMode = ZegoViewMode.ASPECT_FILL }
+        if (isHost) {
+            if (!isCameraOff) {
+                runCatching { eng.enableCamera(true) }
+                runCatching { eng.startPreview(canvas) }
+            } else {
+                runCatching { eng.stopPreview() }
+                runCatching { eng.enableCamera(false) }
+            }
+        } else if (activeRemoteStreamId.isNotBlank()) {
+            runCatching { eng.startPlayingStream(activeRemoteStreamId, canvas) }
         }
     }
 
@@ -438,6 +507,7 @@ fun InstagramLiveEngineScreen(
                 runCatching { eng.logoutRoom(liveId) }
             }
             engine = null
+            runCatching { ZegoExpressEngine.destroyEngine(null) }
         }
     }
 
@@ -459,10 +529,13 @@ fun InstagramLiveEngineScreen(
                     activeTextureView = tv
                     engine?.let { eng ->
                         val canvas = ZegoCanvas(tv).apply { viewMode = ZegoViewMode.ASPECT_FILL }
-                        if (isHost) eng.startPreview(canvas)
-                        else if (activeRemoteStreamId.isNotBlank()) eng.startPlayingStream(activeRemoteStreamId, canvas)
+                        if (isHost && !isCameraOff) runCatching { eng.startPreview(canvas) }
+                        else if (!isHost && activeRemoteStreamId.isNotBlank()) runCatching { eng.startPlayingStream(activeRemoteStreamId, canvas) }
                     }
                 }
+            },
+            update = { tv ->
+                if (activeTextureView !== tv) activeTextureView = tv
             },
             modifier = Modifier.fillMaxSize()
         )
@@ -576,17 +649,38 @@ fun InstagramLiveEngineScreen(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val statusColor = when {
+                        isConnected -> Color(0xFFFF1744)
+                        engineError != null -> Color(0xFF3F3F46)
+                        else -> Color(0xFFF59E0B)
+                    }
+                    val statusLabel = when {
+                        isConnected -> "LIVE $timerText"
+                        engineError != null -> "OFFLINE"
+                        else -> "CONNECTING"
+                    }
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFFFF1744)
+                        color = statusColor
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Box(modifier = Modifier.size(6.dp).alpha(liveDotAlpha).clip(CircleShape).background(Color.White))
-                            Text("LIVE $timerText", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .alpha(if (engineError != null && !isConnected) 0.7f else liveDotAlpha)
+                                    .clip(CircleShape)
+                                    .background(if (isConnected) Color.White else if (engineError != null) Color(0xFFFF8A80) else Color.Black)
+                            )
+                            Text(
+                                statusLabel,
+                                color = if (!isConnected && engineError == null) Color.Black else Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
                         }
                     }
                     Surface(
@@ -645,26 +739,48 @@ fun InstagramLiveEngineScreen(
                 }
             }
 
-            // Engine Error Banner with Retry
+            // Engine Error Banner with Retry (padded away from right-edge action rail)
             AnimatedVisibility(visible = engineError != null) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFFD32F2F).copy(alpha = 0.92f),
-                    modifier = Modifier.fillMaxWidth()
+                    color = Color(0xE6B91C1C),
+                    border = BorderStroke(0.8.dp, Color(0xFFFF8A80).copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = 68.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Icon(
+                            Icons.Default.ErrorOutline,
+                            contentDescription = null,
+                            tint = Color(0xFFFFCDD2),
+                            modifier = Modifier.size(16.dp)
+                        )
                         Text(
                             text = engineError.orEmpty(),
                             color = Color.White,
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        TextButton(onClick = { retryCounter += 1 }) {
-                            Text("Retry", color = Color.White, fontWeight = FontWeight.ExtraBold)
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color.White.copy(alpha = 0.2f),
+                            modifier = Modifier.clickable { retryCounter += 1 }
+                        ) {
+                            Text(
+                                "Retry",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
                         }
                     }
                 }
