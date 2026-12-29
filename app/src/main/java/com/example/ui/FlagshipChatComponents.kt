@@ -872,7 +872,13 @@ fun FlagshipChatWindow(
                                 }
                             }
                         },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(24.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                            unfocusedBorderColor = Color.Transparent,
+                            focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+                        ),
                         modifier = Modifier.weight(1f)
                     )
                     if (inChatSearchQuery.isNotBlank()) {
@@ -2610,18 +2616,34 @@ fun FlagshipMessageBubble(
                         )
                     }
                 } else {
+                    val bubbleShape = RoundedCornerShape(
+                        topStart = 22.dp,
+                        topEnd = 22.dp,
+                        bottomStart = if (isMine) 22.dp else 6.dp,
+                        bottomEnd = if (isMine) 6.dp else 22.dp
+                    )
                     Box(
                         modifier = Modifier
-                            .clip(
-                                RoundedCornerShape(
-                                    topStart = 18.dp,
-                                    topEnd = 18.dp,
-                                    bottomStart = if (isMine) 18.dp else 4.dp,
-                                    bottomEnd = if (isMine) 4.dp else 18.dp
-                                )
-                            )
-                            .background(
-                                if (isMine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                            .clip(bubbleShape)
+                            .then(
+                                if (isMine) {
+                                    Modifier.background(
+                                        androidx.compose.ui.graphics.Brush.linearGradient(
+                                            listOf(
+                                                Color(0xFF0A84FF),
+                                                Color(0xFF5E5CE6)
+                                            )
+                                        )
+                                    )
+                                } else {
+                                    Modifier
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f))
+                                        .border(
+                                            width = 0.8.dp,
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
+                                            shape = bubbleShape
+                                        )
+                                }
                             )
                             .pointerInput(Unit) {
                                 detectTapGestures(

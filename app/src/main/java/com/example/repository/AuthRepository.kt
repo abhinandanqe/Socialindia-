@@ -96,7 +96,8 @@ class AuthRepository(
         } catch (e: IllegalStateException) {
             throw e
         } catch (e: Exception) {
-            android.util.Log.w("AuthRepository", "Username registry pre-check warning: ${e.message}")
+            android.util.Log.w("AuthRepository", "Username registry pre-check failed: ${e.message}")
+            throw IllegalStateException("Couldn't verify username availability right now. Please try again.")
         }
 
         if (hasLegacyUserConflict(trimmed, normalized, excludeUserId)) {
@@ -388,7 +389,7 @@ class AuthRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                true
+                false
             }
             if (!available) continue
 
@@ -443,14 +444,20 @@ class AuthRepository(
                 val doc = firestore.collection("users").document(userId).get().await()
                 if (!doc.exists()) {
                     val guestUsername = "Guest_${userId.take(5)}"
-                    val user = hashMapOf(
+                    val normalizedGuest = normalizeUsername(guestUsername)
+                    val user = hashMapOf<String, Any>(
                         "uid" to userId,
                         "username" to guestUsername,
-                        "normalizedUsername" to guestUsername.lowercase(),
+                        "normalizedUsername" to normalizedGuest,
                         "profilePicUrl" to "",
                         "bio" to "Exploring the app as a guest."
                     )
-                    firestore.collection("users").document(userId).set(user).await()
+                    try {
+                        claimUsernameAndWriteUser(userId, guestUsername, normalizedGuest, user)
+                    } catch (_: Exception) {
+                        val fallbackName = "guest_${userId.take(8).lowercase()}"
+                        claimUsernameAndWriteUser(userId, fallbackName, fallbackName, user + ("username" to fallbackName) + ("normalizedUsername" to fallbackName))
+                    }
                     com.example.model.DatabaseInitializer.initializeUserSchemaSafe(userId)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {

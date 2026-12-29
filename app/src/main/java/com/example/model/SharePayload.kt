@@ -25,7 +25,12 @@ data class SharePayload(
             val isReel = video.videoUrl.isNotBlank()
             val type = if (isReel) ShareContentType.REEL else ShareContentType.POST
             val canonical = "https://socialindia-2cdf0.web.app/?video=${video.id}"
-            val thumb = if (video.videoUrl.isNotBlank()) video.videoUrl else (video.videoUrls.firstOrNull() ?: "")
+            val thumb = if (isReel) {
+                com.example.utils.MediaResolver.resolveVideoPosterUrl(video.videoUrl, video.thumbnailUrl)
+                    .ifBlank { video.thumbnailUrl.ifBlank { video.videoUrls.firstOrNull().orEmpty() } }
+            } else {
+                video.thumbnailUrl.ifBlank { video.videoUrls.firstOrNull().orEmpty() }
+            }
             val isExPaid = (video.isExclusiveContent || video.isPaidPost) && video.postUnlockPrice >= 10.0
             val curUid = RepositoryManager.getCurrentUserId()
             val isOwner = curUid.isNotEmpty() && video.userId == curUid

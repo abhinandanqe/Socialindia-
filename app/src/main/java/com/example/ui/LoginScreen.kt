@@ -462,14 +462,14 @@ fun AuthEntryView(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                HorizontalDivider(modifier = Modifier.weight(1f), color = Color(0xFF2E323E))
+                HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.14f))
                 Text(
                     text = "  or  ",
-                    color = Color(0xFF717684),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )
-                HorizontalDivider(modifier = Modifier.weight(1f), color = Color(0xFF2E323E))
+                HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.14f))
             }
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -485,7 +485,7 @@ fun AuthEntryView(
                 Button(
                     onClick = onGoogleSignIn,
                     enabled = !isLoading,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(
                         1.dp,
                         Brush.horizontalGradient(
@@ -496,10 +496,14 @@ fun AuthEntryView(
                             )
                         )
                     ),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E222D)),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .height(52.dp)
                         .scale(if (isLoading) 1f else googlePulseScale)
                         .testTag("entry_google_signin_button")
                 ) {
@@ -512,8 +516,8 @@ fun AuthEntryView(
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = "Continue with Google",
-                        color = Color.White,
-                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 14.5.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -529,7 +533,7 @@ fun AuthEntryView(
             ) {
                 if (isLoading) {
                     CircularProgressIndicator(
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.primary,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(18.dp)
                     )
@@ -537,13 +541,13 @@ fun AuthEntryView(
                     Icon(
                         imageVector = Icons.Default.Person,
                         contentDescription = null,
-                        tint = Color(0xFFB0B3BC),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "Instant Access as Guest",
-                        color = Color(0xFFB0B3BC),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -813,8 +817,8 @@ fun LoginView(
             Button(
                 onClick = { handleLogin() },
                 enabled = !isLoading,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color.White),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0095F6), contentColor = Color.White),
                 contentPadding = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -823,14 +827,14 @@ fun LoginView(
             ) {
                 if (isLoading) {
                     CircularProgressIndicator(
-                        color = Color.Black,
+                        color = Color.White,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(22.dp)
                     )
                 } else {
                     Text(
                         text = "Log In",
-                        color = Color.Black,
+                        color = Color.White,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -844,14 +848,14 @@ fun LoginView(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                HorizontalDivider(modifier = Modifier.weight(1f), color = Color(0xFF2E323E))
+                HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.14f))
                 Text(
                     text = "  or  ",
-                    color = Color(0xFF717684),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )
-                HorizontalDivider(modifier = Modifier.weight(1f), color = Color(0xFF2E323E))
+                HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.14f))
             }
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -870,7 +874,7 @@ fun LoginView(
             Button(
                 onClick = onGoogleSignIn,
                 enabled = !isLoading,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 border = BorderStroke(
                     1.dp,
                     Brush.horizontalGradient(
@@ -881,10 +885,14 @@ fun LoginView(
                         )
                     )
                 ),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E222D)),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ),
+                elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
+                    .height(52.dp)
                     .scale(if (isLoading) 1f else loginGoogleScale)
                     .testTag("login_google_signin_button")
             ) {
@@ -897,8 +905,8 @@ fun LoginView(
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = "Continue with Google",
-                    color = Color.White,
-                    fontSize = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.5.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -909,9 +917,9 @@ fun LoginView(
             OutlinedButton(
                 onClick = onGuestSignIn,
                 enabled = !isLoading,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, Color(0xFF2E323E)),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = 0.16f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -919,13 +927,13 @@ fun LoginView(
                 Icon(
                     imageVector = Icons.Default.Person,
                     contentDescription = null,
-                    tint = Color(0xFFB0B3BC),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Continue as Guest",
-                    color = Color(0xFFB0B3BC),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium
                 )
@@ -1787,27 +1795,40 @@ fun Step4Username(
     val coroutineScope = rememberCoroutineScope()
     var debounceJob by remember { mutableStateOf<Job?>(null) }
 
-    // Live availability check on typing
+    // Live availability check on typing (cancels cleanly on every keystroke so stale results never overwrite)
     LaunchedEffect(username) {
         val trimmed = username.trim().lowercase()
         debounceJob?.cancel()
         if (trimmed.length < 3) {
+            isChecking = false
             availabilityStatus = null
             isAvailable = false
             return@LaunchedEffect
         }
-        debounceJob = coroutineScope.launch {
-            delay(500)
-            isChecking = true
-            authViewModel.checkUsernameAvailability(trimmed) { available, errorMsg ->
-                isChecking = false
-                isAvailable = available
-                availabilityStatus = if (available) {
-                    "@$trimmed is available!"
-                } else {
-                    errorMsg ?: "Username is not available."
-                }
+        if (!com.example.repository.AuthRepository.isValidUsernameFormat(trimmed)) {
+            isChecking = false
+            isAvailable = false
+            availabilityStatus = "Only letters, numbers, dots, and underscores allowed."
+            return@LaunchedEffect
+        }
+        isChecking = true
+        availabilityStatus = null
+        delay(400)
+        try {
+            val available = com.example.model.RepositoryManager.authRepository.isUsernameAvailable(trimmed)
+            isAvailable = available
+            availabilityStatus = if (available) {
+                "@$trimmed is available!"
+            } else {
+                "@$trimmed is already taken. Try another."
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            isAvailable = false
+            availabilityStatus = "Couldn't verify username. Check connection."
+        } finally {
+            isChecking = false
         }
     }
 
@@ -2546,7 +2567,7 @@ fun AccountCreatedSuccessView(
 
         Text(
             text = "Welcome to Social India!",
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onBackground,
             fontSize = 26.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
@@ -2556,7 +2577,7 @@ fun AccountCreatedSuccessView(
 
         Text(
             text = "@$username",
-            color = Color(0xFFFF9933),
+            color = Color(0xFFFF6B00),
             fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold
         )
@@ -2565,7 +2586,7 @@ fun AccountCreatedSuccessView(
 
         Text(
             text = "Your account is ready. Discover reels, share stories, connect with friends, and celebrate India's vibrant community.",
-            color = Color(0xFF9E9E9E),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 14.sp,
             textAlign = TextAlign.Center,
             lineHeight = 22.sp
@@ -2575,8 +2596,8 @@ fun AccountCreatedSuccessView(
 
         Button(
             onClick = onContinue,
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Color.White),
+            shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0095F6), contentColor = Color.White),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
@@ -2584,7 +2605,7 @@ fun AccountCreatedSuccessView(
         ) {
             Text(
                 text = "Continue to Social India",
-                color = Color.Black,
+                color = Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
             )

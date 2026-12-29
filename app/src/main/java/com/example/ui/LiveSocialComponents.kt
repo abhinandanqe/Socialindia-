@@ -328,7 +328,7 @@ fun LiveShareBottomSheet(
     val scope = rememberCoroutineScope()
     val currentUserId = remember { RepositoryManager.getCurrentUserId() }
 
-    val liveShareUrl = "https://socialindia.app/live/${story.id}"
+    val liveShareUrl = "https://socialindia-2cdf0.web.app/?live=${story.id}"
 
     // Recent conversations & mutual friends
     var conversations by remember { mutableStateOf<List<Conversation>>(emptyList()) }

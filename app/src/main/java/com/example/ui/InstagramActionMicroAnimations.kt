@@ -713,17 +713,39 @@ fun RepostBubbleAvatarBadge(
                 color = Color.White,
                 shadowElevation = 6.dp
             ) {
-                Text(
-                    text = thoughtNote.ifBlank { "🥰" },
-                    color = Color(0xFF111111),
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .widthIn(max = 130.dp)
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                )
+                if (thoughtNote.isBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add thought or emoji",
+                            tint = Color(0xFF111111),
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "Note",
+                            color = Color(0xFF111111),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                } else {
+                    Text(
+                        text = thoughtNote,
+                        color = Color(0xFF111111),
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .widthIn(max = 130.dp)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
             }
             Box(
                 modifier = Modifier

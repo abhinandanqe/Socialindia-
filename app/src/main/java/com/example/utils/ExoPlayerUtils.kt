@@ -169,8 +169,8 @@ object ExoPlayerUtils {
         // bypass CacheDataSource to prevent SimpleCache locking/errors and guarantee instant playback.
         val baseHttpFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(20000)
-            .setReadTimeoutMs(20000)
+            .setConnectTimeoutMs(7000)
+            .setReadTimeoutMs(10000)
             .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
         val defaultLocalFactory = androidx.media3.datasource.DefaultDataSource.Factory(context, baseHttpFactory)
         val remoteCacheFactory = VideoCacheManager.createCacheDataSourceFactory(context)
@@ -410,8 +410,8 @@ object ExoPlayerUtils {
     }
 
     fun trimTransientPosterCaches() {
-        if (localFastMediaMap.size > 10) localFastMediaMap.clear()
-        if (extractedPosterMap.size > 20) extractedPosterMap.clear()
+        if (localFastMediaMap.size > 24) localFastMediaMap.clear()
+        if (extractedPosterMap.size > 80) extractedPosterMap.clear()
         if (failedPosterUrls.size > 80) failedPosterUrls.clear()
     }
 

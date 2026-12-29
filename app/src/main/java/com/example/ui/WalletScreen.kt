@@ -394,24 +394,29 @@ fun WalletScreen(
                 val inHousePaymentList = inHousePaymentsSnap?.documents?.mapNotNull { doc ->
                     val amount = doc.getDouble("expectedAmount") ?: doc.getDouble("amount") ?: 0.0
                     if (amount <= 0.0) return@mapNotNull null
-                    val rawStatus = doc.getString("status") ?: "VERIFYING"
-                    val friendlyStatus = when (rawStatus.uppercase(Locale.ROOT)) {
-                        "APPROVED" -> "Approved • HD Unlocked"
-                        "REJECTED" -> "Rejected • Tap to Pay Coins"
-                        else -> "Social India Verifying"
+                    val rawStatus = (doc.getString("status") ?: "VERIFYING").uppercase(Locale.ROOT)
+                    if (rawStatus == "PENDING_UPLOAD" || rawStatus == "CREATED" || rawStatus == "INITIATED") {
+                        return@mapNotNull null
+                    }
+                    val friendlyStatus = when (rawStatus) {
+                        "APPROVED" -> "Approved"
+                        "REJECTED" -> "Rejected"
+                        else -> "Social India verifying"
                     }
                     val pType = doc.getString("productType") ?: "EXCLUSIVE_CONTENT"
                     val titleStr = when (pType) {
                         "WALLET_DEPOSIT" -> "UPI Wallet & 3D Coins Top-Up"
-                        else -> "Exclusive Video Unlock (${doc.getString("productTitle")?.takeIf { it.isNotBlank() } ?: "HD Video"})"
+                        else -> "Exclusive Unlock (${doc.getString("productTitle")?.takeIf { it.isNotBlank() } ?: "HD Content"})"
                     }
-                    val utrStr = doc.getString("extractedUtr")?.takeIf { it.isNotBlank() }?.let { "UTR: $it" }
-                        ?: (doc.getString("decisionReason")?.takeIf { it.isNotBlank() } ?: "Social India verifying your payment")
+                    val rawUtr = doc.getString("extractedUtr")?.takeIf { it.isNotBlank() }
+                        ?: doc.getString("clientSubmittedUtr")?.takeIf { it.isNotBlank() }
+                    val utrStr = rawUtr?.let { "UTR: $it" }
+                        ?: (doc.getString("decisionReason")?.takeIf { it.isNotBlank() }?.replace("Admin", "Social India", ignoreCase = true) ?: "Social India verifying")
                     val ts = doc.getTimestamp("uploadedAt")?.toDate()?.time
                         ?: doc.getTimestamp("createdAt")?.toDate()?.time
                         ?: System.currentTimeMillis()
                     UniversalTransaction(
-                        id = "PAY_${doc.id}",
+                        id = if (rawUtr != null) "PAY_UTR_$rawUtr" else "PAY_${doc.id}",
                         title = titleStr,
                         subtitle = utrStr,
                         amountText = if (pType == "WALLET_DEPOSIT") "+₹${String.format(Locale.US, "%.2f", amount)}" else "-₹${String.format(Locale.US, "%.2f", amount)}",

@@ -1049,11 +1049,11 @@ fun StoreCheckoutBottomSheet(
                     buyerId = currentUserId,
                     txnId = txnId,
                     paymentMode = SocialIndiaPayConfig.PROVIDER_SOCIAL_INDIA_PAY,
-                    status = "VERIFIED_PAID",
+                    status = "PENDING_VERIFICATION",
                     createdAt = System.currentTimeMillis()
                 )
                 StoreRepository.recordStoreOrder(order)
-                OnDevicePaymentTracker.recordVerified(
+                OnDevicePaymentTracker.recordUtrSubmitted(
                     context = context,
                     orderId = orderId,
                     utrNumber = txnId,
@@ -1063,7 +1063,7 @@ fun StoreCheckoutBottomSheet(
                     payeeUpi = activeUpiId
                 )
                 isVerifying = false
-                onPaymentSuccess(order)
+                errorMessage = "Payment reference $txnId received. Social India verifying — order will unlock once approved."
             }
         } else {
             OnDevicePaymentTracker.recordFailed(

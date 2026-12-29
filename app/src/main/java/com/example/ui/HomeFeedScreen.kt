@@ -4092,25 +4092,24 @@ fun HomeVideoPostItem(
                                             Toast.makeText(context, "Couldn't remove repost. Try again.", Toast.LENGTH_SHORT).show()
                                         }
                                     } else {
-                                        val randomEmoji = com.example.model.RepostFlowHelper.pickRandomRepostEmoji()
                                         val saved = RepositoryManager.socialRepository.repostContent(
                                             contentId = video.id,
                                             ownerUid = video.userId,
                                             contentType = if (isImage) "post" else "reel",
-                                            note = randomEmoji,
+                                            note = "",
                                             currentUserId = effectiveHomeViewerUid,
                                             currentUsername = liveUserForHome?.username?.ifBlank { RepositoryManager.currentUsername } ?: RepositoryManager.currentUsername,
                                             currentUserAvatar = liveUserForHome?.avatarUrl ?: RepositoryManager.currentUserAvatar
                                         )
                                         if (saved) {
                                             isRealTimeReposted = true
-                                            localRepostNote = randomEmoji
+                                            localRepostNote = ""
                                             realTimeRepostsCount += 1
                                             video.isReposted = true
                                             video.repostsCount = realTimeRepostsCount
-                                            video.repostThought = randomEmoji
+                                            video.repostThought = null
                                             showPostRepostOverlay = true
-                                            Toast.makeText(context, "Reposted $randomEmoji", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, "Reposted", Toast.LENGTH_SHORT).show()
                                         } else {
                                             Toast.makeText(context, "Couldn't repost. Try again.", Toast.LENGTH_SHORT).show()
                                         }
@@ -4195,7 +4194,7 @@ fun HomeVideoPostItem(
                 if (effectiveHomeViewerUid.isEmpty()) {
                     Toast.makeText(context, "Please login first to comment", Toast.LENGTH_SHORT).show()
                 } else {
-                    feedQuickEmojiBurst = emoji
+                    feedQuickEmojiBurst = "${emoji}|${System.nanoTime()}"
                     video.commentsCount += 1
                     coroutineScope.launch {
                         try {
@@ -4225,13 +4224,16 @@ fun HomeVideoPostItem(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
         )
         }
-        FloatingEmojiBurstOverlay(
-            emoji = feedQuickEmojiBurst,
-            onFinished = { feedQuickEmojiBurst = null },
-            modifier = Modifier
-                .align(Alignment.Center)
-                .size(160.dp)
-        )
+        if (!feedQuickEmojiBurst.isNullOrBlank()) {
+            androidx.compose.ui.window.Popup(alignment = Alignment.Center) {
+                FloatingEmojiBurstOverlay(
+                    emoji = feedQuickEmojiBurst?.substringBefore('|'),
+                    burstId = feedQuickEmojiBurst?.substringAfter('|', "0")?.toLongOrNull() ?: 0L,
+                    onFinished = { feedQuickEmojiBurst = null },
+                    modifier = Modifier.size(220.dp)
+                )
+            }
+        }
         }
 
         if (showPostGiftSheet) {
@@ -4277,7 +4279,7 @@ fun HomeVideoPostItem(
                         }
                     },
                     onSaveNote = { updatedNote ->
-                        val finalNote = updatedNote.ifBlank { localRepostNote }
+                        val finalNote = updatedNote.trim()
                         localRepostNote = finalNote
                         video.repostThought = finalNote.ifBlank { null }
                         showPostRepostOverlay = false

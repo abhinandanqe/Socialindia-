@@ -1224,12 +1224,13 @@ fun TemplatePremiumUnlockSheet(
                 }
             },
             onUtrSubmitted = { order, utr ->
-                scope.launch {
-                    TemplateRepository.recordGatewayTemplateUnlock(context, template, utr.ifBlank { order.orderId })
-                    showUpiGateway = false
-                    Toast.makeText(context, "Payment recorded — Template Unlocked! 🎉", Toast.LENGTH_SHORT).show()
-                    onUnlocked()
-                }
+                showUpiGateway = false
+                val ref = utr.ifBlank { order.orderId }
+                Toast.makeText(
+                    context,
+                    "Payment submitted (Ref: $ref). Social India verifying — template unlocks automatically once approved.",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         )
     }

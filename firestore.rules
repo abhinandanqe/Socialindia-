@@ -457,6 +457,10 @@ service cloud.firestore {
         allow read, write: if isOwner(userId);
       }
 
+      match /saved_items/{itemId} {
+        allow read, write: if isOwner(userId);
+      }
+
       match /savedSounds/{soundId} {
         allow read, write: if isOwner(userId);
       }
@@ -591,6 +595,12 @@ service cloud.firestore {
       match /likes/{likeUserId} {
         allow read: if true;
         allow create, delete: if isOwner(likeUserId);
+      }
+
+      match /shares/{shareUserId} {
+        allow read: if isSignedIn();
+        allow create, update: if isOwner(shareUserId) && request.resource.data.keys().size() <= 15;
+        allow delete: if isOwner(shareUserId) || isAdmin();
       }
 
       match /comments/{commentId} {
@@ -953,6 +963,23 @@ service cloud.firestore {
       match /messages/{msgId} {
         allow read, create: if isSignedIn();
         allow update, delete: if isSignedIn() && (resource.data.senderId == request.auth.uid || isAdmin());
+      }
+    }
+
+    match /groups/{groupId} {
+      allow read, create, update: if isSignedIn();
+      allow delete: if isSignedIn() && (
+                      resource.data.get('ownerId', '') == request.auth.uid ||
+                      resource.data.get('creatorId', '') == request.auth.uid ||
+                      isAdmin()
+                    );
+      match /messages/{msgId} {
+        allow read, create: if isSignedIn();
+        allow update, delete: if isSignedIn() && (resource.data.get('senderId', '') == request.auth.uid || isAdmin());
+      }
+      match /typing/{typingUid} {
+        allow read: if isSignedIn();
+        allow create, update, delete: if isOwner(typingUid) || isAdmin();
       }
     }
 

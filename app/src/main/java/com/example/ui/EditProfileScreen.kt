@@ -140,7 +140,7 @@ fun EditProfileScreen(
             usernameStatusText = "Only letters, numbers, dots, and underscores allowed"
             return@LaunchedEffect
         }
-        if (trimmed == origTrimmed && origTrimmed.isNotEmpty()) {
+        if (trimmed.equals(origTrimmed, ignoreCase = true) && origTrimmed.isNotEmpty()) {
             isCheckingUsername = false
             isUsernameAvailable = true
             isUsernameError = false

@@ -1015,30 +1015,12 @@ class SocialRepository(context: Context) {
             .limit(250)
             .addSnapshotListener { snapshot, error ->
                 if (error == null && snapshot != null) {
-                    val followerIds = snapshot.documents.mapNotNull { it.getString("followerId") }
+                    val followerIds = snapshot.documents.mapNotNull { it.getString("followerId") }.filter { it.isNotBlank() }.distinct()
                     if (followerIds.isEmpty()) {
                         trySend(emptyList())
                     } else {
                         CoroutineScope(Dispatchers.IO).launch {
-                            val followers = followerIds.mapNotNull { id ->
-                                try {
-                                    val doc = firestore.collection("users").document(id).get().await()
-                                    if (doc.exists()) {
-                                        User(
-                                            id = doc.id,
-                                            username = doc.getString("username") ?: "User",
-                                            avatarUrl = doc.getString("profilePicUrl") ?: doc.getString("avatarUrl") ?: "",
-                                            isVerified = doc.getBoolean("isVerified") ?: false,
-                                            bio = doc.getString("bio") ?: ""
-                                        )
-                                    } else {
-                                        User(id = id, username = "User_${id.take(5)}", avatarUrl = "")
-                                    }
-                                } catch (e: Exception) {
-                                    null
-                                }
-                            }
-                            trySend(followers)
+                            trySend(batchLoadUsersByIds(followerIds))
                         }
                     }
                 }
@@ -1052,35 +1034,43 @@ class SocialRepository(context: Context) {
             .limit(250)
             .addSnapshotListener { snapshot, error ->
                 if (error == null && snapshot != null) {
-                    val followingIds = snapshot.documents.mapNotNull { it.getString("followingId") }
+                    val followingIds = snapshot.documents.mapNotNull { it.getString("followingId") }.filter { it.isNotBlank() }.distinct()
                     if (followingIds.isEmpty()) {
                         trySend(emptyList())
                     } else {
                         CoroutineScope(Dispatchers.IO).launch {
-                            val following = followingIds.mapNotNull { id ->
-                                try {
-                                    val doc = firestore.collection("users").document(id).get().await()
-                                    if (doc.exists()) {
-                                        User(
-                                            id = doc.id,
-                                            username = doc.getString("username") ?: "User",
-                                            avatarUrl = doc.getString("profilePicUrl") ?: doc.getString("avatarUrl") ?: "",
-                                            isVerified = doc.getBoolean("isVerified") ?: false,
-                                            bio = doc.getString("bio") ?: ""
-                                        )
-                                    } else {
-                                        User(id = id, username = "User_${id.take(5)}", avatarUrl = "")
-                                    }
-                                } catch (e: Exception) {
-                                    null
-                                }
-                            }
-                            trySend(following)
+                            trySend(batchLoadUsersByIds(followingIds))
                         }
                     }
                 }
             }
         awaitClose { listener.remove() }
+    }
+
+    private suspend fun batchLoadUsersByIds(ids: List<String>): List<User> {
+        val userMap = mutableMapOf<String, User>()
+        ids.chunked(10).forEach { chunk ->
+            try {
+                val docs = firestore.collection("users")
+                    .whereIn(com.google.firebase.firestore.FieldPath.documentId(), chunk)
+                    .get()
+                    .await()
+                docs.documents.forEach { doc ->
+                    userMap[doc.id] = User(
+                        id = doc.id,
+                        username = doc.getString("username") ?: "User",
+                        avatarUrl = doc.getString("profilePicUrl") ?: doc.getString("avatarUrl") ?: "",
+                        isVerified = doc.getBoolean("isVerified") ?: false,
+                        bio = doc.getString("bio") ?: ""
+                    )
+                }
+            } catch (_: Exception) {
+                // Keep partial results on transient chunk error
+            }
+        }
+        return ids.map { id ->
+            userMap[id] ?: User(id = id, username = "User_${id.take(5)}", avatarUrl = "")
+        }
     }
 
     fun getTotalLikesCount(userId: String): Flow<Int> = callbackFlow {

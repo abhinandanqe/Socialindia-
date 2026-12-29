@@ -76,9 +76,9 @@ object DevicePerformanceManager {
     }
 
     fun videoDiskCacheBytes(context: Context): Long = when (getTier(context)) {
-        Tier.LOW -> 150L * 1024L * 1024L
-        Tier.BALANCED -> 240L * 1024L * 1024L
-        Tier.HIGH -> 320L * 1024L * 1024L
+        Tier.LOW -> 180L * 1024L * 1024L
+        Tier.BALANCED -> 350L * 1024L * 1024L
+        Tier.HIGH -> 500L * 1024L * 1024L
     }
 
     fun exoPlayerPoolSize(context: Context): Int = when {

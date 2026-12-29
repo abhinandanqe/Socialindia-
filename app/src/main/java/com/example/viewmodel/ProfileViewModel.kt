@@ -469,9 +469,23 @@ class ProfileViewModel : ViewModel() {
                         return@launch
                     }
                 }
+                val normalizedUsername = com.example.repository.AuthRepository.normalizeUsername(username)
+                val currentUserName = _profileUser.value?.username.orEmpty()
+                if (normalizedUsername.isNotBlank() && !normalizedUsername.equals(com.example.repository.AuthRepository.normalizeUsername(currentUserName), ignoreCase = true)) {
+                    val regRef = com.example.model.RepositoryManager.firestore.collection("usernames").document(normalizedUsername)
+                    val regSnap = regRef.get().await()
+                    if (regSnap.exists() && regSnap.getString("userId") != userId) {
+                        com.example.viewmodel.UploadViewModel.globalUploadState.value = com.example.viewmodel.UploadState.Idle
+                        _isSaving.value = false
+                        onError("Username @$normalizedUsername is already taken. Choose another.")
+                        return@launch
+                    }
+                    regRef.set(mapOf("userId" to userId, "username" to username.trim(), "createdAt" to System.currentTimeMillis())).await()
+                }
                 val uploadedAvatarUrl = uploadedAvatarMeta?.url
                 val updateData = mutableMapOf<String, Any>(
-                    "username" to username,
+                    "username" to username.trim(),
+                    "normalizedUsername" to normalizedUsername,
                     "fullName" to fullName,
                     "bio" to bio,
                     "pronouns" to pronouns,
@@ -492,7 +506,7 @@ class ProfileViewModel : ViewModel() {
                     .update(updateData).await()
                     
                 _profileUser.value = _profileUser.value?.copy(
-                    username = username,
+                    username = username.trim(),
                     bio = bio,
                     avatarUrl = uploadedAvatarUrl ?: _profileUser.value?.avatarUrl ?: ""
                 )

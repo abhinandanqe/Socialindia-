@@ -3722,7 +3722,7 @@ fun VideoOverlay(
                     if (!isRealUser || currentUserId.isEmpty()) {
                         Toast.makeText(context, "Please login first to comment!", Toast.LENGTH_SHORT).show()
                     } else {
-                        quickEmojiBurst = emoji
+                        quickEmojiBurst = "${emoji}|${System.nanoTime()}"
                         realTimeCommentsCount += 1
                         scope.launch {
                             try {
@@ -3756,7 +3756,8 @@ fun VideoOverlay(
             )
 
             FloatingEmojiBurstOverlay(
-                emoji = quickEmojiBurst,
+                emoji = quickEmojiBurst?.substringBefore('|'),
+                burstId = quickEmojiBurst?.substringAfter('|', "0")?.toLongOrNull() ?: 0L,
                 onFinished = { quickEmojiBurst = null },
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -3847,26 +3848,25 @@ fun VideoOverlay(
                                         Toast.makeText(context, "Couldn't remove repost. Try again.", Toast.LENGTH_SHORT).show()
                                     }
                                 } else {
-                                    val randomEmoji = com.example.model.RepostFlowHelper.pickRandomRepostEmoji()
                                     val saved = RepositoryManager.socialRepository.repostContent(
                                         contentId = video.id,
                                         ownerUid = video.userId,
                                         contentType = "reel",
-                                        note = randomEmoji,
+                                        note = "",
                                         currentUserId = currentUserId,
                                         currentUsername = RepositoryManager.currentUsername,
                                         currentUserAvatar = currentUserRealtime?.avatarUrl ?: RepositoryManager.currentUserAvatar
                                     )
                                     if (saved) {
                                         isReelRepostedLocal = true
-                                        localRepostNote = randomEmoji
+                                        localRepostNote = ""
                                         realTimeRepostsCount += 1
                                         video.isReposted = true
                                         video.repostsCount = realTimeRepostsCount
-                                        video.repostThought = randomEmoji
+                                        video.repostThought = null
                                         showReelRepostPill = false
                                         showRepostThoughtOverlay = true
-                                        Toast.makeText(context, "Reposted $randomEmoji", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "Reposted", Toast.LENGTH_SHORT).show()
                                     } else {
                                         Toast.makeText(context, "Couldn't repost. Try again.", Toast.LENGTH_SHORT).show()
                                     }
@@ -3962,7 +3962,7 @@ fun VideoOverlay(
                     }
                 },
                 onSaveNote = { updatedNote ->
-                    val finalNote = updatedNote.ifBlank { localRepostNote }
+                    val finalNote = updatedNote.trim()
                     localRepostNote = finalNote
                     video.repostThought = finalNote.ifBlank { null }
                     showRepostThoughtOverlay = false

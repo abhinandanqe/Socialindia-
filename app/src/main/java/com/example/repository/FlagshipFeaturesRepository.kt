@@ -1349,12 +1349,12 @@ object FlagshipFeaturesRepository {
                 if (repostList.contains(postId)) {
                     repostList.remove(postId)
                     tx.update(userRef, "repostedPostIds", repostList)
-                    tx.update(postRef, "repostCount", FieldValue.increment(-1))
+                    tx.update(postRef, "repostsCount", FieldValue.increment(-1))
                     added = false
                 } else {
                     repostList.add(postId)
                     tx.update(userRef, "repostedPostIds", repostList)
-                    tx.update(postRef, "repostCount", FieldValue.increment(1))
+                    tx.update(postRef, "repostsCount", FieldValue.increment(1))
                     added = true
                 }
             }.await()

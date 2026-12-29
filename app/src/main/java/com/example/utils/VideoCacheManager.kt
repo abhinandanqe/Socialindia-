@@ -100,9 +100,9 @@ object VideoCacheManager {
     fun getSharedDriveOkHttpClient(): OkHttpClient = okHttpClient
 
     val okHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(7, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .writeTimeout(10, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .retryOnConnectionFailure(true)
@@ -476,13 +476,15 @@ object VideoCacheManager {
 
     fun isLowRam(context: Context): Boolean = DevicePerformanceManager.isConstrained(context)
 
+    private val prefetchScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
     fun isCached(url: String): Boolean {
         val cache = simpleCache ?: return false
         if (url.isEmpty()) return false
         return try {
             val uri = Uri.parse(url)
             val key = androidx.media3.datasource.cache.CacheKeyFactory.DEFAULT.buildCacheKey(androidx.media3.datasource.DataSpec(uri))
-            cache.getCachedBytes(key, 0, 256 * 1024) > 0
+            cache.getCachedBytes(key, 0, 256 * 1024) >= 128 * 1024L
         } catch (e: Exception) {
             false
         }
@@ -494,7 +496,7 @@ object VideoCacheManager {
     }
 
     // Pre-fetch next Reels/Feed videos adaptively based on device RAM tier
-    fun prefetchNextVideos(context: Context, urls: List<String>, maxCount: Int = 2) {
+    fun prefetchNextVideos(context: Context, urls: List<String>, maxCount: Int = 3) {
         val adaptiveMax = minOf(maxCount.coerceAtLeast(1), DevicePerformanceManager.maxPrefetchVideos(context))
         val validUrls = urls
             .map { MediaResolver.resolveVideoUrl(it) }
@@ -543,7 +545,7 @@ object VideoCacheManager {
             }
         }
 
-        val job = CoroutineScope(Dispatchers.IO).launch {
+        val job = prefetchScope.launch {
             try {
                 val uri = Uri.parse(resolvedUrl)
                 val upstreamFactory = OkHttpDataSource.Factory(okHttpClient)

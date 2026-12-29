@@ -411,7 +411,7 @@ fun World3DMapScreen(
         modifier = Modifier
             .fillMaxSize()
             .testTag("world_3d_map_screen"),
-        color = Color(0xFF040914)
+        color = Color(0xFFEEF2F6)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (mapUnavailable) {
@@ -420,12 +420,12 @@ fun World3DMapScreen(
                     mapUnavailable = false
                 }) { Text("Map unavailable • Retry") }
             } else if (!mapReady) {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = Color.White)
+                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = Color(0xFF0A84FF))
             }
             if (!mapUnavailable) {
                 val webViewAlpha by animateFloatAsState(
                     targetValue = if (mapReady) 1f else 0f,
-                    animationSpec = tween(durationMillis = 360),
+                    animationSpec = tween(durationMillis = 320),
                     label = "map_webview_alpha"
                 )
                 @SuppressLint("SetJavaScriptEnabled")
@@ -436,7 +436,7 @@ fun World3DMapScreen(
                     factory = { ctx ->
                         WebView(ctx).apply {
                             setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
-                            setBackgroundColor(AndroidColor.TRANSPARENT)
+                            setBackgroundColor(AndroidColor.parseColor("#EEF2F6"))
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.databaseEnabled = true
@@ -446,6 +446,7 @@ fun World3DMapScreen(
                             settings.loadWithOverviewMode = true
                             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             settings.allowContentAccess = false
+                            settings.userAgentString = "SocialIndiaAndroid/12.54 (Android; Mobile)"
                             webChromeClient = WebChromeClient()
                             addJavascriptInterface(
                                 object {
@@ -521,9 +522,10 @@ fun World3DMapScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color(0xFF0A1020).copy(alpha = 0.88f),
-                    border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.32f)),
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color.White.copy(alpha = 0.92f),
+                    border = BorderStroke(1.dp, Color(0xFF0F172A).copy(alpha = 0.08f)),
+                    shadowElevation = 4.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -537,12 +539,12 @@ fun World3DMapScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color(0xFF0F172A))
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     "World Map",
-                                    color = Color.White,
+                                    color = Color(0xFF0F172A),
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 15.sp,
                                     maxLines = 1,
@@ -550,7 +552,7 @@ fun World3DMapScreen(
                                 )
                                 Text(
                                     "🟢 $onlineTotalCount Online • ⚪ $offlineTotalCount Offline • ${creatorPins.size} Pins",
-                                    color = Color(0xFF38BDF8),
+                                    color = Color(0xFF0284C7),
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -566,8 +568,8 @@ fun World3DMapScreen(
                             ) {
                                 Icon(
                                     if (showSearchBar) Icons.Default.Close else Icons.Default.Search,
-                                    contentDescription = "Search user ID",
-                                    tint = Color.White,
+                                    contentDescription = "Search user ID or city",
+                                    tint = Color(0xFF0F172A),
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -582,14 +584,14 @@ fun World3DMapScreen(
                                     }
                                 },
                                 colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = if (isSatelliteLayer) Color(0xFF00E5FF).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.14f)
+                                    containerColor = if (isSatelliteLayer) Color(0xFF0A84FF).copy(alpha = 0.18f) else Color(0xFF0F172A).copy(alpha = 0.08f)
                                 ),
                                 modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
                                     if (isSatelliteLayer) Icons.Default.SatelliteAlt else Icons.Default.Map,
-                                    contentDescription = "Toggle Satellite / Country Streets",
-                                    tint = if (isSatelliteLayer) Color(0xFF00E5FF) else Color.White,
+                                    contentDescription = "Toggle Satellite / White Streets",
+                                    tint = if (isSatelliteLayer) Color(0xFF0A84FF) else Color(0xFF0F172A),
                                     modifier = Modifier.size(17.dp)
                                 )
                             }
@@ -601,17 +603,17 @@ fun World3DMapScreen(
                     OutlinedTextField(
                         value = searchUserQuery,
                         onValueChange = { searchUserQuery = it },
-                        placeholder = { Text("Search @user_id or city on map...", color = Color(0xFFB6BCD0), fontSize = 12.sp) },
-                        leadingIcon = { Icon(Icons.Default.PersonSearch, contentDescription = null, tint = Color(0xFF00E5FF), modifier = Modifier.size(18.dp)) },
+                        placeholder = { Text("Search @user_id or city on map...", color = Color(0xFF64748B), fontSize = 12.sp) },
+                        leadingIcon = { Icon(Icons.Default.PersonSearch, contentDescription = null, tint = Color(0xFF0A84FF), modifier = Modifier.size(18.dp)) },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(24.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Color(0xFF0F172A).copy(alpha = 0.94f),
-                            unfocusedContainerColor = Color(0xFF0F172A).copy(alpha = 0.94f),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = Color(0xFF00E5FF),
-                            unfocusedBorderColor = Color.White.copy(alpha = 0.2f)
+                            focusedContainerColor = Color.White.copy(alpha = 0.96f),
+                            unfocusedContainerColor = Color.White.copy(alpha = 0.92f),
+                            focusedTextColor = Color(0xFF0F172A),
+                            unfocusedTextColor = Color(0xFF0F172A),
+                            focusedBorderColor = Color(0xFF0A84FF),
+                            unfocusedBorderColor = Color(0xFF0F172A).copy(alpha = 0.12f)
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1018,16 +1020,17 @@ internal fun buildWorldMapHtml(isSatellite: Boolean): String {
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <link href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" rel="stylesheet" />
 <style>
-  html, body, #map { margin:0; padding:0; width:100%; height:100%; background:radial-gradient(circle at 50% 45%, #0B1938 0%, #040914 75%); overflow:hidden; font-family:sans-serif; touch-action:none; }
-  .si-user-pin { display:flex; align-items:center; gap:5px; background:rgba(10,16,32,0.92); color:#fff; border-radius:20px; padding:3px 8px 3px 4px; border:1.5px solid #94A3B8; box-shadow:0 4px 12px rgba(0,0,0,0.45); cursor:pointer; }
-  .si-user-pin.online { border-color:#00E676; }
+  html, body, #map { margin:0; padding:0; width:100%; height:100%; background:#EEF2F6; overflow:hidden; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; touch-action:none; }
+  .si-user-pin { display:flex; align-items:center; gap:5px; background:rgba(255,255,255,0.95); color:#0F172A; border-radius:20px; padding:3px 9px 3px 4px; border:1.5px solid #CBD5E1; box-shadow:0 4px 14px rgba(15,23,42,0.16); cursor:pointer; }
+  .si-user-pin.online { border-color:#10B981; }
   .si-dot { width:8px; height:8px; border-radius:50%; background:#94A3B8; flex-shrink:0; }
-  .si-user-pin.online .si-dot { background:#00E676; box-shadow:0 0 8px #00E676; }
-  .si-avatar { width:20px; height:20px; border-radius:50%; object-fit:cover; background:#1E293B; }
-  .si-handle { font-size:11px; font-weight:700; white-space:nowrap; }
-  .si-post-pin { background:#EE1D52; color:#fff; border-radius:14px; padding:3px 8px; font-size:10px; font-weight:800; border:1.5px solid #fff; box-shadow:0 3px 10px rgba(238,29,82,0.55); white-space:nowrap; cursor:pointer; }
-  .si-me-dot { width:16px; height:16px; border-radius:50%; background:#00E5FF; border:3px solid #fff; box-shadow:0 0 14px #00E5FF; }
+  .si-user-pin.online .si-dot { background:#10B981; box-shadow:0 0 8px rgba(16,185,129,0.7); }
+  .si-avatar { width:20px; height:20px; border-radius:50%; object-fit:cover; background:#E2E8F0; border:1px solid #fff; flex-shrink:0; }
+  .si-handle { font-size:11px; font-weight:700; white-space:nowrap; color:#0F172A; }
+  .si-post-pin { background:#FF2D5F; color:#fff; border-radius:14px; padding:3px 8px; font-size:10px; font-weight:800; border:1.5px solid #fff; box-shadow:0 3px 10px rgba(255,45,95,0.38); white-space:nowrap; cursor:pointer; }
+  .si-me-dot { width:16px; height:16px; border-radius:50%; background:#0A84FF; border:3px solid #fff; box-shadow:0 0 12px rgba(10,132,255,0.7); }
   .leaflet-div-icon { background:transparent !important; border:none !important; }
+  .leaflet-control-attribution { background:rgba(255,255,255,0.82) !important; color:#475569 !important; font-size:9px !important; border-radius:6px 0 0 0; }
 </style>
 </head>
 <body>
@@ -1065,12 +1068,12 @@ internal fun buildWorldMapHtml(isSatellite: Boolean): String {
       try {
         if (typeof L === 'undefined') { AndroidMapBridge.onMapError(); return; }
         document.getElementById('map').innerHTML = '';
-        const lMap = L.map('map', { zoomControl: false, worldCopyJump: true }).setView([20.59, 78.96], 3);
+        const lMap = L.map('map', { zoomControl: false, worldCopyJump: true, fadeAnimation: true }).setView([20.59, 78.96], 4);
         lMap.attributionControl.setPrefix(false);
-        lMap.attributionControl.addAttribution('© OpenStreetMap contributors · CARTO · Esri');
+        lMap.attributionControl.addAttribution('© OpenStreetMap · CARTO · Esri');
         const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
         const refLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
-        const streetLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { subdomains: 'abcd', maxZoom: 19 });
+        const streetLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { subdomains: 'abcd', maxZoom: 19 });
         const osmStreetFallback = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 });
         let tileErrCount = 0;
         let streetErrCount = 0;
@@ -1079,7 +1082,7 @@ internal fun buildWorldMapHtml(isSatellite: Boolean): String {
         osmStreetFallback.on('tileload', notifyReadyOnce);
         streetLayer.on('tileerror', () => {
           streetErrCount++;
-          if (streetErrCount > 3 && !isSatState && !lMap.hasLayer(osmStreetFallback)) {
+          if (streetErrCount > 2 && !isSatState && !lMap.hasLayer(osmStreetFallback)) {
             osmStreetFallback.addTo(lMap);
           }
         });
@@ -1087,6 +1090,7 @@ internal fun buildWorldMapHtml(isSatellite: Boolean): String {
           if (++tileErrCount > 3 && isSatState) AndroidMapBridge.onMapError();
         });
         if (isSatState) { satLayer.addTo(lMap); refLayer.addTo(lMap); } else { streetLayer.addTo(lMap); }
+        setTimeout(notifyReadyOnce, 120);
 
         let lMarkers = [];
         window.setMapStyle = function(isSat) {
@@ -1115,7 +1119,20 @@ internal fun buildWorldMapHtml(isSatellite: Boolean): String {
           (users || []).forEach(u => {
             const html = document.createElement('div');
             html.className = 'si-user-pin ' + (u.isOnline ? 'online' : 'offline');
-            html.textContent = '@' + u.username;
+            if (u.avatarUrl) {
+              const img = document.createElement('img');
+              img.className = 'si-avatar';
+              img.src = u.avatarUrl;
+              img.onerror = function() { this.style.display = 'none'; };
+              html.appendChild(img);
+            }
+            const dot = document.createElement('span');
+            dot.className = 'si-dot';
+            html.appendChild(dot);
+            const label = document.createElement('span');
+            label.className = 'si-handle';
+            label.textContent = '@' + u.username;
+            html.appendChild(label);
             const mk = L.marker([u.lat, u.lon], { icon: L.divIcon({ className: 'leaflet-div-icon', html }) }).addTo(lMap);
             mk.on('click', () => AndroidMapBridge.onUserPinClick(u.userId));
             lMarkers.push(mk);

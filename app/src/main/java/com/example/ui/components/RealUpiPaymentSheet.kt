@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -130,6 +131,7 @@ fun RealUpiPaymentBottomSheet(
     var hasAutoTriggeredApproval by remember { mutableStateOf(false) }
     var pendingReturnFromUpiApp by remember { mutableStateOf(false) }
     var lastLaunchedAppLabel by remember { mutableStateOf("UPI App") }
+    var sessionRefreshKey by remember { mutableIntStateOf(0) }
 
     val trackedPayments by OnDevicePaymentTracker.trackedPaymentsFlow.collectAsStateWithLifecycle()
     val trackedOrderId = activeOrder?.orderId?.ifBlank { activePaymentId } ?: activePaymentId
@@ -149,7 +151,7 @@ fun RealUpiPaymentBottomSheet(
                 )
                 if (statusMessage == null) {
                     isErrorStatus = false
-                    statusMessage = "Returned from $lastLaunchedAppLabel. Upload screenshot or enter your 12-digit UTR to unlock."
+                    statusMessage = "Returned from $lastLaunchedAppLabel. Upload screenshot or enter your 12-digit UTR to submit."
                 }
             }
         }
@@ -158,7 +160,7 @@ fun RealUpiPaymentBottomSheet(
     }
 
     // Create backend payment order + in-house payments/{paymentId} session + local tracker entry on open
-    LaunchedEffect(userId, amountRupees, productType, productId, creatorId, contentId) {
+    LaunchedEffect(userId, amountRupees, productType, productId, creatorId, contentId, sessionRefreshKey) {
         if (userId.isBlank()) {
             isCreatingOrder = false
             isErrorStatus = true
@@ -1071,13 +1073,13 @@ fun RealUpiPaymentBottomSheet(
                             }
                         }
 
-                        // 12-digit UTR input field
+                        // 12-digit UTR input field with 1-tap Paste button
                         OutlinedTextField(
                             value = utrInput,
                             onValueChange = { input ->
                                 utrInput = input.filter { it.isDigit() }.take(12)
                             },
-                            label = { Text("12-Digit UTR (Optional with Screenshot, Required for UTR-only)", fontSize = 11.sp) },
+                            label = { Text("12-Digit UTR Number", fontSize = 12.sp) },
                             placeholder = { Text("e.g. 412389012345", color = Color.White.copy(alpha = 0.35f)) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1087,6 +1089,23 @@ fun RealUpiPaymentBottomSheet(
                                     contentDescription = null,
                                     tint = if (utrInput.length == 12) Color(0xFF00E676) else Color.White.copy(alpha = 0.6f)
                                 )
+                            },
+                            trailingIcon = {
+                                TextButton(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        val pasted = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                                        val digits = pasted.filter { it.isDigit() }.take(12)
+                                        if (digits.isNotBlank()) {
+                                            utrInput = digits
+                                            Toast.makeText(context, "UTR pasted", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            Toast.makeText(context, "No UTR digits in clipboard", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                ) {
+                                    Text("PASTE", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF00E676))
+                                }
                             },
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = Color(0xFF00E676),
@@ -1103,6 +1122,11 @@ fun RealUpiPaymentBottomSheet(
 
                         Button(
                             onClick = {
+                                if (remainingSeconds <= 0L) {
+                                    isErrorStatus = true
+                                    statusMessage = "Session expired. Tap Refresh Expired Session below."
+                                    return@Button
+                                }
                                 val pickedUri = screenshotUri
                                 if (pickedUri == null) {
                                     isErrorStatus = true
@@ -1119,7 +1143,7 @@ fun RealUpiPaymentBottomSheet(
                                     isUploadingScreenshot = true
                                     isAwaitingLiveConfirmation = true
                                     isErrorStatus = false
-                                    statusMessage = "Uploading screenshot & running Social India Pay live verification..."
+                                    statusMessage = "Uploading screenshot • Social India verifying..."
                                     if (trackedOrderId.isNotBlank()) {
                                         OnDevicePaymentTracker.recordUtrSubmitted(
                                             context = context,
@@ -1160,7 +1184,7 @@ fun RealUpiPaymentBottomSheet(
                                             }
                                             else -> {
                                                 isErrorStatus = false
-                                                statusMessage = "Queued for review: ${record.decisionReason.ifBlank { "Social India verifying your payment" }}"
+                                                statusMessage = "Submitted! Social India verifying — track in History."
                                             }
                                         }
                                     }.onFailure { err ->
@@ -1187,12 +1211,12 @@ fun RealUpiPaymentBottomSheet(
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Text("AI + Server Verifying...", color = Color.Black, fontWeight = FontWeight.Bold)
+                                Text("Social India verifying...", color = Color.Black, fontWeight = FontWeight.Bold)
                             } else {
                                 Icon(Icons.Default.Verified, contentDescription = null, tint = Color.Black)
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = "Verify Payment Screenshot with AI",
+                                    text = "Complete Payment & Submit",
                                     color = Color.Black,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 14.sp
@@ -1204,6 +1228,11 @@ fun RealUpiPaymentBottomSheet(
                         if (utrInput.length == 12 && screenshotUri == null) {
                             OutlinedButton(
                                 onClick = {
+                                    if (remainingSeconds <= 0L) {
+                                        isErrorStatus = true
+                                        statusMessage = "Session expired. Tap Refresh Expired Session below."
+                                        return@OutlinedButton
+                                    }
                                     val ord = activeOrder ?: return@OutlinedButton
                                     scope.launch {
                                         isProcessing = true
@@ -1234,12 +1263,13 @@ fun RealUpiPaymentBottomSheet(
                                                         mapOf(
                                                             "status" to "VERIFYING",
                                                             "clientSubmittedUtr" to utrInput,
-                                                            "decisionReason" to "12-Digit UTR #$utrInput submitted. Live waiting for Admin confirmation.",
+                                                            "decisionReason" to "UTR #$utrInput submitted. Social India verifying.",
                                                             "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
                                                         )
                                                     )
                                             }
-                                            statusMessage = "UTR #$utrInput submitted! Watching live confirmation — auto-closes when approved."
+                                            statusMessage = "UTR #$utrInput submitted! Social India verifying — track in History."
+                                            onUtrSubmitted(updatedOrd, utrInput)
                                         }.onFailure { err ->
                                             isAwaitingLiveConfirmation = false
                                             isErrorStatus = true
@@ -1247,7 +1277,7 @@ fun RealUpiPaymentBottomSheet(
                                         }
                                     }
                                 },
-                                enabled = !isCurrentlyVerifying && activeOrder != null,
+                                enabled = !isCurrentlyVerifying && activeOrder != null && remainingSeconds > 0L,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(46.dp),
@@ -1257,11 +1287,30 @@ fun RealUpiPaymentBottomSheet(
                                 Icon(Icons.Default.CheckCircleOutline, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = "Submit 12-Digit UTR #$utrInput",
+                                    text = "Complete with UTR #$utrInput",
                                     color = Color(0xFF00E676),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
                                 )
+                            }
+                        }
+
+                        if (remainingSeconds <= 0L) {
+                            OutlinedButton(
+                                onClick = {
+                                    statusMessage = null
+                                    isErrorStatus = false
+                                    sessionRefreshKey += 1
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, Color(0xFFFF5252))
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, tint = Color(0xFFFF5252), modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Refresh Expired Session", color = Color(0xFFFF5252), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             }
                         }
                     }
@@ -1764,14 +1813,14 @@ private fun LiveAnimatedPaymentMonitorCard(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isConfirmed) "Payment Confirmed! Auto-Unlocking..." else "Live Checking Payment Confirmation...",
+                        text = if (isConfirmed) "Payment Confirmed! Auto-Unlocking..." else "Social India verifying payment...",
                         color = accent,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 13.5.sp
                     )
                     Text(
-                        text = if (isConfirmed) "₹${amountRupees.toInt()} verified • Closing automatically"
-                        else "UTR ${utrNumber.ifBlank { "submitted" }} • Auto-closes once Admin/AI approves",
+                        text = if (isConfirmed) "₹${String.format(Locale.US, "%.2f", amountRupees)} verified • Closing automatically"
+                        else "UTR ${utrNumber.ifBlank { "submitted" }} • You can close & track status in History",
                         color = Color.White.copy(alpha = 0.8f),
                         fontSize = 11.5.sp
                     )
@@ -1798,8 +1847,8 @@ private fun InHouseAiVerificationResultCard(
     val (accentColor, titleText, iconVec) = when (decision) {
         "APPROVED" -> Triple(Color(0xFF00E676), "APPROVED • Verified by Social India Pay", Icons.Default.CheckCircle)
         "REJECTED" -> Triple(Color(0xFFFF5252), "REJECTED • Verification Failed", Icons.Default.Cancel)
-        "MANUAL_REVIEW" -> Triple(Color(0xFFFFB300), "MANUAL_REVIEW • Queued for Admin", Icons.Default.AdminPanelSettings)
-        else -> Triple(Color(0xFF29B6F6), "VERIFYING • Social India Pay AI Check...", Icons.Default.Autorenew)
+        "MANUAL_REVIEW" -> Triple(Color(0xFFFFB300), "PENDING • Social India verifying", Icons.Default.HourglassTop)
+        else -> Triple(Color(0xFF29B6F6), "PENDING • Social India verifying...", Icons.Default.Autorenew)
     }
 
     Card(
@@ -1827,7 +1876,7 @@ private fun InHouseAiVerificationResultCard(
 
             if (record.decisionReason.isNotBlank()) {
                 Text(
-                    text = record.decisionReason,
+                    text = record.decisionReason.replace("Admin", "Social India", ignoreCase = true),
                     color = Color.White.copy(alpha = 0.9f),
                     fontSize = 12.sp,
                     lineHeight = 16.sp
@@ -1862,8 +1911,9 @@ private fun InHouseAiVerificationResultCard(
                                 fontWeight = FontWeight.ExtraBold
                             )
                         }
+                        val displayAmt = ai.amount ?: record.extractedAmount
                         Text(
-                            text = "UTR: ${ai.utr.ifBlank { record.extractedUtr.ifBlank { "Not detected" } }} • Amount: ₹${ai.amount ?: record.extractedAmount}",
+                            text = "UTR: ${ai.utr.ifBlank { record.extractedUtr.ifBlank { "Not detected" } }} • Amount: ${if (displayAmt != null) "₹${String.format(Locale.US, "%.2f", displayAmt)}" else "Pending"}",
                             color = Color.White,
                             fontSize = 11.5.sp,
                             fontFamily = FontFamily.Monospace
@@ -1878,16 +1928,16 @@ private fun InHouseAiVerificationResultCard(
                 }
             }
 
-            if (decision == "MANUAL_REVIEW") {
+            if (decision == "MANUAL_REVIEW" || decision == "VERIFYING" || decision == "PENDING") {
                 OutlinedButton(
                     onClick = onCloseAfterManualReview,
-                    border = BorderStroke(1.dp, Color(0xFFFFB300)),
+                    border = BorderStroke(1.dp, accentColor),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Keep Checking in Background",
-                        color = Color(0xFFFFD54F),
+                        text = "Done • Track in History",
+                        color = accentColor,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
                     )

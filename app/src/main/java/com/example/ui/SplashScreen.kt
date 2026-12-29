@@ -147,22 +147,33 @@ fun SplashScreen(onSplashFinished: () -> Unit) {
         )
     }
 
+    val isSplashLight = androidx.compose.material3.MaterialTheme.colorScheme.background.let {
+        (0.299f * it.red + 0.587f * it.green + 0.114f * it.blue) > 0.5f
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .testTag("splash_screen_root")
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF070A12), // Matches glossy dark squircle icon background seamlessly
-                        DarkBackground,
-                        Color(0xFF0B0D16)
-                    )
+                    colors = if (isSplashLight) {
+                        listOf(
+                            Color(0xFFFFFFFF),
+                            Color(0xFFF5F7FB),
+                            Color(0xFFEDF1F7)
+                        )
+                    } else {
+                        listOf(
+                            Color(0xFF070A12),
+                            DarkBackground,
+                            Color(0xFF0B0D16)
+                        )
+                    }
                 )
             ),
         contentAlignment = Alignment.Center
     ) {
-        // Subtle obsidian radial glow + lightweight ambient shimmer dots
+        // Subtle radial glow + lightweight ambient shimmer dots
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = size.width / 2f
             val cy = size.height * 0.44f
@@ -171,8 +182,8 @@ fun SplashScreen(onSplashFinished: () -> Unit) {
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        SocialIndiaBlue.copy(alpha = 0.14f),
-                        BrandPrimary.copy(alpha = 0.08f),
+                        SocialIndiaBlue.copy(alpha = if (isSplashLight) 0.1f else 0.14f),
+                        BrandPrimary.copy(alpha = if (isSplashLight) 0.06f else 0.08f),
                         Color.Transparent
                     ),
                     center = Offset(cx, cy),
@@ -191,7 +202,7 @@ fun SplashScreen(onSplashFinished: () -> Unit) {
                     val py = cy + (sin(angle) * dist).toFloat()
                     val c = celebrationColors[i % celebrationColors.size]
                     drawCircle(
-                        color = c.copy(alpha = 0.38f * logoAlpha),
+                        color = c.copy(alpha = (if (isSplashLight) 0.26f else 0.38f) * logoAlpha),
                         radius = if (i % 3 == 0) 4.2f else 2.6f,
                         center = Offset(px, py)
                     )
@@ -210,7 +221,7 @@ fun SplashScreen(onSplashFinished: () -> Unit) {
         ) {
             Surface(
                 shape = RoundedCornerShape(50),
-                color = Color.White.copy(alpha = 0.07f),
+                color = if (isSplashLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.07f),
                 border = BorderStroke(
                     1.dp,
                     Brush.horizontalGradient(
@@ -230,7 +241,7 @@ fun SplashScreen(onSplashFinished: () -> Unit) {
             ) {
                 Text(
                     text = "✨ NEW YEAR 2027 EDITION ✨",
-                    color = Color(0xFFF5F5F7),
+                    color = if (isSplashLight) Color(0xFF0F172A) else Color(0xFFF5F5F7),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 1.2.sp,
@@ -317,7 +328,7 @@ fun SplashScreen(onSplashFinished: () -> Unit) {
             Text(
                 text = "Social India",
                 fontFamily = DisplayFontFamily,
-                color = DarkOnBackground,
+                color = if (isSplashLight) Color(0xFF0F172A) else DarkOnBackground,
                 fontSize = 31.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = (-0.5).sp,
@@ -328,7 +339,7 @@ fun SplashScreen(onSplashFinished: () -> Unit) {
 
             Text(
                 text = if (isLowPower) "Lite Smooth Engine Active" else "Connect • Share • Earn Bonus in 2027",
-                color = DarkOnSurfaceVariant,
+                color = if (isSplashLight) Color(0xFF475569) else DarkOnSurfaceVariant,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Medium,
                 letterSpacing = 0.2.sp,

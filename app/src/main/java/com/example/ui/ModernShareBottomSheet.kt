@@ -116,15 +116,25 @@ fun ModernShareBottomSheet(
             isSearchingRemote = true
             delay(300) // Debounce
             try {
+                val q = searchQuery.trim().lowercase()
                 val snapshot = FirebaseFirestore.getInstance()
                     .collection("users")
-                    .whereGreaterThanOrEqualTo("username", searchQuery)
-                    .whereLessThanOrEqualTo("username", searchQuery + "\uf8ff")
+                    .whereGreaterThanOrEqualTo("normalizedUsername", q)
+                    .whereLessThanOrEqualTo("normalizedUsername", q + "\uf8ff")
                     .limit(20)
                     .get()
                     .await()
+                val fallbackSnap = if (snapshot.isEmpty) {
+                    FirebaseFirestore.getInstance()
+                        .collection("users")
+                        .whereGreaterThanOrEqualTo("username", searchQuery.trim())
+                        .whereLessThanOrEqualTo("username", searchQuery.trim() + "\uf8ff")
+                        .limit(20)
+                        .get()
+                        .await()
+                } else snapshot
 
-                val matched = snapshot.documents.mapNotNull { doc ->
+                val matched = fallbackSnap.documents.mapNotNull { doc ->
                     val uid = doc.id
                     if (uid == currentUserId) return@mapNotNull null
                     val username = doc.getString("username") ?: "User"
@@ -347,11 +357,11 @@ fun ModernShareBottomSheet(
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(24.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color.Transparent,
-                        unfocusedBorderColor = Color.Transparent,
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        focusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
+                        unfocusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                     ),
                     modifier = Modifier.weight(1f)
@@ -751,17 +761,24 @@ fun ModernShareBottomSheet(
                             brush = Brush.linearGradient(listOf(Color(0xFF25D366), Color(0xFF1DB954))),
                             onClick = {
                                 val link = payload.canonicalUrl.ifBlank { "https://socialindia-2cdf0.web.app/?post=${payload.contentId}" }
-                                val sendIntent = Intent().apply {
-                                    action = Intent.ACTION_SEND
+                                val waIntent = Intent(Intent.ACTION_SEND).apply {
                                     putExtra(Intent.EXTRA_TEXT, "Check this out on Social India: $link")
                                     type = "text/plain"
                                     setPackage("com.whatsapp")
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 }
                                 try {
-                                    context.startActivity(sendIntent)
+                                    context.startActivity(waIntent)
                                 } catch (_: Exception) {
                                     try {
-                                        context.startActivity(Intent.createChooser(sendIntent.apply { setPackage(null) }, "Share via"))
+                                        val fallbackIntent = Intent(Intent.ACTION_SEND).apply {
+                                            putExtra(Intent.EXTRA_TEXT, "Check this out on Social India: $link")
+                                            type = "text/plain"
+                                        }
+                                        val chooser = Intent.createChooser(fallbackIntent, "Share via").apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        context.startActivity(chooser)
                                     } catch (_: Exception) {
                                         Toast.makeText(context, "No app available to share", Toast.LENGTH_SHORT).show()
                                     }
@@ -900,6 +917,10 @@ fun ModernShareBottomSheet(
                                             else -> "shared_post"
                                         }
 
+                                        var successCount = 0
+                                        var failCount = 0
+                                        var lastError: String? = null
+
                                         // 1. Send to all selected individual friends (Realtime/Firestore Chat)
                                         selectedUsers.forEach { friend ->
                                             try {
@@ -913,8 +934,10 @@ fun ModernShareBottomSheet(
                                                     thumbnailUrl = payload.thumbnailUrl,
                                                     videoDurationSeconds = 0
                                                 )
+                                                successCount += 1
                                             } catch (e: Exception) {
-                                                // Continue broadcasting to other users
+                                                failCount += 1
+                                                lastError = e.localizedMessage
                                             }
                                         }
 
@@ -932,18 +955,31 @@ fun ModernShareBottomSheet(
                                                     timestamp = System.currentTimeMillis()
                                                 )
                                                 GroupChatRepository.sendGroupMessage(group.id, grpMsg)
+                                                successCount += 1
                                             } catch (e: Exception) {
-                                                // Continue broadcasting to other groups
+                                                failCount += 1
+                                                lastError = e.localizedMessage
                                             }
                                         }
 
-                                        // 3. Record share metrics
-                                        recordShareCount(payload.contentId)
-
-                                        isSentSuccess = true
-                                        Toast.makeText(context, "Shared successfully to $totalSelectedCount conversation(s)!", Toast.LENGTH_SHORT).show()
-                                        delay(400)
-                                        onDismiss()
+                                        if (successCount > 0) {
+                                            recordShareCount(payload.contentId)
+                                            isSentSuccess = true
+                                            val msg = if (failCount > 0) {
+                                                "Sent to $successCount, failed for $failCount"
+                                            } else {
+                                                "Shared to $successCount conversation(s)!"
+                                            }
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            delay(350)
+                                            onDismiss()
+                                        } else {
+                                            Toast.makeText(
+                                                context,
+                                                "Couldn't share: ${lastError ?: "Check connection & permissions"}",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
                                     } catch (e: Exception) {
                                         Toast.makeText(context, "Error sharing: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
                                     } finally {

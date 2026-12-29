@@ -246,8 +246,9 @@ fun DiscoverScreen(
 
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = Color(0xFF0F172A),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.55f)),
+                color = MaterialTheme.colorScheme.surface,
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF0A84FF).copy(alpha = 0.4f)),
+                shadowElevation = 2.dp,
                 modifier = Modifier
                     .bounceClick(pressedScale = 0.92f)
                     .clickable { onOpenWorldMap() }
@@ -258,8 +259,8 @@ fun DiscoverScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(Icons.Default.Public, contentDescription = "3D Earth Map", tint = Color(0xFF00E5FF), modifier = Modifier.size(16.dp))
-                    Text("World Map", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    Icon(Icons.Default.Public, contentDescription = "World Map", tint = Color(0xFF0A84FF), modifier = Modifier.size(16.dp))
+                    Text("World Map", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
 

@@ -292,30 +292,42 @@ fun QuickCommentEmojiBar(
 fun FloatingEmojiBurstOverlay(
     emoji: String?,
     onFinished: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    burstId: Long = 0L
 ) {
     if (emoji.isNullOrBlank()) return
-    val progress = remember(emoji) { Animatable(0f) }
-    LaunchedEffect(emoji) {
+    val progress = remember(emoji, burstId) { Animatable(0f) }
+    LaunchedEffect(emoji, burstId) {
         progress.snapTo(0f)
-        progress.animateTo(1f, animationSpec = tween(durationMillis = 850, easing = FastOutSlowInEasing))
+        progress.animateTo(1f, animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing))
         onFinished()
     }
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         val p = progress.value
-        val offsets = listOf(-46f to -120f, 0f to -165f, 46f to -110f)
-        offsets.forEachIndexed { idx, (dx, dy) ->
-            val localP = (p * 1.15f - idx * 0.08f).coerceIn(0f, 1f)
+        val arcs = listOf(
+            Triple(-52f, -110f, -16f),
+            Triple(0f, -155f, 0f),
+            Triple(52f, -105f, 18f)
+        )
+        arcs.forEachIndexed { idx, (dx, dy, rot) ->
+            val localP = (p * 1.18f - idx * 0.08f).coerceIn(0f, 1f)
+            val curveX = dx * localP + (if (idx == 1) 18f else 0f) * kotlin.math.sin(localP * Math.PI).toFloat()
+            val scale = when {
+                localP < 0.25f -> 0.45f + (localP / 0.25f) * 0.85f
+                localP < 0.72f -> 1.3f - ((localP - 0.25f) / 0.47f) * 0.15f
+                else -> 1.15f * (1f - ((localP - 0.72f) / 0.28f) * 0.55f)
+            }
             Text(
                 text = emoji,
                 fontSize = (28 + idx * 4).sp,
                 modifier = Modifier
                     .graphicsLayer {
-                        translationX = dx * localP * density
+                        translationX = curveX * density
                         translationY = dy * localP * density
-                        scaleX = 0.6f + localP * 0.9f
-                        scaleY = 0.6f + localP * 0.9f
-                        alpha = if (localP < 0.7f) 1f else (1f - (localP - 0.7f) / 0.3f).coerceIn(0f, 1f)
+                        rotationZ = rot * localP
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = if (localP < 0.68f) 1f else (1f - (localP - 0.68f) / 0.32f).coerceIn(0f, 1f)
                     }
             )
         }
