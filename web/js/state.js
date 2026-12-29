@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.54.0",
-    versionCode: 181,
-    fileSizeMb: 77.2,
+    versionName: "12.55.0",
+    versionCode: 182,
+    fileSizeMb: 77.29,
     releaseDate: "2026-12-29",
-    apkName: "SocialIndia-v12.54.0-code181.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.54.0-c181-b145/SocialIndia-v12.54.0-code181.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.54.0-c181-b145",
+    apkName: "SocialIndia-v12.55.0-code182.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.55.0-c182-b146/SocialIndia-v12.55.0-code182.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.55.0-c182-b146",
     popupBannerUrl: "",
-    notes: "• Unified & simplified QR + Screenshot/UTR payment gateway (Light/Dark glass theme, 1-tap Paste UTR, Refresh Session, 'Social India verifying' pending labels, no premature template/store unlock before verification, filtered ghost history).\n• Fixed Share Firestore rules (saved_items, post shares, groups) + Share sheet preview thumbnail, WhatsApp intent, case-insensitive search, honest error reporting & iOS frosted pill styling.\n• Upgraded Repost (blank note allowed + crisp '+ Note' badge), fixed Quick Emoji burst replay with curved arc animation & unclipped Home Feed overlay, upgraded Messenger chat & shared media cards to iOS glass.\n• Crisp White Theme default (cold-start themes.xml, SplashScreen & real CARTO Positron white World Map with avatar/online pins), faster video loading (7s/10s timeouts, 500MB cache budget, 80-item poster cache), and modernized Instagram/iOS Login with strict unique username enforcement.",
+    notes: "• Built-in ZEGOCLOUD AppID 145426235 with secure server-side Token04 auth (Render POST /api/zego/token + signature-verified callback; zero secrets in APK/repo; removed manual Admin ZEGO Cloud key setup UI).\n• Brand-new custom Instagram + iOS Glass Live Streaming UI powered directly by ZegoExpressEngine (live chat + AI safety filter, AI beauty/filter presets, Co-Host requests, Live Goal progress, Top Supporters leaderboard, real coins-only Gift sheet, Exclusive paid live ticket gate, and Post-Live Earnings Summary).\n• Fixed CallActivity cold-start Token04 auth, LiveActivity coin/cash mixing bug, and firestore.rules liveSessions viewer counter + zego_live_config protection.\n• FIXED Real World Map loading: replaced broken CARTO API-key-watermark tiles with crisp Esri World_Light_Gray + World_Street_Map + World_Imagery + OSM fallback, bundled Leaflet 1.9.4 offline in app assets, fixed WebView UA/readiness/error diagnostics & added ProGuard JavascriptInterface keep rule.",
   }
 };
 
