@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.55.0",
-    versionCode: 182,
+    versionName: "12.56.0",
+    versionCode: 183,
     fileSizeMb: 77.29,
     releaseDate: "2026-12-29",
-    apkName: "SocialIndia-v12.55.0-code182.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.55.0-c182-b146/SocialIndia-v12.55.0-code182.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.55.0-c182-b146",
+    apkName: "SocialIndia-v12.56.0-code183.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.56.0-c183-b147/SocialIndia-v12.56.0-code183.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.56.0-c183-b147",
     popupBannerUrl: "",
-    notes: "• Built-in ZEGOCLOUD AppID 145426235 with secure server-side Token04 auth (Render POST /api/zego/token + signature-verified callback; zero secrets in APK/repo; removed manual Admin ZEGO Cloud key setup UI).\n• Brand-new custom Instagram + iOS Glass Live Streaming UI powered directly by ZegoExpressEngine (live chat + AI safety filter, AI beauty/filter presets, Co-Host requests, Live Goal progress, Top Supporters leaderboard, real coins-only Gift sheet, Exclusive paid live ticket gate, and Post-Live Earnings Summary).\n• Fixed CallActivity cold-start Token04 auth, LiveActivity coin/cash mixing bug, and firestore.rules liveSessions viewer counter + zego_live_config protection.\n• FIXED Real World Map loading: replaced broken CARTO API-key-watermark tiles with crisp Esri World_Light_Gray + World_Street_Map + World_Imagery + OSM fallback, bundled Leaflet 1.9.4 offline in app assets, fixed WebView UA/readiness/error diagnostics & added ProGuard JavascriptInterface keep rule.",
+    notes: "• Fixed Live Streaming error 1001005 (stale Firestore app_config/zego_live_config AppID/AppSign keys are now ignored; always uses built-in AppID 145426235 + Token04 auth with clean engine reset on Retry and clear 1001005 diagnostics).\n• Fixed black host camera screen in Live Streaming: camera preview now starts immediately upon creating ZegoExpressEngine (even before loginRoom completes) with automatic TextureView re-attachment.\n• Fixed Live error banner overlapping the right-edge Flip button (added 68dp right clearance + crisp glass styling + honest CONNECTING / OFFLINE / LIVE badge state).\n• Fixed CallActivity Token04 userId mismatch (now uses social_ prefixed userId matching Render /api/zego/token identically) and immediate local camera preview on video calls.",
   }
 };
 
