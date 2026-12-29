@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.53.0",
-    versionCode: 180,
-    fileSizeMb: 77.19,
-    releaseDate: "2026-12-28",
-    apkName: "SocialIndia-v12.53.0-code180.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.53.0-c180-b143/SocialIndia-v12.53.0-code180.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.53.0-c180-b143",
+    versionName: "12.54.0",
+    versionCode: 181,
+    fileSizeMb: 77.2,
+    releaseDate: "2026-12-29",
+    apkName: "SocialIndia-v12.54.0-code181.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.54.0-c181-b145/SocialIndia-v12.54.0-code181.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.54.0-c181-b145",
     popupBannerUrl: "",
-    notes: "• Wired real ZegoExpressEngine Audio & Video Calling (1-to-1 + group call ring fan-out, real remote/local video, live timer, Bluetooth permission, Android 14+ FGS fix & call_rooms rules).\n• Auto-connected live Render wallet server default URL + hardened walletSecurity.js (fixed double-credit/inflation, scoped idempotency keys, server-side leaderboard rank).\n• Upgraded Comment Tippers Strip (visible even on 0-comment posts, crowns, @username, exact coins + INR), fixed WalletScreen real-time sync & transaction formatting, activated Feed Gift button, ported Quick Share & Emoji Comment Burst to Home Feed, fixed double-tap like revert & Story archive/highlight tap-to-Reel.",
+    notes: "• Unified & simplified QR + Screenshot/UTR payment gateway (Light/Dark glass theme, 1-tap Paste UTR, Refresh Session, 'Social India verifying' pending labels, no premature template/store unlock before verification, filtered ghost history).\n• Fixed Share Firestore rules (saved_items, post shares, groups) + Share sheet preview thumbnail, WhatsApp intent, case-insensitive search, honest error reporting & iOS frosted pill styling.\n• Upgraded Repost (blank note allowed + crisp '+ Note' badge), fixed Quick Emoji burst replay with curved arc animation & unclipped Home Feed overlay, upgraded Messenger chat & shared media cards to iOS glass.\n• Crisp White Theme default (cold-start themes.xml, SplashScreen & real CARTO Positron white World Map with avatar/online pins), faster video loading (7s/10s timeouts, 500MB cache budget, 80-item poster cache), and modernized Instagram/iOS Login with strict unique username enforcement.",
   }
 };
 
