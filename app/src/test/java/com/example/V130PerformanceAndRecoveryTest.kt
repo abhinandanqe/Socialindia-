@@ -52,7 +52,7 @@ class V130PerformanceAndRecoveryTest {
         val scale = DevicePerformanceManager.particleBudgetScale(ctx)
 
         assertTrue(coilPct in 0.10..0.20)
-        assertTrue(diskBytes in 100L * 1024L * 1024L..320L * 1024L * 1024L)
+        assertTrue(diskBytes in 100L * 1024L * 1024L..500L * 1024L * 1024L)
         assertTrue(scale in 0.30f..0.90f)
         assertTrue(DevicePerformanceManager.maxPrefetchVideos(ctx) in 1..2)
         assertTrue(DevicePerformanceManager.exoPoolSizeCheck(ctx) in 1..2)

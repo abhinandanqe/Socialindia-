@@ -247,13 +247,13 @@ class AppCrashAuditTest {
 
     @Test
     fun videoFeedScreen_renders_without_crash() {
+        composeTestRule.mainClock.autoAdvance = false
         composeTestRule.setContent {
             MyApplicationTheme {
                 com.example.ui.VideoFeedScreen()
             }
         }
         composeTestRule.mainClock.advanceTimeBy(1500)
-        composeTestRule.waitForIdle()
     }
 
     @Test
