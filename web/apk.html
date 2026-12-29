@@ -21,8 +21,8 @@
         <img src="./assets/icon-classic.svg" alt="Social India" class="si-apk-icon" />
         <div class="si-apk-hero-meta">
           <span class="si-update-pill-badge">OFFICIAL RELEASE</span>
-          <h1 id="siApkTitle">Social India v12.56.0</h1>
-          <p id="siApkMeta">Build 183 • 77.29 MB APK • Android 8.0+</p>
+          <h1 id="siApkTitle">Social India v12.57.0</h1>
+          <p id="siApkMeta">Build 184 • 77.3 MB APK • Android 8.0+</p>
         </div>
       </div>
 
@@ -35,15 +35,15 @@
       <div class="si-apk-notes-box">
         <div class="si-apk-notes-title">What's New in This Release</div>
         <ul id="siApkNotes">
-          <li>Fixed Live Streaming error 1001005 (stale Firestore app_config/zego_live_config AppID/AppSign keys are now ignored; always uses built-in AppID 145426235 + Token04 auth with clean engine reset on Retry and clear 1001005 diagnostics).</li>
-          <li>Fixed black host camera screen in Live Streaming: camera preview now starts immediately upon creating ZegoExpressEngine (even before loginRoom completes) with automatic TextureView re-attachment.</li>
-          <li>Fixed Live error banner overlapping the right-edge Flip button (added 68dp right clearance + crisp glass styling + honest CONNECTING / OFFLINE / LIVE badge state).</li>
-          <li>Fixed CallActivity Token04 userId mismatch (now uses social_ prefixed userId matching Render /api/zego/token identically) and immediate local camera preview on video calls.</li>
+          <li>Major Reels &amp; App-Wide Crash Fix Release: eliminated per-recomposition Coil ImageLoader leaks (Comments &amp; Replies GIF OOM / pthread_create crash), fixed NoSuchElementException on comment typing exit animation, fixed TrackRetention crash on released ExoPlayer, and fixed double CacheDataSource deadlock in MediaPreloadManager.</li>
+          <li>Hardened ExoPlayer pool &amp; low-RAM stability: adaptive RAM-tier pool cap, atomic tracking, never pooling software-fallback/errored players, deferred error release outside onPlayerError, main-thread eviction, fresh MediaMetadataRetriever per candidate with safe Bitmap recycle, and Activity context leak fixes across VideoCacheManager &amp; Downloads.</li>
+          <li>Fixed Android 14+ Call ForegroundServiceDidNotStartInTimeException, dispatched all ZEGO Live callbacks on the main thread with disposed guards, kept com.example.security.** in R8 release builds, and hardened CoWatchPartyOverlay playback.</li>
+          <li>Replaced unsafe Firestore getLong/getDouble casts across Live, Maps, Gifts, Chat &amp; Inbox; fixed duplicate LazyColumn/LazyRow keys in HomeFeed, Comments, Share, Chat &amp; Broadcasts; bounds-checked StoryViewer mutations, empty clipboard paste, Bitmap OOM downsampling, unsafe !! casts &amp; unguarded startActivity calls.</li>
         </ul>
       </div>
 
-      <a id="siApkBtn" href="https://github.com/abhinandanqe/Socialindia-/releases/download/v12.56.0-c183-b147/SocialIndia-v12.56.0-code183.apk" download="SocialIndia-v12.56.0-code183.apk" class="si-btn-primary si-btn-glow si-apk-cta">
-        ⬇ Download Android APK v12.56.0 (77.29 MB)
+      <a id="siApkBtn" href="https://github.com/abhinandanqe/Socialindia-/releases/download/v12.57.0-c184-b148/SocialIndia-v12.57.0-code184.apk" download="SocialIndia-v12.57.0-code184.apk" class="si-btn-primary si-btn-glow si-apk-cta">
+        ⬇ Download Android APK v12.57.0 (77.3 MB)
       </a>
 
       <div class="si-apk-secondary-row">

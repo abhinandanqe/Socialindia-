@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.56.0",
-    versionCode: 183,
-    fileSizeMb: 77.29,
+    versionName: "12.57.0",
+    versionCode: 184,
+    fileSizeMb: 77.3,
     releaseDate: "2026-12-29",
-    apkName: "SocialIndia-v12.56.0-code183.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.56.0-c183-b147/SocialIndia-v12.56.0-code183.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.56.0-c183-b147",
+    apkName: "SocialIndia-v12.57.0-code184.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.57.0-c184-b148/SocialIndia-v12.57.0-code184.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.57.0-c184-b148",
     popupBannerUrl: "",
-    notes: "• Fixed Live Streaming error 1001005 (stale Firestore app_config/zego_live_config AppID/AppSign keys are now ignored; always uses built-in AppID 145426235 + Token04 auth with clean engine reset on Retry and clear 1001005 diagnostics).\n• Fixed black host camera screen in Live Streaming: camera preview now starts immediately upon creating ZegoExpressEngine (even before loginRoom completes) with automatic TextureView re-attachment.\n• Fixed Live error banner overlapping the right-edge Flip button (added 68dp right clearance + crisp glass styling + honest CONNECTING / OFFLINE / LIVE badge state).\n• Fixed CallActivity Token04 userId mismatch (now uses social_ prefixed userId matching Render /api/zego/token identically) and immediate local camera preview on video calls.",
+    notes: "• Major Reels & App-Wide Crash Fix Release: eliminated per-recomposition Coil ImageLoader leaks (Comments & Replies GIF OOM / pthread_create crash), fixed NoSuchElementException on comment typing exit animation, fixed TrackRetention crash on released ExoPlayer, and fixed double CacheDataSource deadlock in MediaPreloadManager.\n• Hardened ExoPlayer pool & low-RAM stability: adaptive RAM-tier pool cap, atomic tracking, never pooling software-fallback/errored players, deferred error release outside onPlayerError, main-thread eviction, fresh MediaMetadataRetriever per candidate with safe Bitmap recycle, and Activity context leak fixes across VideoCacheManager & Downloads.\n• Fixed Android 14+ Call ForegroundServiceDidNotStartInTimeException, dispatched all ZEGO Live callbacks on the main thread with disposed guards, kept com.example.security.** in R8 release builds, and hardened CoWatchPartyOverlay playback.\n• Replaced unsafe Firestore getLong/getDouble casts across Live, Maps, Gifts, Chat & Inbox; fixed duplicate LazyColumn/LazyRow keys in HomeFeed, Comments, Share, Chat & Broadcasts; bounds-checked StoryViewer mutations, empty clipboard paste, Bitmap OOM downsampling, unsafe !! casts & unguarded startActivity calls.",
   }
 };
 
