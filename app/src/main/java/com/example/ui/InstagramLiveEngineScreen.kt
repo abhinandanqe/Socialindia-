@@ -366,11 +366,13 @@ fun InstagramLiveEngineScreen(
         val appId = SocialIndiaZegoConfig.appId.takeIf { it > 0L } ?: SocialIndiaZegoConfig.DEFAULT_APP_ID
         val appSign = SocialIndiaZegoConfig.appSign.replace(Regex("\\s+"), "")
         val hasValidAppSign = SocialIndiaZegoConfig.isValidAppSign(appSign)
+        val serverTokenReady = SocialIndiaZegoTokenService.isServerTokenConfigured(forceRefresh = retryCounter > 0)
+        val useAppSignAuth = hasValidAppSign && !serverTokenReady
 
         val created: ZegoExpressEngine = try {
             val profile = ZegoEngineProfile().apply {
                 this.appID = appId
-                if (hasValidAppSign) this.appSign = appSign
+                if (useAppSignAuth) this.appSign = appSign
                 this.scenario = ZegoScenario.BROADCAST
                 this.application = app
             }
@@ -386,7 +388,7 @@ fun InstagramLiveEngineScreen(
                         isConnected = reason == ZegoRoomStateChangedReason.LOGINED
                         isReconnecting = reason == ZegoRoomStateChangedReason.RECONNECTING
                         if (reason == ZegoRoomStateChangedReason.LOGIN_FAILED) {
-                            engineError = formatZegoLiveError(errorCode, appId, hasValidAppSign)
+                            engineError = formatZegoLiveError(errorCode, appId, useAppSignAuth)
                         }
                     }
                 }
@@ -445,8 +447,8 @@ fun InstagramLiveEngineScreen(
             }
         }
 
-        // Fetch Token04 from Render backend when not using explicit BuildConfig AppSign
-        val token = if (hasValidAppSign) {
+        // Fetch Token04 when server is configured or when AppSign isn't injected
+        val token = if (useAppSignAuth) {
             ""
         } else {
             val tRes = SocialIndiaZegoTokenService.fetchToken(
@@ -482,9 +484,9 @@ fun InstagramLiveEngineScreen(
                             runCatching { created.startPublishingStream(localStreamId) }
                         }
                     } else {
-                        Log.w(TAG_IG_LIVE, "loginRoom failed ($code) authMode=${if (hasValidAppSign) "appSign" else "token04"}")
+                        Log.w(TAG_IG_LIVE, "loginRoom failed ($code) authMode=${if (useAppSignAuth) "appSign" else "token04"}")
                         isConnected = false
-                        engineError = formatZegoLiveError(code, appId, hasValidAppSign)
+                        engineError = formatZegoLiveError(code, appId, useAppSignAuth)
                     }
                 }
             }

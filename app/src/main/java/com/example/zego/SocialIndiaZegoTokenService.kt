@@ -32,6 +32,40 @@ object SocialIndiaZegoTokenService : ZegoTokenProvider {
         .readTimeout(25, TimeUnit.SECONDS)
         .build()
 
+    @Volatile private var cachedTokenConfigured: Boolean? = null
+    @Volatile private var cachedHealthCheckedAtMs: Long = 0L
+
+    private val healthClient = OkHttpClient.Builder()
+        .connectTimeout(3, TimeUnit.SECONDS)
+        .readTimeout(4, TimeUnit.SECONDS)
+        .build()
+
+    /**
+     * Checks Render `/health` (`zegoTokenConfigured`) with a short cache so Live/Calls
+     * automatically prefer Token04 when server-side secrets are configured, without
+     * blocking startup when running in official ZEGOCLOUD AppID + AppSign mode.
+     */
+    suspend fun isServerTokenConfigured(forceRefresh: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val cached = cachedTokenConfigured
+        if (!forceRefresh && cached != null && (now - cachedHealthCheckedAtMs) < 300_000L) {
+            return@withContext cached
+        }
+        try {
+            val baseUrl = ServerWalletClient.getServerBaseUrl().trimEnd('/')
+            val req = Request.Builder().url("$baseUrl/health").get().build()
+            healthClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext false
+                val configured = JSONObject(resp.body?.string().orEmpty()).optBoolean("zegoTokenConfigured", false)
+                cachedTokenConfigured = configured
+                cachedHealthCheckedAtMs = now
+                configured
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     override suspend fun getToken(roomId: String, userId: String): String? {
         return fetchToken(roomId = roomId, userId = userId, canPublish = true).token
     }

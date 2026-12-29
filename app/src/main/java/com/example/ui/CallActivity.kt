@@ -259,30 +259,18 @@ class CallActivity : AppCompatActivity() {
         val zegoUserId = SocialIndiaZegoConfig.mapToZegoUserId(myUid)
 
         lifecycleScope.launch {
-            val zegoToken = if (hasValidAppSign) {
-                ""
-            } else {
-                val res = com.example.zego.SocialIndiaZegoTokenService.fetchToken(
-                    roomId = callID,
-                    userId = zegoUserId,
-                    canPublish = true
-                )
-                if (res.token.isNullOrBlank()) {
-                    mediaErrorState.value = res.errorMessage ?: "Live call server token unavailable"
-                    Log.w(TAG, "ZEGO token missing: ${res.errorMessage}")
-                    return@launch
-                }
-                res.token
-            }
+            val serverTokenReady = com.example.zego.SocialIndiaZegoTokenService.isServerTokenConfigured()
+            val useAppSignAuth = hasValidAppSign && !serverTokenReady
             if (isEnding || isFinishing || isDestroyed) return@launch
-            try {
+
+            val engine: ZegoExpressEngine = try {
                 val profile = ZegoEngineProfile().apply {
                     this.appID = appId
-                    if (hasValidAppSign) this.appSign = appSign
+                    if (useAppSignAuth) this.appSign = appSign
                     this.scenario = if (isVideoCall) ZegoScenario.STANDARD_VIDEO_CALL else ZegoScenario.STANDARD_VOICE_CALL
                     this.application = application
                 }
-                val engine = ZegoExpressEngine.createEngine(profile, object : IZegoEventHandler() {
+                ZegoExpressEngine.createEngine(profile, object : IZegoEventHandler() {
                     override fun onRoomStreamUpdate(
                         roomID: String,
                         updateType: ZegoUpdateType,
@@ -346,14 +334,41 @@ class CallActivity : AppCompatActivity() {
                             }
                         }
                     }
-                }) ?: return@launch
+                }) ?: run {
+                    mediaErrorState.value = "Call engine failed to start"
+                    return@launch
+                }
+            } catch (t: Throwable) {
+                Log.e(TAG, "Failed to init ZegoExpressEngine for call", t)
+                mediaErrorState.value = "Call engine failed to start"
+                return@launch
+            }
 
-                zegoEngine = engine
-                engine.enableCamera(isVideoCall)
-                engine.muteMicrophone(false)
-                engine.setAudioRouteToSpeaker(isVideoCall)
-                if (isVideoCall) attachLocalPreview()
+            zegoEngine = engine
+            runCatching { engine.enableCamera(isVideoCall) }
+            runCatching { engine.muteMicrophone(false) }
+            runCatching { engine.setAudioRouteToSpeaker(isVideoCall) }
+            // Show local camera preview immediately on video calls instead of a black screen
+            if (isVideoCall) attachLocalPreview()
 
+            val zegoToken = if (useAppSignAuth) {
+                ""
+            } else {
+                val res = com.example.zego.SocialIndiaZegoTokenService.fetchToken(
+                    roomId = callID,
+                    userId = zegoUserId,
+                    canPublish = true
+                )
+                if (res.token.isNullOrBlank()) {
+                    mediaErrorState.value = res.errorMessage ?: "Live call server token unavailable"
+                    Log.w(TAG, "ZEGO token missing: ${res.errorMessage}")
+                    return@launch
+                }
+                res.token
+            }
+            if (isEnding || isFinishing || isDestroyed) return@launch
+
+            try {
                 val roomConfig = ZegoRoomConfig().apply {
                     isUserStatusNotify = true
                     if (zegoToken.isNotBlank()) token = zegoToken
@@ -363,13 +378,14 @@ class CallActivity : AppCompatActivity() {
                     runOnUiThread {
                         if (isEnding || isFinishing || isDestroyed) return@runOnUiThread
                         if (errorCode == 0) {
+                            mediaErrorState.value = null
                             isEngineReadyState.value = true
                             if (isVideoCall) attachLocalPreview()
                             runCatching { engine.startPublishingStream(localStreamId) }
                         } else {
-                            Log.w(TAG, "loginRoom failed ($errorCode)")
+                            Log.w(TAG, "loginRoom failed ($errorCode) authMode=${if (useAppSignAuth) "appSign" else "token04"}")
                             mediaErrorState.value = if (errorCode == 1001005) {
-                                "Call auth failed (1001005). Check ZEGO_SERVER_SECRET on Render."
+                                "Call auth failed (1001005). Check AppID/AppSign or Render secret."
                             } else {
                                 "Could not join call room ($errorCode)"
                             }
@@ -377,8 +393,8 @@ class CallActivity : AppCompatActivity() {
                     }
                 }
             } catch (t: Throwable) {
-                Log.e(TAG, "Failed to init ZegoExpressEngine for call", t)
-                mediaErrorState.value = "Call engine failed to start"
+                Log.e(TAG, "Call loginRoom failed", t)
+                mediaErrorState.value = "Call connection error"
             }
         }
     }

@@ -77,9 +77,20 @@ jobs:
           fi
 
       - name: Ensure .env.example Exists
+        env:
+          ZEGO_APP_ID: ${{ secrets.ZEGO_APP_ID }}
+          ZEGO_APP_SIGN: ${{ secrets.ZEGO_APP_SIGN }}
         run: |
           if [ ! -f .env.example ]; then
             touch .env.example
+          fi
+          grep -q '^ZEGO_APP_ID=' .env.example || echo 'ZEGO_APP_ID=0' >> .env.example
+          grep -q '^ZEGO_APP_SIGN=' .env.example || echo 'ZEGO_APP_SIGN=YOUR_ZEGO_APP_SIGN' >> .env.example
+          if [ -n "$ZEGO_APP_ID" ] || [ -n "$ZEGO_APP_SIGN" ]; then
+            : > .env
+            [ -n "$ZEGO_APP_ID" ] && echo "ZEGO_APP_ID=$ZEGO_APP_ID" >> .env
+            [ -n "$ZEGO_APP_SIGN" ] && echo "ZEGO_APP_SIGN=$ZEGO_APP_SIGN" >> .env
+            echo "Injected encrypted ZEGO build secrets into local .env"
           fi
 
       - name: Extract App Version Metadata
@@ -167,6 +178,11 @@ jobs:
           vname = os.environ["VERSION_NAME"]
           mandatory = os.environ["MANDATORY_INPUT"].lower() == "true"
           notes = os.environ["CUSTOM_NOTES"].strip() or (
+              "• Live Streaming, Video Call & Audio Call now work out-of-the-box with built-in ZEGOCLOUD AppID 145426235 + encrypted build-time AppSign authentication (matching the official ZEGOCLOUD Android example — zero server secret required to start).\n"
+              "• Smart dual-mode auth: automatically upgrades to short-lived Render Token04 whenever ZEGO_SERVER_SECRET is configured on the server.\n"
+              "• Fixed black screen in CallActivity: video calls now initialize ZegoExpressEngine and display the local camera preview immediately before room login completes.\n"
+              "• Zero secrets committed in the public GitHub repository (ServerSecret/CallbackSecret remain server-only)."
+              if vcode == 185 else
               "• Major Reels & App-Wide Crash Fix Release: eliminated per-recomposition Coil ImageLoader leaks (Comments & Replies GIF OOM / pthread_create crash), fixed NoSuchElementException on comment typing exit animation, fixed TrackRetention crash on released ExoPlayer, and fixed double CacheDataSource deadlock in MediaPreloadManager.\n"
               "• Hardened ExoPlayer pool & low-RAM stability: adaptive RAM-tier pool cap, atomic tracking, never pooling software-fallback/errored players, deferred error release outside onPlayerError, main-thread eviction, fresh MediaMetadataRetriever per candidate with safe Bitmap recycle, and Activity context leak fixes across VideoCacheManager & Downloads.\n"
               "• Fixed Android 14+ Call ForegroundServiceDidNotStartInTimeException, dispatched all ZEGO Live callbacks on the main thread with disposed guards, kept com.example.security.** in R8 release builds, and hardened CoWatchPartyOverlay playback.\n"
@@ -257,6 +273,7 @@ jobs:
             - Package: com.socialindia
             - APK uses the existing update certificate with Android debugging disabled.
 
+            ${{ steps.app_meta.outputs.version_code == '185' && 'Enables Live Streaming, Video Call & Audio Call out-of-the-box with built-in ZEGOCLOUD AppID 145426235 + encrypted build-time AppSign authentication (matching the official ZEGOCLOUD Android example, zero server secret required to start), with smart dual-mode auto-upgrade to short-lived Render Token04 whenever ZEGO_SERVER_SECRET is configured on Render. Fixes the black screen in CallActivity by initializing ZegoExpressEngine and attaching local camera preview immediately before room login completes. Keeps zero secrets in the public repository (ServerSecret/CallbackSecret remain server-only).' || '' }}
             ${{ steps.app_meta.outputs.version_code == '184' && 'Major Reels & App-Wide Crash Fix Release: eliminates per-recomposition Coil ImageLoader leaks (Comments & Replies GIF OOM / pthread_create crash), fixes NoSuchElementException in comment typing exit animation, fixes TrackRetention crash on released ExoPlayer, and fixes double CacheDataSource deadlock in MediaPreloadManager. Hardens ExoPlayer pool for low-RAM phones (adaptive RAM-tier cap, atomic tracking, never pooling software-fallback/errored players, deferred release outside onPlayerError, main-thread eviction, fresh MediaMetadataRetriever per candidate with safe Bitmap recycle, and Activity context leak fixes across VideoCacheManager & Downloads). Fixes Android 14+ Call ForegroundServiceDidNotStartInTimeException, dispatches all ZEGO Live callbacks on the main thread with disposed guards, keeps com.example.security.** in R8 release builds, and hardens CoWatchPartyOverlay playback. Replaces unsafe Firestore getLong/getDouble casts across Live, Maps, Gifts, Chat & Inbox; fixes duplicate LazyColumn/LazyRow keys in HomeFeed, Comments, Share, Chat & Broadcasts; bounds-checks StoryViewer mutations, empty clipboard paste, Bitmap OOM downsampling, unsafe !! casts & unguarded startActivity calls.' || '' }}
             ${{ steps.app_meta.outputs.version_code == '183' && 'Fixes Live Streaming error 1001005 (ignores stale Firestore app_config/zego_live_config AppID/AppSign keys so built-in AppID 145426235 + Token04 auth is always used, resets poisoned engine singleton on Retry, and surfaces clear 1001005 diagnostics). Fixes the black host camera screen in Live Streaming by starting camera preview immediately upon engine creation before loginRoom completes and keeping TextureView attached. Fixes the Live error banner overlapping the right-edge Flip button (adds 68dp right clearance, crisp dark-red glass styling, and honest CONNECTING / OFFLINE / LIVE badge state). Also aligns CallActivity Token04 userId (social_ prefix) with Render /api/zego/token and attaches local video preview immediately.' || '' }}
             ${{ steps.app_meta.outputs.version_code == '182' && 'Integrates built-in ZEGOCLOUD AppID 145426235 with secure server-side Token04 auth (Render POST /api/zego/token + signature-verified callback; zero secrets in APK or public repo; removed manual Admin ZEGO Cloud key setup UI). Introduces a custom Instagram + iOS Glass Live Streaming UI directly on ZegoExpressEngine (live chat + AI safety filter, AI beauty/filter presets, Co-Host requests, Live Goal progress, Top Supporters leaderboard, real coins-only Gift sheet, Exclusive paid live ticket gate, and Post-Live Earnings Summary). Fixes CallActivity cold-start Token04 auth, LiveActivity coin/cash mixing bug, and firestore.rules liveSessions viewer counter + zego_live_config protection. Fixes Real World Map loading by replacing broken CARTO API-key-watermark tiles with crisp Esri World_Light_Gray + World_Street_Map + World_Imagery + OSM fallback, bundling Leaflet 1.9.4 offline in app assets, preserving WebView UA, fixing readiness/error diagnostics, and adding ProGuard JavascriptInterface keep rules.' || '' }}
