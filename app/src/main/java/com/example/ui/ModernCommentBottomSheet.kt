@@ -623,6 +623,40 @@ private fun ModernCommentSheetContent(
             }
         }
 
+        val commentTopic = remember(video.id, video.description) {
+            val tag = Regex("#([A-Za-z0-9_]+)").find(video.description)?.groupValues?.getOrNull(1)
+            val fallback = video.description.trim().split(Regex("\\s+")).take(3).joinToString(" ").take(28)
+            tag?.takeIf { it.isNotBlank() } ?: fallback
+        }
+        if (commentTopic.isNotBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        onDismiss()
+                        GlobalState.pendingDeepLinkRoute.value = "search"
+                    }
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = "Search topic",
+                    tint = Color(0xFF0095F6),
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = "Search · $commentTopic",
+                    color = Color(0xFF0095F6),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
         com.example.studio.CommentThanks(video, currentUserId)
             // --- REAL-TIME TYPING INDICATOR BANNER ---
             var lastTypingUser by remember { mutableStateOf("") }
@@ -1264,19 +1298,25 @@ private fun ModernCommentSheetContent(
                         Spacer(modifier = Modifier.width(8.dp))
 
                         if (canSend) {
-                            Text(
-                                text = "Post",
-                                color = Color(0xFF0095F6),
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .bounceClick(pressedScale = 0.92f)
+                                    .size(34.dp)
+                                    .bounceClick(pressedScale = 0.90f)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF0095F6))
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null
                                     ) { submitComment() }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                            )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ArrowUpward,
+                                    contentDescription = "Send comment",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         } else {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -2090,6 +2130,44 @@ fun ModernCommentItem(
                                 )
                             }
                         }
+                    }
+
+                    var optimisticDisliked by remember(comment.id) { mutableStateOf(false) }
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .bounceClick(pressedScale = 0.92f)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                val wasLiked = optimisticLiked
+                                val next = com.example.utils.CommentReactionRules.toggleDislike(
+                                    com.example.utils.CommentReactionSnapshot(
+                                        liked = optimisticLiked,
+                                        disliked = optimisticDisliked,
+                                        likeDelta = optimisticDelta
+                                    )
+                                )
+                                optimisticLiked = next.liked
+                                optimisticDisliked = next.disliked
+                                optimisticDelta = next.likeDelta
+                                if (wasLiked) {
+                                    scope.launch {
+                                        runCatching {
+                                            RepositoryManager.socialRepository.toggleCommentLikeFirebase(videoId, comment.id, currentUserId)
+                                        }
+                                    }
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (optimisticDisliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,
+                            contentDescription = "Dislike comment",
+                            tint = if (optimisticDisliked) Color(0xFF0095F6) else palette.secondaryText.copy(alpha = 0.72f),
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }

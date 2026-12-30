@@ -552,8 +552,20 @@ fun RepostFloatingPill(
                 }
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f, fill = false)) {
+                    val prompts = remember {
+                        listOf("Drop an emoji…", "Add a thought…", "Tag a friend…")
+                    }
+                    var promptIdx by remember(visible) { mutableIntStateOf(0) }
+                    LaunchedEffect(visible) {
+                        if (visible) {
+                            while (true) {
+                                delay(1800L)
+                                promptIdx = (promptIdx + 1) % prompts.size
+                            }
+                        }
+                    }
                     Text(
-                        text = "Reposted to your profile",
+                        text = "Reposted",
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
@@ -561,7 +573,7 @@ fun RepostFloatingPill(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Tap to add a thought...",
+                        text = prompts[promptIdx],
                         color = Color(0xFFA78BFA),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,

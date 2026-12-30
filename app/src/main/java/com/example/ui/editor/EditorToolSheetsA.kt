@@ -351,6 +351,24 @@ fun FiltersAndAdjustSheet(
                 AdjustSliderRow("Sharpen", adjustments.sharpen, 0f..1f, "${(adjustments.sharpen * 100).toInt()}%") {
                     onUpdateAdjustments(adjustments.copy(sharpen = it))
                 }
+                AdjustSliderRow("Lux", adjustments.lux, 0f..1f, "${(adjustments.lux * 100).toInt()}%") {
+                    onUpdateAdjustments(adjustments.copy(lux = it))
+                }
+                AdjustSliderRow("Structure", adjustments.structure, 0f..1f, "${(adjustments.structure * 100).toInt()}%") {
+                    onUpdateAdjustments(adjustments.copy(structure = it))
+                }
+                AdjustSliderRow("Color", adjustments.colorShift, -1f..1f, "${(adjustments.colorShift * 100).toInt()}") {
+                    onUpdateAdjustments(adjustments.copy(colorShift = it))
+                }
+                AdjustSliderRow("Highlights", adjustments.highlights, -1f..1f, "${(adjustments.highlights * 100).toInt()}") {
+                    onUpdateAdjustments(adjustments.copy(highlights = it))
+                }
+                AdjustSliderRow("Shadows", adjustments.shadows, -1f..1f, "${(adjustments.shadows * 100).toInt()}") {
+                    onUpdateAdjustments(adjustments.copy(shadows = it))
+                }
+                AdjustSliderRow("Tilt Shift", adjustments.tiltShift, 0f..1f, "${(adjustments.tiltShift * 100).toInt()}%") {
+                    onUpdateAdjustments(adjustments.copy(tiltShift = it))
+                }
             }
         }
     }

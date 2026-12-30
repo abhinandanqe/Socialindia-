@@ -50,8 +50,17 @@ class SocialIndiaMessagingService : FirebaseMessagingService() {
         val messageText = data["text"] ?: data["message"] ?: notifBody?.body ?: ""
 
         if (type == "call" || type == "incoming_call") {
-            val isVideo = data["mediaType"] == "video"
-            showCallNotification(actorName, isVideo)
+            val isVideo = data["mediaType"] == "video" || data["isVideoCall"] == "true"
+            val callId = data["callID"] ?: data["callId"] ?: ""
+            val peerId = data["callerUid"] ?: data["actorUid"] ?: data["senderId"] ?: ""
+            val peerAvatar = data["callerPhotoUrl"] ?: data["actorPhoto"] ?: data["senderProfilePic"] ?: ""
+            showCallNotification(
+                peerName = actorName,
+                isVideo = isVideo,
+                callId = callId,
+                peerId = peerId,
+                peerAvatar = peerAvatar
+            )
             return
         }
 
@@ -75,7 +84,13 @@ class SocialIndiaMessagingService : FirebaseMessagingService() {
         SocialIndiaNotificationManager.dispatchSystemNotification(applicationContext, notif)
     }
 
-    private fun showCallNotification(peerName: String, isVideo: Boolean) {
+    private fun showCallNotification(
+        peerName: String,
+        isVideo: Boolean,
+        callId: String = "",
+        peerId: String = "",
+        peerAvatar: String = ""
+    ) {
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             notificationManager.createNotificationChannel(
@@ -87,14 +102,40 @@ class SocialIndiaMessagingService : FirebaseMessagingService() {
             )
         }
 
-        val intent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            putExtra("deep_link_route", "inbox/messages")
+        val answerIntent = if (callId.isNotBlank()) {
+            Intent(this, com.example.ui.CallActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("callID", callId)
+                putExtra("isVideoCall", isVideo)
+                putExtra("isOutgoing", false)
+                putExtra("peerId", peerId)
+                putExtra("peerName", peerName)
+                putExtra("peerAvatar", peerAvatar)
+                putExtra("answeredFromNotification", true)
+            }
+        } else {
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                putExtra("deep_link_route", "inbox/messages")
+            }
         }
-        val pendingIntent = PendingIntent.getActivity(
+        val answerPendingIntent = PendingIntent.getActivity(
             this,
-            0,
-            intent,
+            101,
+            answerIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val declineIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            action = "com.example.ACTION_DECLINE_INCOMING_CALL"
+            putExtra("decline_call_id", callId)
+            putExtra("decline_notif_id", 101)
+        }
+        val declinePendingIntent = PendingIntent.getActivity(
+            this,
+            102,
+            declineIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -109,10 +150,13 @@ class SocialIndiaMessagingService : FirebaseMessagingService() {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setAutoCancel(true)
+            .setOngoing(true)
             .setSound(ringUri)
             .setVibrate(longArrayOf(1000, 1000, 1000, 1000, 1000))
-            .setContentIntent(pendingIntent)
-            .setFullScreenIntent(pendingIntent, true)
+            .setContentIntent(answerPendingIntent)
+            .setFullScreenIntent(answerPendingIntent, true)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Decline", declinePendingIntent)
+            .addAction(android.R.drawable.sym_action_call, "Answer", answerPendingIntent)
 
         notificationManager.notify(101, notificationBuilder.build())
     }

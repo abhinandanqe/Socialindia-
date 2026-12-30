@@ -2719,15 +2719,14 @@ fun TopNavigation(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    Text("Near You / Apna District 📍", color = Color(0xFFFFD700), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Text("Explore Nearby on Map", color = Color(0xFFFFD700), fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                 }
                             }
                         },
                         onClick = {
                             com.example.utils.SoundManager.playClickSound()
                             showReelsDropdown = false
-                            viewModel.setFeedType(VideoViewModel.FeedType.FOR_YOU)
-                            android.widget.Toast.makeText(context, "📍 Apna District / Local Trends Activated!", android.widget.Toast.LENGTH_SHORT).show()
+                            GlobalState.pendingDeepLinkRoute.value = "world_map"
                         }
                     )
                     DropdownMenuItem(

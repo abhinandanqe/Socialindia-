@@ -869,7 +869,7 @@ fun ProfileScreen(
                     ProfileTabItem(0, SocialGlyphs.grid, "Posts"),
                     ProfileTabItem(1, SocialGlyphs.reels, "Reels"),
                     ProfileTabItem(5, InstagramIcons.RepostOutline, "Reposts"),
-                    ProfileTabItem(2, SocialGlyphs.tagged, "Mentions"),
+                    ProfileTabItem(2, SocialGlyphs.tagged, "Tagged"),
                     ProfileTabItem(3, SocialGlyphs.collaborators, "Collabs")
                 ) + if (trialPosts.isNotEmpty()) listOf(ProfileTabItem(7, Icons.Default.Science, "Trial Reels")) else emptyList()
             }
@@ -2134,6 +2134,18 @@ fun ProfileScreen(
                                     generateScannableProfileQrBitmap(profileQrPayload, 512)
                                 }
                                 androidx.compose.ui.window.Dialog(onDismissRequest = { showQrProfileDialog = false }) {
+                                    val qrPalettes = remember {
+                                        listOf(
+                                            listOf(Color(0xFFF09433), Color(0xFFDC2743), Color(0xFFBC1888)),
+                                            listOf(Color(0xFF2563EB), Color(0xFF06B6D4), Color(0xFF10B981)),
+                                            listOf(Color(0xFF7C3AED), Color(0xFFEC4899), Color(0xFFF43F5E)),
+                                            listOf(Color(0xFF111827), Color(0xFF374151), Color(0xFF6B7280)),
+                                            listOf(Color(0xFFF59E0B), Color(0xFFEF4444), Color(0xFF9333EA))
+                                        )
+                                    }
+                                    var selectedPaletteIdx by remember { mutableIntStateOf(0) }
+                                    val activePalette = qrPalettes[selectedPaletteIdx]
+                                    val accentColor = activePalette[1]
                                     Card(
                                         shape = RoundedCornerShape(24.dp),
                                         colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -2148,9 +2160,7 @@ fun ProfileScreen(
                                                     .size(210.dp)
                                                     .clip(RoundedCornerShape(20.dp))
                                                     .background(
-                                                        androidx.compose.ui.graphics.Brush.linearGradient(
-                                                            listOf(Color(0xFFF09433), Color(0xFFDC2743), Color(0xFFBC1888))
-                                                        )
+                                                        androidx.compose.ui.graphics.Brush.linearGradient(activePalette)
                                                     )
                                                     .padding(12.dp),
                                                 contentAlignment = Alignment.Center
@@ -2171,11 +2181,32 @@ fun ProfileScreen(
                                                             Icon(
                                                                 Icons.Default.QrCode2,
                                                                 contentDescription = "Profile QR Code",
-                                                                tint = Color(0xFFDC2743),
+                                                                tint = accentColor,
                                                                 modifier = Modifier.size(140.dp)
                                                             )
                                                         }
                                                     }
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.height(10.dp))
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                qrPalettes.forEachIndexed { idx, palette ->
+                                                    val isSel = idx == selectedPaletteIdx
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(if (isSel) 24.dp else 20.dp)
+                                                            .clip(CircleShape)
+                                                            .background(androidx.compose.ui.graphics.Brush.linearGradient(palette))
+                                                            .border(
+                                                                width = if (isSel) 2.dp else 1.dp,
+                                                                color = if (isSel) Color.Black else Color.LightGray,
+                                                                shape = CircleShape
+                                                            )
+                                                            .clickable { selectedPaletteIdx = idx }
+                                                    )
                                                 }
                                             }
                                             Spacer(modifier = Modifier.height(12.dp))
@@ -2183,14 +2214,14 @@ fun ProfileScreen(
                                                 text = "@${qrUsername.uppercase()}",
                                                 fontWeight = FontWeight.ExtraBold,
                                                 fontSize = 18.sp,
-                                                color = Color(0xFFDC2743)
+                                                color = accentColor
                                             )
                                             Text(
                                                 text = "Scan to open this profile instantly",
                                                 fontSize = 11.5.sp,
                                                 color = Color(0xFF6B7280)
                                             )
-                                            Spacer(modifier = Modifier.height(16.dp))
+                                            Spacer(modifier = Modifier.height(14.dp))
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -2218,9 +2249,9 @@ fun ProfileScreen(
                                                     shape = RoundedCornerShape(12.dp),
                                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)
                                                 ) {
-                                                    Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = Color(0xFFDC2743), modifier = Modifier.size(15.dp))
+                                                    Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = accentColor, modifier = Modifier.size(15.dp))
                                                     Spacer(modifier = Modifier.width(4.dp))
-                                                    Text("Scan", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFDC2743))
+                                                    Text("Scan", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = accentColor)
                                                 }
                                                 Button(
                                                     onClick = {
@@ -2236,6 +2267,31 @@ fun ProfileScreen(
                                                     Spacer(modifier = Modifier.width(4.dp))
                                                     Text("Share", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                                 }
+                                            }
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            OutlinedButton(
+                                                onClick = {
+                                                    if (qrBitmap != null) {
+                                                        val saved = com.example.utils.QrCodeGenerator.saveQrBitmapToGallery(
+                                                            context,
+                                                            qrBitmap,
+                                                            "social_india_qr_${qrUsername.ifBlank { "profile" }}"
+                                                        )
+                                                        Toast.makeText(
+                                                            context,
+                                                            if (saved) "QR code saved to Gallery" else "Could not save QR code",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    } else {
+                                                        Toast.makeText(context, "QR not ready yet", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                shape = RoundedCornerShape(12.dp)
+                                            ) {
+                                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Save QR code", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }

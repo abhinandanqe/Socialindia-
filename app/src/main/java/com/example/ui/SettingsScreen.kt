@@ -139,16 +139,21 @@ fun SettingsScreen(
     var notifDirectMessages by remember { mutableStateOf(true) }
     var notifCampaignAlerts by remember { mutableStateOf(true) }
 
-    // Accessibility State
-    var highContrastMode by remember { mutableStateOf(false) }
-    var largeTextMode by remember { mutableStateOf(false) }
-    var hapticFeedbackEnabled by remember { mutableStateOf(true) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var searchQuery by remember { mutableStateOf("") }
+
+    // Accessibility State (backed by persistent AccessibilityPreferences)
+    val persistedHighContrast by com.example.utils.AccessibilityPreferences.highContrastMode.collectAsStateWithLifecycle()
+    val persistedLargeText by com.example.utils.AccessibilityPreferences.largeTextMode.collectAsStateWithLifecycle()
+    val persistedHaptic by com.example.utils.AccessibilityPreferences.hapticFeedbackEnabled.collectAsStateWithLifecycle()
+    var highContrastMode by remember(persistedHighContrast) { mutableStateOf(persistedHighContrast) }
+    var largeTextMode by remember(persistedLargeText) { mutableStateOf(persistedLargeText) }
+    var hapticFeedbackEnabled by remember(persistedHaptic) { mutableStateOf(persistedHaptic) }
 
     // Help Center State
     var supportMessageText by remember { mutableStateOf("") }
     var isSubmittingTicket by remember { mutableStateOf(false) }
 
-    val context = androidx.compose.ui.platform.LocalContext.current
     val currentUserId = com.example.model.RepositoryManager.getCurrentUserId()
     var isFaceLockActive by remember(currentUserId) {
         mutableStateOf(com.example.security.FaceLockManager.isFaceLockEnabled(context, currentUserId))
@@ -169,6 +174,16 @@ fun SettingsScreen(
                 notifDirectMessages = doc.getBoolean("notifDirectMessages") ?: true
                 notifCampaignAlerts = doc.getBoolean("notifCampaignAlerts") ?: true
                 currentLanguage = doc.getString("language") ?: "English (India)"
+                val remoteHC = doc.getBoolean("highContrastMode")
+                val remoteLT = doc.getBoolean("largeTextMode")
+                val remoteHF = doc.getBoolean("hapticFeedbackEnabled")
+                if (remoteHC != null || remoteLT != null || remoteHF != null) {
+                    com.example.utils.AccessibilityPreferences.update(
+                        highContrast = remoteHC ?: persistedHighContrast,
+                        largeText = remoteLT ?: persistedLargeText,
+                        hapticEnabled = remoteHF ?: persistedHaptic
+                    )
+                }
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -220,6 +235,86 @@ fun SettingsScreen(
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
         ) {
+            // Settings Search Bar
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Search settings & activity", fontSize = 14.sp) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search settings") },
+                trailingIcon = {
+                    if (searchQuery.isNotBlank()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+            if (searchQuery.isNotBlank()) {
+                val q = searchQuery.trim().lowercase()
+                val searchableItems = remember(isVerified, isDarkTheme, currentLanguage, isAdmin) {
+                    listOf(
+                        Triple("Edit Profile", "Change your details", onNavigateToEditProfile),
+                        Triple("Identity Verification (Video Selfie KYC)", "Guided circular video selfie liveness check", onKycClick),
+                        Triple("Account Status Center", "Check active strikes, removed content & eligibility") { showAccountStatusCenterDialog = true },
+                        Triple("Social India Verification", "Get verified badge & plan status", onRequestVerification),
+                        Triple("Switch Accounts", "Switch or manage accounts on this device", onOpenAccountSwitcher),
+                        Triple("Privacy & Security", "Control who sees your content", onPrivacyClick),
+                        Triple("Creator Studio", "Content, audience & community support", onStudioClick),
+                        Triple("Creator Dashboard", "Analytics and insights", onDashboardClick),
+                        Triple("Monetization", "Earnings and gifts", onMonetizationClick),
+                        Triple("Wallet", "Your balance and transactions", onWalletClick),
+                        Triple("Refer & Earn Coins", "Invite friends & earn milestone rewards", onNavigateToReferrals),
+                        Triple("Saved", "Your saved posts and collections", onNavigateToSaved),
+                        Triple("Watch History", "Reels you recently watched") { showWatchHistorySheet = true },
+                        Triple("Time Spent & Quiet Mode", "Daily usage, break reminder & focus hours") { showQuietTimeDialog = true },
+                        Triple("Archive & Recently Deleted", "Archived stories, posts & highlights", onNavigateToArchive),
+                        Triple("Drafts Studio", "Edit, publish or schedule saved drafts", onNavigateToDrafts),
+                        Triple("Scheduled Content", "Posts and reels to publish later", onNavigateToScheduled),
+                        Triple("Close Friends", "Manage close friends list", onNavigateToCloseFriends),
+                        Triple("Broadcast Channels", "Create or join channels", onNavigateToChannels),
+                        Triple("Topics & Interests", "Personalize your For You feed & reels") { showTopicEditorDialog = true },
+                        Triple("Family Center & Supervision", "Daily limits, safety & guardian controls") { showFamilyControlsDialog = true },
+                        Triple("Account Controls", "Privacy & interaction rules") { showAccountControlsDialog = true },
+                        Triple("Account Security & Identity Center", "2FA, Passkeys, Face Verification & Devices", onNavigateToAccountSecurity),
+                        Triple("Active Sessions", "Manage active devices & logouts") { showActiveSessionsDialog = true },
+                        Triple("Export Creator Data", "Download or share a full copy of your data") { showExportDataDialog = true },
+                        Triple("Notifications", "Push, alerts & campaign updates") { showNotificationsDialog = true },
+                        Triple("Language", currentLanguage) { showLanguageDialog = true },
+                        Triple("Accessibility", "High contrast, large typography & haptics") { showAccessibilityDialog = true },
+                        Triple("Help Center", "FAQ & 24/7 support tickets") { showHelpCenterDialog = true },
+                        Triple("Privacy Policy", "Data protection & user privacy rights") { showPrivacyPolicyDialog = true },
+                        Triple("Terms of Service", "User agreements & platform rules") { showTermsDialog = true },
+                        Triple("About Social India", "App version and info") { showAboutDialog = true }
+                    )
+                }
+                val filtered = searchableItems.filter { (title, sub, _) ->
+                    title.lowercase().contains(q) || sub.lowercase().contains(q)
+                }
+                if (filtered.isEmpty()) {
+                    Text(
+                        text = "No settings found for \"$searchQuery\"",
+                        color = Color.Gray,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                    )
+                } else {
+                    filtered.forEach { (title, sub, action) ->
+                        SettingsActionRow(
+                            icon = Icons.Outlined.Search,
+                            title = title,
+                            subtitle = sub,
+                            onClick = action
+                        )
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                }
+            }
+
             // Pro/Verification Banner
             Box(
                 modifier = Modifier
@@ -1018,7 +1113,25 @@ SettingsActionRow(icon = Icons.Outlined.Category, title = "Creator Category", su
                 },
                 confirmButton = {
                     Button(onClick = {
-                        Toast.makeText(context, "Accessibility preferences applied", Toast.LENGTH_SHORT).show()
+                        com.example.utils.AccessibilityPreferences.update(
+                            highContrast = highContrastMode,
+                            largeText = largeTextMode,
+                            hapticEnabled = hapticFeedbackEnabled
+                        )
+                        if (currentUserId.isNotBlank()) {
+                            com.example.model.RepositoryManager.firestore
+                                .collection("users")
+                                .document(currentUserId)
+                                .set(
+                                    mapOf(
+                                        "highContrastMode" to highContrastMode,
+                                        "largeTextMode" to largeTextMode,
+                                        "hapticFeedbackEnabled" to hapticFeedbackEnabled
+                                    ),
+                                    com.google.firebase.firestore.SetOptions.merge()
+                                )
+                        }
+                        Toast.makeText(context, "Accessibility preferences saved", Toast.LENGTH_SHORT).show()
                         showAccessibilityDialog = false
                     }) {
                         Text("Apply")

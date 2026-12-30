@@ -76,11 +76,19 @@ data class ColorAdjustments(
     val warmth: Float = 0f,      // -1.0f .. 1.0f
     val fade: Float = 0f,        // 0f .. 1.0f
     val vignette: Float = 0f,    // 0f .. 1.0f
-    val sharpen: Float = 0f      // 0f .. 1.0f
+    val sharpen: Float = 0f,     // 0f .. 1.0f
+    val lux: Float = 0f,         // 0f .. 1.0f
+    val structure: Float = 0f,   // 0f .. 1.0f
+    val colorShift: Float = 0f,  // -1.0f .. 1.0f
+    val highlights: Float = 0f,  // -1.0f .. 1.0f
+    val shadows: Float = 0f,     // -1.0f .. 1.0f
+    val tiltShift: Float = 0f    // 0f .. 1.0f
 ) {
     val isDefault: Boolean
         get() = brightness == 0f && contrast == 1f && saturation == 1f &&
-            warmth == 0f && fade == 0f && vignette == 0f && sharpen == 0f
+            warmth == 0f && fade == 0f && vignette == 0f && sharpen == 0f &&
+            lux == 0f && structure == 0f && colorShift == 0f &&
+            highlights == 0f && shadows == 0f && tiltShift == 0f
 }
 
 data class EditorFilterPreset(
@@ -118,15 +126,20 @@ fun buildCombinedAndroidColorMatrix(
     adjustments: ColorAdjustments,
     intensity: Float = 1f
 ): AndroidColorMatrix {
+    val effectiveBrightness = (adjustments.brightness + adjustments.lux * 0.14f + adjustments.shadows * 0.10f + adjustments.highlights * 0.08f).coerceIn(-0.6f, 0.6f)
+    val effectiveContrast = (adjustments.contrast + adjustments.lux * 0.18f + adjustments.structure * 0.22f + adjustments.highlights * 0.08f - adjustments.shadows * 0.05f).coerceIn(0.4f, 2.0f)
+    val effectiveSaturation = (adjustments.saturation + adjustments.lux * 0.12f + adjustments.colorShift * 0.35f).coerceIn(0f, 2.2f)
+    val effectiveWarmth = (adjustments.warmth + adjustments.colorShift * 0.20f).coerceIn(-1f, 1f)
+    val effectiveSharpen = (adjustments.sharpen + adjustments.structure * 0.30f).coerceIn(0f, 1f)
     return com.example.filters.InstagramFilterPipeline.buildAndroidColorMatrix(
         filterId = filter.id,
         intensity = intensity,
-        extraBrightness = adjustments.brightness,
-        extraContrast = adjustments.contrast,
-        extraSaturation = adjustments.saturation,
-        extraWarmth = adjustments.warmth,
+        extraBrightness = effectiveBrightness,
+        extraContrast = effectiveContrast,
+        extraSaturation = effectiveSaturation,
+        extraWarmth = effectiveWarmth,
         extraFade = adjustments.fade,
-        extraSharpen = adjustments.sharpen
+        extraSharpen = effectiveSharpen
     )
 }
 

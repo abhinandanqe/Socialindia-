@@ -111,6 +111,8 @@ fun StoryPlayerOverlay(
         var showPrivacySettingsDialog by remember { mutableStateOf(false) }
         var showAddToHighlightDialog by remember { mutableStateOf(false) }
         var showAddMentionToStoryDialog by remember { mutableStateOf(false) }
+        var showHiddenMentionsSheet by remember { mutableStateOf(false) }
+        var activeAddYoursPrompt by remember { mutableStateOf<String?>(null) }
         var liveViewCount by remember { mutableIntStateOf(0) }
         var liveLikesCount by remember { mutableIntStateOf(0) }
         var previewUserId by remember { mutableStateOf<String?>(null) }
@@ -225,7 +227,10 @@ fun StoryPlayerOverlay(
             val increment = stepMs.toFloat() / durationMs.toFloat()
             while (storyProgress < 1f) {
                 delay(stepMs)
-                val sheetOpen = showViewersSheet || showShareSheet || showOwnerMoreMenu || showReactionDock || showSocialMediaPicker
+                val sheetOpen = showViewersSheet || showShareSheet || showOwnerMoreMenu || showReactionDock ||
+                    showSocialMediaPicker || showDeleteConfirmDialog || showEditStoryDialog ||
+                    showPrivacySettingsDialog || showAddToHighlightDialog || showAddMentionToStoryDialog ||
+                    showStoryGiftSheet || showHiddenMentionsSheet || (activeAddYoursPrompt != null)
                 if (!isPaused && !isDragging && !hideUiOnHold && !sheetOpen) {
                     storyProgress += increment
                 }
@@ -893,21 +898,29 @@ fun StoryPlayerOverlay(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
-                    // Top-left small Reel icon pill
-                    Box(
+                    // Top-left Reel icon + explicit "Watch full reel" pill CTA
+                    Row(
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(10.dp)
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.55f)),
-                        contentAlignment = Alignment.Center
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.Black.copy(alpha = 0.62f))
+                            .border(0.75.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Movie,
                             contentDescription = "Reel",
                             tint = Color.White,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Watch full reel",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                     // Bottom dark gradient scrim with original creator avatar, username & verification badge
@@ -1032,7 +1045,11 @@ fun StoryPlayerOverlay(
                     currentUserId = currentUserId,
                     currentUsername = currentUsername,
                     currentUserAvatar = currentUserAvatar,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    onAddYoursClick = { prompt ->
+                        isPaused = true
+                        activeAddYoursPrompt = prompt.ifBlank { "Add yours" }
+                    }
                 )
             }
 
@@ -1262,9 +1279,20 @@ fun StoryPlayerOverlay(
                                     isPaused = true
                                     showShareSheet = true
                                 },
-                                modifier = Modifier.size(40.dp)
+                                modifier = Modifier.size(38.dp)
                             ) {
                                 Icon(Icons.Default.Send, contentDescription = "Share", tint = Color.White)
+                            }
+
+                            // Mention button (opens hidden mentions sheet)
+                            IconButton(
+                                onClick = {
+                                    isPaused = true
+                                    showHiddenMentionsSheet = true
+                                },
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Icon(Icons.Default.AlternateEmail, contentDescription = "Mention", tint = Color.White)
                             }
 
                             // More options button (Edit, Delete, Settings)
@@ -1792,6 +1820,148 @@ fun StoryPlayerOverlay(
                     }
                 )
             }
+        }
+
+        if (activeAddYoursPrompt != null) {
+            val promptText = activeAddYoursPrompt.orEmpty()
+            AlertDialog(
+                onDismissRequest = {
+                    activeAddYoursPrompt = null
+                    isPaused = false
+                },
+                title = { Text("Add Yours", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(promptText, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        Text(
+                            "Create your own story or reel inspired by this prompt.",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            activeAddYoursPrompt = null
+                            isPaused = false
+                            onDismiss()
+                            GlobalState.pendingDeepLinkRoute.value = "upload"
+                        }
+                    ) {
+                        Text("Add Yours")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            activeAddYoursPrompt = null
+                            isPaused = false
+                        }
+                    ) {
+                        Text("Close")
+                    }
+                }
+            )
+        }
+
+        if (showHiddenMentionsSheet) {
+            val currentStory = activeStories.getOrNull(currentStoryIndex)
+            var mentionInput by remember { mutableStateOf("") }
+            var selectedMentions by remember { mutableStateOf<List<String>>(emptyList()) }
+            var isSavingMentions by remember { mutableStateOf(false) }
+            AlertDialog(
+                onDismissRequest = {
+                    showHiddenMentionsSheet = false
+                    isPaused = false
+                },
+                title = { Text("Add mentions", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "People added here will be mentioned in your story but their username won't be visible on the screen.",
+                            fontSize = 12.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = mentionInput,
+                                onValueChange = { mentionInput = it.trim().removePrefix("@").take(32) },
+                                placeholder = { Text("username", fontSize = 13.sp) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                enabled = mentionInput.isNotBlank(),
+                                onClick = {
+                                    if (mentionInput.isNotBlank() && mentionInput !in selectedMentions) {
+                                        selectedMentions = selectedMentions + mentionInput
+                                    }
+                                    mentionInput = ""
+                                }
+                            ) {
+                                Text("Add")
+                            }
+                        }
+                        if (selectedMentions.isNotEmpty()) {
+                            selectedMentions.forEach { handle ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("@$handle", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Checkbox(
+                                        checked = true,
+                                        onCheckedChange = { checked ->
+                                            if (!checked) selectedMentions = selectedMentions - handle
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = selectedMentions.isNotEmpty() && !isSavingMentions && currentStory != null,
+                        onClick = {
+                            val targetStory = currentStory ?: return@Button
+                            isSavingMentions = true
+                            scope.launch {
+                                runCatching {
+                                    com.example.model.RepositoryManager.firestore
+                                        .collection("stories")
+                                        .document(targetStory.id)
+                                        .update(
+                                            "hiddenMentionUsernames",
+                                            com.google.firebase.firestore.FieldValue.arrayUnion(*selectedMentions.toTypedArray())
+                                        )
+                                }
+                                isSavingMentions = false
+                                showHiddenMentionsSheet = false
+                                isPaused = false
+                                Toast.makeText(context, "Hidden mentions updated", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    ) {
+                        Text("Save")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            showHiddenMentionsSheet = false
+                            isPaused = false
+                        }
+                    ) {
+                        Text("Cancel")
+                    }
+                }
+            )
         }
 
 

@@ -1491,7 +1491,7 @@ fun FlagshipChatWindow(
                                 .width(3.dp)
                                 .height(barH)
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(Color(0xFF0095F6))
+                                .background(Color(0xFF8B5CF6))
                         )
                     }
                 }
@@ -2251,6 +2251,24 @@ fun FlagshipMessageBubble(
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
+                        }
+                        if (!message.isDeleted && message.message.isNotBlank()) {
+                            IconButton(
+                                onClick = {
+                                    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Message", message.message))
+                                    Toast.makeText(context, "Message copied", Toast.LENGTH_SHORT).show()
+                                    showReactionMenu = false
+                                },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.ContentCopy,
+                                    contentDescription = "Copy",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                         if (isMine && !message.isDeleted && message.mediaType == null) {
                             IconButton(

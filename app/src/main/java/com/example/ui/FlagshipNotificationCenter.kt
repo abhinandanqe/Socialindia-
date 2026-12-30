@@ -241,7 +241,7 @@ fun FlagshipNotificationCenter(
             ) {
                 if (todayItems.isNotEmpty()) {
                     item(key = "section_today", contentType = "notif_header") {
-                        NotificationSectionHeader("Today")
+                        NotificationSectionHeader("Featured")
                     }
                     itemsIndexed(
                         items = todayItems,
@@ -283,7 +283,7 @@ fun FlagshipNotificationCenter(
 
                 if (thisWeekItems.isNotEmpty()) {
                     item(key = "section_week", contentType = "notif_header") {
-                        NotificationSectionHeader("This Week")
+                        NotificationSectionHeader("Last 7 days")
                     }
                     itemsIndexed(
                         items = thisWeekItems,
@@ -304,7 +304,7 @@ fun FlagshipNotificationCenter(
 
                 if (earlierItems.isNotEmpty()) {
                     item(key = "section_earlier", contentType = "notif_header") {
-                        NotificationSectionHeader("Earlier")
+                        NotificationSectionHeader("Older")
                     }
                     itemsIndexed(
                         items = earlierItems,

@@ -210,6 +210,68 @@ fun NotesTrayRow(
         }
 
         // ==========================================
+        // 1b. FRIEND MAP TILE WITH "NEW" BADGE
+        // ==========================================
+        item(key = "notes_map_tile") {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(78.dp)
+                    .bounceClick(pressedScale = 0.94f)
+                    .clickable {
+                        GlobalState.pendingDeepLinkRoute.value = "world_map"
+                    }
+            ) {
+                Box(
+                    modifier = Modifier.height(110.dp),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(68.dp)
+                            .clip(CircleShape)
+                            .background(
+                                androidx.compose.ui.graphics.Brush.linearGradient(
+                                    listOf(Color(0xFF0EA5E9), Color(0xFF2563EB))
+                                )
+                            )
+                            .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Public,
+                            contentDescription = "Friend Map",
+                            tint = Color.White,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF10B981),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .offset(y = 18.dp)
+                    ) {
+                        Text(
+                            text = "New",
+                            color = Color.White,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Map",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
+
+        // ==========================================
         // 2. FRIENDS' ACTIVE NOTES
         // ==========================================
         items(otherNotes, key = { it.id.ifEmpty { it.userId } }) { note ->
@@ -1597,7 +1659,7 @@ fun FriendNoteViewerSheet(
                 }
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    listOf("❤️", "🔥", "👏", "😂", "😍").forEach { emoji ->
+                    listOf("👀", "🥰", "🔥", "❤️", "👏", "😂").forEach { emoji ->
                         TextButton(onClick = { replyText += emoji }, modifier = Modifier.weight(1f)) {
                             Text(emoji, fontSize = 20.sp)
                         }

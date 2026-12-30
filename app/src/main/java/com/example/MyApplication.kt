@@ -64,6 +64,7 @@ class MyApplication : Application(), ImageLoaderFactory {
         
         try {
             com.example.utils.ThemePreference.init(this)
+            com.example.utils.AccessibilityPreferences.init(this)
             com.example.utils.ReelsPreferencesManager.init(this)
             com.example.utils.SoundManager.init(this)
             com.example.utils.NetworkMonitor.init(this)

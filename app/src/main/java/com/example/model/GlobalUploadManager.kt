@@ -155,7 +155,17 @@ object GlobalUploadManager {
         inStreamAdsEnabled: Boolean = true,
         giftsEnabled: Boolean = true,
         isBrandedContent: Boolean = false,
-        brandPartnerName: String = ""
+        brandPartnerName: String = "",
+        allowComments: Boolean = true,
+        allowReuse: Boolean = true,
+        visualSearch: Boolean = true,
+        highQualityUpload: Boolean = true,
+        saveCopyToDevice: Boolean = true,
+        aiGeneratedLabel: Boolean = false,
+        includeWatermark: Boolean = true,
+        postOnlyToProfile: Boolean = false,
+        hideShareCounts: Boolean = false,
+        altText: String = ""
     ) {
         if (mediaUris.isEmpty()) return
         val existingStatus = _currentUpload.value?.status
@@ -249,6 +259,16 @@ object GlobalUploadManager {
             put("giftsEnabled", giftsEnabled)
             put("isBrandedContent", isBrandedContent)
             put("brandPartnerName", if (isBrandedContent) brandPartnerName.trim().take(80) else "")
+            put("allowComments", allowComments)
+            put("allowReuse", allowReuse)
+            put("visualSearch", visualSearch)
+            put("highQualityUpload", highQualityUpload)
+            put("saveCopyToDevice", saveCopyToDevice)
+            put("aiGeneratedLabel", aiGeneratedLabel)
+            put("includeWatermark", includeWatermark)
+            put("postOnlyToProfile", postOnlyToProfile)
+            put("hideShareCounts", hideShareCounts)
+            put("altText", altText.trim().take(500))
         }
         getSpecFile(appContext, uploadId).writeText(specJson.toString())
 

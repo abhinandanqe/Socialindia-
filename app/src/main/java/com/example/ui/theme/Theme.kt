@@ -83,9 +83,10 @@ fun MyApplicationTheme(
   darkTheme: Boolean = isSystemInDarkTheme(),
   // Dynamic color is available on Android 12+
   dynamicColor: Boolean = false,
+  highContrast: Boolean = false,
   content: @Composable () -> Unit,
 ) {
-  val colorScheme =
+  val baseScheme =
     when {
       dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
         val context = LocalContext.current
@@ -95,6 +96,29 @@ fun MyApplicationTheme(
       darkTheme -> DarkColorScheme
       else -> LightColorScheme
     }
+  val colorScheme = if (highContrast) {
+    if (darkTheme) {
+      baseScheme.copy(
+        background = Color.Black,
+        surface = Color.Black,
+        onBackground = Color.White,
+        onSurface = Color.White,
+        onSurfaceVariant = Color(0xFFE5E7EB),
+        outline = Color.White.copy(alpha = 0.72f)
+      )
+    } else {
+      baseScheme.copy(
+        background = Color.White,
+        surface = Color.White,
+        onBackground = Color.Black,
+        onSurface = Color.Black,
+        onSurfaceVariant = Color(0xFF1F2937),
+        outline = Color.Black.copy(alpha = 0.68f)
+      )
+    }
+  } else {
+    baseScheme
+  }
 
   MaterialTheme(colorScheme = colorScheme, typography = Typography, shapes = AppShapes) {
     CompositionLocalProvider(LocalIndication provides GlobalNoRippleIndication) {

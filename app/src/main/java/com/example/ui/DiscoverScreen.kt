@@ -213,7 +213,7 @@ fun DiscoverScreen(
                     lineHeight = 20.sp,
                     color = MaterialTheme.colorScheme.onBackground
                 ),
-                placeholder = { Text("Search", fontSize = 15.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)) },
+                placeholder = { Text("Search with AI", fontSize = 15.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)) },
                 leadingIcon = {
                     Icon(
                         Icons.Default.Search,
@@ -266,13 +266,13 @@ fun DiscoverScreen(
 
             IconButton(
                 onClick = {
-                    selectedCategory = if (selectedCategory == "Reels") "For You" else "Reels"
+                    GlobalState.pendingDeepLinkRoute.value = "saved_posts"
                 },
                 modifier = Modifier.size(40.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.Category,
-                    contentDescription = "Filter",
+                    imageVector = Icons.Default.BookmarkBorder,
+                    contentDescription = "Saved Collections",
                     tint = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.size(22.dp)
                 )

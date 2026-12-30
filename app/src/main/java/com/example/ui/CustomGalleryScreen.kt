@@ -275,7 +275,7 @@ fun CustomGalleryScreen(
 
         // Grid
         LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
+            columns = GridCells.Fixed(4),
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()

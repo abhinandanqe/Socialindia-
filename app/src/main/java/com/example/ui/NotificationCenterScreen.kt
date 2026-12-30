@@ -233,10 +233,10 @@ fun NotificationCenterScreen(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    // 1. TODAY
+                    // 1. Featured
                     if (todayItems.isNotEmpty()) {
                         item(key = "header_today") {
-                            NotificationSectionTitle("TODAY")
+                            NotificationSectionTitle("Featured")
                         }
                         itemsIndexed(
                             items = todayItems,
@@ -269,10 +269,10 @@ fun NotificationCenterScreen(
                         }
                     }
 
-                    // 2. THIS WEEK
+                    // 2. Last 7 days
                     if (thisWeekItems.isNotEmpty()) {
                         item(key = "header_this_week") {
-                            NotificationSectionTitle("THIS WEEK")
+                            NotificationSectionTitle("Last 7 days")
                         }
                         itemsIndexed(
                             items = thisWeekItems,
@@ -305,10 +305,10 @@ fun NotificationCenterScreen(
                         }
                     }
 
-                    // 3. EARLIER
+                    // 3. Older
                     if (earlierItems.isNotEmpty()) {
                         item(key = "header_earlier") {
-                            NotificationSectionTitle("EARLIER")
+                            NotificationSectionTitle("Older")
                         }
                         itemsIndexed(
                             items = earlierItems,

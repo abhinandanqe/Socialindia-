@@ -90,6 +90,15 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     )
     setContent {
       val isDarkTheme by com.example.utils.ThemePreference.isDarkTheme.collectAsStateWithLifecycle()
+      val largeTextMode by com.example.utils.AccessibilityPreferences.largeTextMode.collectAsStateWithLifecycle()
+      val highContrastMode by com.example.utils.AccessibilityPreferences.highContrastMode.collectAsStateWithLifecycle()
+      val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+      val adjustedDensity = androidx.compose.runtime.remember(baseDensity, largeTextMode) {
+          androidx.compose.ui.unit.Density(
+              density = baseDensity.density,
+              fontScale = com.example.utils.AccessibilityPreferences.computeFontScale(baseDensity.fontScale, largeTextMode)
+          )
+      }
       
       val view = androidx.compose.ui.platform.LocalView.current
       if (!view.isInEditMode) {
@@ -110,7 +119,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
           }
       }
 
-      MyApplicationTheme(darkTheme = isDarkTheme) {
+      androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides adjustedDensity) {
+      MyApplicationTheme(darkTheme = isDarkTheme, highContrast = highContrastMode) {
         Surface(modifier = Modifier.fillMaxSize(), color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
             var showSplash by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
             if (showSplash) {
@@ -128,6 +138,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 com.example.ui.BreakReminderOverlayDialog()
             }
         }
+      }
       }
     }
   }
@@ -175,6 +186,14 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     handleNotificationIntent(intent)
   }
   private fun handleNotificationIntent(intent: android.content.Intent) {
+    if (intent.action == "com.example.ACTION_DECLINE_INCOMING_CALL") {
+        val notifId = intent.getIntExtra("decline_notif_id", 101)
+        val nm = getSystemService(android.content.Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+        nm?.cancel(notifId)
+        com.example.ui.GlobalCallManager.declineCall()
+        android.widget.Toast.makeText(this, "Call declined", android.widget.Toast.LENGTH_SHORT).show()
+        return
+    }
     // 1. Parse incoming App Links & Deep Links (https://socialindia-2cdf0.web.app/... or socialindia://...)
     val uri = intent.data
     if (uri != null) {

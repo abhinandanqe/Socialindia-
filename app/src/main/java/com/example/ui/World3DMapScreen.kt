@@ -298,8 +298,25 @@ fun World3DMapScreen(
                         ) return@mapIndexedNotNull null
                         val uid = doc.id
                         val username = doc.getString("username").orEmpty().ifBlank { "user_${uid.take(5)}" }
-                        val lat = (doc.get("latitude") as? Number)?.toDouble() ?: 0.0
-                        val lon = (doc.get("longitude") as? Number)?.toDouble() ?: 0.0
+                        val locVis = com.example.utils.MapLocationPrivacy.let {
+                            com.example.utils.MapLocationVisibility.fromFirestore(doc.getString("locationVisibility"))
+                        }
+                        if (doc.getString("locationVisibility") != null && locVis == com.example.utils.MapLocationVisibility.NO_ONE) {
+                            return@mapIndexedNotNull null
+                        }
+                        val expiresAtMs = com.example.utils.coerceTimestampMillis(doc.get("locationExpiresAt"))
+                        if (com.example.utils.MapLocationPrivacy.isLocationExpired(expiresAtMs, now)) {
+                            return@mapIndexedNotNull null
+                        }
+                        val isApprox = doc.getBoolean("approximateLocation") ?: false
+                        val lat = com.example.utils.MapLocationPrivacy.applyPrecision(
+                            (doc.get("latitude") as? Number)?.toDouble() ?: 0.0,
+                            isApprox
+                        )
+                        val lon = com.example.utils.MapLocationPrivacy.applyPrecision(
+                            (doc.get("longitude") as? Number)?.toDouble() ?: 0.0,
+                            isApprox
+                        )
                         val locName = doc.getString("locationName")
                             ?: doc.getString("city")
                             ?: doc.getString("country")
@@ -623,6 +640,143 @@ fun World3DMapScreen(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            var showMapPrivacyDialog by remember { mutableStateOf(false) }
+                            var showMapOnboarding by remember {
+                                mutableStateOf(
+                                    !context.getSharedPreferences("map_prefs", android.content.Context.MODE_PRIVATE)
+                                        .getBoolean("onboarding_seen", false)
+                                )
+                            }
+                            if (showMapOnboarding) {
+                                AlertDialog(
+                                    onDismissRequest = {
+                                        showMapOnboarding = false
+                                        context.getSharedPreferences("map_prefs", android.content.Context.MODE_PRIVATE)
+                                            .edit().putBoolean("onboarding_seen", true).apply()
+                                    },
+                                    title = { Text("See what everyone's up to", fontWeight = FontWeight.Bold) },
+                                    text = {
+                                        Text(
+                                            "Explore public creator pins and friend check-ins on a live map. Your location is private ('No one') by default until you choose to share.",
+                                            fontSize = 13.5.sp
+                                        )
+                                    },
+                                    confirmButton = {
+                                        Button(onClick = {
+                                            showMapOnboarding = false
+                                            context.getSharedPreferences("map_prefs", android.content.Context.MODE_PRIVATE)
+                                                .edit().putBoolean("onboarding_seen", true).apply()
+                                        }) {
+                                            Text("Next")
+                                        }
+                                    }
+                                )
+                            }
+                            if (showMapPrivacyDialog) {
+                                val mapPrefs = remember { context.getSharedPreferences("map_prefs", android.content.Context.MODE_PRIVATE) }
+                                var selectedVis by remember {
+                                    mutableStateOf(
+                                        com.example.utils.MapLocationVisibility.fromFirestore(
+                                            mapPrefs.getString("location_visibility", com.example.utils.MapLocationVisibility.NO_ONE.firestoreValue)
+                                        )
+                                    )
+                                }
+                                var approximateEnabled by remember {
+                                    mutableStateOf(mapPrefs.getBoolean("approximate_location", true))
+                                }
+                                AlertDialog(
+                                    onDismissRequest = { showMapPrivacyDialog = false },
+                                    title = { Text("Who can see your location", fontWeight = FontWeight.Bold) },
+                                    text = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            com.example.utils.MapLocationVisibility.entries.forEach { vis ->
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable { selectedVis = vis }
+                                                        .padding(vertical = 4.dp)
+                                                ) {
+                                                    RadioButton(selected = selectedVis == vis, onClick = { selectedVis = vis })
+                                                    Text(vis.label, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                                }
+                                            }
+                                            HorizontalDivider()
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text("Approximate location", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                                    Text("Auto-expires after 24 hours", fontSize = 11.sp, color = Color.Gray)
+                                                }
+                                                Switch(checked = approximateEnabled, onCheckedChange = { approximateEnabled = it })
+                                            }
+                                        }
+                                    },
+                                    confirmButton = {
+                                        Button(onClick = {
+                                            val sharing = selectedVis != com.example.utils.MapLocationVisibility.NO_ONE
+                                            mapPrefs.edit()
+                                                .putString("location_visibility", selectedVis.firestoreValue)
+                                                .putBoolean("approximate_location", approximateEnabled)
+                                                .apply()
+                                            val uid = com.example.model.RepositoryManager.getCurrentUserId()
+                                            if (uid.isNotBlank()) {
+                                                com.example.model.RepositoryManager.firestore.collection("users").document(uid).set(
+                                                    mapOf(
+                                                        "shareLocationOnMap" to sharing,
+                                                        "locationVisibility" to selectedVis.firestoreValue,
+                                                        "approximateLocation" to approximateEnabled,
+                                                        "locationExpiresAt" to if (sharing) com.example.utils.MapLocationPrivacy.computeExpiryMillis() else 0L
+                                                    ),
+                                                    com.google.firebase.firestore.SetOptions.merge()
+                                                )
+                                            }
+                                            Toast.makeText(
+                                                context,
+                                                if (sharing) "Location visible to ${selectedVis.label} (24h)" else "Location sharing turned off",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                            showMapPrivacyDialog = false
+                                        }) {
+                                            Text("Save")
+                                        }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = {
+                                            val uid = com.example.model.RepositoryManager.getCurrentUserId()
+                                            mapPrefs.edit().putString("location_visibility", com.example.utils.MapLocationVisibility.NO_ONE.firestoreValue).apply()
+                                            if (uid.isNotBlank()) {
+                                                com.example.model.RepositoryManager.firestore.collection("users").document(uid).set(
+                                                    mapOf(
+                                                        "shareLocationOnMap" to false,
+                                                        "locationVisibility" to com.example.utils.MapLocationVisibility.NO_ONE.firestoreValue,
+                                                        "locationExpiresAt" to 0L
+                                                    ),
+                                                    com.google.firebase.firestore.SetOptions.merge()
+                                                )
+                                            }
+                                            Toast.makeText(context, "Stopped sharing location", Toast.LENGTH_SHORT).show()
+                                            showMapPrivacyDialog = false
+                                        }) {
+                                            Text("Stop sharing", color = Color(0xFFDC2626))
+                                        }
+                                    }
+                                )
+                            }
+                            IconButton(
+                                onClick = { showMapPrivacyDialog = true },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Security,
+                                    contentDescription = "Who can see your location",
+                                    tint = Color(0xFF0F172A),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                             IconButton(
                                 onClick = { showSearchBar = !showSearchBar },
                                 modifier = Modifier.size(36.dp)

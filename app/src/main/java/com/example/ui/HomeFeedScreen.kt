@@ -1851,9 +1851,9 @@ fun HomeFeedScreen(
                                         ) {
                                             listOf(
                                                 "Unlock all 6 Glass App Icons (Royal Gold & more)",
-                                                "Golden Shimmer Badge perks & 48h Stories",
-                                                "See story rewatch counts & advanced insights",
-                                                "QR Code + Payment Screenshot manual approval"
+                                                "Verified / Golden Badge status across profile & feeds",
+                                                "Unified QR Code + UTR verification (Social India verifying)",
+                                                "More Plus perks (extended stories, insights) coming soon"
                                             ).forEach { perk ->
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
@@ -3495,36 +3495,6 @@ fun HomeVideoPostItem(
                 (collabs + extracted).distinct().ifEmpty { listOf(video.user.username.ifEmpty { "creator" }) }
             }
 
-            var showProductTagsPopover by remember(video.id) { mutableStateOf(false) }
-
-            if (showProductTagsPopover && !isExclusiveLocked) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color.Black.copy(alpha = 0.85f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 12.dp, bottom = 52.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clickable {
-                                showProductTagsPopover = false
-                                GlobalState.pendingDeepLinkRoute.value = "store"
-                            }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Default.ShoppingBag, contentDescription = null, tint = Color(0xFF0095F6), modifier = Modifier.size(16.dp))
-                        Column {
-                            Text("Creator Featured Merch • ₹999", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            Text("Tap to view in Shop & Checkout →", color = Color(0xFF0095F6), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-
             if (!isExclusiveLocked) {
             Row(
                 modifier = Modifier
@@ -3912,16 +3882,28 @@ fun HomeVideoPostItem(
         }
 
         if (showCollectionPickerDialog) {
-            val collections = listOf("All Posts", "Inspiration ✨", "Reels & Audio 🎵", "Shopping & Style 🛍️", "Travel & Places 📍", "Favorites ⭐")
+            val realCollections by com.example.repository.FlagshipFeaturesRepository
+                .listenCollections(currentUid)
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+            var showCreateInput by remember { mutableStateOf(false) }
+            var newColName by remember { mutableStateOf("") }
+            var isCreatingCol by remember { mutableStateOf(false) }
             AlertDialog(
                 onDismissRequest = { showCollectionPickerDialog = false },
                 title = { Text("Save to Collection", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        collections.forEach { colName ->
+                        val allOptions = remember(realCollections) {
+                            buildList {
+                                add("" to "All Posts")
+                                realCollections.forEach { add(it.id to it.name) }
+                            }
+                        }
+                        allOptions.forEach { (colId, colName) ->
+                            val isSelected = savedCollectionName == colName
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (savedCollectionName == colName) Color(0xFF0095F6).copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                color = if (isSelected) Color(0xFF0095F6).copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
@@ -3929,17 +3911,27 @@ fun HomeVideoPostItem(
                                         showCollectionPickerDialog = false
                                         showSaveCollectionBanner = true
                                         if (currentUid.isNotEmpty()) {
-                                            com.example.model.RepositoryManager.firestore.collection("users")
-                                                .document(currentUid)
-                                                .collection("saved_collection_items")
-                                                .document(video.id)
-                                                .set(
-                                                    mapOf(
-                                                        "postId" to video.id,
-                                                        "collection" to colName,
-                                                        "timestamp" to System.currentTimeMillis()
-                                                    )
-                                                )
+                                            coroutineScope.launch {
+                                                runCatching {
+                                                    val db = com.example.model.RepositoryManager.firestore
+                                                    db.collection("users")
+                                                        .document(currentUid)
+                                                        .collection("savedPosts")
+                                                        .document(video.id)
+                                                        .set(
+                                                            mapOf(
+                                                                "id" to video.id,
+                                                                "postId" to video.id,
+                                                                "mediaUrl" to (video.thumbnailUrl?.ifBlank { video.videoUrl } ?: video.videoUrl),
+                                                                "caption" to video.description,
+                                                                "collectionId" to colId,
+                                                                "collectionName" to colName,
+                                                                "savedAt" to System.currentTimeMillis()
+                                                            ),
+                                                            com.google.firebase.firestore.SetOptions.merge()
+                                                        )
+                                                }
+                                            }
                                         }
                                     }
                             ) {
@@ -3949,10 +3941,75 @@ fun HomeVideoPostItem(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(colName, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                    if (savedCollectionName == colName) {
+                                    if (isSelected) {
                                         Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF0095F6), modifier = Modifier.size(18.dp))
                                     }
                                 }
+                            }
+                        }
+                        if (showCreateInput) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = newColName,
+                                    onValueChange = { if (it.length <= 40) newColName = it },
+                                    placeholder = { Text("Collection name", fontSize = 13.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    enabled = newColName.isNotBlank() && !isCreatingCol && currentUid.isNotEmpty(),
+                                    onClick = {
+                                        isCreatingCol = true
+                                        val name = newColName.trim()
+                                        coroutineScope.launch {
+                                            val newId = com.example.repository.FlagshipFeaturesRepository.createCollection(
+                                                userId = currentUid,
+                                                name = name,
+                                                coverUrl = video.thumbnailUrl?.ifBlank { video.videoUrl } ?: video.videoUrl
+                                            )
+                                            isCreatingCol = false
+                                            if (newId.isNotBlank()) {
+                                                savedCollectionName = name
+                                                newColName = ""
+                                                showCreateInput = false
+                                                showCollectionPickerDialog = false
+                                                showSaveCollectionBanner = true
+                                                runCatching {
+                                                    com.example.model.RepositoryManager.firestore
+                                                        .collection("users").document(currentUid)
+                                                        .collection("savedPosts").document(video.id)
+                                                        .set(
+                                                            mapOf(
+                                                                "id" to video.id,
+                                                                "postId" to video.id,
+                                                                "mediaUrl" to (video.thumbnailUrl?.ifBlank { video.videoUrl } ?: video.videoUrl),
+                                                                "caption" to video.description,
+                                                                "collectionId" to newId,
+                                                                "collectionName" to name,
+                                                                "savedAt" to System.currentTimeMillis()
+                                                            ),
+                                                            com.google.firebase.firestore.SetOptions.merge()
+                                                        )
+                                                }
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Text("Create", fontSize = 12.sp)
+                                }
+                            }
+                        } else {
+                            TextButton(
+                                onClick = { showCreateInput = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Create Collection", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -4114,7 +4171,20 @@ fun HomeVideoPostItem(
                                             video.repostsCount = realTimeRepostsCount
                                             video.repostThought = null
                                             showPostRepostOverlay = true
-                                            Toast.makeText(context, "Reposted", Toast.LENGTH_SHORT).show()
+                                            onShowRepostToast?.invoke {
+                                                coroutineScope.launch {
+                                                    val undone = RepositoryManager.socialRepository.undoRepost(video.id, effectiveHomeViewerUid)
+                                                    if (undone) {
+                                                        showPostRepostOverlay = false
+                                                        isRealTimeReposted = false
+                                                        localRepostNote = ""
+                                                        realTimeRepostsCount = (realTimeRepostsCount - 1).coerceAtLeast(0)
+                                                        video.isReposted = false
+                                                        video.repostsCount = realTimeRepostsCount
+                                                        video.repostThought = null
+                                                    }
+                                                }
+                                            }
                                         } else {
                                             Toast.makeText(context, "Couldn't repost. Try again.", Toast.LENGTH_SHORT).show()
                                         }

@@ -115,7 +115,7 @@ fun VerificationBadge(
         val perks = if (isGold) {
             listOf(
                 "Golden Shimmer Verification Badge across Feed, Reels, DMs & Profile",
-                "Extended 48-hour Stories & up to 6 Pinned Profile Posts",
+                "All 6 Glass App Icon Editions unlocked",
                 "Priority Creator Monetization & Featured Discovery Boost",
                 "Dedicated Gold Creator Support & Higher Trust Ranking"
             )

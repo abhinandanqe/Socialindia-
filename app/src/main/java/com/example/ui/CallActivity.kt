@@ -15,10 +15,24 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -706,6 +720,17 @@ private fun NativeSocialIndiaCallScreen(
         else -> "connecting"
     }
 
+    var showPostCallFeedback by remember { mutableStateOf(false) }
+
+    val triggerEndWithFeedback: () -> Unit = {
+        if (elapsedSeconds > 0 || isMediaConnected) {
+            showPostCallFeedback = true
+        } else {
+            onEndCall()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     TelegramStyleCallScreen(
         peerName = peerName,
         peerUsername = peerName,
@@ -716,7 +741,7 @@ private fun NativeSocialIndiaCallScreen(
         elapsedSeconds = elapsedSeconds,
         incomingVideoUpgradeRequest = incomingVideoUpgrade,
         onMinimize = onMinimize,
-        onEndCall = onEndCall,
+        onEndCall = triggerEndWithFeedback,
         onToggleMute = { muted ->
             onToggleMuteEngine(muted)
             onStateChange(muted, isVideoMode)
@@ -782,4 +807,76 @@ private fun NativeSocialIndiaCallScreen(
             }
         } else null
     )
+
+    if (!mediaError.isNullOrBlank()) {
+        Surface(
+            color = Color(0xD9991B1B),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 64.dp, start = 16.dp, end = 16.dp)
+        ) {
+            Text(
+                text = "Your audio/video may not be working: $mediaError",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+            )
+        }
+    }
+
+    if (showPostCallFeedback) {
+        val durationLabel = String.format(java.util.Locale.US, "%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60)
+        AlertDialog(
+            onDismissRequest = {
+                showPostCallFeedback = false
+                onEndCall()
+            },
+            title = { Text("Call ended • $durationLabel", fontWeight = FontWeight.Bold) },
+            text = { Text("How was the quality of your call?", fontSize = 14.sp) },
+            confirmButton = {
+                Button(onClick = {
+                    if (callId.isNotBlank() && myUid.isNotBlank()) {
+                        runCatching {
+                            RepositoryManager.firestore.collection("call_feedback").add(
+                                mapOf(
+                                    "callId" to callId,
+                                    "userId" to myUid,
+                                    "rating" to "good",
+                                    "durationSeconds" to elapsedSeconds,
+                                    "isVideo" to isVideoMode,
+                                    "timestamp" to System.currentTimeMillis()
+                                )
+                            )
+                        }
+                    }
+                    showPostCallFeedback = false
+                    onEndCall()
+                }) { Text("Good") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    if (callId.isNotBlank() && myUid.isNotBlank()) {
+                        runCatching {
+                            RepositoryManager.firestore.collection("call_feedback").add(
+                                mapOf(
+                                    "callId" to callId,
+                                    "userId" to myUid,
+                                    "rating" to "not_good",
+                                    "durationSeconds" to elapsedSeconds,
+                                    "isVideo" to isVideoMode,
+                                    "timestamp" to System.currentTimeMillis()
+                                )
+                            )
+                        }
+                    }
+                    showPostCallFeedback = false
+                    onEndCall()
+                }) { Text("Not good") }
+            }
+        )
+    }
+    }
 }

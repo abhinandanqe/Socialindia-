@@ -68,7 +68,17 @@ class PostRepository {
         inStreamAdsEnabled: Boolean = true,
         giftsEnabled: Boolean = true,
         isBrandedContent: Boolean = false,
-        brandPartnerName: String = ""
+        brandPartnerName: String = "",
+        allowComments: Boolean = true,
+        allowReuse: Boolean = true,
+        visualSearch: Boolean = true,
+        highQualityUpload: Boolean = true,
+        saveCopyToDevice: Boolean = true,
+        aiGeneratedLabel: Boolean = false,
+        includeWatermark: Boolean = true,
+        postOnlyToProfile: Boolean = false,
+        hideShareCounts: Boolean = false,
+        altText: String = ""
     ): Boolean {
         var savedToFirestore = false
         return try {
@@ -233,7 +243,17 @@ class PostRepository {
                 "inStreamAdsEnabled" to inStreamAdsEnabled,
                 "giftsEnabled" to giftsEnabled,
                 "isBrandedContent" to isBrandedContent,
-                "brandPartnerName" to if (isBrandedContent) brandPartnerName.trim().take(80) else ""
+                "brandPartnerName" to if (isBrandedContent) brandPartnerName.trim().take(80) else "",
+                "allowComments" to allowComments,
+                "allowReuse" to allowReuse,
+                "visualSearch" to visualSearch,
+                "highQualityUpload" to highQualityUpload,
+                "saveCopyToDevice" to saveCopyToDevice,
+                "aiGeneratedLabel" to aiGeneratedLabel,
+                "includeWatermark" to includeWatermark,
+                "postOnlyToProfile" to postOnlyToProfile,
+                "hideShareCounts" to hideShareCounts,
+                "altText" to altText.trim().take(500)
             )
             db.collection("posts").document(postId).set(post).await()
             savedToFirestore = true

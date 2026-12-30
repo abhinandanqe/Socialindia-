@@ -320,7 +320,17 @@ class MediaUploadWorker(
                 inStreamAdsEnabled = specJson.optBoolean("inStreamAdsEnabled", true),
                 giftsEnabled = specJson.optBoolean("giftsEnabled", true),
                 isBrandedContent = specJson.optBoolean("isBrandedContent", false),
-                brandPartnerName = specJson.optString("brandPartnerName", "")
+                brandPartnerName = specJson.optString("brandPartnerName", ""),
+                allowComments = specJson.optBoolean("allowComments", true),
+                allowReuse = specJson.optBoolean("allowReuse", true),
+                visualSearch = specJson.optBoolean("visualSearch", true),
+                highQualityUpload = specJson.optBoolean("highQualityUpload", true),
+                saveCopyToDevice = specJson.optBoolean("saveCopyToDevice", true),
+                aiGeneratedLabel = specJson.optBoolean("aiGeneratedLabel", false),
+                includeWatermark = specJson.optBoolean("includeWatermark", true),
+                postOnlyToProfile = specJson.optBoolean("postOnlyToProfile", false),
+                hideShareCounts = specJson.optBoolean("hideShareCounts", false),
+                altText = specJson.optString("altText", "")
             )
 
             if (!createdOk) {

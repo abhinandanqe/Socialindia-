@@ -387,12 +387,21 @@ fun QuickShareBar(
         }
     }
 
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    var showCenteredSent by remember(visible, video.id) { mutableStateOf(false) }
+    LaunchedEffect(showCenteredSent) {
+        if (showCenteredSent) {
+            kotlinx.coroutines.delay(1100L)
+            showCenteredSent = false
+        }
+    }
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(150)) + scaleIn(spring(dampingRatio = 0.7f)),
         exit = fadeOut(tween(120)) + scaleOut(tween(120)),
         modifier = modifier
     ) {
+        Box(contentAlignment = Alignment.Center) {
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = Color(0xF214141C),
@@ -434,7 +443,10 @@ fun QuickShareBar(
                                                 thumbnailUrl = thumb
                                             )
                                             RepositoryManager.socialRepository.recordUniquePostShare(video.id, currentUserId)
-                                            Toast.makeText(context, "Sent to @${target.username} ✓", Toast.LENGTH_SHORT).show()
+                                            if (com.example.utils.AccessibilityPreferences.hapticFeedbackEnabled.value) {
+                                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                            }
+                                            showCenteredSent = true
                                         } catch (_: Exception) {
                                             sentIds = sentIds - target.id
                                             Toast.makeText(context, "Couldn't send. Try again.", Toast.LENGTH_SHORT).show()
@@ -524,6 +536,27 @@ fun QuickShareBar(
                     Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(15.dp))
                 }
             }
+        }
+        AnimatedVisibility(
+            visible = showCenteredSent,
+            enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.85f),
+            exit = fadeOut(tween(160))
+        ) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xE6374151),
+                shadowElevation = 10.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(16.dp))
+                    Text("Sent", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+            }
+        }
         }
     }
 }
