@@ -463,7 +463,7 @@ class AppCrashAuditTest {
         composeTestRule.mainClock.advanceTimeBy(1500)
         composeTestRule.waitForIdle()
 
-        // Switch across profile tabs (Reels, Mentions, Posts)
+        // Switch across profile tabs (Reels, Tagged, Posts)
         composeTestRule.waitUntil(timeoutMillis = 5000) {
             composeTestRule.onAllNodes(androidx.compose.ui.test.hasTestTag("profile_tab_reels")).fetchSemanticsNodes().isNotEmpty()
         }
@@ -472,9 +472,9 @@ class AppCrashAuditTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.waitUntil(timeoutMillis = 5000) {
-            composeTestRule.onAllNodes(androidx.compose.ui.test.hasTestTag("profile_tab_mentions")).fetchSemanticsNodes().isNotEmpty()
+            composeTestRule.onAllNodes(androidx.compose.ui.test.hasTestTag("profile_tab_tagged")).fetchSemanticsNodes().isNotEmpty()
         }
-        composeTestRule.onNode(androidx.compose.ui.test.hasTestTag("profile_tab_mentions")).performClick()
+        composeTestRule.onNode(androidx.compose.ui.test.hasTestTag("profile_tab_tagged")).performClick()
         composeTestRule.mainClock.advanceTimeBy(600)
         composeTestRule.waitForIdle()
 
