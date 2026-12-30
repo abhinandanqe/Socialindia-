@@ -1299,31 +1299,86 @@ service cloud.firestore {
         allow delete: if isOwner(shareUserId) || isAdmin();
       }
 
+      // A child collection never inherits a parent's audience automatically.
+      function followsAuthor(author) {
+        let key = request.auth.uid + "_" + author;
+        let edge = get(/databases/$(database)/documents/follows/$(key)).data;
+        return edge.followerId == request.auth.uid && edge.followingId == author;
+      }
+
+      function discussionAudience(post, author) {
+        let profile = get(/databases/$(database)/documents/users/$(author)).data;
+        let viewer = request.auth.uid;
+        let visibility = post.get('visibility', 'PUBLIC');
+        return profile.get('isBanned',false) != true && profile.get('isDeactivated',false) != true &&
+          !exists(/databases/$(database)/documents/users/$(author)/blockedUsers/$(viewer)) &&
+          !exists(/databases/$(database)/documents/users/$(viewer)/blockedUsers/$(author)) &&
+          !exists(/databases/$(database)/documents/users/$(author)/blocked_users/$(viewer)) &&
+          !exists(/databases/$(database)/documents/users/$(viewer)/blocked_users/$(author)) &&
+          !(viewer in profile.get('blockedUserIds', [])) &&
+          !(viewer in profile.get('blockedUsers', [])) &&
+          post.get('isExclusive',false) != true && post.get('isSubscribersOnly',false) != true &&
+          post.get('isPrivate',false) != true && post.get('isTrialReel',false) != true &&
+          post.get('isArchived',false) != true && post.get('isRemovedByAdmin',false) != true &&
+          post.get('audience','PUBLIC') in ['PUBLIC','EVERYONE','FOLLOWERS','FOLLOWERS_ONLY','CLOSE_FRIENDS'] &&
+          visibility in ['PUBLIC','FOLLOWERS_ONLY','FOLLOWERS','CLOSE_FRIENDS'] &&
+          ((profile.get('isPrivateAccount',false) != true && profile.get('isPrivate',false) != true) ||
+            (viewer in profile.get('approvedFollowers',[]) && followsAuthor(author))) &&
+          ((visibility == 'PUBLIC' && post.get('audience','PUBLIC') in ['PUBLIC','EVERYONE']) ||
+            followsAuthor(author)) &&
+          (!(visibility == 'CLOSE_FRIENDS' || post.get('audience','PUBLIC') == 'CLOSE_FRIENDS' ||
+            post.get('isCloseFriends',false) == true || post.get('closeFriendsOnly',false) == true) ||
+            viewer in profile.get('closeFriends',[]));
+      }
+
+      function discussionVisible() {
+        let post = get(/databases/$(database)/documents/posts/$(postId)).data;
+        return isSignedIn() && post.get('isDeleted',false) != true &&
+          (post.userId == request.auth.uid || isAdmin() || discussionAudience(post,post.userId));
+      }
+
+      function discussionOpen() {
+        let post = get(/databases/$(database)/documents/posts/$(postId)).data;
+        return discussionVisible() && isNotBanned() &&
+          post.get('allowComments',true) == true && post.get('commentsDisabled',false) != true;
+      }
+
+      function validParent(parent) {
+        return parent == null || parent == '' || (
+          parent is string && parent.matches('^[^/]{1,128}$') &&
+          get(/databases/$(database)/documents/posts/$(postId)/comments/$(parent)).data.get('isDeleted',false) != true &&
+          get(/databases/$(database)/documents/posts/$(postId)/comments/$(parent)).data.get('isHidden',false) != true
+        );
+      }
+
       match /comment_typing/{typingUserId} {
-        allow read: if isSignedIn();
-        allow create, update: if isOwner(typingUserId) && request.resource.data.keys().size() <= 10;
+        allow read: if discussionVisible();
+        allow create, update: if isOwner(typingUserId) && discussionOpen() && request.resource.data.keys().size() <= 10;
         allow delete: if isOwner(typingUserId) || isAdmin();
       }
 
       match /comment_polls/{pollId} {
-        allow read: if true;
-        allow create: if isSignedIn() && isNotBanned() && request.resource.data.keys().size() <= 25;
-        allow update: if isSignedIn() && isNotBanned() && request.resource.data.keys().size() <= 25;
+        allow read: if discussionVisible();
+        allow create: if discussionOpen() && request.resource.data.keys().size() <= 25;
+        allow update: if discussionOpen() && request.resource.data.keys().size() <= 25;
         allow delete: if isSignedIn() && (resource.data.get('userId', '') == request.auth.uid || isAdmin());
       }
 
       match /comments/{commentId} {
-        allow read: if true;
-        allow create: if isSignedIn() &&
-                      isNotBanned() &&
+        allow read: if discussionVisible();
+        allow create: if discussionOpen() &&
+                      validParent(request.resource.data.get('parentCommentId', null)) &&
+                      request.resource.data.get('videoId', postId) == postId &&
+                      request.resource.data.get('isPinned', false) == false &&
                       isValidCommentPayload(request.resource.data) &&
                       request.resource.data.userId == request.auth.uid;
-        allow update: if isSignedIn() && (
+        allow update: if discussionVisible() && (
                         isAdmin() ||
                         (
                           isNotBanned() &&
                           resource.data.userId == request.auth.uid &&
                           request.resource.data.userId == resource.data.userId &&
+                          doesNotAffect(['userId','videoId','parentCommentId','parentId','replyToId','isPinned','pinned','hidden','isHidden']) &&
                           isValidCommentPayload(request.resource.data)
                         ) ||
                         (
@@ -1661,17 +1716,36 @@ service cloud.firestore {
          after.size() == after.toSet().size());
     }
 
+    function directParticipant(data) {
+      return isSignedIn() && (data.get('senderId','') == request.auth.uid ||
+        data.get('receiverId','') == request.auth.uid ||
+        (!('senderId' in data) && !('receiverId' in data) && isChatParticipant(data)));
+    }
+
+    function directDelivery(data) {
+      let a = request.auth.uid;
+      let b = data.get('receiverId', '');
+      return (!('senderId' in data) && !('receiverId' in data)) ||
+        (data.senderId == a && b is string && b.matches('^[^/]{1,128}$') &&
+          !exists(/databases/$(database)/documents/users/$(a)/blockedUsers/$(b)) &&
+          !exists(/databases/$(database)/documents/users/$(b)/blockedUsers/$(a)) &&
+          !exists(/databases/$(database)/documents/users/$(a)/blocked_users/$(b)) &&
+          !exists(/databases/$(database)/documents/users/$(b)/blocked_users/$(a)));
+    }
+
     match /chats/{chatId} {
-      allow read: if isAdmin() || isChatParticipant(resource.data);
+      allow read: if isAdmin() || directParticipant(resource.data);
       allow create: if isSignedIn() &&
                     isNotBanned() &&
                     isValidMessagePayload(request.resource.data) &&
-                    isChatParticipant(request.resource.data) &&
+                    directParticipant(request.resource.data) &&
+                    directDelivery(request.resource.data) &&
                     request.resource.data.get("deletedFor", []) == [] &&
                     (!('senderId' in request.resource.data) || request.resource.data.senderId == request.auth.uid);
       allow update: if isAdmin() || (
                       isSignedIn() &&
-                      isChatParticipant(resource.data) && validPersonalHide() && (
+                      directParticipant(resource.data) && validPersonalHide() &&
+                      doesNotAffect(['participants','participantIds','members','memberIds']) && (
                         (
                           resource.data.get('senderId', '') == request.auth.uid &&
                           isValidMessagePayload(request.resource.data) &&

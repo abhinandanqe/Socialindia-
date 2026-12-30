@@ -9,7 +9,7 @@ import { studio } from "../studio.ts"
 import { createHash } from "node:crypto"
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing"
 import { readFileSync } from "node:fs"
-import { doc, setDoc, getDoc, updateDoc, arrayUnion, arrayRemove, writeBatch } from "firebase/firestore"
+import { collection, getDocs, query, where, orderBy, and, or, limit, doc, setDoc, getDoc, updateDoc, arrayUnion, arrayRemove, writeBatch, runTransaction, increment, serverTimestamp } from "firebase/firestore"
 import { studioServer } from "../http.ts"
 
 const host = process.env.FIRESTORE_EMULATOR_HOST
@@ -597,8 +597,18 @@ test("direct messages hide and restore only the caller, including concurrent hid
     const b = env.authenticatedContext(u).firestore()
     const c = env.authenticatedContext("peer").firestore()
     for (const id of ["first", "second"]) {
-      await assertSucceeds(setDoc(doc(a,"chats",id), {senderId: owner, receiverId:u, message:id}))
+      await assertSucceeds(setDoc(doc(a,"chats",id), {senderId: owner, receiverId:u, message:id,timestamp:serverTimestamp()}))
     }
+    const history = await assertSucceeds(getDocs(query(collection(b,"chats"),
+      or(and(where("senderId","==",owner),where("receiverId","==",u)),
+        and(where("senderId","==",u),where("receiverId","==",owner))),
+      orderBy("timestamp","desc"),limit(250))))
+    assert.equal(history.size,2)
+    await assertFails(updateDoc(doc(a,"chats","first"), {participants:["peer"]}))
+    await assertFails(updateDoc(doc(a,"chats","second"), {receiverId:"peer"}))
+    await assertSucceeds(setDoc(doc(b,"users",u,"blockedUsers",owner),{active:true}))
+    await assertFails(setDoc(doc(a,"chats","blocked"), {senderId:owner,receiverId:u,message:"no"}))
+    await db.doc("users/"+u+"/blockedUsers/"+owner).delete()
     const batch = writeBatch(b)
     for (const id of ["first","second"]) batch.update(doc(b,"chats",id), {deletedFor:arrayUnion(u)})
     await Promise.all([
@@ -648,4 +658,46 @@ test("map requires trusted approvals, mutual follows, current audience and unexp
   assert.equal(await sees(c),false)
   await assert.rejects(send(b,2))
   assert.equal((await db.doc(base+"mapPins/"+a).get()).get("x"),undefined)
+})
+
+test("comment retry, parent binding, disabled posts, block and audience checks",async () => {
+  const env = await initializeTestEnvironment({
+    projectId, firestore: { host:"127.0.0.1",port:Number(host!.split(":")[1]) }
+  })
+  try {
+    const a = env.authenticatedContext(owner).firestore()
+    const b = env.authenticatedContext(u).firestore()
+    const c = env.authenticatedContext("peer").firestore()
+    const path = "posts/discussion"
+    const thread = path+"/comments/"
+    await db.doc(path).set({userId:owner,visibility:"FOLLOWERS_ONLY",commentsCount:0})
+    const item = {userId:u, videoId:"discussion",text:"नमस्ते",gifUrl:null,parentCommentId:null,isPinned:false,timestamp:serverTimestamp()}
+    const ref = doc(b,thread+"reply")
+    const submit = () => runTransaction(b,async tx => {
+      if ((await tx.get(ref)).exists()) return
+      await tx.get(doc(b,path))
+      tx.set(ref,{...item,parentCommentId:"root"})
+      tx.update(doc(b,path),{commentsCount:increment(1)})
+    })
+    await assertFails(submit())
+    await assertSucceeds(setDoc(doc(a,thread+"root"),{...item,userId:owner}))
+    await assertSucceeds(submit())
+    await assertSucceeds(submit())
+    assert.equal((await db.doc(path).get()).get("commentsCount"),1)
+    await assertFails(updateDoc(ref,{parentCommentId:"other"}))
+    await assertFails(updateDoc(ref,{isPinned:true}))
+    await assertSucceeds(updateDoc(doc(a,thread+"reply"),{isPinned:true}))
+    await assertFails(getDoc(doc(c,thread+"reply")))
+    await assertFails(setDoc(doc(c,thread+"outside"),{...item,userId:"peer"}))
+    await assertFails(getDoc(doc(c,path+"/comment_typing/"+u)))
+    await db.doc(path).update({allowComments:false})
+    await assertFails(setDoc(doc(b,thread+"disabled"),item))
+    await db.doc(path).update({allowComments:true,visibility:"PUBLIC"})
+    await assertSucceeds(getDoc(doc(c,thread+"root")))
+    await db.doc("users/creator/blockedUsers/peer").set({active:true})
+    await assertFails(getDoc(doc(c,thread+"root")))
+    await db.doc(path).update({visibility:"PRIVATE"})
+    await assertFails(getDoc(doc(b,thread+"reply")))
+    await assertSucceeds(getDoc(doc(a,thread+"reply")))
+  } finally { await env.cleanup() }
 })
