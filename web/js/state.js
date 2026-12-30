@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.59.0",
-    versionCode: 186,
-    fileSizeMb: 77.35,
+    versionName: "12.60.0",
+    versionCode: 187,
+    fileSizeMb: 77.36,
     releaseDate: "2026-12-30",
-    apkName: "SocialIndia-v12.59.0-code186.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.59.0-c186-b151/SocialIndia-v12.59.0-code186.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.59.0-c186-b151",
+    apkName: "SocialIndia-v12.60.0-code187.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.60.0-c187-b152/SocialIndia-v12.60.0-code187.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.60.0-c187-b152",
     popupBannerUrl: "",
-    notes: "Social India v12.59.0 (Build 186)",
+    notes: "Social India v12.60.0 (Build 187)",
   }
 };
 
