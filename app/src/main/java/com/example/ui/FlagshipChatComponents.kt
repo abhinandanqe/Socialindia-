@@ -363,6 +363,11 @@ fun FlagshipChatWindow(
     val failedUploads = remember { mutableStateListOf<PendingUpload>() }
 
     // Photo & Video pickers
+    val chatCameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) showMessageCameraOverlay = true
+        else Toast.makeText(context, "Camera permission is off. Choose a gallery image instead.", Toast.LENGTH_LONG).show()
+    }
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
@@ -1659,11 +1664,7 @@ fun FlagshipChatWindow(
                                 if (hasCam) {
                                     showMessageCameraOverlay = true
                                 } else {
-                                    try {
-                                        cameraPhotoLauncher.launch(null)
-                                    } catch (e: Exception) {
-                                        Toast.makeText(context, "Camera unavailable", Toast.LENGTH_SHORT).show()
-                                    }
+                                    chatCameraPermission.launch(android.Manifest.permission.CAMERA)
                                 }
                             },
                         contentAlignment = Alignment.Center
@@ -2019,8 +2020,28 @@ fun FlagshipChatWindow(
     }
 
     // Social Media Picker Sheet (Stickers, GIFs, Emojis)
+    val stickerOwner = remember(currentUserId) {
+        java.util.UUID.nameUUIDFromBytes(currentUserId.toByteArray()).toString()
+    }
+    val stickerFolder = remember(stickerOwner) { java.io.File(context.noBackupFilesDir, "stickers/$stickerOwner") }
     if (showSocialMediaPicker) {
         SocialMediaPickerBottomSheet(
+            personalStickers = {
+                val files by produceState<List<java.io.File>>(emptyList(), stickerFolder) {
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        stickerFolder.listFiles()?.filter { it.extension == "png" }?.sortedByDescending { it.lastModified() }.orEmpty()
+                    }
+                }
+                if (files.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().padding(8.dp)) {
+                    items(files, key = { it.name }) { file ->
+                        AsyncImage(file, "Saved drawing", Modifier.size(68.dp).clickable {
+                            previewMediaUri = Uri.fromFile(file)
+                            previewIsVideo = false
+                            showSocialMediaPicker = false
+                        }.padding(4.dp))
+                    }
+                }
+            },
             onDismissRequest = { showSocialMediaPicker = false },
             initialTab = MediaPickerTab.STICKER,
             onStickerSelected = { sticker ->
@@ -2121,18 +2142,19 @@ fun FlagshipChatWindow(
                 previewIsVideo = false
             },
             onSaveAsStickerPng = { pngFile ->
-                val bmp = android.graphics.BitmapFactory.decodeFile(pngFile.absolutePath)
-                if (bmp != null) {
-                    val ok = com.example.utils.QrCodeGenerator.saveQrBitmapToGallery(
-                        context,
-                        bmp,
-                        "social_india_sticker_${System.currentTimeMillis()}"
-                    )
-                    Toast.makeText(
-                        context,
-                        if (ok) "Saved drawing to gallery" else "Could not save drawing",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                scope.launch {
+                    val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching {
+                            check(currentUserId.isNotBlank() && currentUserId == RepositoryManager.getCurrentUserId())
+                            check(stickerFolder.isDirectory || stickerFolder.mkdirs())
+                            val destination = java.io.File(stickerFolder, "${UUID.randomUUID()}.png")
+                            pngFile.copyTo(destination)
+                            pngFile.delete()
+                            true
+                        }.getOrDefault(false)
+                    }
+                    Toast.makeText(context, if (saved) "Saved in Stickers on this device" else "Could not save sticker",
+                        Toast.LENGTH_SHORT).show()
                 }
             }
         )
@@ -2143,9 +2165,14 @@ fun FlagshipChatWindow(
         com.example.ui.chat.MessageCameraOverlay(
             peerName = resolvedOtherUser.username.ifBlank { otherUser.username },
             onDismiss = { showMessageCameraOverlay = false },
-            onPhotoCaptured = { jpegFile, _ ->
-                previewMediaUri = android.net.Uri.fromFile(jpegFile)
-                previewIsVideo = false
+            onProfile = onViewProfile,
+            onGallery = {
+                showMessageCameraOverlay = false
+                photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onPhotoCaptured = { file, mode ->
+                previewMediaUri = android.net.Uri.fromFile(file)
+                previewIsVideo = mode == "Video"
             }
         )
     }

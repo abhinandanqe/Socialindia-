@@ -9,5 +9,5 @@ adb install -t app/build/outputs/apk/debug/app-debug.apk
 adb install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w -r -e class com.example.StudioDeviceTest \
     com.socialindia.test/com.example.StudioDeviceRunner | tee studio-device-results.txt
-grep -Fq 'OK (6 tests)' studio-device-results.txt
+grep -Fq 'OK (7 tests)' studio-device-results.txt
 adb exec-out run-as com.socialindia cat files/selection.png > selection.png

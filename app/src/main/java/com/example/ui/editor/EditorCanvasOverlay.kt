@@ -470,7 +470,7 @@ fun EditorPreviewCanvas(
             // 7. Live Synced Auto-Captions Overlay (Hindi + English)
             if (snapshot.captionsEnabled && snapshot.captions.isNotEmpty()) {
                 val totalDurMs = snapshot.clips.sumOf { it.effectiveDurationMs }.coerceAtLeast(1000L)
-                val currentMs = (playheadFraction * totalDurMs).toLong()
+                val currentMs = timelinePosition(snapshot.clips, snapshot.selectedClipIndex, playheadFraction)
                 val activeCaption = snapshot.captions.firstOrNull { currentMs in it.startMs..it.endMs }
                     ?: snapshot.captions.firstOrNull()
                 if (activeCaption != null) {
@@ -577,14 +577,14 @@ private fun VideoPreviewLayer(
     onPlayheadTick: (Float, Long) -> Unit
 ) {
     val context = LocalContext.current
-    val exoPlayer = remember(clip.uriString) {
+    val exoPlayer = remember(clip.id, clip.uriString) {
         ExoPlayerUtils.createExoPlayer(context).apply {
             var playUrl = clip.uriString
             if (playUrl.contains("drive.google.com/uc") && !playUrl.contains("confirm=t")) {
                 playUrl += "&confirm=t"
             }
             setMediaItem(MediaItem.fromUri(Uri.parse(playUrl)))
-            repeatMode = Player.REPEAT_MODE_ALL
+            repeatMode = Player.REPEAT_MODE_OFF
             prepare()
             playWhenReady = isPlaying
         }
@@ -594,7 +594,7 @@ private fun VideoPreviewLayer(
         onDispose { ExoPlayerUtils.safeRelease(exoPlayer) }
     }
 
-    LaunchedEffect(clip.speed, clip.volume, clip.isMuted, isPlaying, clip.isReversed) {
+    LaunchedEffect(exoPlayer, clip.speed, clip.volume, clip.isMuted, isPlaying, clip.isReversed) {
         exoPlayer.setPlaybackParameters(PlaybackParameters(clip.speed.coerceIn(0.3f, 3.0f)))
         exoPlayer.volume = if (clip.isMuted) 0f else clip.volume.coerceIn(0f, 1f)
         if (isPlaying && !clip.isReversed) {
@@ -604,8 +604,10 @@ private fun VideoPreviewLayer(
         }
     }
 
+    val tick by rememberUpdatedState(onPlayheadTick)
     // Playhead loop & trim boundary enforcement (plus smooth reverse stepping when reversed)
     LaunchedEffect(exoPlayer, clip.trimStartFraction, clip.trimEndFraction, isPlaying, clip.isReversed, clip.speed) {
+        if (!isPlaying) return@LaunchedEffect
         while (true) {
             val dur = exoPlayer.duration.takeIf { it > 0L } ?: clip.durationMs
             val startMs = (dur * clip.trimStartFraction).toLong()
@@ -613,31 +615,32 @@ private fun VideoPreviewLayer(
             if (clip.isReversed && isPlaying) {
                 val cur = exoPlayer.currentPosition
                 val step = (90L * clip.speed).toLong().coerceAtLeast(35L)
-                val prev = if (cur - step <= startMs) endMs else cur - step
+                val prev = if (cur <= startMs || cur > endMs) endMs - 1L else (cur - step).coerceAtLeast(startMs)
                 exoPlayer.seekTo(prev)
                 val frac = ((prev - startMs).toFloat() / (endMs - startMs).coerceAtLeast(1L)).coerceIn(0f, 1f)
-                onPlayheadTick(frac, dur)
+                tick(1f - frac, dur)
                 delay(90)
             } else {
                 val cur = exoPlayer.currentPosition
-                if (cur < startMs || cur >= endMs) {
+                if (cur < startMs || cur >= endMs || exoPlayer.playbackState == Player.STATE_ENDED) {
                     exoPlayer.seekTo(startMs)
                 }
                 val frac = ((cur - startMs).toFloat() / (endMs - startMs).coerceAtLeast(1L)).coerceIn(0f, 1f)
-                onPlayheadTick(frac, dur)
+                tick(if (exoPlayer.playbackState == Player.STATE_ENDED) 1f else frac, dur)
                 delay(50)
             }
         }
     }
 
     // Respond to manual playhead scrub jumps
-    LaunchedEffect(externalPlayheadFraction) {
+    LaunchedEffect(exoPlayer, externalPlayheadFraction, isPlaying, clip.trimStartFraction, clip.trimEndFraction, clip.isReversed) {
         if (!isPlaying) {
             val dur = exoPlayer.duration.takeIf { it > 0L } ?: clip.durationMs
             val startMs = (dur * clip.trimStartFraction).toLong()
             val endMs = (dur * clip.trimEndFraction).toLong().coerceAtLeast(startMs + 300L)
-            val targetMs = startMs + ((endMs - startMs) * externalPlayheadFraction).toLong()
-            if (abs(exoPlayer.currentPosition - targetMs) > 120L) {
+            val position = if (clip.isReversed) 1f - externalPlayheadFraction else externalPlayheadFraction
+            val targetMs = (startMs + ((endMs - startMs) * position).toLong()).coerceIn(startMs, endMs - 1L)
+            if (abs(exoPlayer.currentPosition - targetMs) > 1L) {
                 exoPlayer.seekTo(targetMs)
             }
         }

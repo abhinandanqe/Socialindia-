@@ -54,7 +54,8 @@ fun SocialMediaPickerBottomSheet(
     onGifSelected: (GifItem) -> Unit = {},
     onEmojiSelected: (String) -> Unit = {},
     onOpenCutouts: (() -> Unit)? = null,
-    onOpenMusic: (() -> Unit)? = null
+    onOpenMusic: (() -> Unit)? = null,
+    personalStickers: (@Composable () -> Unit)? = null
 ) {
     val modalBottomSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var currentTab by remember { mutableStateOf(initialTab) }
@@ -98,12 +99,12 @@ fun SocialMediaPickerBottomSheet(
                     isSelected = currentTab == MediaPickerTab.STICKER,
                     onClick = { currentTab = MediaPickerTab.STICKER }
                 )
-                MediaTabItem(
+                if (onOpenCutouts != null) MediaTabItem(
                     title = "Cutouts",
                     isSelected = currentTab == MediaPickerTab.CUTOUTS,
                     onClick = { currentTab = MediaPickerTab.CUTOUTS }
                 )
-                MediaTabItem(
+                if (onOpenMusic != null) MediaTabItem(
                     title = "Music",
                     isSelected = currentTab == MediaPickerTab.MUSIC,
                     onClick = { currentTab = MediaPickerTab.MUSIC }
@@ -124,6 +125,8 @@ fun SocialMediaPickerBottomSheet(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                 modifier = Modifier.padding(top = 8.dp)
             )
+
+            if (currentTab == MediaPickerTab.STICKER) personalStickers?.invoke()
 
             // Content Area based on Tab
             Box(

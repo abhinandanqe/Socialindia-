@@ -73,12 +73,16 @@ fun EditorBottomTimelineDock(
 ) {
     val haptic = LocalHapticFeedback.current
     var timelineZoom by remember { mutableFloatStateOf(1f) }
-    val scrollState = rememberScrollState()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val seek by rememberUpdatedState(onScrubPlayhead)
+    val trim by rememberUpdatedState(onTrimSelectedClip)
 
     val totalDurationMs = remember(snapshot.clips) {
-        snapshot.clips.sumOf { it.effectiveDurationMs }.coerceAtLeast(1000L)
+        snapshot.clips.sumOf { it.effectiveDurationMs }.coerceAtLeast(1L)
     }
-    val currentTimeMs = (playheadFraction.coerceIn(0f, 1f) * totalDurationMs).toLong()
+    val currentTimeMs = timelinePosition(snapshot.clips, snapshot.selectedClipIndex, playheadFraction)
+    val pixelsPerMs = with(density) { 28.dp.toPx() * timelineZoom / 1000f }
+    val cursor by rememberUpdatedState(currentTimeMs)
     val selectedClip = snapshot.clips.getOrNull(snapshot.selectedClipIndex)
 
     Column(
@@ -244,39 +248,38 @@ fun EditorBottomTimelineDock(
             }
         }
         // 2. Pinch-to-Zoom Multi-Clip Track + Playhead + Trim Handles
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
                 .height(62.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFF171721))
-                .pointerInput(Unit) {
-                    detectTransformGestures { _, _, zoom, _ ->
+                .pointerInput(totalDurationMs, density) {
+                    detectTransformGestures { _, pan, zoom, _ ->
                         if (zoom != 1f) {
                             timelineZoom = (timelineZoom * zoom).coerceIn(0.65f, 3.0f)
+                        } else if (pan.x != 0f) {
+                            val scale = 28.dp.toPx() * timelineZoom / 1000f
+                            seek(((cursor - pan.x / scale) / totalDurationMs).coerceIn(0f, 1f))
                         }
                     }
                 }
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures { change, _ ->
-                        change.consume()
-                        val frac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                        onScrubPlayhead(frac)
-                    }
-                }
         ) {
+            val sizeCenter = constraints.maxWidth / 2f
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .horizontalScroll(scrollState)
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    .wrapContentWidth(Alignment.Start, unbounded = true)
+                    .offset { androidx.compose.ui.unit.IntOffset((sizeCenter - currentTimeMs * pixelsPerMs).toInt(), 0) }
+                    .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 snapshot.clips.forEachIndexed { idx, clip ->
                     val isSelected = idx == snapshot.selectedClipIndex
-                    val clipWidthDp = ((clip.effectiveDurationMs / 1000f) * 26f * timelineZoom).coerceIn(64f, 360f).dp
+                    val clipWidthDp = ((clip.effectiveDurationMs / 1000f) * 28f * timelineZoom).dp
+                    val liveClip by rememberUpdatedState(clip)
+                    val fullWidth by rememberUpdatedState((clip.durationMs * pixelsPerMs / clip.speed.coerceIn(0.3f, 3f)).coerceAtLeast(1f))
                     Box(
                         modifier = Modifier
                             .width(clipWidthDp)
@@ -329,12 +332,13 @@ fun EditorBottomTimelineDock(
                                     .width(12.dp)
                                     .background(Color(0xFFEE1D52))
                                     .pointerInput(clip.id) {
-                                        detectHorizontalDragGestures { change, dragAmount ->
+                                        var edge = 0f
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { edge = liveClip.trimStartFraction }
+                                        ) { change, dragAmount ->
                                             change.consume()
-                                            val delta = dragAmount / 320f
-                                            val nextStart = (clip.trimStartFraction + delta)
-                                                .coerceIn(0f, (clip.trimEndFraction - 0.1f).coerceAtLeast(0f))
-                                            onTrimSelectedClip(nextStart, clip.trimEndFraction)
+                                            edge = (edge + dragAmount / fullWidth).coerceIn(0f, (liveClip.trimEndFraction - 0.05f).coerceAtLeast(0f))
+                                            trim(edge, liveClip.trimEndFraction)
                                         }
                                     },
                                 contentAlignment = Alignment.Center
@@ -348,12 +352,13 @@ fun EditorBottomTimelineDock(
                                     .width(12.dp)
                                     .background(Color(0xFFEE1D52))
                                     .pointerInput(clip.id) {
-                                        detectHorizontalDragGestures { change, dragAmount ->
+                                        var edge = 0f
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { edge = liveClip.trimEndFraction }
+                                        ) { change, dragAmount ->
                                             change.consume()
-                                            val delta = dragAmount / 320f
-                                            val nextEnd = (clip.trimEndFraction + delta)
-                                                .coerceIn((clip.trimStartFraction + 0.1f).coerceAtMost(1f), 1f)
-                                            onTrimSelectedClip(clip.trimStartFraction, nextEnd)
+                                            edge = (edge + dragAmount / fullWidth).coerceIn((liveClip.trimStartFraction + 0.05f).coerceAtMost(1f), 1f)
+                                            trim(liveClip.trimStartFraction, edge)
                                         }
                                     },
                                 contentAlignment = Alignment.Center
@@ -365,9 +370,15 @@ fun EditorBottomTimelineDock(
                 }
             }
 
-            // Moving White Playhead Needle
+            // Pinned playhead and visible ruler ticks
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val x = (playheadFraction.coerceIn(0f, 1f) * size.width)
+                val x = size.width / 2f
+                val first = ((currentTimeMs - x / pixelsPerMs).toLong().coerceAtLeast(0L) / 500L) * 500L
+                val last = (currentTimeMs + x / pixelsPerMs).toLong().coerceAtMost(totalDurationMs)
+                for (ms in first..last step 500L) {
+                    val at = x + (ms - currentTimeMs) * pixelsPerMs
+                    drawLine(Color.White, Offset(at, 0f), Offset(at, if (ms % 2500L == 0L) 6.dp.toPx() else 2.dp.toPx()))
+                }
                 drawLine(Color.White, Offset(x, 0f), Offset(x, size.height), strokeWidth = 2.5.dp.toPx())
                 drawCircle(Color.White, radius = 4.5.dp.toPx(), center = Offset(x, 5.dp.toPx()))
             }
@@ -568,4 +579,22 @@ internal fun trimWindow(durationMs: Long, start: Float, seconds: Int): Pair<Floa
     val span = (seconds * 1000f / durationMs).coerceAtMost(1f)
     val from = start.coerceIn(0f, 1f - span)
     return from to (from + span).coerceAtMost(1f)
+}
+
+internal fun timelinePosition(clips: List<EditorClip>, index: Int, fraction: Float): Long {
+    if (index !in clips.indices) return 0
+    var time = 0L
+    for (i in 0 until index) time += clips[i].effectiveDurationMs
+    return time + (fraction.coerceIn(0f, 1f) * clips[index].effectiveDurationMs).toLong()
+}
+
+internal fun timelineSeek(clips: List<EditorClip>, projectFraction: Float): Pair<Int, Float> {
+    require(clips.isNotEmpty())
+    var time = (projectFraction.coerceIn(0f, 1f) * clips.sumOf { it.effectiveDurationMs }).toLong()
+    for ((index, clip) in clips.withIndex()) {
+        val length = clip.effectiveDurationMs
+        if (time < length || index == clips.lastIndex) return index to (time.toFloat() / length).coerceIn(0f, 1f)
+        time -= length
+    }
+    return clips.lastIndex to 1f
 }

@@ -251,14 +251,27 @@ fun InstagramProEditorScreen(
         if (isPlaying) voicePlayer?.play() else voicePlayer?.pause()
     }
 
+    LaunchedEffect(isPlaying, snapshot.selectedClipIndex, if (isPlaying) 0f else playheadFraction, musicPlayer, voicePlayer) {
+        val time = timelinePosition(snapshot.clips, snapshot.selectedClipIndex, playheadFraction)
+        snapshot.musicConfig?.let { cfg ->
+            val window = (1000 * cfg.windowDurationSec).toLong().coerceAtLeast(1L)
+            musicPlayer?.seekTo((cfg.startSec * 1000).toLong() + time % window)
+        }
+        voicePlayer?.seekTo(time)
+    }
+
     // Playhead timer for photo-only projects so captions & timeline stay live
     val activeClip = snapshot.clips.getOrNull(snapshot.selectedClipIndex) ?: snapshot.clips.firstOrNull()
     LaunchedEffect(isPlaying, activeClip?.id, activeClip?.isVideo, activeClip?.speed) {
         if (activeClip != null && !activeClip.isVideo && isPlaying) {
-            val durMs = activeClip.effectiveDurationMs.coerceAtLeast(2000L)
+            val durMs = activeClip.effectiveDurationMs
             while (isPlaying) {
                 delay(60)
-                playheadFraction = (playheadFraction + (60f / durMs.toFloat())) % 1f
+                playheadFraction += 60f / durMs.toFloat()
+                if (playheadFraction >= 1f) {
+                    playheadFraction = 0f
+                    snapshot = snapshot.copy(selectedClipIndex = (snapshot.selectedClipIndex + 1) % snapshot.clips.size)
+                }
             }
         }
     }
@@ -327,8 +340,11 @@ fun InstagramProEditorScreen(
                     selectedOverlayId = selectedOverlayId,
                     lowEndMode = lowEndMode,
                     onPlayheadTick = { frac, detectedDur ->
-                        playheadFraction = frac
-                        if (activeClip != null && detectedDur > 0L && kotlin.math.abs(activeClip.durationMs - detectedDur) > 800L) {
+                        if (frac >= 1f && isPlaying && snapshot.clips.isNotEmpty()) {
+                            playheadFraction = 0f
+                            snapshot = snapshot.copy(selectedClipIndex = (snapshot.selectedClipIndex + 1) % snapshot.clips.size)
+                        } else playheadFraction = frac
+                        if (frac < 1f && activeClip != null && detectedDur > 0L && kotlin.math.abs(activeClip.durationMs - detectedDur) > 800L) {
                             val idx = snapshot.selectedClipIndex.coerceIn(0, snapshot.clips.lastIndex)
                             val updated = snapshot.clips.toMutableList()
                             updated[idx] = updated[idx].copy(durationMs = detectedDur)
@@ -577,10 +593,16 @@ fun InstagramProEditorScreen(
                             onTogglePlayPause = { isPlaying = !isPlaying },
                             onScrubPlayhead = { frac ->
                                 isPlaying = false
-                                playheadFraction = frac
+                                if (snapshot.clips.isNotEmpty()) {
+                                    val (idx, local) = timelineSeek(snapshot.clips, frac)
+                                    snapshot = snapshot.copy(selectedClipIndex = idx)
+                                    playheadFraction = local
+                                }
                             },
                             onSelectClip = { idx ->
-                                applyChange { it.copy(selectedClipIndex = idx.coerceIn(0, it.clips.lastIndex)) }
+                                isPlaying = false
+                                playheadFraction = 0f
+                                snapshot = snapshot.copy(selectedClipIndex = idx.coerceIn(0, snapshot.clips.lastIndex))
                             },
                             onTrimSelectedClip = { s, e ->
                                 isPlaying = false

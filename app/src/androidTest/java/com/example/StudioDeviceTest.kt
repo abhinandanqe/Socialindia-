@@ -150,4 +150,21 @@ class StudioDeviceTest {
         compose.onNodeWithText("Undo").performClick()
         compose.runOnIdle { assertEquals(listOf(true,false), calls) }
     }
+
+    @Test fun profileScannerDecodesLocalCodeAndFourTilesKeepOrder() {
+        val size = 360
+        val bits = com.google.zxing.qrcode.QRCodeWriter().encode("socialindia://profile/sample",
+            com.google.zxing.BarcodeFormat.QR_CODE, size, size)
+        val pixels = IntArray(size * size) { if (bits[it % size, it / size]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
+        val bitmap = android.graphics.Bitmap.createBitmap(pixels, size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        assertEquals("sample",com.example.ui.chat.readProfileQr(bitmap))
+        val colours = listOf(android.graphics.Color.RED,android.graphics.Color.GREEN,
+            android.graphics.Color.BLUE,android.graphics.Color.YELLOW)
+        val images = colours.map { c -> android.graphics.Bitmap.createBitmap(32,32,android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(c) } }
+        val grid = com.example.ui.chat.montage(images)
+        for (i in colours.indices) assertEquals(colours[i],grid.getPixel(240 + i%2*480,320 + i/2*640))
+        bitmap.recycle()
+        grid.recycle()
+        images.forEach { it.recycle() }
+    }
 }

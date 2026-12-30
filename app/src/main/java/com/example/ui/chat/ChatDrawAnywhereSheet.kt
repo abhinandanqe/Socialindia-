@@ -26,6 +26,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -45,6 +46,9 @@ import java.io.FileOutputStream
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 
 enum class DrawTool(val label: String) {
     PEN("Pen"),
@@ -73,7 +77,10 @@ fun ChatDrawAnywhereOverlay(
     onSaveAsStickerPng: ((File) -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val bgColor = Color(0xE8101218)
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
+    val exportScope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+    val bgColor = Color(0x68101218)
     var selectedTool by remember { mutableStateOf(DrawTool.PEN) }
     var selectedColor by remember { mutableStateOf(Color(0xFFFF2D55)) }
     var brushSize by remember { mutableFloatStateOf(12f) }
@@ -105,6 +112,7 @@ fun ChatDrawAnywhereOverlay(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                 .onSizeChanged { canvasSize = it }
                 .pointerInput(selectedTool, selectedColor, brushSize) {
                     detectDragGestures(
@@ -148,6 +156,9 @@ fun ChatDrawAnywhereOverlay(
                     for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y)
                 }
                 when (stroke.tool) {
+                    DrawTool.ERASER -> drawPath(path, Color.Transparent,
+                        style = Stroke(width = stroke.strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                        blendMode = androidx.compose.ui.graphics.BlendMode.Clear)
                     DrawTool.GLOW -> {
                         drawPath(
                             path = path,
@@ -247,7 +258,7 @@ fun ChatDrawAnywhereOverlay(
             }
 
             IconButton(
-                enabled = strokes.isNotEmpty(),
+                enabled = strokes.isNotEmpty() && !saving,
                 onClick = { if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex) }
             ) {
                 Icon(
@@ -326,12 +337,18 @@ fun ChatDrawAnywhereOverlay(
             ) {
                 if (onSaveAsStickerPng != null) {
                     OutlinedButton(
-                        enabled = strokes.isNotEmpty(),
+                        enabled = strokes.isNotEmpty() && !saving,
                         onClick = {
-                            val file = exportStrokesToPng(context, canvasSize, strokes)
-                            if (file != null) {
-                                onSaveAsStickerPng(file)
-                                Toast.makeText(context, "Saved as sticker", Toast.LENGTH_SHORT).show()
+                            if (!saving) {
+                                saving = true
+                                val drawing = strokes.toList()
+                                val size = canvasSize
+                                exportScope.launch {
+                                    val file = withContext(Dispatchers.IO) { exportStrokesToPng(context, size, drawing) }
+                                    saving = false
+                                    if (file != null) onSaveAsStickerPng(file)
+                                    else Toast.makeText(context, "Could not save sticker", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         },
                         shape = RoundedCornerShape(22.dp)
@@ -343,14 +360,20 @@ fun ChatDrawAnywhereOverlay(
                 }
 
                 Button(
-                    enabled = strokes.isNotEmpty(),
+                    enabled = strokes.isNotEmpty() && !saving,
                     onClick = {
-                        val file = exportStrokesToPng(context, canvasSize, strokes)
-                        if (file != null) {
-                            onSendDrawingPng(file)
-                            onDismiss()
-                        } else {
-                            Toast.makeText(context, "Could not export drawing", Toast.LENGTH_SHORT).show()
+                        if (!saving) {
+                            saving = true
+                            val drawing = strokes.toList()
+                            val size = canvasSize
+                            exportScope.launch {
+                                val file = withContext(Dispatchers.IO) { exportStrokesToPng(context, size, drawing) }
+                                saving = false
+                                if (file != null) {
+                                    onSendDrawingPng(file)
+                                    onDismiss()
+                                } else Toast.makeText(context, "Could not export drawing", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF2D55)),
@@ -400,12 +423,27 @@ private fun exportStrokesToPng(
                     else -> 255
                 }
             }
+            if (stroke.tool == DrawTool.ERASER) {
+                paint.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
+            }
+            if (stroke.tool == DrawTool.ARROW && stroke.points.size >= 2) {
+                val end = stroke.points.last()
+                val prev = stroke.points[stroke.points.lastIndex - 1]
+                val angle = atan2((end.y - prev.y).toDouble(), (end.x - prev.x).toDouble())
+                for (offset in listOf(-0.5, 0.5)) {
+                    path.moveTo(end.x * sx, end.y * sy)
+                    path.lineTo((end.x - stroke.strokeWidth * 3.2 * cos(angle + offset)).toFloat() * sx,
+                        (end.y - stroke.strokeWidth * 3.2 * sin(angle + offset)).toFloat() * sy)
+                }
+            }
             if (stroke.tool == DrawTool.GLOW) {
                 val glowPaint = Paint(paint).apply {
-                    strokeWidth = stroke.strokeWidth * 2.4f * sx
+                    strokeWidth = stroke.strokeWidth * 2.6f * sx
                     alpha = 90
                 }
                 canvas.drawPath(path, glowPaint)
+                paint.color = android.graphics.Color.WHITE
+                paint.strokeWidth = stroke.strokeWidth * .7f * sx
             }
             canvas.drawPath(path, paint)
         }

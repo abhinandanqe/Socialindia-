@@ -49,4 +49,26 @@ class ReferenceInteractionsTest {
         s.commit { ids, hide -> assertFalse(hide); assertEquals(setOf("b"),ids); ids }
         assertTrue(s.undo.isEmpty())
     }
+
+    @Test fun timelineTracksTrimSpeedAndClipBoundary() {
+        val clips = listOf(
+            com.example.ui.editor.EditorClip(uriString="first", durationMs=8000, trimEndFraction=.5f, speed=2f),
+            com.example.ui.editor.EditorClip(uriString="second", durationMs=6000)
+        )
+        assertEquals(1 to 0f, com.example.ui.editor.timelineSeek(clips,.25f))
+        assertEquals(1 to 1f, com.example.ui.editor.timelineSeek(clips,1f))
+        assertEquals(0 to 0f, com.example.ui.editor.timelineSeek(clips,-1f))
+        assertEquals(5000L, com.example.ui.editor.timelinePosition(clips,1,.5f))
+    }
+
+    @Test fun qrOnlyAcceptsExplicitInternalProfiles() {
+        assertEquals("viewer",com.example.ui.chat.safeProfileQr("socialindia://profile/viewer"))
+        for (invalid in listOf("https://example.org", "intent://test", "socialindia://profile/a/b",
+            "socialindia://profile/..","socialindia://profile/u?next=x"))
+            assertNull(com.example.ui.chat.safeProfileQr(invalid))
+    }
+
+    @Test fun boomerangDoesNotDuplicateTurnaroundFrames() {
+        assertEquals(listOf(0,1,2,3,2,1),com.example.ui.chat.loopOrder(4))
+    }
 }
