@@ -783,6 +783,25 @@ class SocialRepository(context: Context) {
         }
     }
 
+    suspend fun restoreChatMessagesForUser(messageIds: List<String>, currentUserId: String) = withContext(Dispatchers.IO) {
+        if (currentUserId.isBlank() || messageIds.isEmpty()) return@withContext
+        try {
+            val batch = firestore.batch()
+            messageIds.distinct().take(100).forEach { id ->
+                if (id.isNotBlank()) {
+                    batch.update(
+                        firestore.collection("chats").document(id),
+                        "deletedFor",
+                        com.google.firebase.firestore.FieldValue.arrayRemove(currentUserId)
+                    )
+                }
+            }
+            batch.commit().await()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
     suspend fun clearChatForUser(currentUserId: String, otherUserId: String) = withContext(Dispatchers.IO) {
         if (currentUserId.isBlank() || otherUserId.isBlank()) return@withContext
         try {

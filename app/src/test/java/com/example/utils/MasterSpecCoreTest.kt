@@ -120,4 +120,14 @@ class MasterSpecCoreTest {
         assertEquals("Secret", ChatUpgradeCatalog.stripSystemTags("[VANISH] [FX_BLUE] Secret"))
         assertEquals(5, DrawTool.entries.size)
     }
+
+    @Test
+    fun contactHashHelperNormalizesAndHashesSafely() {
+        val h1 = ContactHashHelper.normalizeAndHashPhone("+91 98765-43210")
+        val h2 = ContactHashHelper.normalizeAndHashPhone("9876543210")
+        assertTrue(h1 != null && h1.length == 64)
+        assertEquals(h1, h2)
+        assertNull(ContactHashHelper.normalizeAndHashPhone("12345"))
+        assertNull(ContactHashHelper.normalizeAndHashPhone(""))
+    }
 }

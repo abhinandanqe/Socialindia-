@@ -303,6 +303,12 @@ fun FlagshipChatWindow(
     var showDrawAnywhereOverlay by remember { mutableStateOf(false) }
     var showMessageEffectsSheet by remember { mutableStateOf(false) }
     var showMessageCameraOverlay by remember { mutableStateOf(false) }
+    var isSelectionMode by remember { mutableStateOf(false) }
+    val selectedMessageIds = remember { mutableStateListOf<String>() }
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
+    var lastUndoDeleteBatch by remember { mutableStateOf<List<String>>(emptyList()) }
+    var hideAllOverlaysForSession by remember { mutableStateOf(false) }
+    var showHideAllConfirm by remember { mutableStateOf(false) }
     var showMusicPicker by remember { mutableStateOf(false) }
     var cutoutSourceUri by remember { mutableStateOf<Uri?>(null) }
     val cutoutPhotoLauncher = rememberLauncherForActivityResult(
@@ -797,6 +803,43 @@ fun FlagshipChatWindow(
                             }
                         )
                         DropdownMenuItem(
+                            text = { Text(if (isSelectionMode) "Cancel selection" else "Select messages") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.CheckBox,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            },
+                            onClick = {
+                                showHeaderOverflowMenu = false
+                                if (isSelectionMode) {
+                                    isSelectionMode = false
+                                    selectedMessageIds.clear()
+                                } else {
+                                    isSelectionMode = true
+                                    selectedMessageIds.clear()
+                                }
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (hideAllOverlaysForSession) "Show stickers & drawings" else "Hide all stickers & drawings") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (hideAllOverlaysForSession) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                    contentDescription = null
+                                )
+                            },
+                            onClick = {
+                                showHeaderOverflowMenu = false
+                                if (hideAllOverlaysForSession) {
+                                    hideAllOverlaysForSession = false
+                                } else {
+                                    showHideAllConfirm = true
+                                }
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text("Schedule Message") },
                             leadingIcon = {
                                 Icon(
@@ -1243,6 +1286,173 @@ fun FlagshipChatWindow(
             )
         }
 
+        // Hide-all session overlay confirmation (Spec 11.6)
+        if (showHideAllConfirm) {
+            AlertDialog(
+                onDismissRequest = { showHideAllConfirm = false },
+                title = { Text("Hide all emoji, stickers and drawings?", fontWeight = FontWeight.Bold) },
+                text = { Text("Items will be hidden only for this viewing session and will reappear when you reopen the chat.") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showHideAllConfirm = false
+                            hideAllOverlaysForSession = true
+                        }
+                    ) {
+                        Text("Hide all", color = Color(0xFFE53935), fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showHideAllConfirm = false }) { Text("Cancel") }
+                }
+            )
+        }
+
+        // Bulk "Delete for you (n)" confirmation (Spec 11.4)
+        if (showBulkDeleteConfirm) {
+            val count = selectedMessageIds.size
+            AlertDialog(
+                onDismissRequest = { showBulkDeleteConfirm = false },
+                title = { Text("Delete for you ($count)?", fontWeight = FontWeight.Bold) },
+                text = { Text("These messages will be hidden only for you across your devices. Reporting and retention policies still apply.") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showBulkDeleteConfirm = false
+                            val ids = selectedMessageIds.toList()
+                            isSelectionMode = false
+                            selectedMessageIds.clear()
+                            ids.forEachIndexed { idx, id ->
+                                dissolvingMessageStaggers[id] = idx * 25L
+                            }
+                            lastUndoDeleteBatch = ids
+                            scope.launch {
+                                kotlinx.coroutines.delay(410L)
+                                ids.forEach { id ->
+                                    collapsedMessageIds[id] = true
+                                    RepositoryManager.socialRepository.deleteChatMessage(id, false, currentUserId)
+                                }
+                            }
+                        }
+                    ) {
+                        Text("Delete for you ($count)", color = Color(0xFFE53935), fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showBulkDeleteConfirm = false }) { Text("Cancel") }
+                }
+            )
+        }
+
+        // Multi-select action bar (Spec 11.4)
+        if (isSelectionMode) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = {
+                            isSelectionMode = false
+                            selectedMessageIds.clear()
+                        }) {
+                            Icon(Icons.Default.Close, contentDescription = "Cancel selection")
+                        }
+                        Text(
+                            text = "${selectedMessageIds.size} selected",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                    }
+                    Button(
+                        enabled = selectedMessageIds.isNotEmpty(),
+                        onClick = { showBulkDeleteConfirm = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE53935))
+                    ) {
+                        Text(
+                            text = "Delete for you (${selectedMessageIds.size})",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        // Session-only hidden stickers/drawings indicator
+        if (hideAllOverlaysForSession) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(top = 6.dp)
+                    .clickable { hideAllOverlaysForSession = false }
+            ) {
+                Text(
+                    text = "Stickers & drawings hidden · Show",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                )
+            }
+        }
+
+        // Undo bar for "Delete for you" (Spec 11.4)
+        if (lastUndoDeleteBatch.isNotEmpty()) {
+            val undoCount = lastUndoDeleteBatch.size
+            Surface(
+                color = Color(0xFF1A1F24),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (undoCount == 1) "1 message deleted for you." else "$undoCount messages deleted for you.",
+                        color = Color.White,
+                        fontSize = 13.sp
+                    )
+                    Row {
+                        TextButton(onClick = {
+                            val idsToRestore = lastUndoDeleteBatch
+                            lastUndoDeleteBatch = emptyList()
+                            idsToRestore.forEach { id ->
+                                dissolvingMessageStaggers.remove(id)
+                                collapsedMessageIds[id] = false
+                            }
+                            scope.launch {
+                                RepositoryManager.socialRepository.restoreChatMessagesForUser(idsToRestore, currentUserId)
+                            }
+                        }) {
+                            Text("Undo", color = Color(0xFF60A5FA), fontWeight = FontWeight.Bold)
+                        }
+                        IconButton(
+                            onClick = { lastUndoDeleteBatch = emptyList() },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = Color.Gray, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+        }
+
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -1253,6 +1463,10 @@ fun FlagshipChatWindow(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             itemsIndexed(displayedMessages, key = { index, m -> m.id.ifBlank { "tmp_${m.timestamp}_$index" } }) { index, message ->
+                val isOverlayItem = message.mediaType == "sticker" || message.mediaType == "gif"
+                if (hideAllOverlaysForSession && isOverlayItem) {
+                    return@itemsIndexed
+                }
                 val isMine = message.senderId == currentUserId
                 val nextMessage = displayedMessages.getOrNull(index + 1)
                 val showPeerAvatar = !isMine && (
@@ -1269,64 +1483,94 @@ fun FlagshipChatWindow(
                     )
                 }
                 val isMsgCollapsed = collapsedMessageIds[message.id] == true
+                val isMsgSelected = selectedMessageIds.contains(message.id)
                 androidx.compose.animation.AnimatedVisibility(
                     visible = !isMsgCollapsed,
                     exit = shrinkVertically(animationSpec = tween(250)) + fadeOut(animationSpec = tween(150))
                 ) {
-                    com.example.ui.effects.DustDissolveContainer(
-                        isDissolving = dissolvingMessageStaggers.containsKey(message.id),
-                        staggerDelayMs = dissolvingMessageStaggers[message.id] ?: 0L,
-                        fallbackArgb = if (isMine) 0xFF3797F0.toInt() else 0xFF475569.toInt(),
-                        onDissolveAnimationStarted = {
-                            val stagger = dissolvingMessageStaggers[message.id] ?: 0L
-                            scope.launch {
-                                kotlinx.coroutines.delay(150L + stagger)
-                                collapsedMessageIds[message.id] = true
-                            }
-                        }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (isSelectionMode && message.id.isNotBlank() && !message.isDeleted) {
+                                    Modifier.clickable {
+                                        if (isMsgSelected) selectedMessageIds.remove(message.id)
+                                        else selectedMessageIds.add(message.id)
+                                    }
+                                } else Modifier
+                            )
                     ) {
-                        FlagshipMessageBubble(
-                            message = message,
-                            isMine = isMine,
-                            showPeerAvatar = showPeerAvatar,
-                            currentUserId = currentUserId,
-                            quickReactionEmoji = quickReactionEmoji,
-                            otherUser = resolvedOtherUser,
-                            filteredReason = filteredReason,
-                            onPeerAvatarClick = { onViewProfile(resolvedOtherUser.id) },
-                            onViewProfile = { uid -> onViewProfile(uid) },
-                            onPhotoClick = { url ->
-                                fullScreenPhotoUrl = url
-                                fullScreenPhotoSubtitle = formatTime(message.timestamp)
-                            },
-                            onVideoClick = { url ->
-                                fullScreenVideoUrl = url
-                                fullScreenVideoSubtitle = formatTime(message.timestamp)
-                            },
-                            onReelClick = { reelId ->
-                                onOpenReel(reelId)
-                            },
-                            onReply = {
-                                replyingToMessage = message
-                            },
-                            onReaction = { emoji ->
-                                scope.launch {
-                                    val newReaction = if (message.reaction == emoji) null else emoji
-                                    RepositoryManager.socialRepository.reactToChatMessage(message.id, newReaction)
+                        if (isSelectionMode && message.id.isNotBlank() && !message.isDeleted) {
+                            Checkbox(
+                                checked = isMsgSelected,
+                                onCheckedChange = { checked ->
+                                    if (checked) {
+                                        if (!selectedMessageIds.contains(message.id)) selectedMessageIds.add(message.id)
+                                    } else {
+                                        selectedMessageIds.remove(message.id)
+                                    }
                                 }
-                            },
-                            onEdit = { newText ->
-                                scope.launch {
-                                    RepositoryManager.socialRepository.editChatMessage(message.id, newText)
+                            )
+                        }
+                        Box(modifier = Modifier.weight(1f)) {
+                            com.example.ui.effects.DustDissolveContainer(
+                                isDissolving = dissolvingMessageStaggers.containsKey(message.id),
+                                staggerDelayMs = dissolvingMessageStaggers[message.id] ?: 0L,
+                                fallbackArgb = if (isMine) 0xFF3797F0.toInt() else 0xFF475569.toInt(),
+                                onDissolveAnimationStarted = {
+                                    val stagger = dissolvingMessageStaggers[message.id] ?: 0L
+                                    scope.launch {
+                                        kotlinx.coroutines.delay(150L + stagger)
+                                        collapsedMessageIds[message.id] = true
+                                    }
                                 }
-                            },
-                            onDelete = { forEveryone ->
-                                dissolvingMessageStaggers[message.id] = 0L
-                                scope.launch {
-                                    kotlinx.coroutines.delay(410L)
-                                    RepositoryManager.socialRepository.deleteChatMessage(message.id, forEveryone, currentUserId)
-                                }
-                            },
+                            ) {
+                                FlagshipMessageBubble(
+                                    message = message,
+                                    isMine = isMine,
+                                    showPeerAvatar = showPeerAvatar,
+                                    currentUserId = currentUserId,
+                                    quickReactionEmoji = quickReactionEmoji,
+                                    otherUser = resolvedOtherUser,
+                                    filteredReason = filteredReason,
+                                    onPeerAvatarClick = { onViewProfile(resolvedOtherUser.id) },
+                                    onViewProfile = { uid -> onViewProfile(uid) },
+                                    onPhotoClick = { url ->
+                                        fullScreenPhotoUrl = url
+                                        fullScreenPhotoSubtitle = formatTime(message.timestamp)
+                                    },
+                                    onVideoClick = { url ->
+                                        fullScreenVideoUrl = url
+                                        fullScreenVideoSubtitle = formatTime(message.timestamp)
+                                    },
+                                    onReelClick = { reelId ->
+                                        onOpenReel(reelId)
+                                    },
+                                    onReply = {
+                                        replyingToMessage = message
+                                    },
+                                    onReaction = { emoji ->
+                                        scope.launch {
+                                            val newReaction = if (message.reaction == emoji) null else emoji
+                                            RepositoryManager.socialRepository.reactToChatMessage(message.id, newReaction)
+                                        }
+                                    },
+                                    onEdit = { newText ->
+                                        scope.launch {
+                                            RepositoryManager.socialRepository.editChatMessage(message.id, newText)
+                                        }
+                                    },
+                                    onDelete = { forEveryone ->
+                                        dissolvingMessageStaggers[message.id] = 0L
+                                        if (!forEveryone && message.id.isNotBlank()) {
+                                            lastUndoDeleteBatch = listOf(message.id)
+                                        }
+                                        scope.launch {
+                                            kotlinx.coroutines.delay(410L)
+                                            RepositoryManager.socialRepository.deleteChatMessage(message.id, forEveryone, currentUserId)
+                                        }
+                                    },
                     onPin = {
                         if (!canPinInChat(message, currentUserId, otherUser.id)) {
                             Toast.makeText(context, "This message cannot be pinned", Toast.LENGTH_SHORT).show()
@@ -1360,7 +1604,9 @@ fun FlagshipChatWindow(
                         onCallClick(isVid)
                     },
                     onNavigateRoute = onNavigateRoute
-                        )
+                                )
+                            }
+                        }
                     }
                 }
             }
