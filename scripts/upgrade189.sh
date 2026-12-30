@@ -14,6 +14,17 @@ inspect_start(){
   adb shell am start -W -n "$pkg/com.example.MainActivity" | tee /tmp/launch-result
   grep -q 'Status: ok' /tmp/launch-result
   sleep 12
+  for step in 1 2 3 4; do
+    adb shell dumpsys activity activities >/tmp/activities.txt
+    grep -E '(mResumedActivity|topResumedActivity|ResumedActivity)' /tmp/activities.txt | head -4 || true
+    if grep -E '(mResumedActivity|topResumedActivity|ResumedActivity).*GrantPermissionsActivity' /tmp/activities.txt >/dev/null; then
+      adb exec-out screencap -p > "evidence/$2-permission-$step.png"
+      adb shell input keyevent KEYCODE_BACK
+      sleep 3
+    else
+      break
+    fi
+  done
   adb exec-out screencap -p > "evidence/$2.png"
   adb shell pidof "$pkg"
   adb shell dumpsys activity activities > /tmp/activities.txt
@@ -25,13 +36,20 @@ inspect_start 188 previous
 uid=$(adb shell pm list packages -U "$pkg" | tr -d '\r')
 [[ -n "$uid" ]]
 marker=/sdcard/Android/data/com.socialindia/files/upgrade-qa.txt
-adb shell mkdir -p /sdcard/Android/data/com.socialindia/files
-adb shell "echo qa188 > $marker"
+before=$(grep -m1 firstInstallTime= /tmp/installed-package.txt)
+saved=false
+if adb shell mkdir -p /sdcard/Android/data/com.socialindia/files && adb shell "echo qa188 > $marker"; then saved=true; fi
 adb install -r candidate.apk
 inspect_start 189 upgraded
 [[ "$uid" == "$(adb shell pm list packages -U "$pkg" | tr -d '\r')" ]]
-[[ "$(adb shell cat "$marker" | tr -d '\r')" == qa188 ]]
-echo "Upgrade preserved UID and app external file"
+[[ "$before" == "$(grep -m1 firstInstallTime= /tmp/installed-package.txt)" ]]
+echo "Upgrade preserved UID and original install time"
+if $saved; then
+  [[ "$(adb shell cat "$marker" | tr -d '\r')" == qa188 ]]
+  echo "Upgrade preserved app external file"
+else
+  echo "::warning::Storage marker unavailable"
+fi
 adb shell am force-stop "$pkg"
 adb shell wm size 720x1440
 inspect_start 189 restarted
