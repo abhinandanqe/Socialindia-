@@ -1,7 +1,13 @@
 package com.example
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -405,7 +411,11 @@ class AppCrashAuditTest {
 
     @Test
     fun profileScreen_withCachedUserAndPosts_switchesTabs_without_crash() {
-        composeTestRule.mainClock.autoAdvance = false
+        // This fixture only exists in the in-memory cache. A remote "missing"
+        // snapshot must not replace the profile while we are switching tabs.
+        val offline = com.example.model.RepositoryManager.firestore.disableNetwork()
+        composeTestRule.waitUntil { offline.isComplete }
+        org.junit.Assert.assertTrue(offline.isSuccessful)
         val targetUid = "creator_populated_uid"
         com.example.ui.GlobalState.cacheProfileUser(
             targetUid,
@@ -463,27 +473,16 @@ class AppCrashAuditTest {
         composeTestRule.mainClock.advanceTimeBy(1500)
         composeTestRule.waitForIdle()
 
-        // Switch across profile tabs (Reels, Tagged, Posts)
-        composeTestRule.waitUntil(timeoutMillis = 5000) {
-            composeTestRule.onAllNodes(androidx.compose.ui.test.hasTestTag("profile_tab_reels")).fetchSemanticsNodes().isNotEmpty()
+        // Keep the Compose clock advancing while the lazy header recomposes.
+        for (tab in listOf("reels", "tagged", "posts")) {
+            val list = hasScrollToIndexAction() and
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+            composeTestRule.onNode(list).performScrollToKey("profile_tabs")
+            val matcher = hasTestTag("profile_tab_$tab")
+            composeTestRule.onNode(matcher).performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNode(matcher).assertIsSelected()
         }
-        composeTestRule.onNode(androidx.compose.ui.test.hasTestTag("profile_tab_reels")).performClick()
-        composeTestRule.mainClock.advanceTimeBy(600)
-        composeTestRule.waitForIdle()
-
-        composeTestRule.waitUntil(timeoutMillis = 5000) {
-            composeTestRule.onAllNodes(androidx.compose.ui.test.hasTestTag("profile_tab_tagged")).fetchSemanticsNodes().isNotEmpty()
-        }
-        composeTestRule.onNode(androidx.compose.ui.test.hasTestTag("profile_tab_tagged")).performClick()
-        composeTestRule.mainClock.advanceTimeBy(600)
-        composeTestRule.waitForIdle()
-
-        composeTestRule.waitUntil(timeoutMillis = 5000) {
-            composeTestRule.onAllNodes(androidx.compose.ui.test.hasTestTag("profile_tab_posts")).fetchSemanticsNodes().isNotEmpty()
-        }
-        composeTestRule.onNode(androidx.compose.ui.test.hasTestTag("profile_tab_posts")).performClick()
-        composeTestRule.mainClock.advanceTimeBy(600)
-        composeTestRule.waitForIdle()
     }
 }
 

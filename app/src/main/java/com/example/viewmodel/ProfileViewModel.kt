@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.tasks.await
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 
 class ProfileViewModel : ViewModel() {
@@ -167,7 +168,7 @@ class ProfileViewModel : ViewModel() {
                     }
 
                     userProfileListener = usersCol.document(resolvedTargetId)
-                        .addSnapshotListener { doc, err ->
+                        .addSnapshotListener(MetadataChanges.INCLUDE) { doc, err ->
                             if (err != null) {
                                 if (_profileUser.value == null) {
                                     _profileError.value = err.localizedMessage ?: "Unable to load profile"
@@ -177,6 +178,14 @@ class ProfileViewModel : ViewModel() {
                                 return@addSnapshotListener
                             }
                             if (doc == null || !doc.exists()) {
+                                // A local cache miss does not establish that the user was deleted.
+                                // Listen for metadata changes so a server-confirmed absence still wins.
+                                if (doc?.metadata?.isFromCache == true && !doc.metadata.hasPendingWrites()) {
+                                    if (_profileUser.value == null) _profileError.value = "Unable to load profile offline"
+                                    _isLoadingProfile.value = false
+                                    _isRefreshing.value = false
+                                    return@addSnapshotListener
+                                }
                                 // Fallback: build minimal profile from real posts if user doc hasn't been created yet
                                 viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                                     val postFallback = try {
