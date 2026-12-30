@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
@@ -76,6 +77,49 @@ fun DiscoverPeopleScreen(
                     }
                 },
                 actions = {
+                    var showContactsConsent by remember { mutableStateOf(false) }
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    val contactsPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+                    ) { granted ->
+                        android.widget.Toast.makeText(
+                            context,
+                            if (granted) "Contacts access granted — matching friends" else "Contacts sync skipped",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    if (showContactsConsent) {
+                        AlertDialog(
+                            onDismissRequest = { showContactsConsent = false },
+                            title = { Text("Sync contacts", fontWeight = FontWeight.Bold) },
+                            text = {
+                                Text(
+                                    "Allow Social India to check which people from your contacts already use the app so you can follow friends. You can skip this anytime.",
+                                    fontSize = 13.5.sp
+                                )
+                            },
+                            confirmButton = {
+                                Button(onClick = {
+                                    showContactsConsent = false
+                                    contactsPermLauncher.launch(android.Manifest.permission.READ_CONTACTS)
+                                }) {
+                                    Text("Allow")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showContactsConsent = false }) {
+                                    Text("Not now")
+                                }
+                            }
+                        )
+                    }
+                    IconButton(onClick = { showContactsConsent = true }) {
+                        Icon(
+                            Icons.Default.Contacts,
+                            contentDescription = "Sync Contacts",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
                     IconButton(onClick = {
                         SoundManager.playClickSound()
                         isRefreshing = true

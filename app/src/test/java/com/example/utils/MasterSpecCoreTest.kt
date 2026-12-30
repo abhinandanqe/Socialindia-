@@ -1,9 +1,13 @@
 package com.example.utils
 
+import com.example.ui.ChatUpgradeCatalog
 import com.example.ui.PostMoreOptionsState
+import com.example.ui.chat.ChatMessageEffect
+import com.example.ui.chat.DrawTool
 import com.example.ui.editor.ColorAdjustments
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -92,5 +96,28 @@ class MasterSpecCoreTest {
         assertFalse(edited.allowComments)
         assertTrue(edited.aiGeneratedLabel)
         assertEquals("Sunset over river", edited.altText)
+    }
+
+    @Test
+    fun chatMessageEffectParseAndStripWorkForAllEffects() {
+        val (hearts, heartsBody) = ChatMessageEffect.parse("[FX_HEARTS] Happy birthday!")
+        assertEquals(ChatMessageEffect.HEARTS, hearts)
+        assertEquals("Happy birthday!", heartsBody)
+
+        val (fire, fireBody) = ChatMessageEffect.parse("[FX_FIRE] Boom")
+        assertEquals(ChatMessageEffect.FIRE, fire)
+        assertEquals("Boom", fireBody)
+
+        val (unknown, unknownBody) = ChatMessageEffect.parse("[FX_UNKNOWN] Hello")
+        assertNull(unknown)
+        assertEquals("[FX_UNKNOWN] Hello", unknownBody)
+
+        val (emptyFx, emptyBody) = ChatMessageEffect.parse("")
+        assertNull(emptyFx)
+        assertEquals("", emptyBody)
+
+        assertEquals("Happy birthday!", ChatUpgradeCatalog.stripSystemTags("[FX_HEARTS] Happy birthday!"))
+        assertEquals("Secret", ChatUpgradeCatalog.stripSystemTags("[VANISH] [FX_BLUE] Secret"))
+        assertEquals(5, DrawTool.entries.size)
     }
 }

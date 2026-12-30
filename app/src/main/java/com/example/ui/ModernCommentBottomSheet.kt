@@ -2203,9 +2203,16 @@ fun ModernCommentItem(
             }
         }
 
-        // --- NESTED REPLIES (24dp hairline + "View N more replies" -> 200ms expand -> "Hide replies", 56dp indent, 28dp StoryAvatar) ---
+        // --- NESTED REPLIES (24dp hairline + incremental "View N previous/more replies" -> "Hide replies") ---
         if (replies.isNotEmpty()) {
             Spacer(modifier = Modifier.height(10.dp))
+            var visibleRepliesLimit by remember(comment.id) { mutableIntStateOf(3) }
+            val shownReplies = if (isRepliesExpanded) {
+                replies.takeLast(visibleRepliesLimit.coerceAtMost(replies.size))
+            } else {
+                emptyList()
+            }
+            val remainingHidden = (replies.size - shownReplies.size).coerceAtLeast(0)
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -2215,7 +2222,17 @@ fun ModernCommentItem(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
-                    ) { isRepliesExpanded = !isRepliesExpanded }
+                    ) {
+                        if (!isRepliesExpanded) {
+                            isRepliesExpanded = true
+                            visibleRepliesLimit = 3
+                        } else if (remainingHidden > 0) {
+                            visibleRepliesLimit += 5
+                        } else {
+                            isRepliesExpanded = false
+                            visibleRepliesLimit = 3
+                        }
+                    }
             ) {
                 Box(
                     modifier = Modifier
@@ -2225,10 +2242,10 @@ fun ModernCommentItem(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (isRepliesExpanded) {
-                        "Hide replies"
-                    } else {
-                        "View ${replies.size} more ${if (replies.size == 1) "reply" else "replies"}"
+                    text = when {
+                        !isRepliesExpanded -> "View ${replies.size} more ${if (replies.size == 1) "reply" else "replies"}"
+                        remainingHidden > 0 -> "View $remainingHidden previous ${if (remainingHidden == 1) "reply" else "replies"}"
+                        else -> "Hide replies"
                     },
                     color = palette.secondaryText,
                     fontSize = 15.sp,
@@ -2245,7 +2262,7 @@ fun ModernCommentItem(
                     modifier = Modifier.padding(start = 56.dp, top = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    for (reply in replies) {
+                    for (reply in shownReplies) {
                         ModernReplyItem(
                             reply = reply,
                             currentUserId = currentUserId,

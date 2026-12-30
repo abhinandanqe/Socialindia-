@@ -156,6 +156,7 @@ object ChatUpgradeCatalog {
             .replace("[VANISH]", "")
             .replace("[SPOILER]", "")
             .replace(Regex("\\[VOICE:[a-z_]+]"), "")
+            .replace(Regex("\\[FX_[A-Z_]+]\\s*"), "")
             .trim()
     }
 }

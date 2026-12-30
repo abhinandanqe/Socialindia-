@@ -2081,6 +2081,8 @@ fun StoryViewersBottomSheet(
 ) {
     var selectedViewerId by remember { mutableStateOf<String?>(null) }
     var filterReactionsOnly by remember { mutableStateOf(false) }
+    var viewerSearchQuery by remember { mutableStateOf("") }
+    var viewerProfiles by remember { mutableStateOf<Map<String, com.example.model.User>>(emptyMap()) }
 
     val reactionsMap by remember(storyId) {
         if (storyId.isNotBlank()) {
@@ -2107,11 +2109,52 @@ fun StoryViewersBottomSheet(
         onDispose { reg.remove() }
     }
 
+    val allViewerIds = remember(liveViewersList, reactionsMap) {
+        (reactionsMap.keys + liveViewersList).distinct()
+    }
+    LaunchedEffect(allViewerIds, viewerSearchQuery) {
+        if (viewerSearchQuery.isNotBlank()) {
+            val missing = allViewerIds.filter { it !in viewerProfiles }.take(30)
+            if (missing.isNotEmpty()) {
+                val loaded = mutableMapOf<String, com.example.model.User>()
+                missing.forEach { uid ->
+                    try {
+                        val doc = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                            .collection("users")
+                            .document(uid)
+                            .get()
+                            .await()
+                        if (doc.exists()) {
+                            loaded[uid] = com.example.model.User(
+                                id = doc.id,
+                                username = doc.getString("username") ?: "",
+                                displayName = doc.getString("displayName") ?: doc.getString("name") ?: ""
+                            )
+                        }
+                    } catch (_: Exception) {}
+                }
+                if (loaded.isNotEmpty()) {
+                    viewerProfiles = viewerProfiles + loaded
+                }
+            }
+        }
+    }
+
     // Merge all viewers + anyone who reacted/liked, putting reactors first
-    val mergedViewers = remember(liveViewersList, reactionsMap, filterReactionsOnly) {
-        val combined = (reactionsMap.keys + liveViewersList).distinct()
-        val sorted = combined.sortedByDescending { reactionsMap.containsKey(it) }
-        if (filterReactionsOnly) sorted.filter { reactionsMap.containsKey(it) } else sorted
+    val mergedViewers = remember(allViewerIds, reactionsMap, filterReactionsOnly, viewerSearchQuery, viewerProfiles) {
+        val sorted = allViewerIds.sortedByDescending { reactionsMap.containsKey(it) }
+        val filteredByReaction = if (filterReactionsOnly) sorted.filter { reactionsMap.containsKey(it) } else sorted
+        val q = viewerSearchQuery.trim().lowercase()
+        if (q.isEmpty()) {
+            filteredByReaction
+        } else {
+            filteredByReaction.filter { uid ->
+                val p = viewerProfiles[uid]
+                uid.lowercase().contains(q) ||
+                    (p?.username?.lowercase()?.contains(q) == true) ||
+                    (p?.displayName?.lowercase()?.contains(q) == true)
+            }
+        }
     }
 
     ModalBottomSheet(
@@ -2133,7 +2176,7 @@ fun StoryViewersBottomSheet(
                     Icon(Icons.Default.Visibility, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "${(reactionsMap.keys + liveViewersList).distinct().size} Viewers",
+                        text = "${allViewerIds.size} Viewers",
                         color = Color.White,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold
@@ -2169,12 +2212,52 @@ fun StoryViewersBottomSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            if (allViewerIds.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = viewerSearchQuery,
+                    onValueChange = { viewerSearchQuery = it },
+                    placeholder = { Text("Search viewers", color = Color.Gray, fontSize = 13.sp) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = Color.Gray,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    trailingIcon = {
+                        if (viewerSearchQuery.isNotEmpty()) {
+                            IconButton(onClick = { viewerSearchQuery = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear", tint = Color.Gray, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color.White.copy(alpha = 0.35f),
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        cursorColor = Color.White,
+                        focusedContainerColor = Color.White.copy(alpha = 0.06f),
+                        unfocusedContainerColor = Color.White.copy(alpha = 0.05f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             if (mergedViewers.isEmpty()) {
                 Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        text = if (filterReactionsOnly) "No emoji reactions or likes yet" else "No viewers yet",
+                        text = when {
+                            viewerSearchQuery.isNotBlank() -> "No matching viewers found"
+                            filterReactionsOnly -> "No emoji reactions or likes yet"
+                            else -> "No viewers yet"
+                        },
                         color = Color.Gray,
                         fontSize = 14.sp
                     )

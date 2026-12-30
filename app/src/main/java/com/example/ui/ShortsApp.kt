@@ -2687,9 +2687,9 @@ fun RowScope.IosNavIcon(
             modifier = Modifier
                 .clip(RoundedCornerShape(22.dp))
                 .background(
-                    if (isSelected) contentColor.copy(alpha = 0.13f) else Color.Transparent
+                    if (isSelected) contentColor.copy(alpha = 0.16f) else Color.Transparent
                 )
-                .padding(horizontal = 9.dp, vertical = 7.dp),
+                .padding(horizontal = 14.dp, vertical = 7.dp),
             contentAlignment = Alignment.TopEnd
         ) {
             Icon(

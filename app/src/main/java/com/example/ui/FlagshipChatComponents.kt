@@ -300,6 +300,18 @@ fun FlagshipChatWindow(
     var previewMediaUri by remember { mutableStateOf<Uri?>(null) }
     var previewIsVideo by remember { mutableStateOf(false) }
     var showGiftBoxWrapDialog by remember { mutableStateOf(false) }
+    var showDrawAnywhereOverlay by remember { mutableStateOf(false) }
+    var showMessageEffectsSheet by remember { mutableStateOf(false) }
+    var showMessageCameraOverlay by remember { mutableStateOf(false) }
+    var showMusicPicker by remember { mutableStateOf(false) }
+    var cutoutSourceUri by remember { mutableStateOf<Uri?>(null) }
+    val cutoutPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            cutoutSourceUri = uri
+        }
+    }
 
     // Full-screen viewer states
     var fullScreenPhotoUrl by remember { mutableStateOf<String?>(null) }
@@ -768,6 +780,20 @@ fun FlagshipChatWindow(
                             onClick = {
                                 showHeaderOverflowMenu = false
                                 showChatStudioSheet = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Draw anywhere") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Brush,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFF2D55)
+                                )
+                            },
+                            onClick = {
+                                showHeaderOverflowMenu = false
+                                showDrawAnywhereOverlay = true
                             }
                         )
                         DropdownMenuItem(
@@ -1605,10 +1631,18 @@ fun FlagshipChatWindow(
                             .background(Color(0xFF4A5DF9))
                             .clickable {
                                 disappearingMediaMode = "Keep in Chat"
-                                try {
-                                    cameraPhotoLauncher.launch(null)
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, "Camera unavailable", Toast.LENGTH_SHORT).show()
+                                val hasCam = androidx.core.content.ContextCompat.checkSelfPermission(
+                                    context,
+                                    android.Manifest.permission.CAMERA
+                                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                if (hasCam) {
+                                    showMessageCameraOverlay = true
+                                } else {
+                                    try {
+                                        cameraPhotoLauncher.launch(null)
+                                    } catch (e: Exception) {
+                                        Toast.makeText(context, "Camera unavailable", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             },
                         contentAlignment = Alignment.Center
@@ -1669,6 +1703,17 @@ fun FlagshipChatWindow(
 
                     if (messageText.isNotBlank()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { showMessageEffectsSheet = true },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = "Send with effect",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                             IconButton(
                                 onClick = { isSpoilerModeActive = !isSpoilerModeActive },
                                 modifier = Modifier
@@ -1988,6 +2033,14 @@ fun FlagshipChatWindow(
             onEmojiSelected = { emoji ->
                 messageText += emoji
                 showSocialMediaPicker = false
+            },
+            onOpenCutouts = {
+                showSocialMediaPicker = false
+                cutoutPhotoLauncher.launch("image/*")
+            },
+            onOpenMusic = {
+                showSocialMediaPicker = false
+                showMusicPicker = true
             }
         )
     }
@@ -2011,6 +2064,137 @@ fun FlagshipChatWindow(
                     rep?.message?.ifEmpty { rep.mediaType },
                     if (coins > 0) coins.toString() else null
                 )
+            }
+        )
+    }
+
+    // R3 Magnifier "Tap to send message with effect" picker
+    if (showMessageEffectsSheet) {
+        com.example.ui.chat.ChatMessageEffectsSheet(
+            draftText = messageText,
+            onDismiss = { showMessageEffectsSheet = false },
+            onSendWithEffect = { effect, text ->
+                val rep = replyingToMessage
+                replyingToMessage = null
+                messageText = ""
+                onSendMessage(
+                    "${effect.prefix} $text",
+                    null,
+                    null,
+                    0,
+                    rep?.id,
+                    rep?.message?.ifEmpty { rep.mediaType },
+                    null
+                )
+            }
+        )
+    }
+
+    // R1/R3 "Draw anywhere on your messages" 5-tool canvas
+    if (showDrawAnywhereOverlay) {
+        com.example.ui.chat.ChatDrawAnywhereOverlay(
+            onDismiss = { showDrawAnywhereOverlay = false },
+            onSendDrawingPng = { pngFile ->
+                previewMediaUri = android.net.Uri.fromFile(pngFile)
+                previewIsVideo = false
+            },
+            onSaveAsStickerPng = { pngFile ->
+                val bmp = android.graphics.BitmapFactory.decodeFile(pngFile.absolutePath)
+                if (bmp != null) {
+                    val ok = com.example.utils.QrCodeGenerator.saveQrBitmapToGallery(
+                        context,
+                        bmp,
+                        "social_india_sticker_${System.currentTimeMillis()}"
+                    )
+                    Toast.makeText(
+                        context,
+                        if (ok) "Saved drawing to gallery" else "Could not save drawing",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        )
+    }
+
+    // R1 Dedicated in-app "Message {peerName}" CameraX camera
+    if (showMessageCameraOverlay) {
+        com.example.ui.chat.MessageCameraOverlay(
+            peerName = resolvedOtherUser.username.ifBlank { otherUser.username },
+            onDismiss = { showMessageCameraOverlay = false },
+            onPhotoCaptured = { jpegFile, _ ->
+                previewMediaUri = android.net.Uri.fromFile(jpegFile)
+                previewIsVideo = false
+            }
+        )
+    }
+
+    // Real Cutout Studio modal launched from SocialMediaPicker Cutouts tab
+    cutoutSourceUri?.let { srcUri ->
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { cutoutSourceUri = null },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+            ) {
+                CutoutStudio(
+                    source = srcUri,
+                    apply = { outUri ->
+                        cutoutSourceUri = null
+                        previewMediaUri = outUri
+                        previewIsVideo = false
+                    }
+                )
+                IconButton(
+                    onClick = { cutoutSourceUri = null },
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close Cutout Studio",
+                        tint = Color.White
+                    )
+                }
+            }
+        }
+    }
+
+    // Real Music Library picker launched from SocialMediaPicker Music tab
+    if (showMusicPicker) {
+        com.example.ui.components.AudioPickerSheet(
+            onDismiss = { showMusicPicker = false },
+            onTrackSelected = { track ->
+                showMusicPicker = false
+                val rep = replyingToMessage
+                replyingToMessage = null
+                val title = track.name?.trim().orEmpty().ifBlank { "Music" }
+                val artist = track.artistName?.trim().orEmpty()
+                val caption = if (artist.isNotBlank()) "$title - $artist" else title
+                val trackId = track.id?.toString()?.takeIf { it.isNotBlank() }
+                    ?: "track_${kotlin.math.abs(caption.hashCode())}"
+                scope.launch {
+                    try {
+                        RepositoryManager.socialRepository.sendMessage(
+                            senderId = currentUserId,
+                            receiverId = otherUser.id,
+                            message = trackMessage(caption, ""),
+                            sharedVideoId = trackId,
+                            mediaType = "shared_audio",
+                            mediaUrl = track.previewUrl,
+                            thumbnailUrl = track.artworkUrl,
+                            videoDurationSeconds = track.durationSeconds,
+                            replyToId = rep?.id,
+                            replyToText = rep?.message?.ifEmpty { rep.mediaType }
+                        )
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "Could not share track", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
         )
     }
@@ -2640,27 +2824,44 @@ fun FlagshipMessageBubble(
                         bottomStart = if (isMine) 22.dp else 6.dp,
                         bottomEnd = if (isMine) 6.dp else 22.dp
                     )
+                    val messageEffect = remember(message.message) {
+                        val stripped = message.message
+                            .replace("[VANISH]", "")
+                            .replace("[SPOILER]", "")
+                            .trimStart()
+                        com.example.ui.chat.ChatMessageEffect.parse(stripped).first
+                    }
                     Box(
                         modifier = Modifier
                             .clip(bubbleShape)
                             .then(
-                                if (isMine) {
-                                    Modifier.background(
-                                        androidx.compose.ui.graphics.Brush.linearGradient(
-                                            listOf(
-                                                Color(0xFF0A84FF),
-                                                Color(0xFF5E5CE6)
+                                when {
+                                    messageEffect != null -> {
+                                        Modifier.background(
+                                            androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                                messageEffect.colors
                                             )
                                         )
-                                    )
-                                } else {
-                                    Modifier
-                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f))
-                                        .border(
-                                            width = 0.8.dp,
-                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
-                                            shape = bubbleShape
+                                    }
+                                    isMine -> {
+                                        Modifier.background(
+                                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                                listOf(
+                                                    Color(0xFF0A84FF),
+                                                    Color(0xFF5E5CE6)
+                                                )
+                                            )
                                         )
+                                    }
+                                    else -> {
+                                        Modifier
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f))
+                                            .border(
+                                                width = 0.8.dp,
+                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
+                                                shape = bubbleShape
+                                            )
+                                    }
                                 }
                             )
                             .pointerInput(Unit) {
@@ -2959,12 +3160,31 @@ fun FlagshipMessageBubble(
                                     isTextContent = true,
                                     onReveal = { isSpoilerRevealed = true }
                                 ) {
-                                    Text(
-                                        text = cleanDisplayText,
-                                        color = if (isMine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 15.sp,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                                    )
+                                    if (messageEffect != null) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                        ) {
+                                            Text(
+                                                text = messageEffect.emoji,
+                                                fontSize = 18.sp
+                                            )
+                                            Text(
+                                                text = cleanDisplayText,
+                                                color = Color.White,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            text = cleanDisplayText,
+                                            color = if (isMine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 15.sp,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                        )
+                                    }
                                 }
                                 val matchedSocialUrl = remember(cleanDisplayText) {
                                     Regex("""https?://(?:socialindia-2cdf0\.web\.app|socialindia\.app|upload\.app/socialindia)[^\s]*|socialindia://[^\s]+""")

@@ -40,7 +40,9 @@ import kotlinx.coroutines.launch
 enum class MediaPickerTab {
     EMOJI,
     GIF,
-    STICKER
+    STICKER,
+    CUTOUTS,
+    MUSIC
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -50,7 +52,9 @@ fun SocialMediaPickerBottomSheet(
     initialTab: MediaPickerTab = MediaPickerTab.STICKER,
     onStickerSelected: (StickerItem) -> Unit = {},
     onGifSelected: (GifItem) -> Unit = {},
-    onEmojiSelected: (String) -> Unit = {}
+    onEmojiSelected: (String) -> Unit = {},
+    onOpenCutouts: (() -> Unit)? = null,
+    onOpenMusic: (() -> Unit)? = null
 ) {
     val modalBottomSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var currentTab by remember { mutableStateOf(initialTab) }
@@ -81,28 +85,36 @@ fun SocialMediaPickerBottomSheet(
                 .fillMaxWidth()
                 .fillMaxHeight(0.75f)
         ) {
-            // Top Tab Selector: EMOJI | GIF | STICKER
+            // R1 Top Tab Selector: Stickers | Cutouts | Music | GIFs | Emojis
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.Center,
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 MediaTabItem(
-                    title = "Stickers 🎨",
+                    title = "Stickers",
                     isSelected = currentTab == MediaPickerTab.STICKER,
                     onClick = { currentTab = MediaPickerTab.STICKER }
                 )
-                Spacer(modifier = Modifier.width(12.dp))
                 MediaTabItem(
-                    title = "GIFs 🎭",
+                    title = "Cutouts",
+                    isSelected = currentTab == MediaPickerTab.CUTOUTS,
+                    onClick = { currentTab = MediaPickerTab.CUTOUTS }
+                )
+                MediaTabItem(
+                    title = "Music",
+                    isSelected = currentTab == MediaPickerTab.MUSIC,
+                    onClick = { currentTab = MediaPickerTab.MUSIC }
+                )
+                MediaTabItem(
+                    title = "GIFs",
                     isSelected = currentTab == MediaPickerTab.GIF,
                     onClick = { currentTab = MediaPickerTab.GIF }
                 )
-                Spacer(modifier = Modifier.width(12.dp))
                 MediaTabItem(
-                    title = "Emojis 😊",
+                    title = "Emojis",
                     isSelected = currentTab == MediaPickerTab.EMOJI,
                     onClick = { currentTab = MediaPickerTab.EMOJI }
                 )
@@ -127,6 +139,54 @@ fun SocialMediaPickerBottomSheet(
                                 onDismissRequest()
                             }
                         )
+                    }
+                    MediaPickerTab.CUTOUTS -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text("Custom Cutout Stickers", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                "Turn any photo into a reusable sticker using Cutout Studio.",
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Button(onClick = {
+                                onDismissRequest()
+                                onOpenCutouts?.invoke()
+                            }) {
+                                Text("Open Cutout Studio")
+                            }
+                        }
+                    }
+                    MediaPickerTab.MUSIC -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text("Share Music", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                "Browse trending audio tracks and send them as vinyl music bubbles.",
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Button(onClick = {
+                                onDismissRequest()
+                                onOpenMusic?.invoke()
+                            }) {
+                                Text("Browse Music")
+                            }
+                        }
                     }
                     MediaPickerTab.GIF -> {
                         GifPickerContent(

@@ -788,25 +788,43 @@ fun World3DMapScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
+                            var mapStyleMode by remember { mutableStateOf("light") }
                             FilledTonalIconButton(
                                 onClick = {
-                                    isSatelliteLayer = !isSatelliteLayer
+                                    mapStyleMode = when (mapStyleMode) {
+                                        "light" -> "dark"
+                                        "dark" -> "sat"
+                                        else -> "light"
+                                    }
+                                    isSatelliteLayer = mapStyleMode == "sat"
                                     if (!mapUnavailable) {
                                         webViewRef?.evaluateJavascript(
-                                            "window.setMapStyle && window.setMapStyle($isSatelliteLayer);",
+                                            "window.setMapStyle && window.setMapStyle('$mapStyleMode');",
                                             null
                                         )
                                     }
                                 },
                                 colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = if (isSatelliteLayer) Color(0xFF0A84FF).copy(alpha = 0.18f) else Color(0xFF0F172A).copy(alpha = 0.08f)
+                                    containerColor = when (mapStyleMode) {
+                                        "sat" -> Color(0xFF0A84FF).copy(alpha = 0.18f)
+                                        "dark" -> Color(0xFF0F172A).copy(alpha = 0.85f)
+                                        else -> Color(0xFF0F172A).copy(alpha = 0.08f)
+                                    }
                                 ),
                                 modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
-                                    if (isSatelliteLayer) Icons.Default.SatelliteAlt else Icons.Default.Map,
-                                    contentDescription = "Toggle Satellite / White Streets",
-                                    tint = if (isSatelliteLayer) Color(0xFF0A84FF) else Color(0xFF0F172A),
+                                    when (mapStyleMode) {
+                                        "sat" -> Icons.Default.SatelliteAlt
+                                        "dark" -> Icons.Default.DarkMode
+                                        else -> Icons.Default.Map
+                                    },
+                                    contentDescription = "Map style: Light / Dark / Satellite",
+                                    tint = when (mapStyleMode) {
+                                        "sat" -> Color(0xFF0A84FF)
+                                        "dark" -> Color.White
+                                        else -> Color(0xFF0F172A)
+                                    },
                                     modifier = Modifier.size(17.dp)
                                 )
                             }
@@ -1294,6 +1312,8 @@ internal fun buildWorldMapHtml(isSatellite: Boolean): String {
         const refLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
         const lightBaseLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16 });
         const lightRefLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16 });
+        const darkBaseLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16 });
+        const darkRefLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16 });
         const esriStreetFallback = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
         const osmStreetFallback = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 });
 
@@ -1344,15 +1364,19 @@ internal fun buildWorldMapHtml(isSatellite: Boolean): String {
         }
 
         let lMarkers = [];
-        window.setMapStyle = function(isSat) {
-          isSatState = !!isSat;
-          [satLayer, refLayer, lightBaseLayer, lightRefLayer, esriStreetFallback, osmStreetFallback].forEach(layer => {
-            if (lMap.hasLayer(layer)) lMap.removeLayer(layer);
-          });
-          if (isSatState) {
+        window.setMapStyle = function(mode) {
+          const allLayers = [satLayer, refLayer, lightBaseLayer, lightRefLayer, darkBaseLayer, darkRefLayer, esriStreetFallback, osmStreetFallback];
+          allLayers.forEach(layer => { if (lMap.hasLayer(layer)) lMap.removeLayer(layer); });
+          if (mode === true || mode === 'sat') {
+            isSatState = true;
             satLayer.addTo(lMap);
             refLayer.addTo(lMap);
+          } else if (mode === 'dark') {
+            isSatState = false;
+            darkBaseLayer.addTo(lMap);
+            darkRefLayer.addTo(lMap);
           } else {
+            isSatState = false;
             lightBaseLayer.addTo(lMap);
             lightRefLayer.addTo(lMap);
           }
