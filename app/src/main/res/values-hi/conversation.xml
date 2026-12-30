@@ -1,0 +1,14 @@
+<resources>
+    <string name="hide_title">अपने लिए मैसेज हटाएँ?</string>
+    <string name="hide_explanation">ये मैसेज आपके खाते की चैट में छिप जाएँगे। दूसरे व्यक्ति को ये दिखेंगे और सर्वर पर इनकी कॉपी रहेगी।</string>
+    <string name="hide_count">अपने लिए हटाएँ (%1$d)</string>
+    <string name="message_position">मैसेज %1$d</string>
+    <string name="restore_messages">वापस लाएँ</string>
+    <string name="message_change_error">बदलाव सेव नहीं हुआ। फिर कोशिश करें।</string>
+    <string name="retry_comment">कमेंट फिर भेजें</string>
+    <string name="post_error">कमेंट भेजा नहीं गया। आपका ड्राफ़्ट सुरक्षित है।</string>
+    <plurals name="hidden_messages">
+        <item quantity="one">आपके लिए %1$d मैसेज हटाया गया।</item>
+        <item quantity="other">आपके लिए %1$d मैसेज हटाए गए।</item>
+    </plurals>
+</resources>

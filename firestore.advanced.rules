@@ -1652,16 +1652,26 @@ service cloud.firestore {
 
     // SECURITY FIX vs original rules: flat DM messages in /chats/{chatId} are now
     // strictly participant-scoped (senderId, receiverId, or participant array).
+    function validPersonalHide() {
+      let before = resource.data.get('deletedFor', []);
+      let after = request.resource.data.get('deletedFor', []);
+      return doesNotAffect(['deletedFor']) ||
+        (before is list && after is list && after.size() <= 500 &&
+         before.removeAll([request.auth.uid]) == after.removeAll([request.auth.uid]) &&
+         after.size() == after.toSet().size());
+    }
+
     match /chats/{chatId} {
       allow read: if isAdmin() || isChatParticipant(resource.data);
       allow create: if isSignedIn() &&
                     isNotBanned() &&
                     isValidMessagePayload(request.resource.data) &&
                     isChatParticipant(request.resource.data) &&
+                    request.resource.data.get("deletedFor", []) == [] &&
                     (!('senderId' in request.resource.data) || request.resource.data.senderId == request.auth.uid);
       allow update: if isAdmin() || (
                       isSignedIn() &&
-                      isChatParticipant(resource.data) && (
+                      isChatParticipant(resource.data) && validPersonalHide() && (
                         (
                           resource.data.get('senderId', '') == request.auth.uid &&
                           isValidMessagePayload(request.resource.data) &&

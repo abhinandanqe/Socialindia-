@@ -1,3 +1,273 @@
+# Android reference review · development branch from 11262f8
+
+The first table supersedes the historical status notes. Times are approximate chapter samples. V means seen in a sampled frame. I means inferred from the written brief. A visible action does not establish server behavior. Each pending row still needs the indicated scenario and cross-device comparison. Source paths are relative to the Android package. No reference media is included.
+
+|ID|Reference|Basis|Role|Entry and control|Expected result|Data|Failure or undo|Source|Test|Status and evidence|
+|---|---|---|---|---|---|---|---|---|---|---|
+|01.01|R1 00:00|V|Member|Dock → Home|Return to feed|Navigation state|Back restores tab|ui/ShortsApp.kt|T01|Pending · R1 sample / T01 needed|
+|01.02|R1 00:00|V|Member|Dock → Reels|Resume active video|Navigation state|Back restores tab|ui/ShortsApp.kt|T01|Pending · R1 sample / T01 needed|
+|01.03|R1 00:00|V|Member|Dock → Messages|Open inbox|Navigation state|Back restores tab|ui/ShortsApp.kt|T01|Pending · R1 sample / T01 needed|
+|01.04|R1 00:00|V|Member|Dock → Search|Open discovery|Navigation state|Back restores tab|ui/ShortsApp.kt|T01|Pending · R1 sample / T01 needed|
+|01.05|R1 00:00|V|Member|Dock → Avatar|Show own account|Navigation state|Back restores tab|ui/ShortsApp.kt|T01|Pending · R1 sample / T01 needed|
+|01.06|R1 00:00|I|Member|Dock → Reselect|Keep a single back stack|Navigation state|Back restores tab|ui/ShortsApp.kt|T01|Pending · R1 sample / T01 needed|
+|01.07|R1 00:00|I|Member|Dock → Account change|Drop previous session state|Navigation state|Back restores tab|ui/ShortsApp.kt|T01|Pending · R1 sample / T01 needed|
+|02.01|R1 00:00–00:26|V|Viewer|Feed → Plus|Create|posts and users|Retry load|ui/HomeFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|02.02|R1 00:00–00:26|V|Viewer|Feed → Wordmark|Select feed|posts and users|Retry load|ui/HomeFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|02.03|R1 00:00–00:26|V|Viewer|Feed → Heart|Notifications|posts and users|Retry load|ui/HomeFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|02.04|R1 00:00–00:26|V|Viewer|Feed → Story ring|Open story|posts and users|Retry load|ui/HomeFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|02.05|R1 00:00–00:26|V|Viewer|Feed → Collaborators|List creators|posts and users|Retry load|ui/HomeFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|02.06|R1 00:00–00:26|V|Viewer|Feed → Follow|Change relationship|posts and users|Retry load|ui/HomeFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|02.07|R1 00:00–00:26|V|Viewer|Feed → Audio|Song details|posts and users|Retry load|ui/HomeFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|02.08|R1 00:00–00:26|V|Viewer|Feed → More|Post actions|posts and users|Retry load|ui/HomeFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|02.09|R1 00:00–00:26|V|Viewer|Feed → Swipe|Next carousel item|posts and users|Retry load|ui/HomeFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|02.10|R1 00:00–00:26|V|Viewer|Feed → Sound|Toggle audio|posts and users|Retry load|ui/HomeFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|02.11|R1 00:00–00:26|I|Viewer|Feed → Double tap|Like once|posts and users|Retry load|ui/HomeFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|02.12|R1 00:00–00:26|V|Viewer|Feed → Like|Toggle reaction|posts and users|Retry load|ui/HomeFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|02.13|R1 00:00–00:26|V|Viewer|Feed → Comment|Thread|posts and users|Retry load|ui/HomeFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|02.14|R1 00:00–00:26|V|Viewer|Feed → Repost|Confirm repost|posts and users|Retry load|ui/HomeFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|02.15|R1 00:00–00:26|V|Viewer|Feed → Plane|Recipient list|posts and users|Retry load|ui/HomeFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|02.16|R1 00:00–00:26|V|Viewer|Feed → Bookmark|Save|posts and users|Retry load|ui/HomeFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|02.17|R1 00:00–00:26|V|Viewer|Feed → Caption|Expand text|posts and users|Retry load|ui/HomeFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|02b.01|R1 06:10|V|Viewer|Feedback → Interested|Record preference|feed_feedback|Dismiss prompt|ui/HomeFeedScreen.kt|T03|Pending · R1 sample / T03 needed|
+|02b.02|R1 06:10|V|Viewer|Feedback → Not interested|Suppress suggestion|feed_feedback|Dismiss prompt|ui/HomeFeedScreen.kt|T03|Pending · R1 sample / T03 needed|
+|02b.03|R1 06:10|V|Viewer|Feedback → Close|Dismiss|feed_feedback|Dismiss prompt|ui/HomeFeedScreen.kt|T03|Pending · R1 sample / T03 needed|
+|02b.04|R1 06:10|I|Viewer|Feedback → Tags|View people|feed_feedback|Dismiss prompt|ui/HomeFeedScreen.kt|T03|Pending · R1 sample / T03 needed|
+|03.01|R2 00:03–00:14|I|Sender|Plane → Hold|Reveal recipients|chats and posts|Cancel outside|ui/InstagramQuickActions.kt|T04|Pending · R2 sample / T04 needed|
+|03.02|R2 00:03–00:14|I|Sender|Plane → Hover|Enlarge recipient|chats and posts|Cancel outside|ui/InstagramQuickActions.kt|T04|Pending · R2 sample / T04 needed|
+|03.03|R2 00:03–00:14|I|Sender|Plane → Release|Send once|chats and posts|Cancel outside|ui/InstagramQuickActions.kt|T04|Pending · R2 sample / T04 needed|
+|03.04|R2 00:03–00:14|I|Sender|Plane → Cancel|No message|chats and posts|Cancel outside|ui/InstagramQuickActions.kt|T04|Pending · R2 sample / T04 needed|
+|03.05|R2 00:03–00:14|V|Sender|Plane → Sent|Show after acknowledgement|chats and posts|Cancel outside|ui/InstagramQuickActions.kt|T04|Pending · R2 sample / T04 needed|
+|03.06|R2 00:03–00:14|I|Sender|Plane → Retry|Reuse operation ID|chats and posts|Cancel outside|ui/InstagramQuickActions.kt|T04|Pending · R2 sample / T04 needed|
+|03b.01|R3 00:31|V|Member|Save → Bookmark|Save to All Posts|Saved posts|Unsave|ui/HomeFeedScreen.kt|T03|Pending · R3 sample / T03 needed|
+|03b.02|R3 00:31|V|Member|Save → Saved notice|Confirm write|Saved posts|Unsave|ui/HomeFeedScreen.kt|T03|Pending · R3 sample / T03 needed|
+|03b.03|R3 00:31|V|Member|Save → Create collection|Name collection|Saved posts|Unsave|ui/HomeFeedScreen.kt|T03|Pending · R3 sample / T03 needed|
+|03b.04|R3 00:31|I|Member|Save → Membership|Check contributors|Saved posts|Unsave|ui/HomeFeedScreen.kt|T03|Pending · R3 sample / T03 needed|
+|04.01|R2 00:26|V|Commenter|Sheet → Grabber|Expand|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt|T05|Pending · R2 sample / T05 needed|
+|04.02|R2 00:26|V|Commenter|Sheet → Comments|Thread title|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt|T05|Pending · R2 sample / T05 needed|
+|04.03|R2 00:26|V|Commenter|Sheet → No comments yet|Empty state|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt|T05|Pending · R2 sample / T05 needed|
+|04.04|R2 00:26|V|Commenter|Sheet → Start the conversation|Invite input|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt|T05|Pending · R2 sample / T05 needed|
+|04.05|R2 00:26|V|Commenter|Sheet → Avatar|Current account|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt|T05|Pending · R2 sample / T05 needed|
+|04.06|R2 00:26|V|Commenter|Sheet → GIF|Pick animation|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt|T05|Pending · R2 sample / T05 needed|
+|04.07|R2 00:26|V|Commenter|Sheet → Image|Choose attachment|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt|T05|Pending · R2 sample / T05 needed|
+|04.08|R2 00:26|V|Commenter|Sheet → Composer|Enter message|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt|T05|Pending · R2 sample / T05 needed|
+|04.09|R2 00:26|V|Commenter|Sheet → Send arrow|Post once|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt|T05|Pending · R2 sample / T05 needed|
+|04.10|R2 00:26|I|Commenter|Sheet → Posting|Wait for acknowledgement|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt|T05|Pending · R2 sample / T05 needed|
+|04.11|R2 00:26|I|Commenter|Sheet → Failure|Keep text and target|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt|T05|Pending · R2 sample / T05 needed|
+|04b.01|R7 00:00–00:16|V|Commenter|Thread → Pin|Identify pinned comment|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04b.02|R7 00:00–00:16|V|Commenter|Thread → Reply|Focus child composer|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04b.03|R7 00:00–00:16|V|Commenter|Thread → Author|Identify creator|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04b.04|R7 00:00–00:16|V|Commenter|Thread → Previous replies|Page older items|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04b.05|R7 00:00–00:16|V|Commenter|Thread → More replies|Expand children|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04b.06|R7 00:00–00:16|V|Commenter|Thread → Heart|Toggle like|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04b.07|R7 00:00–00:16|V|Commenter|Thread → Thumb down|Clear positive vote|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04b.08|R7 00:00–00:16|V|Commenter|Thread → Translation|Show translated text|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04b.09|R7 00:00–00:16|V|Commenter|Thread → Search|Open topic|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04b.10|R7 00:00–00:16|I|Commenter|Thread → Edit|Update own text|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04b.11|R7 00:00–00:16|I|Commenter|Thread → Delete|Remove authorized content|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04b.12|R7 00:00–00:16|I|Commenter|Thread → Report|Send moderation request|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04c.01|R7 00:02|V|Commenter|Quick strip → ❤️|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04c.02|R7 00:02|V|Commenter|Quick strip → 🙌|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04c.03|R7 00:02|V|Commenter|Quick strip → 🔥|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04c.04|R7 00:02|V|Commenter|Quick strip → 👏|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04c.05|R7 00:02|V|Commenter|Quick strip → 😢|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04c.06|R7 00:02|V|Commenter|Quick strip → 😍|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04c.07|R7 00:02|V|Commenter|Quick strip → 😮|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04c.08|R7 00:02|V|Commenter|Quick strip → 😂|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|05.01|R1 00:43–01:16|V|Owner or viewer|Story → Activity|View activity|stories|Close viewer|ui/StoryViewer.kt|T06|Pending · R1 sample / T06 needed|
+|05.02|R1 00:43–01:16|V|Owner or viewer|Story → Highlight|Save to highlights|stories|Close viewer|ui/StoryViewer.kt|T06|Pending · R1 sample / T06 needed|
+|05.03|R1 00:43–01:16|V|Owner or viewer|Story → Send|Share|stories|Close viewer|ui/StoryViewer.kt|T06|Pending · R1 sample / T06 needed|
+|05.04|R1 00:43–01:16|V|Owner or viewer|Story → Mention|Find accounts|stories|Close viewer|ui/StoryViewer.kt|T06|Pending · R1 sample / T06 needed|
+|05.05|R1 00:43–01:16|V|Owner or viewer|Story → More|Options|stories|Close viewer|ui/StoryViewer.kt|T06|Pending · R1 sample / T06 needed|
+|05.06|R1 00:43–01:16|V|Owner or viewer|Story → Message|Reply privately|stories|Close viewer|ui/StoryViewer.kt|T06|Pending · R1 sample / T06 needed|
+|05.07|R1 00:43–01:16|V|Owner or viewer|Story → Heart|Toggle like|stories|Close viewer|ui/StoryViewer.kt|T06|Pending · R1 sample / T06 needed|
+|05.08|R1 00:43–01:16|I|Owner or viewer|Story → Hold|Pause|stories|Close viewer|ui/StoryViewer.kt|T06|Pending · R1 sample / T06 needed|
+|05.09|R1 00:43–01:16|I|Owner or viewer|Story → Close friends|Restrict audience|stories|Close viewer|ui/StoryViewer.kt|T06|Pending · R1 sample / T06 needed|
+|05.10|R1 00:43–01:16|I|Owner or viewer|Story → Expiry|End visibility|stories|Close viewer|ui/StoryViewer.kt|T06|Pending · R1 sample / T06 needed|
+|06.01|R1 01:27|V|Viewer|Reel → Reels|Main stream|Video player|Retry playback|ui/VideoFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|06.02|R1 01:27|V|Viewer|Reel → Friends|Friend activity|Video player|Retry playback|ui/VideoFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|06.03|R1 01:27|V|Viewer|Reel → Heart|Like|Video player|Retry playback|ui/VideoFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|06.04|R1 01:27|V|Viewer|Reel → Comment|Open thread|Video player|Retry playback|ui/VideoFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|06.05|R1 01:27|V|Viewer|Reel → Repost|Create reference|Video player|Retry playback|ui/VideoFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|06.06|R1 01:27|V|Viewer|Reel → Share|Select recipient|Video player|Retry playback|ui/VideoFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|06.07|R1 01:27|V|Viewer|Reel → Save|Bookmark|Video player|Retry playback|ui/VideoFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|06.08|R1 01:27|I|Viewer|Reel → Swipe|Move one item|Video player|Retry playback|ui/VideoFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|06.09|R1 01:27|I|Viewer|Reel → Pause|Stop playback|Video player|Retry playback|ui/VideoFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|06.10|R1 01:27|I|Viewer|Reel → Seek|Move playhead|Video player|Retry playback|ui/VideoFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|06.11|R1 01:27|I|Viewer|Reel → Speed|Change playback rate|Video player|Retry playback|ui/VideoFeedScreen.kt|T02|Pending · R1 sample / T02 needed|
+|06b.01|R1 04:58|V|Viewer|Explore → Search|Find content|Discovery|Retry results|ui/FlagshipSearchScreen.kt|T02|Pending · R1 sample / T02 needed|
+|06b.02|R1 04:58|V|Viewer|Explore → Grid|Open post|Discovery|Retry results|ui/FlagshipSearchScreen.kt|T02|Pending · R1 sample / T02 needed|
+|06b.03|R1 04:58|I|Viewer|Explore → Audio search|Find sound|Discovery|Retry results|ui/FlagshipSearchScreen.kt|T02|Pending · R1 sample / T02 needed|
+|07.01|R1 01:17|V|Member|Profile → Back|Return|users and follows|Unfollow|ui/ProfileScreen.kt|T07|Pending · R1 sample / T07 needed|
+|07.02|R1 01:17|V|Member|Profile → Follow|Follow or request|users and follows|Unfollow|ui/ProfileScreen.kt|T07|Pending · R1 sample / T07 needed|
+|07.03|R1 01:17|V|Member|Profile → Message|Thread|users and follows|Unfollow|ui/ProfileScreen.kt|T07|Pending · R1 sample / T07 needed|
+|07.04|R1 01:17|V|Member|Profile → Grid|Published media|users and follows|Unfollow|ui/ProfileScreen.kt|T07|Pending · R1 sample / T07 needed|
+|07.05|R1 01:17|I|Member|Profile → Reels|Creator videos|users and follows|Unfollow|ui/ProfileScreen.kt|T07|Pending · R1 sample / T07 needed|
+|07.06|R1 01:17|I|Member|Profile → Tagged|Approved tags|users and follows|Unfollow|ui/ProfileScreen.kt|T07|Pending · R1 sample / T07 needed|
+|07.07|R1 01:17|I|Member|Profile → Followers|People list|users and follows|Unfollow|ui/ProfileScreen.kt|T07|Pending · R1 sample / T07 needed|
+|07.08|R1 01:17|I|Member|Profile → Following|Following list|users and follows|Unfollow|ui/ProfileScreen.kt|T07|Pending · R1 sample / T07 needed|
+|07.09|R1 01:17|I|Member|Profile → Bell|Notifications|users and follows|Unfollow|ui/ProfileScreen.kt|T07|Pending · R1 sample / T07 needed|
+|08.01|R3 00:00–00:21|V|Member|Notifications → Back|Return|User notifications|Dismiss suggestion|ui/FlagshipNotificationCenter.kt|T07|Pending · R3 sample / T07 needed|
+|08.02|R3 00:00–00:21|V|Member|Notifications → Featured|Priority events|User notifications|Dismiss suggestion|ui/FlagshipNotificationCenter.kt|T07|Pending · R3 sample / T07 needed|
+|08.03|R3 00:00–00:21|V|Member|Notifications → Device alert|Review session|User notifications|Dismiss suggestion|ui/FlagshipNotificationCenter.kt|T07|Pending · R3 sample / T07 needed|
+|08.04|R3 00:00–00:21|V|Member|Notifications → Follow|Start relationship|User notifications|Dismiss suggestion|ui/FlagshipNotificationCenter.kt|T07|Pending · R3 sample / T07 needed|
+|08.05|R3 00:00–00:21|V|Member|Notifications → Remove|Hide suggestion|User notifications|Dismiss suggestion|ui/FlagshipNotificationCenter.kt|T07|Pending · R3 sample / T07 needed|
+|08.06|R3 00:00–00:21|V|Member|Notifications → Contacts|Ask consent|User notifications|Dismiss suggestion|ui/FlagshipNotificationCenter.kt|T07|Pending · R3 sample / T07 needed|
+|08.07|R3 00:00–00:21|V|Member|Notifications → Allow|OS permission|User notifications|Dismiss suggestion|ui/FlagshipNotificationCenter.kt|T07|Pending · R3 sample / T07 needed|
+|08.08|R3 00:00–00:21|V|Member|Notifications → Deny|Skip import|User notifications|Dismiss suggestion|ui/FlagshipNotificationCenter.kt|T07|Pending · R3 sample / T07 needed|
+|08b.01|R6 00:00|V|Owner|Error → Error|Show confirmed revocation|Auth session|Retry network|ui/security/AccountSecurityScreen.kt|T07|Pending · R6 sample / T07 needed|
+|08b.02|R6 00:00|V|Owner|Error → OK|Return to sign in|Auth session|Retry network|ui/security/AccountSecurityScreen.kt|T07|Pending · R6 sample / T07 needed|
+|08b.03|R6 00:00|I|Owner|Error → Reconnect|Keep valid session|Auth session|Retry network|ui/security/AccountSecurityScreen.kt|T07|Pending · R6 sample / T07 needed|
+|09.01|R1 01:53–02:48|V|Member|Inbox → Account|Switch|notes and chat|Dismiss composer|ui/InboxScreen.kt|T08|Pending · R1 sample / T08 needed|
+|09.02|R1 01:53–02:48|V|Member|Inbox → Compose|New conversation|notes and chat|Dismiss composer|ui/InboxScreen.kt|T08|Pending · R1 sample / T08 needed|
+|09.03|R1 01:53–02:48|V|Member|Inbox → Search|Find chat|notes and chat|Dismiss composer|ui/InboxScreen.kt|T08|Pending · R1 sample / T08 needed|
+|09.04|R1 01:53–02:48|V|Member|Inbox → Your note|Open editor|notes and chat|Dismiss composer|ui/InboxScreen.kt|T08|Pending · R1 sample / T08 needed|
+|09.05|R1 01:53–02:48|V|Member|Inbox → Map|Map settings|notes and chat|Dismiss composer|ui/InboxScreen.kt|T08|Pending · R1 sample / T08 needed|
+|09.06|R1 01:53–02:48|V|Member|Inbox → Music|Pick track|notes and chat|Dismiss composer|ui/InboxScreen.kt|T08|Pending · R1 sample / T08 needed|
+|09.07|R1 01:53–02:48|V|Member|Inbox → Requests|Review requests|notes and chat|Dismiss composer|ui/InboxScreen.kt|T08|Pending · R1 sample / T08 needed|
+|09.08|R1 01:53–02:48|V|Member|Inbox → Note shared|Confirm publication|notes and chat|Dismiss composer|ui/InboxScreen.kt|T08|Pending · R1 sample / T08 needed|
+|09.09|R1 01:53–02:48|I|Member|Inbox → Reaction|Reply with context|notes and chat|Dismiss composer|ui/InboxScreen.kt|T08|Pending · R1 sample / T08 needed|
+|10.01|R1 01:56|V|Owner|Map → Onboarding|Explain visibility|Map preferences|Stop sharing|ui/World3DMapScreen.kt|T08|Pending · R1 sample / T08 needed|
+|10.02|R1 01:56|V|Owner|Map → Next|Choose audience|Map preferences|Stop sharing|ui/World3DMapScreen.kt|T08|Pending · R1 sample / T08 needed|
+|10.03|R1 01:56|I|Owner|Map → No one|Disable sharing|Map preferences|Stop sharing|ui/World3DMapScreen.kt|T08|Pending · R1 sample / T08 needed|
+|10.04|R1 01:56|I|Owner|Map → Location permission|Request on use|Map preferences|Stop sharing|ui/World3DMapScreen.kt|T08|Pending · R1 sample / T08 needed|
+|10.05|R1 01:56|I|Owner|Map → Expiry|End visibility|Map preferences|Stop sharing|ui/World3DMapScreen.kt|T08|Pending · R1 sample / T08 needed|
+|10.06|R1 01:56|I|Owner|Map → Layers|Switch map tiles|Map preferences|Stop sharing|ui/World3DMapScreen.kt|T08|Pending · R1 sample / T08 needed|
+|11.01|R3 00:59–01:04|V|Participant|Long press → Super react|Choose reaction|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11.02|R3 00:59–01:04|V|Participant|Long press → Plus|More reactions|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11.03|R3 00:59–01:04|V|Participant|Long press → Reply|Quote message|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11.04|R3 00:59–01:04|V|Participant|Long press → Copy|Copy text|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11.05|R3 00:59–01:04|V|Participant|Long press → Translate|Show translation|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11.06|R3 00:59–01:04|V|Participant|Long press → Pin|Pin in thread|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11.07|R3 00:59–01:04|V|Participant|Long press → Add sticker|Attach sticker|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11.08|R3 00:59–01:04|V|Participant|Long press → Delete for you|Select multiple messages|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11.09|R3 00:59–01:04|V|Participant|Long press → Checkbox|Toggle selected row|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11.10|R3 00:59–01:04|V|Participant|Long press → Close|Cancel selection|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11.11|R3 00:59–01:04|V|Participant|Long press → Count|Reflect selected IDs|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11.12|R3 00:59–01:04|V|Participant|Long press → Confirm|Hide for current account|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11.13|R3 00:59–01:04|V|Participant|Long press → Cancel|Keep history|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11.14|R3 00:59–01:04|V|Participant|Long press → Undo|Restore messages|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11.15|R3 00:59–01:04|V|Participant|Long press → Unsend|Retract own message|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11b.01|R1 02:53–03:42|V|Participant|Draw → Try it|Begin drawing|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Pending · R1 sample / T09 needed|
+|11b.02|R1 02:53–03:42|I|Participant|Draw → Pen|Draw|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Pending · R1 sample / T09 needed|
+|11b.03|R1 02:53–03:42|I|Participant|Draw → Arrow|Add arrow|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Pending · R1 sample / T09 needed|
+|11b.04|R1 02:53–03:42|I|Participant|Draw → Marker|Highlight|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Pending · R1 sample / T09 needed|
+|11b.05|R1 02:53–03:42|I|Participant|Draw → Glow|Neon path|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Pending · R1 sample / T09 needed|
+|11b.06|R1 02:53–03:42|I|Participant|Draw → Eraser|Remove path|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Pending · R1 sample / T09 needed|
+|11b.07|R1 02:53–03:42|I|Participant|Draw → Undo|Remove last stroke|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Pending · R1 sample / T09 needed|
+|11b.08|R1 02:53–03:42|I|Participant|Draw → Send|Share drawing|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Pending · R1 sample / T09 needed|
+|11b.09|R1 02:53–03:42|I|Participant|Draw → Save as sticker|Save reusable sticker|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Pending · R1 sample / T09 needed|
+|11b.10|R1 02:53–03:42|I|Participant|Draw → Hide all|Hide drawings|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Pending · R1 sample / T09 needed|
+|11c.01|R3 01:14–01:35|V|Participant|Composer → Camera|Capture|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11c.02|R3 01:14–01:35|V|Participant|Composer → Text|Type|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11c.03|R3 01:14–01:35|V|Participant|Composer → Sticker|Choose sticker|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11c.04|R3 01:14–01:35|V|Participant|Composer → GIF|Search|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11c.05|R3 01:14–01:35|V|Participant|Composer → Microphone|Record|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11c.06|R3 01:14–01:35|V|Participant|Composer → Effects|Select style|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11c.07|R3 01:14–01:35|V|Participant|Composer → Send|Post message|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11c.08|R3 01:14–01:35|I|Participant|Composer → Music|Share audio|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|12.01|R1 03:42–04:37|V|Participant|Camera → Close|Release camera|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
+|12.02|R1 03:42–04:37|V|Participant|Camera → Flash|Toggle torch|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
+|12.03|R1 03:42–04:37|V|Participant|Camera → Create|Text mode|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
+|12.04|R1 03:42–04:37|V|Participant|Camera → Boomerang|Loop|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
+|12.05|R1 03:42–04:37|V|Participant|Camera → Layout|Grid|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
+|12.06|R1 03:42–04:37|V|Participant|Camera → Capture|Photo|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
+|12.07|R1 03:42–04:37|V|Participant|Camera → Flip|Switch camera|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
+|12.08|R1 03:42–04:37|I|Participant|Camera → QR|Scan with consent|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
+|12.09|R1 03:42–04:37|I|Participant|Camera → Settings|Open details|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
+|12.10|R1 03:42–04:37|I|Participant|Camera → Nicknames|Manage access|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
+|12.11|R1 03:42–04:37|I|Participant|Camera → Mute|Persist preference|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
+|13.01|R4 00:00–00:13|V|Caller|Call → Decline|Dismiss call|RTC|End and release|ui/CallActivity.kt|T11|Pending · R4 sample / T11 needed|
+|13.02|R4 00:00–00:13|V|Caller|Call → Answer|Join|RTC|End and release|ui/CallActivity.kt|T11|Pending · R4 sample / T11 needed|
+|13.03|R4 00:00–00:13|V|Caller|Call → Join|Resume call|RTC|End and release|ui/CallActivity.kt|T11|Pending · R4 sample / T11 needed|
+|13.04|R4 00:00–00:13|V|Caller|Call → End call|Release devices|RTC|End and release|ui/CallActivity.kt|T11|Pending · R4 sample / T11 needed|
+|13.05|R4 00:00–00:13|I|Caller|Call → Mute|Toggle mic|RTC|End and release|ui/CallActivity.kt|T11|Pending · R4 sample / T11 needed|
+|13.06|R4 00:00–00:13|I|Caller|Call → Speaker|Route sound|RTC|End and release|ui/CallActivity.kt|T11|Pending · R4 sample / T11 needed|
+|13.07|R4 00:00–00:13|I|Caller|Call → Flip|Switch camera|RTC|End and release|ui/CallActivity.kt|T11|Pending · R4 sample / T11 needed|
+|13.08|R4 00:00–00:13|I|Caller|Call → Feedback|Save rating|RTC|End and release|ui/CallActivity.kt|T11|Pending · R4 sample / T11 needed|
+|14.01|R4 01:05–01:49|V|Listener|Song → Play|Start sound|Music catalog|Stop preview|ui/components/AudioPickerSheet.kt|T12|Pending · R4 sample / T12 needed|
+|14.02|R4 01:05–01:49|V|Listener|Song → Pause|Stop sound|Music catalog|Stop preview|ui/components/AudioPickerSheet.kt|T12|Pending · R4 sample / T12 needed|
+|14.03|R4 01:05–01:49|V|Listener|Song → Bookmark|Save audio|Music catalog|Stop preview|ui/components/AudioPickerSheet.kt|T12|Pending · R4 sample / T12 needed|
+|14.04|R4 01:05–01:49|V|Listener|Song → Send|Share|Music catalog|Stop preview|ui/components/AudioPickerSheet.kt|T12|Pending · R4 sample / T12 needed|
+|14.05|R4 01:05–01:49|V|Listener|Song → Use audio|Open creation|Music catalog|Stop preview|ui/components/AudioPickerSheet.kt|T12|Pending · R4 sample / T12 needed|
+|14.06|R4 01:05–01:49|V|Listener|Song → Grid|Open Reel|Music catalog|Stop preview|ui/components/AudioPickerSheet.kt|T12|Pending · R4 sample / T12 needed|
+|14.07|R4 01:05–01:49|V|Listener|Song → QR|Generate song code|Music catalog|Stop preview|ui/components/AudioPickerSheet.kt|T12|Pending · R4 sample / T12 needed|
+|14.08|R4 01:05–01:49|V|Listener|Song → Save QR|Save image|Music catalog|Stop preview|ui/components/AudioPickerSheet.kt|T12|Pending · R4 sample / T12 needed|
+|14.09|R4 01:05–01:49|V|Listener|Song → Done|Close|Music catalog|Stop preview|ui/components/AudioPickerSheet.kt|T12|Pending · R4 sample / T12 needed|
+|15.01|R5 00:00–01:31|V|Creator|Editor → Recents|Pick album|Local draft|Cancel edits|ui/editor/EditorToolSheetsA.kt|T13|Pending · R5 sample / T13 needed|
+|15.02|R5 00:00–01:31|V|Creator|Editor → Select|Choose media|Local draft|Cancel edits|ui/editor/EditorToolSheetsA.kt|T13|Pending · R5 sample / T13 needed|
+|15.03|R5 00:00–01:31|V|Creator|Editor → Next|Edit|Local draft|Cancel edits|ui/editor/EditorToolSheetsA.kt|T13|Pending · R5 sample / T13 needed|
+|15.04|R5 00:00–01:31|V|Creator|Editor → Audio|Choose sound|Local draft|Cancel edits|ui/editor/EditorToolSheetsA.kt|T13|Pending · R5 sample / T13 needed|
+|15.05|R5 00:00–01:31|V|Creator|Editor → Ratio|Crop|Local draft|Cancel edits|ui/editor/EditorToolSheetsA.kt|T13|Pending · R5 sample / T13 needed|
+|15.06|R5 00:00–01:31|V|Creator|Editor → Text|Overlay|Local draft|Cancel edits|ui/editor/EditorToolSheetsA.kt|T13|Pending · R5 sample / T13 needed|
+|15.07|R5 00:00–01:31|V|Creator|Editor → Color|Choose shade|Local draft|Cancel edits|ui/editor/EditorToolSheetsA.kt|T13|Pending · R5 sample / T13 needed|
+|15.08|R5 00:00–01:31|V|Creator|Editor → Font|Choose style|Local draft|Cancel edits|ui/editor/EditorToolSheetsA.kt|T13|Pending · R5 sample / T13 needed|
+|15.09|R5 00:00–01:31|V|Creator|Editor → Overlay|Add layer|Local draft|Cancel edits|ui/editor/EditorToolSheetsA.kt|T13|Pending · R5 sample / T13 needed|
+|15.10|R5 00:00–01:31|V|Creator|Editor → Filter|Set look|Local draft|Cancel edits|ui/editor/EditorToolSheetsA.kt|T13|Pending · R5 sample / T13 needed|
+|15.11|R5 00:00–01:31|V|Creator|Editor → Edit|Adjust|Local draft|Cancel edits|ui/editor/EditorToolSheetsA.kt|T13|Pending · R5 sample / T13 needed|
+|15.12|R5 00:00–01:31|V|Creator|Editor → Done|Apply|Local draft|Cancel edits|ui/editor/EditorToolSheetsA.kt|T13|Pending · R5 sample / T13 needed|
+|16.01|R8 00:00–00:23|V|Creator|Timeline → Down|Return|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
+|16.02|R8 00:00–00:23|V|Creator|Timeline → Next|Continue|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
+|16.03|R8 00:00–00:23|V|Creator|Timeline → Play|Preview|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
+|16.04|R8 00:00–00:23|V|Creator|Timeline → Undo|Previous edit|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
+|16.05|R8 00:00–00:23|V|Creator|Timeline → Redo|Reapply|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
+|16.06|R8 00:00–00:23|V|Creator|Timeline → Scrub|Seek|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
+|16.07|R8 00:00–00:23|V|Creator|Timeline → Plus|Append clip|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
+|16.08|R8 00:00–00:23|V|Creator|Timeline → Add audio|Choose track|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
+|16.09|R8 00:00–00:23|V|Creator|Timeline → Add text|Text layer|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
+|16.10|R8 00:00–00:23|V|Creator|Timeline → Voice|Record|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
+|16.11|R8 00:00–00:23|V|Creator|Timeline → Captions|Subtitle editor|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
+|16.12|R8 00:00–00:23|V|Creator|Timeline → Stickers|Overlay|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
+|16.13|R8 00:00–00:23|V|Creator|Timeline → Filters|Apply filter|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
+|16.14|R8 00:00–00:23|V|Creator|Timeline → Effects|Apply effect|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
+|16.15|R8 00:00–00:23|I|Creator|Timeline → Export|Render media|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
+|17.01|R5 01:31–02:16|V|Creator|New post → Caption|Describe post|Upload job|Retry same job|ui/UploadScreen.kt|T15|Pending · R5 sample / T15 needed|
+|17.02|R5 01:31–02:16|V|Creator|New post → Poll|Add poll|Upload job|Retry same job|ui/UploadScreen.kt|T15|Pending · R5 sample / T15 needed|
+|17.03|R5 01:31–02:16|V|Creator|New post → Prompt|Ask question|Upload job|Retry same job|ui/UploadScreen.kt|T15|Pending · R5 sample / T15 needed|
+|17.04|R5 01:31–02:16|V|Creator|New post → Tag people|Place tag|Upload job|Retry same job|ui/UploadScreen.kt|T15|Pending · R5 sample / T15 needed|
+|17.05|R5 01:31–02:16|V|Creator|New post → Invite collaborators|Invite|Upload job|Retry same job|ui/UploadScreen.kt|T15|Pending · R5 sample / T15 needed|
+|17.06|R5 01:31–02:16|V|Creator|New post → Location|Set place|Upload job|Retry same job|ui/UploadScreen.kt|T15|Pending · R5 sample / T15 needed|
+|17.07|R5 01:31–02:16|V|Creator|New post → AI label|Mark media|Upload job|Retry same job|ui/UploadScreen.kt|T15|Pending · R5 sample / T15 needed|
+|17.08|R5 01:31–02:16|V|Creator|New post → Audience|Choose viewers|Upload job|Retry same job|ui/UploadScreen.kt|T15|Pending · R5 sample / T15 needed|
+|17.09|R5 01:31–02:16|V|Creator|New post → More options|Set options|Upload job|Retry same job|ui/UploadScreen.kt|T15|Pending · R5 sample / T15 needed|
+|17.10|R5 01:31–02:16|V|Creator|New post → Share|Start upload|Upload job|Retry same job|ui/UploadScreen.kt|T15|Pending · R5 sample / T15 needed|
+|17.11|R5 01:31–02:16|V|Creator|New post → Not now|Decline external action|Upload job|Retry same job|ui/UploadScreen.kt|T15|Pending · R5 sample / T15 needed|
+|17.12|R5 01:31–02:16|V|Creator|New post → Progress|Monitor job|Upload job|Retry same job|ui/UploadScreen.kt|T15|Pending · R5 sample / T15 needed|
+|18.01|R5 01:45|V|Eligible user|Plus → Close|Dismiss|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
+|18.02|R5 01:45|I|Eligible user|Plus → Restore|Verify entitlement|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
+|18.03|R5 01:45|I|Eligible user|Plus → Story preview|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
+|18.04|R5 01:45|I|Eligible user|Plus → Replay count|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
+|18.05|R5 01:45|I|Eligible user|Plus → Message preview|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
+|18.06|R5 01:45|I|Eligible user|Plus → View time|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
+|18.07|R5 01:45|I|Eligible user|Plus → Story preference|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
+|18.08|R5 01:45|I|Eligible user|Plus → Story fonts|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
+|18.09|R5 01:45|I|Eligible user|Plus → Super hearts|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
+|18.10|R5 01:45|I|Eligible user|Plus → Extended expiry|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
+|18.11|R5 01:45|I|Eligible user|Plus → Bio fonts|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
+|18.12|R5 01:45|I|Eligible user|Plus → Viewer search|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
+|18.13|R5 01:45|I|Eligible user|Plus → Highlight only|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
+|18.14|R5 01:45|I|Eligible user|Plus → Six pins|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
+|18.15|R5 01:45|I|Eligible user|Plus → Profile only|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
+|18.16|R5 01:45|I|Eligible user|Plus → Story audience|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
+|18.17|R5 01:45|I|Eligible user|Plus → Message fonts|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
+|18.18|R5 01:45|I|Eligible user|Plus → App icon|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
+|18.19|R5 01:45|I|Eligible user|Plus → Viewer notice|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
+|19.01|R1 05:21|V|Owner|Settings → Search|Filter|User preferences|Restore prior state|ui/SettingsScreen.kt|T16|Pending · R1 sample / T16 needed|
+|19.02|R1 05:21|V|Owner|Settings → Accounts Center|Manage account|User preferences|Restore prior state|ui/SettingsScreen.kt|T16|Pending · R1 sample / T16 needed|
+|19.03|R1 05:21|V|Owner|Settings → Saved|Open collection|User preferences|Restore prior state|ui/SettingsScreen.kt|T16|Pending · R1 sample / T16 needed|
+|19.04|R1 05:21|V|Owner|Settings → Archive|Open history|User preferences|Restore prior state|ui/SettingsScreen.kt|T16|Pending · R1 sample / T16 needed|
+|19.05|R1 05:21|V|Owner|Settings → Your activity|View interactions|User preferences|Restore prior state|ui/SettingsScreen.kt|T16|Pending · R1 sample / T16 needed|
+|19.06|R1 05:21|V|Owner|Settings → Notifications|Choose alerts|User preferences|Restore prior state|ui/SettingsScreen.kt|T16|Pending · R1 sample / T16 needed|
+|19.07|R1 05:21|V|Owner|Settings → Time management|Manage limits|User preferences|Restore prior state|ui/SettingsScreen.kt|T16|Pending · R1 sample / T16 needed|
+|19.08|R1 05:21|I|Owner|Settings → Accessibility|Readability|User preferences|Restore prior state|ui/SettingsScreen.kt|T16|Pending · R1 sample / T16 needed|
+|19.09|R1 05:21|I|Owner|Settings → Privacy|Control audience|User preferences|Restore prior state|ui/SettingsScreen.kt|T16|Pending · R1 sample / T16 needed|
+|19.10|R1 05:21|I|Owner|Settings → Family Center|Supervision|User preferences|Restore prior state|ui/SettingsScreen.kt|T16|Pending · R1 sample / T16 needed|
+|19.11|R1 05:21|I|Owner|Settings → Help|Support|User preferences|Restore prior state|ui/SettingsScreen.kt|T16|Pending · R1 sample / T16 needed|
+|20.01|All|I|Member|Persistence → Account scope|Separate listeners|Firestore|Retry without duplication|model/SocialRepository.kt|T17|Pending · All sample / T17 needed|
+|20.02|All|I|Member|Persistence → Acknowledgement|Reconcile writes|Firestore|Retry without duplication|model/SocialRepository.kt|T17|Pending · All sample / T17 needed|
+|20.03|All|I|Member|Persistence → Media access|Check current audience|Firestore|Retry without duplication|model/SocialRepository.kt|T17|Pending · All sample / T17 needed|
+
+## Build 188 historical inventory
+
 # Social India — Reference Redesign Coverage Matrix (`v12.61.0` / Build `188`)
 
 > **Environment honesty notice:** This headless Linux VM has **no attached Android emulator or physical device** (`adb devices` empty) and no `ffmpeg`. Before/after device screenshots and live 2-account runtime verification **could NOT be executed here**. Every item below distinguishes clearly between **code-level redesign compiled/tested in CI** vs **pending real-device / 2-account visual & runtime verification** vs **genuinely missing / externally blocked**.

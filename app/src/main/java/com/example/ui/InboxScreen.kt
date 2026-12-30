@@ -1673,13 +1673,13 @@ fun ChatWindow(
     onNavigate: (String) -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var messages by remember { mutableStateOf(listOf<com.example.model.MessageEntity>()) }
+    var messages by remember(currentUserId, otherUser.id) { mutableStateOf(listOf<com.example.model.MessageEntity>()) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(currentUserId, otherUser.id) {
-        var previousCount = 0
+        var newestSeen: Long? = null
         com.example.model.RepositoryManager.socialRepository.getChatMessages(currentUserId, otherUser.id).collect { newMessages ->
-            if (previousCount > 0 && newMessages.size > previousCount) {
+            if ((newMessages.lastOrNull()?.timestamp ?: 0L) > (newestSeen ?: Long.MAX_VALUE)) {
                 val latest = newMessages.lastOrNull()
                 if (latest != null && latest.senderId == otherUser.id) {
                     com.example.utils.MessengerSoundManager.onIncomingMessageReceived(
@@ -1690,7 +1690,7 @@ fun ChatWindow(
                     )
                 }
             }
-            previousCount = newMessages.size
+            newestSeen = maxOf(newestSeen ?: 0L, newMessages.lastOrNull()?.timestamp ?: 0L)
             messages = newMessages
         }
     }

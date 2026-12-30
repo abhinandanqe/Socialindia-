@@ -741,7 +741,7 @@ class SocialRepository(context: Context) {
                     "isRead" to false,
                     "timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp()
                 )
-                firestore.collection("users").document(receiverId).collection("notifications").add(notif)
+                firestore.collection("users").document(receiverId).collection("notifications").document("chat_" + finalMsgId).set(notif)
             } catch (e: Exception) {
                 android.util.Log.w("SocialRepository", "Failed to create chat notification: ${e.message}")
             }
@@ -760,6 +760,46 @@ class SocialRepository(context: Context) {
         } catch (e: Exception) {
             e.printStackTrace()
         }
+    }
+
+    private fun requireThread(message: com.google.firebase.firestore.DocumentSnapshot, uid: String, peer: String) {
+        val sender = message.getString("senderId")
+        val receiver = message.getString("receiverId")
+        require(message.exists() && ((sender == uid && receiver == peer) || (sender == peer && receiver == uid)))
+    }
+
+    suspend fun changeMessageVisibility(uid: String, peer: String, ids: Set<String>, hide: Boolean): Set<String> {
+        require(uid.isNotBlank() && peer.isNotBlank() && uid != peer && ids.size in 1..250)
+        val refs = ids.map { firestore.collection("chats").document(it) }
+        return firestore.runTransaction { tx ->
+            check(RepositoryManager.getCurrentUserId() == uid)
+            val changed = refs.map { tx.get(it) }.filter { doc ->
+                requireThread(doc, uid, peer)
+                val hidden = (doc.get("deletedFor") as? List<*>)?.contains(uid) == true
+                hidden != hide
+            }
+            for (doc in changed) {
+                val op = if (hide) com.google.firebase.firestore.FieldValue.arrayUnion(uid)
+                    else com.google.firebase.firestore.FieldValue.arrayRemove(uid)
+                tx.update(doc.reference, "deletedFor", op)
+            }
+            changed.mapTo(mutableSetOf<String>()) { it.id }.toSet()
+        }.await()
+    }
+
+    suspend fun retractOwnMessage(uid: String, peer: String, id: String) {
+        val ref = firestore.collection("chats").document(id)
+        firestore.runTransaction { tx ->
+            check(RepositoryManager.getCurrentUserId() == uid)
+            val message = tx.get(ref)
+            requireThread(message, uid, peer)
+            require(message.getString("senderId") == uid)
+            val clear = com.google.firebase.firestore.FieldValue.delete()
+            tx.update(ref, mapOf("isDeleted" to true, "message" to "Message removed",
+                "mediaUrl" to clear, "thumbnailUrl" to clear, "sharedVideoId" to clear,
+                "replyToText" to clear, "replyToId" to clear, "reaction" to clear, "mediaType" to clear))
+            Unit
+        }.await()
     }
 
     suspend fun deleteChatMessage(messageId: String, deleteForEveryone: Boolean = true, currentUserId: String = "") = withContext(Dispatchers.IO) {
@@ -838,14 +878,20 @@ class SocialRepository(context: Context) {
     }
 
     fun getChatMessages(u1: String, u2: String): Flow<List<com.example.model.MessageEntity>> = callbackFlow {
-        // Scoped Filter.or query on single-field indexes avoids downloading all chats in the database
+        if (u1.isBlank() || u2.isBlank()) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
         val listener = firestore.collection("chats")
-            .where(
-                com.google.firebase.firestore.Filter.or(
+            .where(com.google.firebase.firestore.Filter.or(
+                com.google.firebase.firestore.Filter.and(
                     com.google.firebase.firestore.Filter.equalTo("senderId", u1),
-                    com.google.firebase.firestore.Filter.equalTo("receiverId", u1)
-                )
-            )
+                    com.google.firebase.firestore.Filter.equalTo("receiverId", u2)),
+                com.google.firebase.firestore.Filter.and(
+                    com.google.firebase.firestore.Filter.equalTo("senderId", u2),
+                    com.google.firebase.firestore.Filter.equalTo("receiverId", u1))
+            ))
             .limit(250)
             .addSnapshotListener { snapshot, error ->
                 if (error == null && snapshot != null) {
@@ -887,8 +933,12 @@ class SocialRepository(context: Context) {
                             )
                         } else null
                     }.sortedBy { it.timestamp }
-                    trySend(list)
-                }
+                    val available = list.filterNot { it.isDeleted }.mapTo(hashSetOf()) { it.id }
+                    trySend(list.map { msg ->
+                        if (msg.replyToId != null && msg.replyToId !in available) msg.copy(replyToText = null)
+                        else msg
+                    })
+                } else if (error != null) trySend(emptyList())
             }
         awaitClose { listener.remove() }
     }
@@ -906,6 +956,7 @@ class SocialRepository(context: Context) {
                 if (error == null && snapshot != null) {
                     val ids = mutableSetOf<String>()
                     snapshot.documents.forEach { doc ->
+                        if ((doc.get("deletedFor") as? List<*>)?.contains(userId) == true) return@forEach
                         val sId = doc.getString("senderId") ?: ""
                         val rId = doc.getString("receiverId") ?: ""
                         if (sId == userId && rId.isNotEmpty()) ids.add(rId)
@@ -936,6 +987,7 @@ class SocialRepository(context: Context) {
             .addSnapshotListener { snapshot, error ->
                 if (error == null && snapshot != null) {
                     val items = snapshot.documents.mapNotNull { doc ->
+                        if ((doc.get("deletedFor") as? List<*>)?.contains(userId) == true) return@mapNotNull null
                         val sId = doc.getString("senderId").orEmpty()
                         val rId = doc.getString("receiverId").orEmpty()
                         if (sId.isBlank() || rId.isBlank()) return@mapNotNull null
@@ -1224,13 +1276,15 @@ class SocialRepository(context: Context) {
         thumbnailDriveFileId: String? = null,
         isAnimated: Boolean = false,
         audioUrl: String? = null,
-        audioDurationSec: Int = 0
+        audioDurationSec: Int = 0,
+        operationId: String = java.util.UUID.randomUUID().toString()
     ) = withContext(Dispatchers.IO) {
-        if (videoId.isBlank() || userId.isBlank()) return@withContext
+        require(videoId.isNotBlank() && userId.isNotBlank() && userId == RepositoryManager.getCurrentUserId())
+        require(java.util.UUID.fromString(operationId).toString() == operationId)
         val safeContent = com.example.security.InputGuard.sanitizeComment(content)
         val hasAttachment = !gifUrl.isNullOrBlank() || !stickerId.isNullOrBlank() || !audioUrl.isNullOrBlank()
-        if (safeContent.isEmpty() && !hasAttachment) return@withContext
-        if (!com.example.security.InputGuard.allowAction("comment:${videoId}:${userId}", 750L)) return@withContext
+        require(safeContent.isNotEmpty() || hasAttachment)
+        check(com.example.security.InputGuard.allowAction("comment:${videoId}:${userId}", 750L))
 
         var username = "user_${userId.take(5)}"
         var avatarUrl = ""
@@ -1252,7 +1306,7 @@ class SocialRepository(context: Context) {
             throw ce
         } catch (_: Exception) {}
 
-        val commentId = java.util.UUID.randomUUID().toString()
+        val commentId = operationId
         val commentType = when {
             !audioUrl.isNullOrEmpty() -> "AUDIO"
             !stickerId.isNullOrEmpty() -> "STICKER"
@@ -1288,10 +1342,29 @@ class SocialRepository(context: Context) {
         try {
             val postRef = firestore.collection("posts").document(videoId)
             val commentRef = postRef.collection("comments").document(commentId)
-            val batch = firestore.batch()
-            batch.set(commentRef, comment)
-            batch.update(postRef, "commentsCount", com.google.firebase.firestore.FieldValue.increment(1))
-            batch.commit().await()
+            val inserted = firestore.runTransaction { tx ->
+                check(userId == RepositoryManager.getCurrentUserId())
+                val existing = tx.get(commentRef)
+                if (existing.exists()) {
+                    require(existing.getString("userId") == userId &&
+                        existing.getString("text") == safeContent &&
+                        existing.getString("parentCommentId") == parentCommentId &&
+                        existing.getString("gifUrl") == gifUrl &&
+                        existing.getString("stickerId") == stickerId)
+                    return@runTransaction false
+                }
+                val post = tx.get(postRef)
+                require(post.exists() && post.get("allowComments") != false &&
+                    post.get("commentsDisabled") != true && post.get("isDeleted") != true)
+                if (!parentCommentId.isNullOrEmpty()) {
+                    val parent = tx.get(postRef.collection("comments").document(parentCommentId))
+                    require(parent.exists() && parent.get("isDeleted") != true && parent.get("isHidden") != true)
+                }
+                tx.set(commentRef, comment)
+                tx.update(postRef, "commentsCount", com.google.firebase.firestore.FieldValue.increment(1))
+                true
+            }.await()
+            if (!inserted) return@withContext
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
         } catch (e: Exception) {
@@ -1328,7 +1401,13 @@ class SocialRepository(context: Context) {
             try {
                 firestore.collection("users").document(postOwnerId).collection("notifications").document(notificationId).set(notifMap).await()
             } catch(inner: Exception) {
-                firestore.collection("notifications").document(notificationId).set(notifMap).await()
+                try {
+                    firestore.collection("notifications").document(notificationId).set(notifMap).await()
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    Log.w("SocialRepository", "Comment saved, notification unavailable")
+                }
             }
         }
 

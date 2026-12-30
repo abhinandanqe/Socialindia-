@@ -8,7 +8,7 @@ import { studio } from "../studio.ts"
 import { createHash } from "node:crypto"
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing"
 import { readFileSync } from "node:fs"
-import { doc, setDoc, getDoc } from "firebase/firestore"
+import { doc, setDoc, getDoc, updateDoc, arrayUnion, arrayRemove, writeBatch } from "firebase/firestore"
 import { studioServer } from "../http.ts"
 
 const host = process.env.FIRESTORE_EMULATOR_HOST
@@ -584,4 +584,31 @@ test("private HTTP endpoint rejects missing tokens, oversized or unauthorised up
   } finally {
     s.close()
   }
+})
+
+test("direct messages hide and restore only the caller, including concurrent hides", async () => {
+  const env = await initializeTestEnvironment({
+    projectId, firestore: { host: "127.0.0.1", port: Number(host!.split(":")[1]) },
+  })
+  try {
+    const a = env.authenticatedContext(owner).firestore()
+    const b = env.authenticatedContext(u).firestore()
+    const c = env.authenticatedContext("peer").firestore()
+    for (const id of ["first", "second"]) {
+      await assertSucceeds(setDoc(doc(a,"chats",id), {senderId: owner, receiverId:u, message:id}))
+    }
+    const batch = writeBatch(b)
+    for (const id of ["first","second"]) batch.update(doc(b,"chats",id), {deletedFor:arrayUnion(u)})
+    await Promise.all([
+      assertSucceeds(batch.commit()),
+      assertSucceeds(updateDoc(doc(a,"chats","first"), {deletedFor:arrayUnion(owner)}))
+    ])
+    await assertFails(getDoc(doc(c,"chats","first")))
+    await assertFails(updateDoc(doc(c,"chats","first"), {deletedFor:arrayUnion("peer")}))
+    await assertFails(updateDoc(doc(a,"chats","second"), {deletedFor:[]}))
+    await assertFails(updateDoc(doc(b,"chats","first"), {message:"changed"}))
+    await assertSucceeds(updateDoc(doc(b,"chats","first"), {deletedFor:arrayRemove(u)}))
+    assert.deepEqual((await getDoc(doc(a,"chats","first"))).get("deletedFor"), [owner])
+    assert.deepEqual((await getDoc(doc(b,"chats","second"))).get("deletedFor"), [u])
+  } finally { await env.cleanup() }
 })

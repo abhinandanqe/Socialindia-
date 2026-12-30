@@ -534,9 +534,14 @@ fun FlagshipChatWindow(
     var disappearingMediaMode by remember { mutableStateOf("Keep in Chat") } // "View Once", "Allow Replay", "Keep in Chat"
     var isSpoilerModeActive by remember { mutableStateOf(false) }
 
+    val selection = remember(currentUserId, otherUser.id) { com.example.ui.chat.MessageSelection() }
+    LaunchedEffect(messages) {
+        val reply = replyingToMessage
+        if (reply != null && messages.none { it.id == reply.id && !it.isDeleted }) replyingToMessage = null
+    }
     val totalCount = messages.size + localPendingUploads.size + failedUploads.size + (if (isOtherUserTyping) 1 else 0)
     LaunchedEffect(totalCount) {
-        if (totalCount > 0) {
+        if (totalCount > 0 && !selection.selecting && !selection.busy && selection.undo.isEmpty() && !showInChatSearch) {
             listState.animateScrollToItem(totalCount - 1)
         }
     }
@@ -921,7 +926,7 @@ fun FlagshipChatWindow(
         }
 
         // Pinned Message Banner
-        AnimatedVisibility(visible = chatUpgradePrefs.pinnedMessageId.isNotBlank() && chatUpgradePrefs.pinnedMessageText.isNotBlank()) {
+        AnimatedVisibility(visible = messages.any { it.id == chatUpgradePrefs.pinnedMessageId && !it.isDeleted } && chatUpgradePrefs.pinnedMessageText.isNotBlank()) {
             Surface(
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
                 modifier = Modifier
@@ -1285,6 +1290,7 @@ fun FlagshipChatWindow(
                             }
                         }
                     ) {
+                        com.example.ui.chat.SelectableMessage(selection, message.id, index + 1) {
                         FlagshipMessageBubble(
                             message = message,
                             isMine = isMine,
@@ -1321,10 +1327,18 @@ fun FlagshipChatWindow(
                                 }
                             },
                             onDelete = { forEveryone ->
-                                dissolvingMessageStaggers[message.id] = 0L
-                                scope.launch {
-                                    kotlinx.coroutines.delay(410L)
-                                    RepositoryManager.socialRepository.deleteChatMessage(message.id, forEveryone, currentUserId)
+                                if (forEveryone) {
+                                    scope.launch {
+                                        try {
+                                            RepositoryManager.socialRepository.retractOwnMessage(currentUserId, otherUser.id, message.id)
+                                        } catch (cancel: kotlinx.coroutines.CancellationException) {
+                                            throw cancel
+                                        } catch (_: Exception) {
+                                            Toast.makeText(context, com.example.R.string.message_change_error, Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                } else {
+                                    selection.toggle(message.id)
                                 }
                             },
                     onPin = {
@@ -1361,6 +1375,7 @@ fun FlagshipChatWindow(
                     },
                     onNavigateRoute = onNavigateRoute
                         )
+                        }
                     }
                 }
             }
@@ -1420,6 +1435,12 @@ fun FlagshipChatWindow(
             }
         }
 
+        key(currentUserId, otherUser.id) {
+            com.example.ui.chat.SelectionBar(selection) { ids, hide ->
+                RepositoryManager.socialRepository.changeMessageVisibility(currentUserId, otherUser.id, ids, hide)
+            }
+        }
+        if (!selection.selecting) {
         // Replying Preview Banner
         AnimatedVisibility(visible = replyingToMessage != null) {
             replyingToMessage?.let { targetMsg ->
@@ -1845,6 +1866,7 @@ fun FlagshipChatWindow(
                     }
                 }
             }
+        }
         }
     }
 
@@ -2728,6 +2750,26 @@ fun FlagshipMessageBubble(
                 if (sharedMediaMatch != null) {
                     val extractedPostId = sharedMediaMatch.postId
 
+                    val gated = !extractedPostId.isNullOrBlank() && message.mediaUrl.isNullOrBlank() &&
+                        message.thumbnailUrl.isNullOrBlank() && message.mediaType in setOf("shared_post", "shared_reel")
+                    var refresh by remember(message.id, currentUserId) { mutableIntStateOf(0) }
+                    var allowed by remember(message.id, currentUserId, refresh) { mutableStateOf<Boolean?>(if (gated) null else true) }
+                    suspend fun checkAccess(): Boolean = try {
+                        !gated || canSharePublicPost(extractedPostId.orEmpty(), currentUserId, otherUser.id)
+                    } catch (cancel: kotlinx.coroutines.CancellationException) {
+                        throw cancel
+                    } catch (_: Exception) { false }
+                    LaunchedEffect(message.id, currentUserId, refresh) { if (gated) allowed = checkAccess() }
+                    fun openChecked(id: String) {
+                        scope.launch {
+                            if (checkAccess()) onReelClick(id) else allowed = false
+                        }
+                    }
+                    if (allowed == null) {
+                        CircularProgressIndicator(Modifier.size(22.dp))
+                    } else if (allowed == false) {
+                        TextButton(onClick = { refresh++ }) { Text("Post unavailable · Retry") }
+                    } else {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -2749,7 +2791,7 @@ fun FlagshipMessageBubble(
                                 isMine = isMine,
                                 onMediaClick = { pId, mUrl, isVid ->
                                     if (pId.isNotEmpty()) {
-                                        onReelClick(pId)
+                                        openChecked(pId)
                                     } else if (mUrl.isNotEmpty()) {
                                         if (isVid) onVideoClick(mUrl) else onPhotoClick(mUrl)
                                     }
@@ -2773,7 +2815,7 @@ fun FlagshipMessageBubble(
                                         .background(Color(0xFF262629))
                                         .clickable {
                                             val targetId = extractedPostId ?: ""
-                                            if (targetId.isNotEmpty()) onReelClick(targetId)
+                                            if (targetId.isNotEmpty()) openChecked(targetId)
                                             else onReaction("🔥")
                                         },
                                     contentAlignment = Alignment.Center
@@ -2792,7 +2834,7 @@ fun FlagshipMessageBubble(
                                         .background(Color(0xFF262629))
                                         .clickable {
                                             val targetId = extractedPostId ?: ""
-                                            if (targetId.isNotEmpty()) onReelClick(targetId)
+                                            if (targetId.isNotEmpty()) openChecked(targetId)
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -2805,6 +2847,7 @@ fun FlagshipMessageBubble(
                                 }
                             }
                         }
+                    }
                     }
                 } else if (message.mediaType == "shared_audio") {
                     Box(

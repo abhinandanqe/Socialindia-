@@ -19,7 +19,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -354,7 +356,7 @@ fun QuickShareBar(
     val scope = rememberCoroutineScope()
     var targets by remember(visible, currentUserId) { mutableStateOf<List<User>>(emptyList()) }
     var isLoading by remember(visible, currentUserId) { mutableStateOf(false) }
-    var sentIds by remember(visible, video.id) { mutableStateOf<Set<String>>(emptySet()) }
+    var sentIds by remember(visible, video.id, currentUserId) { mutableStateOf<Set<String>>(emptySet()) }
 
     LaunchedEffect(visible, currentUserId) {
         if (!visible || currentUserId.isBlank()) return@LaunchedEffect
@@ -370,7 +372,7 @@ fun QuickShareBar(
                 val snap = if (followingIds.isNotEmpty()) {
                     db.collection("users").whereIn(com.google.firebase.firestore.FieldPath.documentId(), followingIds.take(10)).get().await()
                 } else {
-                    db.collection("users").limit(12).get().await()
+                    return@withContext emptyList<User>()
                 }
                 snap.documents.mapNotNull { d ->
                     if (d.id == currentUserId) return@mapNotNull null
@@ -380,7 +382,7 @@ fun QuickShareBar(
                         ?: d.getString("avatar_url")
                         ?: ""
                     User(id = d.id, username = uname, avatarUrl = avatar)
-                }.shuffled().take(5)
+                }.take(4)
             }
             targets = loaded
         } catch (_: Exception) {
@@ -391,38 +393,46 @@ fun QuickShareBar(
     }
 
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    var showCenteredSent by remember(visible, video.id) { mutableStateOf(false) }
-    var hoveredIdx by remember(visible, video.id) { mutableIntStateOf(-1) }
-    var barWidthPx by remember { mutableIntStateOf(1) }
+    var showCenteredSent by remember(visible, video.id, currentUserId) { mutableStateOf(false) }
+    var hoveredIdx by remember(visible, video.id, currentUserId) { mutableIntStateOf(-1) }
+    var viewport by remember { mutableStateOf(Rect.Zero) }
+    val bounds = remember(targets) { mutableMapOf<Int, Rect>() }
+    val requestIds = remember(visible, video.id, currentUserId) { mutableMapOf<String, String>() }
+    var sending by remember(visible, video.id, currentUserId) { mutableStateOf(false) }
     LaunchedEffect(showCenteredSent) {
         if (showCenteredSent) {
             kotlinx.coroutines.delay(1100L)
             showCenteredSent = false
+            onDismiss()
         }
     }
     val sendToTarget: (User) -> Unit = { target ->
-        if (target.id !in sentIds) {
-            sentIds = sentIds + target.id
+        if (target.id !in sentIds && !sending && !showCenteredSent) {
+            sending = true
+            val id = requestIds.getOrPut(target.id) { java.util.UUID.randomUUID().toString() }
             scope.launch {
                 try {
-                    val thumb = video.thumbnailUrl?.takeIf { it.isNotBlank() } ?: video.videoUrl
+                    check(canSharePublicPost(video.id, currentUserId, target.id))
                     RepositoryManager.socialRepository.sendMessage(
                         senderId = currentUserId,
                         receiverId = target.id,
-                        message = video.description.take(60).ifBlank { "Shared a reel" },
+                        message = if (video.isMediaAnImage) "Shared a post" else "Shared a reel",
                         sharedVideoId = video.id,
                         mediaType = if (video.isMediaAnImage) "shared_post" else "shared_reel",
-                        mediaUrl = video.videoUrl,
-                        thumbnailUrl = thumb
+                        customMessageId = id
                     )
-                    RepositoryManager.socialRepository.recordUniquePostShare(video.id, currentUserId)
+                    sentIds = sentIds + target.id
+                    showCenteredSent = true
+                    scope.launch { RepositoryManager.socialRepository.recordUniquePostShare(video.id, currentUserId) }
                     if (com.example.utils.AccessibilityPreferences.hapticFeedbackEnabled.value) {
                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                     }
-                    showCenteredSent = true
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
                 } catch (_: Exception) {
-                    sentIds = sentIds - target.id
-                    Toast.makeText(context, "Couldn't send. Try again.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Unable to share this post. Check access and connection.", Toast.LENGTH_SHORT).show()
+                } finally {
+                    sending = false
                 }
             }
         }
@@ -458,32 +468,23 @@ fun QuickShareBar(
                 ) {
                     Row(
                         modifier = Modifier
-                            .onGloballyPositioned { barWidthPx = it.size.width.coerceAtLeast(1) }
-                            .pointerInput(targets) {
+                            .onGloballyPositioned { viewport = it.boundsInRoot() }
+                            .pointerInput(targets, currentUserId, video.id, visible) {
                                 if (targets.isEmpty()) return@pointerInput
-                                detectHorizontalDragGestures(
-                                    onDragStart = { offset ->
-                                        val idx = ((offset.x / barWidthPx.toFloat()) * targets.size).toInt().coerceIn(0, targets.lastIndex)
-                                        hoveredIdx = idx
-                                        if (com.example.utils.AccessibilityPreferences.hapticFeedbackEnabled.value) {
-                                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                        }
-                                    },
-                                    onHorizontalDrag = { change, _ ->
-                                        val idx = ((change.position.x / barWidthPx.toFloat()) * targets.size).toInt().coerceIn(0, targets.lastIndex)
-                                        if (idx != hoveredIdx) {
-                                            hoveredIdx = idx
-                                            if (com.example.utils.AccessibilityPreferences.hapticFeedbackEnabled.value) {
-                                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                            }
-                                        }
-                                    },
+                                fun track(point: androidx.compose.ui.geometry.Offset) {
+                                    val idx = shareHit(point + viewport.topLeft, viewport, targets.indices.map { bounds[it] })
+                                    if (idx != hoveredIdx && idx >= 0 && com.example.utils.AccessibilityPreferences.hapticFeedbackEnabled.value) {
+                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                    }
+                                    hoveredIdx = idx
+                                }
+                                detectDragGestures(
+                                    onDragStart = { track(it) },
+                                    onDrag = { change, _ -> track(change.position) },
                                     onDragEnd = {
                                         val sel = hoveredIdx
                                         hoveredIdx = -1
-                                        if (sel in targets.indices) {
-                                            sendToTarget(targets[sel])
-                                        }
+                                        if (sel in targets.indices) sendToTarget(targets[sel])
                                     },
                                     onDragCancel = { hoveredIdx = -1 }
                                 )
@@ -499,6 +500,8 @@ fun QuickShareBar(
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(24.dp)
                             )
+                        } else if (targets.isEmpty()) {
+                            TextButton(onClick = onOpenFullShare) { Text("Choose recipient") }
                         } else {
                             targets.forEachIndexed { idx, target ->
                                 val isSent = target.id in sentIds
@@ -512,6 +515,7 @@ fun QuickShareBar(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
                                         .width(50.dp)
+                                        .onGloballyPositioned { bounds[idx] = it.boundsInRoot() }
                                         .graphicsLayer {
                                             scaleX = avatarScale
                                             scaleY = avatarScale

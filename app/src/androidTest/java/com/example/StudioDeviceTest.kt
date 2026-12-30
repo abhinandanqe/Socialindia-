@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -120,5 +121,33 @@ class StudioDeviceTest {
         compose.onNodeWithText("Exclusive subscribers").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
         compose.runOnIdle { assertEquals(true, cancelled) }
+    }
+
+    @Test fun deleteForMeConfirmationAndUndo() {
+        val selected = com.example.ui.chat.MessageSelection().apply { toggle("first"); toggle("second") }
+        val calls = mutableListOf<Boolean>()
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                Column(Modifier.width(320.dp)) {
+                    com.example.ui.chat.SelectionBar(selected) { ids, hide ->
+                        calls.add(hide)
+                        ids
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Delete for you (2)").performClick()
+        compose.onNodeWithText("Delete messages for you?").assertIsDisplayed()
+        val app = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val bitmap = compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
+        app.openFileOutput("selection.png", Context.MODE_PRIVATE).use {
+            check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+        }
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle { assertEquals(emptyList<Boolean>(), calls) }
+        compose.onNodeWithText("Delete for you (2)").performClick()
+        compose.onNode(hasText("Delete for you (2)") and hasAnyAncestor(isDialog())).performClick()
+        compose.onNodeWithText("Undo").performClick()
+        compose.runOnIdle { assertEquals(listOf(true,false), calls) }
     }
 }

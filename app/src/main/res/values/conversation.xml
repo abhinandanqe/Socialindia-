@@ -1,0 +1,14 @@
+<resources>
+    <string name="hide_title">Delete messages for you?</string>
+    <string name="hide_explanation">These messages will be hidden from your chat on this account. The other person can still see them and the server keeps a copy.</string>
+    <string name="hide_count">Delete for you (%1$d)</string>
+    <string name="message_position">Message %1$d</string>
+    <string name="restore_messages">Undo</string>
+    <string name="message_change_error">Could not save changes. Try again.</string>
+    <string name="retry_comment">Retry comment</string>
+    <string name="post_error">Comment not sent. Your draft is still here.</string>
+    <plurals name="hidden_messages">
+        <item quantity="one">%1$d message deleted for you.</item>
+        <item quantity="other">%1$d messages deleted for you.</item>
+    </plurals>
+</resources>

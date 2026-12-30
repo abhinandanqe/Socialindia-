@@ -30,7 +30,7 @@ jobs:
         run: python3 -m unittest discover -s scripts -p 'test_release_site.py'
       - name: Assemble app and check playback, profile, story and chat regressions
         env:
-          ORG_GRADLE_PROJECT_studioPreview: ${{ github.ref_name == 'features/social-playback-studio-176' }}
+          ORG_GRADLE_PROJECT_studioPreview: ${{ github.ref_name == 'features/social-playback-studio-176' || github.ref_name == 'features/social-playback-studio-reference189' }}
           ORG_GRADLE_PROJECT_publicApk: ${{ github.ref_name == 'features/social-playback-studio-175' }}
           STUDIO_API_HOST: ${{ startsWith(github.ref_name, 'features/social-playback-studio') && vars.STUDIO_API_HOST || '' }}
         run: |
@@ -42,6 +42,7 @@ jobs:
             --tests com.example.ProfileTrialsTest \
             --tests com.example.Live173Test \
             --tests com.example.LiveEngineBindingTest \
+            --tests com.example.ui.ReferenceInteractionsTest \
             --tests com.example.StudioTest \
             --tests com.example.Creation172Test \
             --tests com.example.repository.VideoCreatorRankingTest \
@@ -74,7 +75,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: creator-studio-results
-          path: app/build/test-results/testDebugUnitTest/TEST-com.example.StudioTest.xml
+          path: |
+            app/build/test-results/testDebugUnitTest/TEST-com.example.StudioTest.xml
+            app/build/test-results/testDebugUnitTest/TEST-com.example.ui.ReferenceInteractionsTest.xml
           retention-days: 7
 
   studio-service:
@@ -129,3 +132,25 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: bash scripts/studio_device.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-reference-ui
+          path: selection.png
+          retention-days: 7
+
+  reference-lint:
+    if: github.ref_name == 'features/social-playback-studio-reference189'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - run: gradle :app:lintDebug

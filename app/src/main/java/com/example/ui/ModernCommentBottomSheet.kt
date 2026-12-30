@@ -350,6 +350,7 @@ private fun ModernCommentSheetContent(
     palette: SocialSheetPalette,
     modifier: Modifier = Modifier
 ) {
+    key(video.id, currentUserId) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val focusManager = LocalFocusManager.current
@@ -358,7 +359,7 @@ private fun ModernCommentSheetContent(
     val videoId = video.id
 
     var isLoadingInitialComments by remember(videoId) { mutableStateOf(true) }
-    val commentsList by RepositoryManager.socialRepository.getComments(videoId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val commentsList by remember(videoId, currentUserId) { RepositoryManager.socialRepository.getComments(videoId) }.collectAsStateWithLifecycle(initialValue = emptyList())
     LaunchedEffect(commentsList, videoId) {
         if (commentsList.isNotEmpty()) {
             isLoadingInitialComments = false
@@ -367,7 +368,7 @@ private fun ModernCommentSheetContent(
             isLoadingInitialComments = false
         }
     }
-    val typingUsers by RepositoryManager.socialRepository.getCommentTypingUsers(videoId, currentUserId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val typingUsers by remember(videoId, currentUserId) { RepositoryManager.socialRepository.getCommentTypingUsers(videoId, currentUserId) }.collectAsStateWithLifecycle(initialValue = emptyList())
     val privacyControls by remember(currentUserId) {
         if (currentUserId.isNotEmpty() && currentUserId != "anonymous_user") {
             com.example.repository.FlagshipFeaturesRepository.listenPrivacyControls(currentUserId)
@@ -376,7 +377,11 @@ private fun ModernCommentSheetContent(
         }
     }.collectAsStateWithLifecycle(initialValue = com.example.model.PrivacyControlsData())
 
-    var commentText by remember { mutableStateOf("") }
+    var draft by androidx.compose.runtime.saveable.rememberSaveable(videoId, currentUserId,
+        stateSaver = androidx.compose.ui.text.input.TextFieldValue.Saver) {
+        mutableStateOf(androidx.compose.ui.text.input.TextFieldValue())
+    }
+    val commentText = draft.text
     var replyingToComment by remember { mutableStateOf<Comment?>(null) }
     var selectedGifUrl by remember { mutableStateOf<String?>(null) }
     var selectedSticker by remember { mutableStateOf<com.example.model.StickerItem?>(null) }
@@ -516,8 +521,11 @@ private fun ModernCommentSheetContent(
     // Typing debounce job
     var typingJob by remember { mutableStateOf<Job?>(null) }
 
-    fun onTextChange(newText: String) {
-        commentText = newText
+    fun onTextChange(value: androidx.compose.ui.text.input.TextFieldValue) {
+        val newText = value.text
+        val changed = newText != draft.text
+        draft = value
+        if (!changed) return
         typingJob?.cancel()
         typingJob = scope.launch {
             if (newText.isNotBlank()) {
@@ -1004,7 +1012,7 @@ private fun ModernCommentSheetContent(
                                     shape = RoundedCornerShape(20.dp),
                                     modifier = Modifier.clickable {
                                         val (newText, _) = com.example.utils.MentionHelper.replaceMention(commentText, commentText.length, user.username)
-                                        commentText = newText
+                                        onTextChange(androidx.compose.ui.text.input.TextFieldValue(newText, androidx.compose.ui.text.TextRange(newText.length)))
                                         if (!selectedMentions.any { it.uid == user.id }) {
                                             selectedMentions.add(com.example.model.Mention(uid = user.id, username = user.username))
                                         }
@@ -1146,7 +1154,7 @@ private fun ModernCommentSheetContent(
                             )
                         }
                         IconButton(
-                            onClick = { selectedGifUrl = null },
+                            onClick = { selectedGifUrl = null; selectedSticker = null },
                             modifier = Modifier.size(24.dp)
                         ) {
                             Icon(
@@ -1181,7 +1189,7 @@ private fun ModernCommentSheetContent(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
                                 ) {
-                                    commentText += emoji
+                                    onTextChange(insertReaction(draft, emoji))
                                     scope.launch {
                                         emoPop.animateTo(1.3f, tween(90))
                                         emoPop.animateTo(1.0f, spring(dampingRatio = 0.5f, stiffness = 500f))
@@ -1194,22 +1202,23 @@ private fun ModernCommentSheetContent(
                     }
                 }
 
-                val canSend = commentText.isNotBlank() || selectedGifUrl != null
+                val canSend = commentText.isNotBlank() || selectedGifUrl != null || selectedSticker != null
+                val command = remember(commentText.trim(), selectedGifUrl, selectedSticker, replyingToComment?.id, selectedMentions.toList()) {
+                    java.util.UUID.randomUUID().toString()
+                }
+                var failedCommand by remember { mutableStateOf<String?>(null) }
                 var pendingPostingText by remember(videoId) { mutableStateOf<String?>(null) }
                 val submitComment: () -> Unit = {
-                    if (canSend) {
+                    if (canSend && pendingPostingText == null) {
+                        failedCommand = null
                         val content = commentText.trim()
                         val gif = selectedGifUrl
                         val sticker = selectedSticker
                         val replyParent = replyingToComment
                         val mentionsToSend = selectedMentions.toList()
                         pendingPostingText = content.ifBlank { if (gif != null) "GIF" else "Sticker" }
-                        commentText = ""
-                        selectedGifUrl = null
-                        selectedSticker = null
-                        replyingToComment = null
                         showEmojiPicker = false
-                        selectedMentions.clear()
+                        typingJob?.cancel()
                         focusManager.clearFocus()
 
                         scope.launch {
@@ -1227,13 +1236,34 @@ private fun ModernCommentSheetContent(
                                     packId = sticker?.packId,
                                     driveFileId = sticker?.driveFileId,
                                     thumbnailDriveFileId = sticker?.thumbnailDriveFileId,
-                                    isAnimated = sticker?.isAnimated ?: false
+                                    isAnimated = sticker?.isAnimated ?: false,
+                                    operationId = command
                                 )
+                                if (draft.text.trim() == content && selectedGifUrl == gif &&
+                                    selectedSticker == sticker && replyingToComment == replyParent &&
+                                    selectedMentions.toList() == mentionsToSend) {
+                                    draft = androidx.compose.ui.text.input.TextFieldValue()
+                                    selectedGifUrl = null
+                                    selectedSticker = null
+                                    replyingToComment = null
+                                    selectedMentions.clear()
+                                }
+                            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                                throw cancel
                             } catch (_: Exception) {
-                                Toast.makeText(context, "Could not post comment. Try again.", Toast.LENGTH_SHORT).show()
+                                failedCommand = command
                             } finally {
                                 pendingPostingText = null
                             }
+                        }
+                    }
+                }
+                if (failedCommand == command) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(androidx.compose.ui.res.stringResource(com.example.R.string.post_error),
+                            Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = submitComment) {
+                            Text(androidx.compose.ui.res.stringResource(com.example.R.string.retry_comment))
                         }
                     }
                 }
@@ -1309,7 +1339,7 @@ private fun ModernCommentSheetContent(
                                 )
                             }
                             BasicTextField(
-                                value = commentText,
+                                value = draft,
                                 onValueChange = { onTextChange(it) },
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1331,10 +1361,9 @@ private fun ModernCommentSheetContent(
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(34.dp)
-                                    .bounceClick(pressedScale = 0.90f)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF0095F6))
+                                    .size(width = 52.dp, height = 48.dp)
+                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                                    .background(if (pendingPostingText == null) Color(0xFF4D5FFF) else palette.secondaryText)
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null
@@ -1410,7 +1439,7 @@ private fun ModernCommentSheetContent(
             ) {
                 InstagramEmojiPicker(
                     onEmojiSelected = { emoji ->
-                        commentText += emoji
+                        onTextChange(insertReaction(draft, emoji))
                     },
                     onClose = { showEmojiPicker = false }
                 )
@@ -1540,7 +1569,7 @@ private fun ModernCommentSheetContent(
                 RepositoryManager.stickerRepository.recordStickerUsage(currentUserId, sticker)
             },
             onEmojiSelected = { emoji ->
-                commentText += emoji
+                onTextChange(insertReaction(draft, emoji))
                 showGifPicker = false
             }
         )
@@ -1742,6 +1771,7 @@ private fun ModernCommentSheetContent(
                 }
             }
         )
+    }
     }
 }
 
