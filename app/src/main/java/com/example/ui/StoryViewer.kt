@@ -118,6 +118,7 @@ fun StoryPlayerOverlay(
         var previewUserId by remember { mutableStateOf<String?>(null) }
         var showReactionDock by remember { mutableStateOf(false) }
         var showStoryGiftSheet by remember { mutableStateOf(false) }
+        var isStoryMuted by remember { mutableStateOf(false) }
         var storyGiftBurst by remember { mutableStateOf<ContentGiftBurstEvent?>(null) }
         var storyReactionParticles by remember { mutableStateOf<List<FloatingParticle>>(emptyList()) }
 
@@ -546,6 +547,8 @@ fun StoryPlayerOverlay(
             val isImage = com.example.utils.MediaResolver.isImage(resolvedMediaUrl)
             val isStoryVideo = !resolvedMediaUrl.isNullOrEmpty() && !isImage
 
+            val isResharedReelStory = !pageStory.repostedPostId.isNullOrEmpty() && (!isExclusiveStory || isStoryUnlocked)
+
             if (isStoryVideo && (!isExclusiveStory || isStoryUnlocked)) {
                 var exoPlayer by remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
 
@@ -555,6 +558,7 @@ fun StoryPlayerOverlay(
                         try {
                             player = ExoPlayerUtils.createExoPlayer(context).apply {
                                 repeatMode = Player.REPEAT_MODE_ALL
+                                volume = if (isStoryMuted) 0f else 1f
                                 val dataSourceFactory = VideoCacheManager.createCacheDataSourceFactory(context)
                                 val playUrl = com.example.utils.MediaResolver.resolveVideoUrl(resolvedMediaUrl)
                                 if (playUrl.isNotBlank()) {
@@ -582,46 +586,112 @@ fun StoryPlayerOverlay(
                     }
                 }
 
-                Box(modifier = Modifier.fillMaxSize()) {
-                    MediaShimmerPlaceholder(modifier = Modifier.fillMaxSize())
-                    if (exoPlayer != null) {
-                        LaunchedEffect(isPaused, isCurrentPage, isDragging, hideUiOnHold) {
-                            exoPlayer?.playWhenReady = isCurrentPage && !isPaused && !isDragging && !hideUiOnHold
-                        }
+                LaunchedEffect(isStoryMuted, exoPlayer) {
+                    exoPlayer?.volume = if (isStoryMuted) 0f else 1f
+                }
+                LaunchedEffect(isPaused, isCurrentPage, isDragging, hideUiOnHold, exoPlayer) {
+                    exoPlayer?.playWhenReady = isCurrentPage && !isPaused && !isDragging && !hideUiOnHold
+                }
 
-                        AndroidView(
-                            factory = { ctx ->
-                                com.example.utils.ExoPlayerUtils.createTexturePlayerView(ctx).apply {
-                                    useController = false
-                                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                    isClickable = false
-                                    isFocusable = false
-                                    setOnTouchListener { _, _ -> false }
-                                }
-                            },
-                            update = { playerView ->
-                                if (playerView.player != exoPlayer) {
-                                    playerView.player = exoPlayer
-                                }
-                                if (!pageStory.isFilterBaked) {
-                                    com.example.filters.InstagramFilterPipeline.applyVideoRenderFilter(
-                                        playerView = playerView,
+                if (isResharedReelStory) {
+                    // Instagram R1/R2 ambient backdrop — NO cropped full-screen video behind a hollow wireframe box!
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color(0xFF1E202B), Color(0xFF0E1016), Color(0xFF191624))
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = Color.Black,
+                            shadowElevation = 18.dp,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                            modifier = Modifier
+                                .fillMaxWidth(0.76f)
+                                .aspectRatio(9f / 15.5f)
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                MediaShimmerPlaceholder(modifier = Modifier.fillMaxSize())
+                                if (exoPlayer != null) {
+                                    AndroidView(
+                                        factory = { ctx ->
+                                            com.example.utils.ExoPlayerUtils.createTexturePlayerView(ctx).apply {
+                                                useController = false
+                                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                                isClickable = false
+                                                isFocusable = false
+                                                setOnTouchListener { _, _ -> false }
+                                            }
+                                        },
+                                        update = { playerView ->
+                                            if (playerView.player != exoPlayer) {
+                                                playerView.player = exoPlayer
+                                            }
+                                            if (!pageStory.isFilterBaked) {
+                                                com.example.filters.InstagramFilterPipeline.applyVideoRenderFilter(
+                                                    playerView = playerView,
+                                                    filterId = pageStory.filterId,
+                                                    intensity = pageStory.filterIntensity
+                                                )
+                                            }
+                                        },
+                                        onRelease = { playerView ->
+                                            playerView.player = null
+                                        },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    com.example.filters.FilterEffectOverlay(
                                         filterId = pageStory.filterId,
-                                        intensity = pageStory.filterIntensity
+                                        intensity = pageStory.filterIntensity,
+                                        isVideo = true,
+                                        isFilterBaked = pageStory.isFilterBaked
                                     )
                                 }
-                            },
-                            onRelease = { playerView ->
-                                playerView.player = null
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        com.example.filters.FilterEffectOverlay(
-                            filterId = pageStory.filterId,
-                            intensity = pageStory.filterIntensity,
-                            isVideo = true,
-                            isFilterBaked = pageStory.isFilterBaked
-                        )
+                            }
+                        }
+                    }
+                } else {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        MediaShimmerPlaceholder(modifier = Modifier.fillMaxSize())
+                        if (exoPlayer != null) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    com.example.utils.ExoPlayerUtils.createTexturePlayerView(ctx).apply {
+                                        useController = false
+                                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                        isClickable = false
+                                        isFocusable = false
+                                        setOnTouchListener { _, _ -> false }
+                                    }
+                                },
+                                update = { playerView ->
+                                    if (playerView.player != exoPlayer) {
+                                        playerView.player = exoPlayer
+                                    }
+                                    if (!pageStory.isFilterBaked) {
+                                        com.example.filters.InstagramFilterPipeline.applyVideoRenderFilter(
+                                            playerView = playerView,
+                                            filterId = pageStory.filterId,
+                                            intensity = pageStory.filterIntensity
+                                        )
+                                    }
+                                },
+                                onRelease = { playerView ->
+                                    playerView.player = null
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            com.example.filters.FilterEffectOverlay(
+                                filterId = pageStory.filterId,
+                                intensity = pageStory.filterIntensity,
+                                isVideo = true,
+                                isFilterBaked = pageStory.isFilterBaked
+                            )
+                        }
                     }
                 }
             } else if (!isExclusiveStory || isStoryUnlocked) {
@@ -890,17 +960,16 @@ fun StoryPlayerOverlay(
 
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = if (showOpaquePosterInsideCard) 0.24f else 0.12f))
-                )
-                Box(
-                    modifier = Modifier
                         .align(Alignment.Center)
-                        .fillMaxWidth(0.70f)
-                        .aspectRatio(9f / 15f)
+                        .fillMaxWidth(0.76f)
+                        .aspectRatio(9f / 15.5f)
                         .clip(RoundedCornerShape(22.dp))
                         .background(if (showOpaquePosterInsideCard) Color(0xFF141418) else Color.Transparent)
-                        .border(1.25.dp, Color.White.copy(alpha = 0.34f), RoundedCornerShape(22.dp))
+                        .then(
+                            if (showOpaquePosterInsideCard) {
+                                Modifier.border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(22.dp))
+                            } else Modifier
+                        )
                         .bounceClick(pressedScale = 0.97f)
                         .clickable {
                             onDismiss()
@@ -1230,6 +1299,20 @@ fun StoryPlayerOverlay(
 
                         Spacer(modifier = Modifier.width(4.dp))
 
+                        if (isStoryVideo) {
+                            IconButton(
+                                onClick = { isStoryMuted = !isStoryMuted },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isStoryMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                    contentDescription = if (isStoryMuted) "Unmute" else "Mute",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+
                         if (pageStory.userId == currentUserId) {
                             IconButton(
                                 onClick = {
@@ -1274,11 +1357,11 @@ fun StoryPlayerOverlay(
                         .fillMaxWidth()
                         .background(
                             androidx.compose.ui.graphics.Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.78f))
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.62f), Color.Black.copy(alpha = 0.86f))
                             )
                         )
                         .navigationBarsPadding()
-                        .padding(start = 10.dp, end = 10.dp, top = 16.dp, bottom = 18.dp)
+                        .padding(start = 10.dp, end = 10.dp, top = 16.dp, bottom = 36.dp)
                 ) {
                     val pageStory = activeStories.getOrNull(currentStoryIndex)
                     if (pageStory != null && pageStory.userId == currentUserId) {
@@ -1286,7 +1369,9 @@ fun StoryPlayerOverlay(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 58.dp)
                         ) {
                             // 1. Activity (with live count badge)
                             Column(

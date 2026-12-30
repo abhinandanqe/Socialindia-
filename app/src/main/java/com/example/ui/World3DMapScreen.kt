@@ -153,21 +153,13 @@ fun World3DMapScreen(
     val context = LocalContext.current
     // Map layer & filter state
     var isSatelliteLayer by remember { mutableStateOf(false) }
+    var mapStyleMode by remember { mutableStateOf("light") } // light, dark, sat
+    var mapCenterLat by remember { mutableStateOf(20.5937) }
+    var mapCenterLon by remember { mutableStateOf(78.9629) }
+    var mapZoom by remember { mutableStateOf(4.2) }
     var activeFilter by remember { mutableStateOf("ALL") } // ALL, ONLINE, OFFLINE, POSTS
     var searchUserQuery by remember { mutableStateOf("") }
     var showSearchBar by remember { mutableStateOf(false) }
-    var mapUnavailable by remember { mutableStateOf(false) }
-    var mapReady by remember { mutableStateOf(false) }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-
-    LaunchedEffect(mapUnavailable, mapReady) {
-        if (!mapUnavailable && !mapReady) {
-            kotlinx.coroutines.delay(9000L)
-            if (!mapReady) {
-                mapUnavailable = true
-            }
-        }
-    }
 
     var myLocationLat by remember { mutableStateOf<Double?>(null) }
     var myLocationLon by remember { mutableStateOf<Double?>(null) }
@@ -192,10 +184,9 @@ fun World3DMapScreen(
                     if (loc != null) {
                         myLocationLat = loc.latitude
                         myLocationLon = loc.longitude
-                        webViewRef?.evaluateJavascript(
-                            "window.flyToLocation && window.flyToLocation(${loc.latSafe()}, ${loc.lonSafe()}, 14.5);",
-                            null
-                        )
+                        mapCenterLat = loc.latitude
+                        mapCenterLon = loc.longitude
+                        mapZoom = 13.0
                         Toast.makeText(context, "Map centered on your location", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -383,52 +374,6 @@ fun World3DMapScreen(
         }
     }
 
-    LaunchedEffect(mapReady, filteredUsers, filteredPosts, myLocationLat, myLocationLon, mapUnavailable) {
-        if (mapReady && !mapUnavailable) {
-            val usersJson = JSONArray().apply {
-                filteredUsers.forEach { u ->
-                    put(
-                        JSONObject().apply {
-                            put("userId", u.userId)
-                            put("username", u.username)
-                            put("displayName", u.displayName)
-                            put("avatarUrl", u.avatarUrl)
-                            put("locationName", u.locationName)
-                            put("lat", u.lat)
-                            put("lon", u.lon)
-                            put("isOnline", u.isOnline)
-                            put("isVerified", u.isVerified)
-                        }
-                    )
-                }
-            }
-            val postsJson = JSONArray().apply {
-                filteredPosts.forEach { p ->
-                    put(
-                        JSONObject().apply {
-                            put("postId", p.postId)
-                            put("userId", p.userId)
-                            put("username", p.username)
-                            put("thumbnailUrl", p.thumbnailUrl)
-                            put("locationName", p.locationName)
-                            put("lat", p.lat)
-                            put("lon", p.lon)
-                            put("isVideo", p.isVideo)
-                        }
-                    )
-                }
-            }
-            val myLat = myLocationLat ?: Double.NaN
-            val myLon = myLocationLon ?: Double.NaN
-            val myLatJs = if (myLat.isNaN()) "null" else myLat.toString()
-            val myLonJs = if (myLon.isNaN()) "null" else myLon.toString()
-            webViewRef?.evaluateJavascript(
-                "window.updateWorldMarkers && window.updateWorldMarkers($usersJson, $postsJson, $myLatJs, $myLonJs);",
-                null
-            )
-        }
-    }
-
     val onlineTotalCount = remember(userMarkers) { userMarkers.count { it.isOnline } }
     val offlineTotalCount = remember(userMarkers) { userMarkers.count { !it.isOnline } }
 
@@ -436,188 +381,40 @@ fun World3DMapScreen(
         modifier = Modifier
             .fillMaxSize()
             .testTag("world_3d_map_screen"),
-        color = Color(0xFFEEF2F6)
+        color = when (mapStyleMode) {
+            "dark" -> Color(0xFF0F172A)
+            "sat" -> Color(0xFF0B1726)
+            else -> Color(0xFFB3D9F2)
+        }
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            if (mapUnavailable) {
-                NativeOpenWorldMapFallback(
-                    users = filteredUsers,
-                    posts = filteredPosts,
-                    onUserClick = { u ->
-                        selectedPin = null
-                        selectedUser = u
-                    },
-                    onPostClick = { p ->
-                        selectedUser = null
-                        selectedPin = p
-                    },
-                    onRetryLiveMap = {
-                        mapReady = false
-                        mapUnavailable = false
-                    }
-                )
-            } else {
-                @SuppressLint("SetJavaScriptEnabled")
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        val inlineCss = runCatching {
-                            ctx.assets.open("leaflet/leaflet.css").bufferedReader().use { it.readText() }
-                        }.getOrDefault("")
-                        val inlineJs = runCatching {
-                            ctx.assets.open("leaflet/leaflet.js").bufferedReader().use { it.readText() }
-                        }.getOrDefault("")
-                        WebView(ctx).apply {
-                            setBackgroundColor(AndroidColor.parseColor("#CAE3F4"))
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.loadsImagesAutomatically = true
-                            settings.blockNetworkImage = false
-                            settings.allowFileAccess = false
-                            settings.allowContentAccess = false
-                            settings.cacheMode = WebSettings.LOAD_DEFAULT
-                            settings.useWideViewPort = false
-                            settings.loadWithOverviewMode = false
-                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                            settings.userAgentString = "${settings.userAgentString} SocialIndiaAndroid/12.63"
-                            webChromeClient = object : WebChromeClient() {
-                                override fun onConsoleMessage(msg: android.webkit.ConsoleMessage?): Boolean {
-                                    if (msg != null) {
-                                        android.util.Log.d("WorldMapWebView", "[${msg.messageLevel()}] ${msg.message()} (${msg.lineNumber()})")
-                                    }
-                                    return true
-                                }
-                            }
-                            addJavascriptInterface(
-                                object {
-                                    @JavascriptInterface
-                                    fun onUserPinClick(userId: String) {
-                                        post {
-                                            selectedPin = null
-                                            selectedUser = userMarkers.firstOrNull { it.userId == userId }
-                                        }
-                                    }
-
-                                    @JavascriptInterface
-                                    fun onVideoPinClick(postId: String) {
-                                        post {
-                                            selectedUser = null
-                                            selectedPin = creatorPins.firstOrNull { it.postId == postId }
-                                        }
-                                    }
-
-                                    @JavascriptInterface
-                                    fun onMapLoaded() {
-                                        post { mapReady = true }
-                                    }
-
-                                    @JavascriptInterface
-                                    fun onMapError() {
-                                        post { mapUnavailable = true }
-                                    }
-                                },
-                                "AndroidMapBridge"
-                            )
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldInterceptRequest(
-                                    view: WebView?,
-                                    request: WebResourceRequest?
-                                ): android.webkit.WebResourceResponse? {
-                                    val urlStr = request?.url?.toString().orEmpty()
-                                    if (urlStr.startsWith("https://socialindia-l.github.io/assets/leaflet/")) {
-                                        val assetFile = urlStr.substringAfter("assets/leaflet/").substringBefore("?")
-                                        val safeFile = if (assetFile == "leaflet.js" || assetFile == "leaflet.css") assetFile else return null
-                                        val mime = if (safeFile.endsWith(".css")) "text/css" else "application/javascript"
-                                        return try {
-                                            val stream = ctx.assets.open("leaflet/$safeFile")
-                                            android.webkit.WebResourceResponse(mime, "UTF-8", stream)
-                                        } catch (e: Exception) {
-                                            null
-                                        }
-                                    }
-                                    return super.shouldInterceptRequest(view, request)
-                                }
-
-                                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?) = true
-
-                                override fun onReceivedError(
-                                    view: WebView?,
-                                    request: WebResourceRequest?,
-                                    error: WebResourceError?
-                                ) {
-                                    android.util.Log.w("WorldMapWebView", "Resource error ${error?.errorCode}: ${error?.description} (${request?.url})")
-                                    if (request?.isForMainFrame == true) {
-                                        post { mapUnavailable = true }
-                                    }
-                                }
-
-                                override fun onReceivedSslError(
-                                    view: WebView?,
-                                    handler: android.webkit.SslErrorHandler?,
-                                    error: android.net.http.SslError?
-                                ) {
-                                    android.util.Log.w("WorldMapWebView", "SSL error: ${error?.primaryError}")
-                                    handler?.cancel()
-                                }
-
-                                override fun onRenderProcessGone(
-                                    view: WebView?,
-                                    detail: android.webkit.RenderProcessGoneDetail?
-                                ): Boolean {
-                                    post { mapUnavailable = true }
-                                    return true
-                                }
-                            }
-                            loadDataWithBaseURL(
-                                "https://socialindia.app/",
-                                buildWorldMapHtml(isSatelliteLayer, inlineCss = inlineCss, inlineJs = inlineJs),
-                                "text/html",
-                                "UTF-8",
-                                null
-                            )
-                            webViewRef = this
-                        }
-                    },
-                    onRelease = { wv ->
-                        wv.removeJavascriptInterface("AndroidMapBridge")
-                        wv.stopLoading()
-                        wv.destroy()
-                        if (webViewRef === wv) webViewRef = null
-                    },
-                    update = { wv ->
-                        webViewRef = wv
-                    }
-                )
-                if (!mapReady) {
-                    Surface(
-                        color = Color.White.copy(alpha = 0.94f),
-                        shape = RoundedCornerShape(999.dp),
-                        shadowElevation = 4.dp,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(bottom = 24.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp,
-                                color = Color(0xFF0A84FF)
-                            )
-                            Text(
-                                text = "Loading Open World Map…",
-                                color = Color(0xFF0F172A),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
+            NativeSlippyOpenWorldMap(
+                styleMode = mapStyleMode,
+                centerLat = mapCenterLat,
+                centerLon = mapCenterLon,
+                zoom = mapZoom,
+                users = filteredUsers,
+                posts = filteredPosts,
+                myLat = myLocationLat,
+                myLon = myLocationLon,
+                onCameraChange = { lat, lon, z ->
+                    mapCenterLat = lat
+                    mapCenterLon = lon
+                    mapZoom = z
+                },
+                onUserClick = { u ->
+                    selectedPin = null
+                    selectedUser = u
+                    mapCenterLat = u.lat
+                    mapCenterLon = u.lon
+                },
+                onPostClick = { p ->
+                    selectedUser = null
+                    selectedPin = p
+                    mapCenterLat = p.lat
+                    mapCenterLon = p.lon
                 }
-            }
+            )
 
             // Top Glass Control Header + Online/Offline Filter Chips
             Column(
@@ -817,7 +614,6 @@ fun World3DMapScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
-                            var mapStyleMode by remember { mutableStateOf("light") }
                             FilledTonalIconButton(
                                 onClick = {
                                     mapStyleMode = when (mapStyleMode) {
@@ -826,12 +622,6 @@ fun World3DMapScreen(
                                         else -> "light"
                                     }
                                     isSatelliteLayer = mapStyleMode == "sat"
-                                    if (!mapUnavailable) {
-                                        webViewRef?.evaluateJavascript(
-                                            "window.setMapStyle && window.setMapStyle('$mapStyleMode');",
-                                            null
-                                        )
-                                    }
                                 },
                                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                                     containerColor = when (mapStyleMode) {
@@ -937,7 +727,10 @@ fun World3DMapScreen(
                     ) {
                         IconButton(
                             onClick = {
-                                webViewRef?.evaluateJavascript("window.zoomMapBy && window.zoomMapBy(1);", null)
+                                mapZoom = (mapZoom + 1.0).coerceIn(
+                                    com.example.utils.WebMercatorProjection.MIN_ZOOM,
+                                    com.example.utils.WebMercatorProjection.MAX_ZOOM
+                                )
                             },
                             modifier = Modifier.size(44.dp)
                         ) {
@@ -951,7 +744,10 @@ fun World3DMapScreen(
                         )
                         IconButton(
                             onClick = {
-                                webViewRef?.evaluateJavascript("window.zoomMapBy && window.zoomMapBy(-1);", null)
+                                mapZoom = (mapZoom - 1.0).coerceIn(
+                                    com.example.utils.WebMercatorProjection.MIN_ZOOM,
+                                    com.example.utils.WebMercatorProjection.MAX_ZOOM
+                                )
                             },
                             modifier = Modifier.size(44.dp)
                         ) {
@@ -1225,12 +1021,9 @@ fun World3DMapScreen(
                                 onClick = {
                                     selectedPin = null
                                     selectedUser = u
-                                    if (!mapUnavailable) {
-                                        webViewRef?.evaluateJavascript(
-                                            "window.flyToLocation && window.flyToLocation(${u.lat}, ${u.lon}, 15.5);",
-                                            null
-                                        )
-                                    }
+                                    mapCenterLat = u.lat
+                                    mapCenterLon = u.lon
+                                    mapZoom = 14.0
                                 },
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (active) Color(0xFF00E676).copy(alpha = 0.2f) else Color(0xFF0A1020).copy(alpha = 0.9f),
@@ -1653,6 +1446,297 @@ private fun NativeOpenWorldMapFallback(
             }
         }
     }
+}
+
+/**
+ * 100% Native Jetpack Compose Slippy Tile Open World Map (EPSG:3857).
+ * Uses Coil AsyncImage with User-Agent header, memory+disk caching, and automatic
+ * per-tile failover (Esri World_Street_Map -> CartoDB Voyager -> OpenStreetMap;
+ * Dark: CartoDB Dark Matter -> Esri Dark Gray; Sat: Esri World Imagery).
+ * Zero WebView / JavaScript dependency — immune to Android OEM WebView blank screens.
+ */
+@Composable
+private fun NativeSlippyOpenWorldMap(
+    styleMode: String,
+    centerLat: Double,
+    centerLon: Double,
+    zoom: Double,
+    users: List<WorldMapUserMarker>,
+    posts: List<CreatorMapPin>,
+    myLat: Double?,
+    myLon: Double?,
+    onCameraChange: (lat: Double, lon: Double, zoom: Double) -> Unit,
+    onUserClick: (WorldMapUserMarker) -> Unit,
+    onPostClick: (CreatorMapPin) -> Unit
+) {
+    val context = LocalContext.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val latestLat by rememberUpdatedState(centerLat)
+    val latestLon by rememberUpdatedState(centerLon)
+    val latestZoom by rememberUpdatedState(zoom)
+    val latestOnCameraChange by rememberUpdatedState(onCameraChange)
+
+    val oceanColor = when (styleMode) {
+        "dark" -> Color(0xFF0F172A)
+        "sat" -> Color(0xFF0B1726)
+        else -> Color(0xFFB3D9F2)
+    }
+    val landColor = when (styleMode) {
+        "dark" -> Color(0xFF1E293B)
+        "sat" -> Color(0xFF1F3A2C)
+        else -> Color(0xFFE5EEF5)
+    }
+    val borderColor = when (styleMode) {
+        "dark" -> Color(0xFF334155)
+        "sat" -> Color(0xFF365344)
+        else -> Color(0xFF94A3B8)
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(oceanColor)
+            .pointerInput(Unit) {
+                detectTransformGestures { _, pan, gestureZoom, _ ->
+                    val oldZoom = latestZoom
+                    val newZoom = (oldZoom + kotlin.math.ln(gestureZoom.toDouble()) / kotlin.math.ln(2.0))
+                        .coerceIn(
+                            com.example.utils.WebMercatorProjection.MIN_ZOOM,
+                            com.example.utils.WebMercatorProjection.MAX_ZOOM
+                        )
+                    val cx = com.example.utils.WebMercatorProjection.lonToWorldX(latestLon, newZoom) - pan.x
+                    val cy = com.example.utils.WebMercatorProjection.latToWorldY(latestLat, newZoom) - pan.y
+                    val newLon = com.example.utils.WebMercatorProjection.worldXToLon(cx, newZoom)
+                    val newLat = com.example.utils.WebMercatorProjection.worldYToLat(cy, newZoom)
+                    latestOnCameraChange(newLat, newLon, newZoom)
+                }
+            }
+    ) {
+        val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+        val heightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+        val zInt = zoom.toInt().coerceIn(2, 18)
+        val fractionalScale = Math.pow(2.0, zoom - zInt).toFloat()
+        val renderedTilePx = (com.example.utils.WebMercatorProjection.TILE_SIZE * fractionalScale).toFloat()
+        val renderedTileDp = with(density) { renderedTilePx.toDp() }
+        val maxTileIndex = 1 shl zInt
+
+        val centerWorldX = com.example.utils.WebMercatorProjection.lonToWorldX(centerLon, zoom)
+        val centerWorldY = com.example.utils.WebMercatorProjection.latToWorldY(centerLat, zoom)
+        val baseCenterX = com.example.utils.WebMercatorProjection.lonToWorldX(centerLon, zInt.toDouble())
+        val baseCenterY = com.example.utils.WebMercatorProjection.latToWorldY(centerLat, zInt.toDouble())
+
+        val halfBaseW = (widthPx / fractionalScale) / 2f
+        val halfBaseH = (heightPx / fractionalScale) / 2f
+        val txRange = com.example.utils.WebMercatorProjection.tileIndexRange(baseCenterX, halfBaseW * 2f)
+        val tyRange = com.example.utils.WebMercatorProjection.tileIndexRange(baseCenterY, halfBaseH * 2f)
+
+        // Instant vector continent underlay visible within 16ms even before tiles download
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val gridCol = if (styleMode == "light") Color(0xFF0F172A).copy(alpha = 0.05f) else Color.White.copy(alpha = 0.05f)
+            for (lat in -60..60 step 20) {
+                val py = (com.example.utils.WebMercatorProjection.latToWorldY(lat.toDouble(), zoom) - centerWorldY + heightPx / 2.0).toFloat()
+                if (py in 0f..heightPx) drawLine(gridCol, Offset(0f, py), Offset(widthPx, py), strokeWidth = 1f)
+            }
+            for (lon in -180..180 step 30) {
+                val px = (com.example.utils.WebMercatorProjection.lonToWorldX(lon.toDouble(), zoom) - centerWorldX + widthPx / 2.0).toFloat()
+                if (px in 0f..widthPx) drawLine(gridCol, Offset(px, 0f), Offset(px, heightPx), strokeWidth = 1f)
+            }
+            WORLD_CONTINENT_POLYGONS.forEach { (pts, isIndia) ->
+                if (pts.size >= 3) {
+                    val path = Path()
+                    val firstX = (com.example.utils.WebMercatorProjection.lonToWorldX(pts.first().second, zoom) - centerWorldX + widthPx / 2.0).toFloat()
+                    val firstY = (com.example.utils.WebMercatorProjection.latToWorldY(pts.first().first, zoom) - centerWorldY + heightPx / 2.0).toFloat()
+                    path.moveTo(firstX, firstY)
+                    pts.drop(1).forEach { (lat, lon) ->
+                        val px = (com.example.utils.WebMercatorProjection.lonToWorldX(lon, zoom) - centerWorldX + widthPx / 2.0).toFloat()
+                        val py = (com.example.utils.WebMercatorProjection.latToWorldY(lat, zoom) - centerWorldY + heightPx / 2.0).toFloat()
+                        path.lineTo(px, py)
+                    }
+                    path.close()
+                    drawPath(path = path, color = if (isIndia && styleMode == "light") Color(0xFFD7ECD9) else landColor)
+                    drawPath(path = path, color = borderColor, style = Stroke(width = 1.5f))
+                }
+            }
+        }
+
+        // Live XYZ Open World Map tiles rendered via Coil with per-tile failover
+        for (ty in tyRange) {
+            if (ty < 0 || ty >= maxTileIndex) continue
+            for (tx in txRange) {
+                val tileLeftPx = ((tx * com.example.utils.WebMercatorProjection.TILE_SIZE - baseCenterX) * fractionalScale + widthPx / 2.0).toFloat()
+                val tileTopPx = ((ty * com.example.utils.WebMercatorProjection.TILE_SIZE - baseCenterY) * fractionalScale + heightPx / 2.0).toFloat()
+                key(styleMode, zInt, tx, ty) {
+                    SlippyMapTileImage(
+                        styleMode = styleMode,
+                        z = zInt,
+                        tx = tx,
+                        ty = ty,
+                        modifier = Modifier
+                            .offset { IntOffset(tileLeftPx.roundToInt(), tileTopPx.roundToInt()) }
+                            .size(renderedTileDp + 0.5.dp) // prevent hairline tile seams
+                    )
+                }
+            }
+        }
+
+        // Helper to project lat/lon -> screen px for Compose pins
+        fun screenOffset(lat: Double, lon: Double): Offset {
+            val worldWidth = Math.pow(2.0, zoom) * com.example.utils.WebMercatorProjection.TILE_SIZE
+            var dx = com.example.utils.WebMercatorProjection.lonToWorldX(lon, zoom) - centerWorldX
+            if (dx > worldWidth / 2.0) dx -= worldWidth
+            if (dx < -worldWidth / 2.0) dx += worldWidth
+            val dy = com.example.utils.WebMercatorProjection.latToWorldY(lat, zoom) - centerWorldY
+            return Offset((widthPx / 2.0 + dx).toFloat(), (heightPx / 2.0 + dy).toFloat())
+        }
+
+        // Current device blue GPS dot
+        if (myLat != null && myLon != null) {
+            val p = screenOffset(myLat, myLon)
+            if (p.x in -40f..(widthPx + 40f) && p.y in -40f..(heightPx + 40f)) {
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset((p.x - 20f).roundToInt(), (p.y - 20f).roundToInt()) }
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF0A84FF))
+                        .border(3.dp, Color.White, CircleShape)
+                )
+            }
+        }
+
+        // Live Reel / Post pins (crimson pills)
+        posts.forEach { post ->
+            val p = screenOffset(post.lat, post.lon)
+            if (p.x in -120f..(widthPx + 120f) && p.y in -60f..(heightPx + 60f)) {
+                Surface(
+                    onClick = { onPostClick(post) },
+                    color = Color(0xFFE11D48),
+                    shape = RoundedCornerShape(14.dp),
+                    shadowElevation = 5.dp,
+                    border = BorderStroke(1.5.dp, Color.White),
+                    modifier = Modifier.offset {
+                        IntOffset((p.x - 44f).roundToInt(), (p.y - 28f).roundToInt())
+                    }
+                ) {
+                    Text(
+                        text = "${if (post.isVideo) "🎬" else "📷"} @${post.username.take(12)}",
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+
+        // Live User avatar pins (online green ring / offline slate)
+        users.forEach { user ->
+            val p = screenOffset(user.lat, user.lon)
+            if (p.x in -120f..(widthPx + 120f) && p.y in -60f..(heightPx + 60f)) {
+                Surface(
+                    onClick = { onUserClick(user) },
+                    color = if (styleMode == "dark") Color(0xFF1E293B).copy(alpha = 0.96f) else Color.White.copy(alpha = 0.96f),
+                    shape = RoundedCornerShape(20.dp),
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(
+                        1.5.dp,
+                        if (user.isOnline) Color(0xFF10B981) else Color(0xFFCBD5E1)
+                    ),
+                    modifier = Modifier.offset {
+                        IntOffset((p.x - 52f).roundToInt(), (p.y - 32f).roundToInt())
+                    }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.padding(start = 4.dp, end = 9.dp, top = 3.dp, bottom = 3.dp)
+                    ) {
+                        if (user.avatarUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = user.avatarUrl,
+                                contentDescription = user.username,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFE2E8F0))
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (user.isOnline) Color(0xFF10B981) else Color(0xFF94A3B8))
+                            )
+                        }
+                        Text(
+                            text = "@${user.username.take(12)}",
+                            color = if (styleMode == "dark") Color.White else Color(0xFF0F172A),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        // Clean attribution chip
+        Surface(
+            color = if (styleMode == "dark") Color(0xFF0F172A).copy(alpha = 0.78f) else Color.White.copy(alpha = 0.85f),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .navigationBarsPadding()
+                .padding(start = 10.dp, bottom = 12.dp)
+        ) {
+            Text(
+                text = "© Esri · © CARTO · © OpenStreetMap",
+                color = if (styleMode == "dark") Color.White.copy(alpha = 0.72f) else Color(0xFF475569),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SlippyMapTileImage(
+    styleMode: String,
+    z: Int,
+    tx: Int,
+    ty: Int,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val candidates = remember(styleMode, z, tx, ty) {
+        com.example.utils.WebMercatorProjection.tileUrlCandidates(styleMode, z, tx, ty)
+    }
+    var urlIndex by remember(candidates) { mutableIntStateOf(0) }
+    val currentUrl = candidates.getOrNull(urlIndex) ?: return
+
+    val request = remember(currentUrl) {
+        coil.request.ImageRequest.Builder(context)
+            .data(currentUrl)
+            .addHeader("User-Agent", "SocialIndiaAndroid/12.64")
+            .crossfade(true)
+            .diskCachePolicy(coil.request.CachePolicy.ENABLED)
+            .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+            .build()
+    }
+    AsyncImage(
+        model = request,
+        contentDescription = null,
+        contentScale = ContentScale.FillBounds,
+        onError = {
+            if (urlIndex + 1 < candidates.size) {
+                urlIndex++
+            }
+        },
+        modifier = modifier
+    )
 }
 
 /**
