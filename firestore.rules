@@ -445,6 +445,19 @@ service cloud.firestore {
       }
 
       // Owner-Scoped Private Subcollections
+      match /mapPrivacy/audience {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) &&
+          request.resource.data.keys().hasOnly(['members']) && request.resource.data.members is list;
+      }
+
+      match /security_sessions/{sessionId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) &&
+          request.resource.data.uid == userId &&
+          request.resource.data.sessionId == sessionId;
+      }
+
       match /sessions/{sessionId} {
         allow read, write: if isOwner(userId) || isAdmin();
       }
@@ -475,6 +488,14 @@ service cloud.firestore {
 
       match /hidden_creators/{creatorId} {
         allow read, write: if isOwner(userId);
+      }
+
+      match /commentDislikes/{postId}/items/{commentId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) &&
+          request.resource.data.keys().hasOnly(['disliked']) &&
+          request.resource.data.disliked == true &&
+          exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId));
       }
 
       match /not_interested/{videoId} {
@@ -527,6 +548,41 @@ service cloud.firestore {
     }
 
     // Reposts Index (used by Repost button across Feed and Reels)
+    match /friendLocations/{owner} {
+      function permittedViewer(uid) {
+        return exists(/databases/$(database)/documents/users/$(owner)/following/$(uid)) &&
+          exists(/databases/$(database)/documents/users/$(uid)/following/$(owner)) &&
+          !exists(/databases/$(database)/documents/users/$(owner)/blockedUsers/$(uid)) &&
+          !exists(/databases/$(database)/documents/users/$(owner)/blocked_users/$(uid)) &&
+          !exists(/databases/$(database)/documents/users/$(uid)/blockedUsers/$(owner)) &&
+          !exists(/databases/$(database)/documents/users/$(uid)/blocked_users/$(owner)) &&
+          (resource.data.visibility == 'friends' ||
+            (resource.data.visibility == 'close_friends' &&
+              uid in get(/databases/$(database)/documents/users/$(owner)).data.get('closeFriends', [])) ||
+            (resource.data.visibility == 'custom' &&
+              uid in get(/databases/$(database)/documents/users/$(owner)/mapPrivacy/audience).data.members));
+      }
+      allow get: if isOwner(owner) || (isSignedIn() && (resource == null ||
+        (request.time < resource.data.sharedAt + duration.value(24, 'h') && permittedViewer(request.auth.uid))));
+      allow delete: if isOwner(owner);
+      allow create, update: if isOwner(owner) &&
+        request.resource.data.keys().hasOnly(['latitude', 'longitude', 'visibility', 'approximate', 'sharedAt']) &&
+        request.resource.data.latitude is number && request.resource.data.latitude >= -90 && request.resource.data.latitude <= 90 &&
+        request.resource.data.longitude is number && request.resource.data.longitude >= -180 && request.resource.data.longitude <= 180 &&
+        request.resource.data.approximate is bool && request.resource.data.sharedAt == request.time &&
+        request.resource.data.visibility in ['friends', 'close_friends', 'custom'];
+    }
+
+    match /call_feedback/{feedbackId} {
+      allow create: if isSignedIn() &&
+        request.resource.data.keys().hasOnly(['userId', 'callId', 'rating', 'durationSeconds', 'isVideo', 'timestamp']) &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.callId is string && request.resource.data.callId.size() > 0 && request.resource.data.callId.size() <= 256 &&
+        request.resource.data.rating in ['good', 'not_good'] &&
+        request.resource.data.durationSeconds is int && request.resource.data.durationSeconds > 0 &&
+        request.resource.data.isVideo is bool && request.resource.data.timestamp == request.time;
+    }
+
     match /reposts/{repostId} {
       allow read: if true;
       allow create: if isSignedIn() && (

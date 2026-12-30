@@ -87,6 +87,8 @@ import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
 import com.example.model.Comment
+import com.example.utils.CommentReactionSnapshot
+import com.example.utils.CommentReactionRules
 import com.example.model.GifItem
 import com.example.model.RepositoryManager
 import com.example.model.User
@@ -140,7 +142,7 @@ fun ModernCommentBottomSheet(
                     .width(33.dp)
                     .height(3.dp)
                     .clip(RoundedCornerShape(1.5.dp))
-                    .background(palette.grabber)
+                    .background(if (palette.isDark) palette.grabber else Color(0xFFE60060))
             )
         }
     ) {
@@ -319,7 +321,7 @@ fun InlineReelCommentSheet(
                                 .width(33.dp)
                                 .height(3.dp)
                                 .clip(RoundedCornerShape(1.5.dp))
-                                .background(palette.grabber)
+                                .background(if (palette.isDark) palette.grabber else Color(0xFFE60060))
                         )
                     }
 
@@ -532,6 +534,12 @@ private fun ModernCommentSheetContent(
 
     // Action dialogs
     var selectedCommentForOptions by remember { mutableStateOf<Comment?>(null) }
+    var dislikes by remember(videoId, currentUserId) { mutableStateOf(emptySet<String>()) }
+    DisposableEffect(videoId, currentUserId) {
+        val listener = if (videoId.isBlank() || currentUserId.isBlank()) null else
+            RepositoryManager.socialRepository.watchCommentDislikes(videoId, currentUserId) { dislikes = it }
+        onDispose { listener?.remove() }
+    }
     var commentToEdit by remember { mutableStateOf<Comment?>(null) }
     var commentToDelete by remember { mutableStateOf<Comment?>(null) }
     var commentToReport by remember { mutableStateOf<Comment?>(null) }
@@ -584,7 +592,7 @@ private fun ModernCommentSheetContent(
         ) {
             Text(
                 text = "Comments",
-                color = palette.primaryText,
+                color = if (palette.isDark) palette.primaryText else Color(0xFFE60060),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.Center)
@@ -687,6 +695,27 @@ private fun ModernCommentSheetContent(
                 }
             }
 
+            var pendingPost by remember(videoId, currentUserId) {
+                mutableStateOf<Pair<java.util.UUID, String>?>(null)
+            }
+            pendingPost?.let { (id, text) ->
+                if (commentsList.none { it.id == id.toString() }) {
+                    Row(
+                        Modifier.fillMaxWidth().background(Color(0xFF3897F0).copy(alpha = 0.08f))
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        StoryAvatar(userId = currentUserId, avatarUrl = currentUserAvatar,
+                            username = currentUsername, size = 38.dp, enableStoryTap = false)
+                        Column {
+                            Text(currentUsername, color = palette.primaryText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(text, color = palette.primaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text("Posting…", color = palette.secondaryText, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
             // --- COMMENTS LIST OR EMPTY STATE ---
             Box(
                 modifier = Modifier
@@ -733,6 +762,8 @@ private fun ModernCommentSheetContent(
                             }
                         }
                     }
+                } else if (topLevelComments.isEmpty() && pendingPost != null) {
+                    Spacer(Modifier.fillMaxSize())
                 } else if (topLevelComments.isEmpty() && activePollOpt0.isBlank()) {
                     // Show Top Tippers / Send Tip strip even when there are 0 comments
                     Column(
@@ -756,24 +787,9 @@ private fun ModernCommentSheetContent(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                        Box(
-                            modifier = Modifier
-                                .size(72.dp)
-                                .clip(CircleShape)
-                                .background(palette.fieldSurface),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.ChatBubbleOutline,
-                                contentDescription = null,
-                                tint = palette.secondaryText,
-                                modifier = Modifier.size(34.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(14.dp))
                         Text(
                             text = "No comments yet",
-                            color = palette.primaryText,
+                            color = if (palette.isDark) Color(0xFFFF9BB8) else palette.primaryText,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -944,6 +960,8 @@ private fun ModernCommentSheetContent(
                             contentType = { _, _ -> "comment_row" }
                         ) { _, comment ->
                             ModernCommentItem(
+                                dislikes = dislikes,
+                                onEdit = { commentToEdit = it },
                                 comment = comment,
                                 currentUserId = currentUserId,
                                 videoCreatorId = video.userId,
@@ -1194,8 +1212,8 @@ private fun ModernCommentSheetContent(
                     }
                 }
 
-                val canSend = commentText.isNotBlank() || selectedGifUrl != null
-                var pendingPostingText by remember(videoId) { mutableStateOf<String?>(null) }
+                val canSend = pendingPost == null &&
+                    (commentText.isNotBlank() || selectedGifUrl != null || selectedSticker != null)
                 val submitComment: () -> Unit = {
                     if (canSend) {
                         val content = commentText.trim()
@@ -1203,7 +1221,8 @@ private fun ModernCommentSheetContent(
                         val sticker = selectedSticker
                         val replyParent = replyingToComment
                         val mentionsToSend = selectedMentions.toList()
-                        pendingPostingText = content.ifBlank { if (gif != null) "GIF" else "Sticker" }
+                        val requestId = java.util.UUID.randomUUID()
+                        pendingPost = requestId to content.ifBlank { if (sticker != null) "Sticker" else "GIF" }
                         commentText = ""
                         selectedGifUrl = null
                         selectedSticker = null
@@ -1215,7 +1234,8 @@ private fun ModernCommentSheetContent(
                         scope.launch {
                             try {
                                 RepositoryManager.socialRepository.setCommentTypingStatus(videoId, currentUserId, currentUsername, false)
-                                RepositoryManager.socialRepository.addComment(
+                                val accepted = RepositoryManager.socialRepository.addComment(
+                                    requestId = requestId,
                                     videoId = videoId,
                                     userId = currentUserId,
                                     content = content,
@@ -1229,43 +1249,30 @@ private fun ModernCommentSheetContent(
                                     thumbnailDriveFileId = sticker?.thumbnailDriveFileId,
                                     isAnimated = sticker?.isAnimated ?: false
                                 )
+                                check(accepted)
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
                             } catch (_: Exception) {
+                                if (commentText.isEmpty() && selectedGifUrl == null && replyingToComment == null) {
+                                    commentText = content
+                                    selectedGifUrl = gif
+                                    selectedSticker = sticker
+                                    replyingToComment = replyParent
+                                    selectedMentions.clear()
+                                    selectedMentions.addAll(mentionsToSend)
+                                }
                                 Toast.makeText(context, "Could not post comment. Try again.", Toast.LENGTH_SHORT).show()
                             } finally {
-                                pendingPostingText = null
+                                pendingPost = null
                             }
                         }
                     }
                 }
-                if (pendingPostingText != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(12.dp),
-                            strokeWidth = 1.5.dp,
-                            color = Color(0xFF0095F6)
-                        )
-                        Text(
-                            text = "Posting… ${pendingPostingText.orEmpty().take(36)}",
-                            color = palette.secondaryText,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
                 // Own 38dp StoryAvatar + 40dp Pill Field + GIF / Post button
-                val targetCreatorLabel = video.user.username.ifBlank { "creator" }
                 val placeholderText = if (replyingToComment != null) {
                     "Reply to @${replyingToComment?.username}…"
                 } else {
-                    "Add a comment for $targetCreatorLabel…"
+                    "What do you think of this?"
                 }
                 val borderColor = if (palette.isDark) Color(0xFF4A4B50) else Color(0xFFD0D2D7)
 
@@ -1598,21 +1605,23 @@ private fun ModernCommentSheetContent(
 
     // --- EDIT COMMENT DIALOG ---
     commentToEdit?.let { targetComment ->
-        var editText by remember { mutableStateOf(targetComment.text) }
+        var saving by remember(targetComment.id) { mutableStateOf(false) }
+        var editText by remember(targetComment.id) { mutableStateOf(targetComment.text) }
         AlertDialog(
-            onDismissRequest = { commentToEdit = null },
-            containerColor = Color(0xFF24242A),
-            title = { Text("Edit Comment", color = Color.White, fontWeight = FontWeight.Bold) },
+            onDismissRequest = { if (!saving) commentToEdit = null },
+            containerColor = palette.sheetContainer,
+            title = { Text("Edit Comment", color = palette.primaryText, fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = editText,
-                    onValueChange = { editText = it },
+                    enabled = !saving,
+                    onValueChange = { if (it.length <= 500) editText = it },
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
+                        focusedTextColor = palette.primaryText,
+                        unfocusedTextColor = palette.primaryText,
                         focusedBorderColor = Color(0xFF0095F6),
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
+                        unfocusedBorderColor = palette.primaryText.copy(alpha = 0.2f),
                         cursorColor = Color(0xFF0095F6)
                     ),
                     maxLines = 4
@@ -1620,22 +1629,29 @@ private fun ModernCommentSheetContent(
             },
             confirmButton = {
                 TextButton(
+                    enabled = !saving && editText.trim().length in 1..500 && editText.trim() != targetComment.text,
                     onClick = {
-                        val newContent = editText.trim()
-                        if (newContent.isNotBlank()) {
-                            scope.launch {
-                                RepositoryManager.socialRepository.editComment(videoId, targetComment.id, newContent)
+                        saving = true
+                        scope.launch {
+                            try {
+                                RepositoryManager.socialRepository.editComment(videoId, targetComment.id, editText)
+                                commentToEdit = null
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                Toast.makeText(context, "Couldn't save changes. Try again.", Toast.LENGTH_SHORT).show()
+                            } finally {
+                                saving = false
                             }
                         }
-                        commentToEdit = null
                     }
                 ) {
-                    Text("Save", color = Color(0xFF0095F6), fontWeight = FontWeight.Bold)
+                    Text(if (saving) "Saving…" else "Save", color = Color(0xFF0095F6), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { commentToEdit = null }) {
-                    Text("Cancel", color = Color.White.copy(alpha = 0.6f))
+                TextButton(enabled = !saving, onClick = { commentToEdit = null }) {
+                    Text("Cancel", color = palette.primaryText.copy(alpha = 0.6f))
                 }
             }
         )
@@ -1756,6 +1772,8 @@ private val AuthorLabelGradientBrush = Brush.linearGradient(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ModernCommentItem(
+    dislikes: Set<String>,
+    onEdit: (Comment) -> Unit,
     comment: Comment,
     currentUserId: String,
     videoCreatorId: String,
@@ -1770,13 +1788,7 @@ fun ModernCommentItem(
     onOptionsClick: (Comment) -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val hasLiked = comment.likedBy.contains(currentUserId)
-    var isRepliesExpanded by remember { mutableStateOf(false) }
-    val heartScale = remember { Animatable(1f) }
-
-    var optimisticLiked by remember(comment.id, hasLiked) { mutableStateOf(hasLiked) }
-    var optimisticDelta by remember(comment.id, hasLiked, comment.likedBy.size) { mutableIntStateOf(0) }
-    val effectiveLikedCount = (comment.likedBy.size + optimisticDelta).coerceAtLeast(0)
+    var isRepliesExpanded by remember(comment.id) { mutableStateOf(false) }
     val isLikedByCreator = videoCreatorId.isNotBlank() &&
         comment.userId != videoCreatorId &&
         comment.likedBy.contains(videoCreatorId)
@@ -2066,8 +2078,11 @@ fun ModernCommentItem(
                             ) { onReplyClick(comment) }
                     )
 
-                    if (comment.text.isNotBlank()) {
-                        Spacer(modifier = Modifier.width(16.dp))
+                    if (currentUserId.isNotBlank() && comment.userId == currentUserId) {
+                        Text("Edit", color = palette.secondaryText, fontSize = 13.sp,
+                            modifier = Modifier.clickable { onEdit(comment) }.padding(horizontal = 12.dp))
+                    } else if (comment.text.isNotBlank()) {
+                        Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             text = when {
                                 isTranslatingComment -> "Translating..."
@@ -2100,105 +2115,7 @@ fun ModernCommentItem(
                     }
 
                     Spacer(modifier = Modifier.weight(1f))
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .bounceClick(pressedScale = 0.92f)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                val nextLiked = !optimisticLiked
-                                optimisticLiked = nextLiked
-                                optimisticDelta += if (nextLiked) 1 else -1
-                                scope.launch {
-                                    heartScale.animateTo(1.35f, tween(90))
-                                    heartScale.animateTo(1.0f, spring(dampingRatio = 0.5f, stiffness = 500f))
-                                }
-                                scope.launch {
-                                    try {
-                                        RepositoryManager.socialRepository.toggleCommentLikeFirebase(videoId, comment.id, currentUserId)
-                                    } catch (_: Exception) {
-                                        optimisticLiked = !nextLiked
-                                        optimisticDelta += if (nextLiked) -1 else 1
-                                    }
-                                }
-                            }
-                    ) {
-                        Box(
-                            modifier = Modifier.size(28.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (optimisticLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                contentDescription = "Like comment",
-                                tint = if (optimisticLiked) Color(0xFFFF2D55) else palette.secondaryText,
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .graphicsLayer {
-                                        scaleX = heartScale.value
-                                        scaleY = heartScale.value
-                                    }
-                            )
-                        }
-                        if (effectiveLikedCount > 0) {
-                            Spacer(modifier = Modifier.width(4.dp))
-                            AnimatedContent(
-                                targetState = effectiveLikedCount,
-                                transitionSpec = {
-                                    (fadeIn(tween(150)) + slideInVertically { it / 2 })
-                                        .togetherWith(fadeOut(tween(120)) + slideOutVertically { -it / 2 })
-                                },
-                                label = "comment_like_count"
-                            ) { count ->
-                                Text(
-                                    text = NumberFormat.getNumberInstance(Locale.US).format(count),
-                                    color = palette.secondaryText,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Normal
-                                )
-                            }
-                        }
-                    }
-
-                    var optimisticDisliked by remember(comment.id) { mutableStateOf(false) }
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .bounceClick(pressedScale = 0.92f)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                val wasLiked = optimisticLiked
-                                val next = com.example.utils.CommentReactionRules.toggleDislike(
-                                    com.example.utils.CommentReactionSnapshot(
-                                        liked = optimisticLiked,
-                                        disliked = optimisticDisliked,
-                                        likeDelta = optimisticDelta
-                                    )
-                                )
-                                optimisticLiked = next.liked
-                                optimisticDisliked = next.disliked
-                                optimisticDelta = next.likeDelta
-                                if (wasLiked) {
-                                    scope.launch {
-                                        runCatching {
-                                            RepositoryManager.socialRepository.toggleCommentLikeFirebase(videoId, comment.id, currentUserId)
-                                        }
-                                    }
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (optimisticDisliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,
-                            contentDescription = "Dislike comment",
-                            tint = if (optimisticDisliked) Color(0xFF0095F6) else palette.secondaryText.copy(alpha = 0.72f),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    CommentReactions(comment, videoId, currentUserId, comment.id in dislikes, palette)
                 }
             }
         }
@@ -2264,6 +2181,8 @@ fun ModernCommentItem(
                 ) {
                     for (reply in shownReplies) {
                         ModernReplyItem(
+                            disliked = reply.id in dislikes,
+                            onEdit = { onEdit(reply) },
                             reply = reply,
                             currentUserId = currentUserId,
                             videoCreatorId = videoCreatorId,
@@ -2288,6 +2207,8 @@ fun ModernCommentItem(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ModernReplyItem(
+    disliked: Boolean,
+    onEdit: () -> Unit,
     reply: Comment,
     currentUserId: String,
     videoCreatorId: String,
@@ -2300,11 +2221,6 @@ fun ModernReplyItem(
     onOptionsClick: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val hasLiked = reply.likedBy.contains(currentUserId)
-    val heartScale = remember { Animatable(1f) }
-    var optimisticReplyLiked by remember(reply.id, hasLiked) { mutableStateOf(hasLiked) }
-    var optimisticReplyDelta by remember(reply.id, hasLiked, reply.likedBy.size) { mutableIntStateOf(0) }
-    val effectiveReplyLikes = (reply.likedBy.size + optimisticReplyDelta).coerceAtLeast(0)
     val isLikedByCreator = videoCreatorId.isNotBlank() &&
         reply.userId != videoCreatorId &&
         reply.likedBy.contains(videoCreatorId)
@@ -2449,58 +2365,12 @@ fun ModernReplyItem(
                         ) { onReplyClick() }
                 )
 
-                Spacer(modifier = Modifier.weight(1f))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .bounceClick(pressedScale = 0.92f)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            val nextLiked = !optimisticReplyLiked
-                            optimisticReplyLiked = nextLiked
-                            optimisticReplyDelta += if (nextLiked) 1 else -1
-                            scope.launch {
-                                heartScale.animateTo(1.35f, tween(90))
-                                heartScale.animateTo(1.0f, spring(dampingRatio = 0.5f, stiffness = 500f))
-                            }
-                            scope.launch {
-                                try {
-                                    RepositoryManager.socialRepository.toggleCommentLikeFirebase(videoId, reply.id, currentUserId)
-                                } catch (_: Exception) {
-                                    optimisticReplyLiked = !nextLiked
-                                    optimisticReplyDelta += if (nextLiked) -1 else 1
-                                }
-                            }
-                        }
-                ) {
-                    Box(
-                        modifier = Modifier.size(26.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (optimisticReplyLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                            contentDescription = "Like reply",
-                            tint = if (optimisticReplyLiked) Color(0xFFFF2D55) else palette.secondaryText,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .graphicsLayer {
-                                    scaleX = heartScale.value
-                                    scaleY = heartScale.value
-                                }
-                        )
-                    }
-                    if (effectiveReplyLikes > 0) {
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = NumberFormat.getNumberInstance(Locale.US).format(effectiveReplyLikes),
-                            color = palette.secondaryText,
-                            fontSize = 15.sp
-                        )
-                    }
+                if (currentUserId.isNotBlank() && reply.userId == currentUserId) {
+                    Text("Edit", color = palette.secondaryText, fontSize = 13.sp,
+                        modifier = Modifier.clickable(onClick = onEdit).padding(horizontal = 12.dp))
                 }
+                Spacer(modifier = Modifier.weight(1f))
+                CommentReactions(reply, videoId, currentUserId, disliked, palette)
             }
         }
     }
@@ -2937,5 +2807,79 @@ fun formatInstagramTime(timestamp: Date?): String {
         hours < 24 -> "${hours}h"
         days < 7 -> "${days}d"
         else -> "${weeks}w"
+    }
+}
+
+@Composable
+private fun CommentReactions(
+    comment: Comment,
+    postId: String,
+    uid: String,
+    disliked: Boolean,
+    palette: SocialSheetPalette
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val liked = uid in comment.likedBy
+    val current = CommentReactionSnapshot(liked, disliked && !liked)
+    var pending by remember(postId, comment.id, uid) { mutableStateOf<CommentReactionSnapshot?>(null) }
+    val shown = pending ?: current
+    // The public listener may already include the local write before the batch completes.
+    val count = comment.likedBy.count { it != uid } + if (shown.liked) 1 else 0
+    val scale = remember(comment.id) { Animatable(1f) }
+
+    fun submit(next: CommentReactionSnapshot) {
+        if (pending != null || uid.isBlank()) return
+        pending = next
+        if (next.liked) scope.launch {
+            scale.animateTo(1.35f, tween(90))
+            scale.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 500f))
+        }
+        scope.launch {
+            try {
+                RepositoryManager.socialRepository.setCommentReaction(
+                    postId, comment.id, uid, next.liked, next.disliked, wasDisliked = disliked
+                )
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Toast.makeText(context, "Couldn't save reaction. Try again.", Toast.LENGTH_SHORT).show()
+            } finally {
+                pending = null
+            }
+        }
+    }
+
+    val enabled = uid.isNotBlank() && pending == null
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.clickable(enabled = enabled) { submit(CommentReactionRules.toggleLike(current)) }
+            .padding(horizontal = 6.dp, vertical = 8.dp)
+    ) {
+        Icon(
+            if (shown.liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            contentDescription = if (shown.liked) "Unlike comment" else "Like comment",
+            tint = if (shown.liked) Color(0xFFFF2D55) else palette.secondaryText,
+            modifier = Modifier.size(18.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+        )
+        AnimatedContent(targetState = count, label = "comment_like_count") { value ->
+            if (value > 0) Text(
+                NumberFormat.getNumberInstance(Locale.US).format(value),
+                modifier = Modifier.padding(start = 4.dp),
+                color = palette.secondaryText, fontSize = 13.sp
+            )
+        }
+    }
+    IconButton(
+        enabled = enabled,
+        onClick = { submit(CommentReactionRules.toggleDislike(current)) },
+        modifier = Modifier.size(36.dp)
+    ) {
+        Icon(
+            if (shown.disliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,
+            contentDescription = if (shown.disliked) "Remove dislike" else "Dislike comment",
+            tint = palette.secondaryText,
+            modifier = Modifier.size(17.dp)
+        )
     }
 }

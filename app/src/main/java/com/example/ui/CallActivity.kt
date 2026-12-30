@@ -15,7 +15,15 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -112,6 +120,10 @@ class CallActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState?.getBoolean("callEnded") == true) {
+            finish()
+            return
+        }
 
         try {
             WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -300,7 +312,6 @@ class CallActivity : AppCompatActivity() {
                                     }
                                 }
                                 if (activeRemoteStreams.isNotEmpty()) {
-                                    markConnected()
                                     attachRemoteStreamIfReady()
                                 }
                             } else if (updateType == ZegoUpdateType.DELETE) {
@@ -341,10 +352,12 @@ class CallActivity : AppCompatActivity() {
                         extendedData: JSONObject?
                     ) {
                         runOnUiThread {
+                            if (isEnding || streamID !in activeRemoteStreams) return@runOnUiThread
                             if (state == ZegoPlayerState.PLAYING && errorCode == 0) {
                                 markConnected()
                             } else if (state == ZegoPlayerState.NO_PLAY && errorCode != 0) {
                                 Log.w(TAG, "Player error $errorCode on $streamID")
+                                mediaErrorState.value = "Could not play remote audio or video ($errorCode)"
                             }
                         }
                     }
@@ -516,15 +529,18 @@ class CallActivity : AppCompatActivity() {
             0L
         }
 
-        if (reason == "call_ended_by_self" && peerId.isNotEmpty() && !peerId.startsWith("group_")) {
-            RepositoryManager.socialRepository.sendCallSignaling(
-                receiverId = peerId,
-                type = "end",
-                data = mapOf("timestamp" to System.currentTimeMillis(), "callId" to callID)
-            )
-        }
-
+        // Stop media locally even if the peer is offline or signaling fails.
         destroyCallEngine()
+        ActiveCallForegroundService.stop(this)
+        restoreAudio()
+        if (reason == "call_ended_by_self" && peerId.isNotEmpty() && !peerId.startsWith("group_")) {
+            runCatching {
+                RepositoryManager.socialRepository.sendCallSignaling(
+                    receiverId = peerId, type = "end",
+                    data = mapOf("timestamp" to System.currentTimeMillis(), "callId" to callID)
+                )
+            }
+        }
 
         val currentUid = RepositoryManager.getCurrentUserId()
         val finalCallerUid = if (isOutgoing) currentUid else peerId
@@ -557,9 +573,24 @@ class CallActivity : AppCompatActivity() {
             } catch (_: Exception) {}
         }
 
-        ActiveCallForegroundService.stop(this)
-        restoreAudio()
-        finish()
+        if (duration == 0L || callID.isBlank() || currentUid.isBlank() || isFinishing || isDestroyed) {
+            finish()
+            return
+        }
+        setContent {
+            EndedCallFeedback(peerAvatar, duration, onClose = { finish() }) { rating, failed ->
+                RepositoryManager.firestore.collection("call_feedback").add(mapOf(
+                    "callId" to callID, "userId" to currentUid, "rating" to rating,
+                    "durationSeconds" to duration, "isVideo" to isVideoCall,
+                    "timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                )).addOnSuccessListener(this) { finish() }.addOnFailureListener(this) { failed() }
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("callEnded", isEnding)
+        super.onSaveInstanceState(outState)
     }
 
     private fun destroyCallEngine() {
@@ -592,6 +623,7 @@ class CallActivity : AppCompatActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (isEnding) return finish()
         handleCallTermination("call_ended_by_self")
     }
 
@@ -720,16 +752,6 @@ private fun NativeSocialIndiaCallScreen(
         else -> "connecting"
     }
 
-    var showPostCallFeedback by remember { mutableStateOf(false) }
-
-    val triggerEndWithFeedback: () -> Unit = {
-        if (elapsedSeconds > 0 || isMediaConnected) {
-            showPostCallFeedback = true
-        } else {
-            onEndCall()
-        }
-    }
-
     Box(modifier = Modifier.fillMaxSize()) {
     TelegramStyleCallScreen(
         peerName = peerName,
@@ -741,7 +763,7 @@ private fun NativeSocialIndiaCallScreen(
         elapsedSeconds = elapsedSeconds,
         incomingVideoUpgradeRequest = incomingVideoUpgrade,
         onMinimize = onMinimize,
-        onEndCall = triggerEndWithFeedback,
+        onEndCall = onEndCall,
         onToggleMute = { muted ->
             onToggleMuteEngine(muted)
             onStateChange(muted, isVideoMode)
@@ -827,56 +849,51 @@ private fun NativeSocialIndiaCallScreen(
         }
     }
 
-    if (showPostCallFeedback) {
-        val durationLabel = String.format(java.util.Locale.US, "%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60)
-        AlertDialog(
-            onDismissRequest = {
-                showPostCallFeedback = false
-                onEndCall()
-            },
-            title = { Text("Call ended • $durationLabel", fontWeight = FontWeight.Bold) },
-            text = { Text("How was the quality of your call?", fontSize = 14.sp) },
-            confirmButton = {
-                Button(onClick = {
-                    if (callId.isNotBlank() && myUid.isNotBlank()) {
-                        runCatching {
-                            RepositoryManager.firestore.collection("call_feedback").add(
-                                mapOf(
-                                    "callId" to callId,
-                                    "userId" to myUid,
-                                    "rating" to "good",
-                                    "durationSeconds" to elapsedSeconds,
-                                    "isVideo" to isVideoMode,
-                                    "timestamp" to System.currentTimeMillis()
-                                )
-                            )
-                        }
-                    }
-                    showPostCallFeedback = false
-                    onEndCall()
-                }) { Text("Good") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    if (callId.isNotBlank() && myUid.isNotBlank()) {
-                        runCatching {
-                            RepositoryManager.firestore.collection("call_feedback").add(
-                                mapOf(
-                                    "callId" to callId,
-                                    "userId" to myUid,
-                                    "rating" to "not_good",
-                                    "durationSeconds" to elapsedSeconds,
-                                    "isVideo" to isVideoMode,
-                                    "timestamp" to System.currentTimeMillis()
-                                )
-                            )
-                        }
-                    }
-                    showPostCallFeedback = false
-                    onEndCall()
-                }) { Text("Not good") }
-            }
-        )
     }
+}
+
+@Composable
+internal fun EndedCallFeedback(
+    avatar: String,
+    duration: Long,
+    onClose: () -> Unit,
+    onRate: (String, () -> Unit) -> Unit
+) {
+    var submitting by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxSize().background(Color.Black).systemBarsPadding().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.weight(1f))
+        if (avatar.isNotBlank()) {
+            coil.compose.AsyncImage(model = avatar, contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.size(96.dp).clip(CircleShape))
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Call ended", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 20.sp)
+        Text(String.format(java.util.Locale.US, "%d:%02d", duration / 60, duration % 60),
+            color = Color.LightGray, fontSize = 15.sp)
+        Spacer(Modifier.weight(1f))
+        Text("How was the quality of your call?", color = Color.White, fontSize = 15.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+            for ((rating, label) in listOf("good" to "Good", "not_good" to "Not good")) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    IconButton(enabled = !submitting, onClick = {
+                        submitting = true
+                        error = false
+                        onRate(rating) { submitting = false; error = true }
+                    }) {
+                        Icon(if (rating == "good") Icons.Filled.ThumbUp else Icons.Filled.ThumbDown,
+                            contentDescription = label, tint = Color.White, modifier = Modifier.size(30.dp))
+                    }
+                    Text(label, color = Color.White, fontSize = 12.sp)
+                }
+            }
+        }
+        if (error) Text("Couldn't send feedback. Try again.", color = Color(0xFFFF859A))
+        if (submitting) Text("Sending…", color = Color.LightGray)
+        TextButton(onClick = onClose) { Text("Close", color = Color.White) }
     }
 }

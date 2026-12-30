@@ -54,6 +54,8 @@ fun SocialMediaPickerBottomSheet(
     onGifSelected: (GifItem) -> Unit = {},
     onEmojiSelected: (String) -> Unit = {},
     onOpenCutouts: (() -> Unit)? = null,
+    drawings: List<java.io.File> = emptyList(),
+    onDrawingSelected: (java.io.File) -> Unit = {},
     onOpenMusic: (() -> Unit)? = null
 ) {
     val modalBottomSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -133,12 +135,31 @@ fun SocialMediaPickerBottomSheet(
             ) {
                 when (currentTab) {
                     MediaPickerTab.STICKER -> {
-                        StickerPickerContent(
-                            onStickerSelected = { sticker ->
-                                onStickerSelected(sticker)
-                                onDismissRequest()
+                        Column(Modifier.fillMaxSize()) {
+                            if (drawings.isNotEmpty()) {
+                                Text("Your drawings", fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 16.dp))
+                                LazyRow(contentPadding = PaddingValues(horizontal = 12.dp)) {
+                                    items(drawings, key = { it.name }) { file ->
+                                        AsyncImage(
+                                            model = file,
+                                            contentDescription = "Preview drawing sticker",
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.padding(4.dp).size(74.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(Color(0xFF303037))
+                                                .clickable { onDrawingSelected(file) }
+                                        )
+                                    }
+                                }
                             }
-                        )
+                            StickerPickerContent(
+                                onStickerSelected = { sticker ->
+                                    onStickerSelected(sticker)
+                                    onDismissRequest()
+                                }
+                            )
+                        }
                     }
                     MediaPickerTab.CUTOUTS -> {
                         Column(

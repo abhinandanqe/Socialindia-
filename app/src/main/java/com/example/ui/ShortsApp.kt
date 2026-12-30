@@ -448,6 +448,7 @@ fun ShortsApp() {
         )
     }
 
+    com.example.ui.security.SessionExpiryHost()
     val switchKey by MultiAccountManager.switchCounter.collectAsStateWithLifecycle()
     key(switchKey) {
     val navController = rememberNavController()

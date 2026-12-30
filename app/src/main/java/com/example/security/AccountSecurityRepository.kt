@@ -96,6 +96,7 @@ object AccountSecurityRepository {
             .addSnapshotListener { snapshot, error ->
                 if (error == null && snapshot != null) {
                     val sessions = snapshot.documents.mapNotNull { doc ->
+                        if (doc.getTimestamp("revokedAt") != null) return@mapNotNull null
                         try {
                             doc.toObject(DeviceSession::class.java)?.copy(
                                 isCurrentDevice = (doc.getString("deviceId") == currentDeviceId)
@@ -108,7 +109,7 @@ object AccountSecurityRepository {
         awaitClose { listener.remove() }
     }
 
-    suspend fun registerCurrentSession(context: Context, userId: String, isTrusted: Boolean = false) = withContext(Dispatchers.IO) {
+    suspend fun registerCurrentSession(context: Context, userId: String, authSeconds: Long) = withContext(Dispatchers.IO) {
         if (userId.isEmpty()) return@withContext
         try {
             val deviceId = LoginRiskEngine.getDeviceId(context)
@@ -120,22 +121,26 @@ object AccountSecurityRepository {
                 deviceType = "Mobile (Android ${Build.VERSION.RELEASE})",
                 osVersion = "Android ${Build.VERSION.SDK_INT}",
                 ipAddress = "Current Network",
-                locationCity = "India",
+                locationCity = "",
                 isCurrentDevice = true,
-                isTrusted = isTrusted,
+                isTrusted = false,
                 createdAt = System.currentTimeMillis(),
                 lastActiveAt = System.currentTimeMillis()
             )
-            firestore.collection("users")
-                .document(userId)
-                .collection("security_sessions")
-                .document(session.sessionId)
-                .set(session)
-                .await()
-
-            if (isTrusted) {
-                trustDevice(context, userId, Build.MODEL ?: "Android Device")
-            }
+            val ref = firestore.collection("users").document(userId)
+                .collection("security_sessions").document(session.sessionId)
+            firestore.runTransaction { tx ->
+                val existing = tx.get(ref)
+                val revoked = existing.getTimestamp("revokedAt")
+                if (!existing.exists()) {
+                    tx.set(ref, session)
+                } else if (existing.getString("deviceId") == deviceId &&
+                    (revoked == null || revoked.seconds < authSeconds)) {
+                    tx.update(ref, "lastActiveAt", System.currentTimeMillis(),
+                        "revokedAt", com.google.firebase.firestore.FieldValue.delete())
+                }
+                Unit
+            }.await()
         } catch (e: Exception) {
             android.util.Log.e("AccountSecurityRepo", "Failed to register current session", e)
         }
@@ -147,7 +152,7 @@ object AccountSecurityRepository {
                 .document(userId)
                 .collection("security_sessions")
                 .document(sessionId)
-                .delete()
+                .update("revokedAt", com.google.firebase.firestore.FieldValue.serverTimestamp())
                 .await()
             true
         } catch (e: Exception) {
@@ -164,10 +169,15 @@ object AccountSecurityRepository {
                 .get()
                 .await()
 
-            for (doc in snap.documents) {
-                if (doc.getString("deviceId") != currentDeviceId) {
-                    doc.reference.delete()
-                }
+            val others = snap.documents.filter {
+                it.getString("deviceId") != currentDeviceId && it.getTimestamp("revokedAt") == null
+            }
+            if (others.isNotEmpty()) {
+                firestore.runBatch { batch ->
+                    others.forEach { doc ->
+                        batch.update(doc.reference, "revokedAt", com.google.firebase.firestore.FieldValue.serverTimestamp())
+                    }
+                }.await()
             }
             true
         } catch (e: Exception) {
@@ -556,7 +566,7 @@ object AccountSecurityRepository {
 
             // Check Active Sessions
             val sessionsSnap = firestore.collection("users").document(userId).collection("security_sessions").get().await()
-            val sessionCount = sessionsSnap.size().coerceAtLeast(1)
+            val sessionCount = sessionsSnap.documents.count { it.getTimestamp("revokedAt") == null }.coerceAtLeast(1)
 
             // Check Trusted Devices
             val trustedSnap = firestore.collection("users").document(userId).collection("trusted_devices").get().await()

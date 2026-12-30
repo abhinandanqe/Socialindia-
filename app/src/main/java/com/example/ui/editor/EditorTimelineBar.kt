@@ -9,8 +9,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
+import kotlin.math.roundToInt
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -40,6 +44,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.videoFrameMillis
+import androidx.compose.ui.platform.LocalContext
 import java.util.Locale
 
 /**
@@ -73,7 +79,13 @@ fun EditorBottomTimelineDock(
 ) {
     val haptic = LocalHapticFeedback.current
     var timelineZoom by remember { mutableFloatStateOf(1f) }
-    val scrollState = rememberScrollState()
+    val density = LocalDensity.current.density
+    val scale = remember(snapshot.clips, timelineZoom, density) {
+        TimelineScale(snapshot.clips.map { it.effectiveDurationMs }, timelineZoom, density)
+    }
+    val latestFraction by rememberUpdatedState(playheadFraction)
+    val latestScrub by rememberUpdatedState(onScrubPlayhead)
+    val latestScale by rememberUpdatedState(scale)
 
     val totalDurationMs = remember(snapshot.clips) {
         snapshot.clips.sumOf { it.effectiveDurationMs }.coerceAtLeast(1000L)
@@ -88,19 +100,21 @@ fun EditorBottomTimelineDock(
             .navigationBarsPadding()
             .padding(top = 6.dp, bottom = 6.dp)
     ) {
-        // Horizontal Instagram-style Filter Strip immediately visible after picking/capturing media
-        com.example.filters.InstagramFilterStrip(
-            selectedFilterId = snapshot.filterId,
-            filterIntensity = snapshot.filterIntensity,
-            mediaUriString = selectedClip?.uriString,
-            isVideo = selectedClip?.isVideo ?: false,
-            onSelectFilter = onSelectFilter,
-            onIntensityChange = onFilterIntensityChange,
-            containerColor = Color.Transparent,
-            compactMode = true
-        )
+        // Filters remain accessible from the tool strip while the timeline is open.
+        if (activeTool == EditorTool.NONE) {
+            com.example.filters.InstagramFilterStrip(
+                selectedFilterId = snapshot.filterId,
+                filterIntensity = snapshot.filterIntensity,
+                mediaUriString = selectedClip?.uriString,
+                isVideo = selectedClip?.isVideo ?: false,
+                onSelectFilter = onSelectFilter,
+                onIntensityChange = onFilterIntensityChange,
+                containerColor = Color.Transparent,
+                compactMode = true
+            )
 
-        Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(4.dp))
+        }
         // 1. Transport & Quick Clip Actions Row
         Row(
             modifier = Modifier
@@ -252,31 +266,31 @@ fun EditorBottomTimelineDock(
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFF171721))
                 .pointerInput(Unit) {
-                    detectTransformGestures { _, _, zoom, _ ->
+                    detectTransformGestures { _, pan, zoom, _ ->
                         if (zoom != 1f) {
-                            timelineZoom = (timelineZoom * zoom).coerceIn(0.65f, 3.0f)
+                            timelineZoom = (timelineZoom * zoom).coerceIn(0.65f, 3f)
+                        } else if (pan.x != 0f) {
+                            val cursor = latestScale.fraction(latestScale.position(latestFraction) - pan.x)
+                            latestScrub(cursor)
                         }
-                    }
-                }
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures { change, _ ->
-                        change.consume()
-                        val frac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                        onScrubPlayhead(frac)
                     }
                 }
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .horizontalScroll(scrollState)
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    .layout { measurable, constraints ->
+                        val strip = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+                        layout(constraints.maxWidth, strip.height) {
+                            strip.place((constraints.maxWidth / 2f - scale.position(playheadFraction)).roundToInt(), 0)
+                        }
+                    }
+                    .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 snapshot.clips.forEachIndexed { idx, clip ->
                     val isSelected = idx == snapshot.selectedClipIndex
-                    val clipWidthDp = ((clip.effectiveDurationMs / 1000f) * 26f * timelineZoom).coerceIn(64f, 360f).dp
+                    val clipWidthDp = scale.widths[idx].dp
                     Box(
                         modifier = Modifier
                             .width(clipWidthDp)
@@ -293,10 +307,23 @@ fun EditorBottomTimelineDock(
                                 onSelectClip(idx)
                             }
                     ) {
+                        val context = LocalContext.current
                         Row(modifier = Modifier.fillMaxSize()) {
-                            repeat(4) {
+                            repeat(4) { frame ->
+                                val thumbnail = remember(clip, frame, context) {
+                                    val uri = Uri.parse(clip.uriString)
+                                    if (clip.isVideo && uri.scheme in listOf("content", "file")) {
+                                        val sample = (frame + 0.5f) / 4f
+                                        val progress = if (clip.isReversed) 1f - sample else sample
+                                        val time = clip.trimStartFraction + progress * (clip.trimEndFraction - clip.trimStartFraction)
+                                        coil.request.ImageRequest.Builder(context).data(uri)
+                                            .decoderFactory(coil.decode.VideoFrameDecoder.Factory())
+                                            .videoFrameMillis((time * clip.durationMs).toLong().coerceAtLeast(0L))
+                                            .build()
+                                    } else uri
+                                }
                                 AsyncImage(
-                                    model = Uri.parse(clip.uriString),
+                                    model = thumbnail,
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.weight(1f).fillMaxHeight().alpha(0.75f)
@@ -308,7 +335,7 @@ fun EditorBottomTimelineDock(
                         Surface(
                             shape = RoundedCornerShape(4.dp),
                             color = Color.Black.copy(alpha = 0.65f),
-                            modifier = Modifier.align(Alignment.TopStart).padding(3.dp)
+                            modifier = Modifier.align(Alignment.TopStart).padding(start = if (isSelected) 14.dp else 3.dp, top = 3.dp)
                         ) {
                             Text(
                                 text = "${String.format(Locale.US, "%.1f", clip.effectiveDurationMs / 1000f)}s" +
@@ -320,6 +347,9 @@ fun EditorBottomTimelineDock(
                             )
                         }
 
+                        val latestClip by rememberUpdatedState(clip)
+                        val latestTrim by rememberUpdatedState(onTrimSelectedClip)
+                        val widthPx by rememberUpdatedState(clipWidthDp.value * density)
                         // Interactive Left & Right Trim Handles on selected clip
                         if (isSelected) {
                             Box(
@@ -329,12 +359,21 @@ fun EditorBottomTimelineDock(
                                     .width(12.dp)
                                     .background(Color(0xFFEE1D52))
                                     .pointerInput(clip.id) {
-                                        detectHorizontalDragGestures { change, dragAmount ->
+                                        var start = 0f
+                                        var end = 1f
+                                        var pixels = 1f
+                                        var distance = 0f
+                                        detectHorizontalDragGestures(onDragStart = {
+                                            start = latestClip.trimStartFraction
+                                            end = latestClip.trimEndFraction
+                                            pixels = widthPx.coerceAtLeast(1f)
+                                            distance = 0f
+                                        }) { change, dragAmount ->
                                             change.consume()
-                                            val delta = dragAmount / 320f
-                                            val nextStart = (clip.trimStartFraction + delta)
-                                                .coerceIn(0f, (clip.trimEndFraction - 0.1f).coerceAtLeast(0f))
-                                            onTrimSelectedClip(nextStart, clip.trimEndFraction)
+                                            distance += dragAmount
+                                            val next = (start + distance * (end - start) / pixels)
+                                                .coerceIn(0f, (end - 0.1f).coerceAtLeast(0f))
+                                            latestTrim(next, end)
                                         }
                                     },
                                 contentAlignment = Alignment.Center
@@ -348,12 +387,21 @@ fun EditorBottomTimelineDock(
                                     .width(12.dp)
                                     .background(Color(0xFFEE1D52))
                                     .pointerInput(clip.id) {
-                                        detectHorizontalDragGestures { change, dragAmount ->
+                                        var start = 0f
+                                        var end = 1f
+                                        var pixels = 1f
+                                        var distance = 0f
+                                        detectHorizontalDragGestures(onDragStart = {
+                                            start = latestClip.trimStartFraction
+                                            end = latestClip.trimEndFraction
+                                            pixels = widthPx.coerceAtLeast(1f)
+                                            distance = 0f
+                                        }) { change, dragAmount ->
                                             change.consume()
-                                            val delta = dragAmount / 320f
-                                            val nextEnd = (clip.trimEndFraction + delta)
-                                                .coerceIn((clip.trimStartFraction + 0.1f).coerceAtMost(1f), 1f)
-                                            onTrimSelectedClip(clip.trimStartFraction, nextEnd)
+                                            distance += dragAmount
+                                            val next = (end + distance * (end - start) / pixels)
+                                                .coerceIn((start + 0.1f).coerceAtMost(1f), 1f)
+                                            latestTrim(start, next)
                                         }
                                     },
                                 contentAlignment = Alignment.Center
@@ -365,108 +413,36 @@ fun EditorBottomTimelineDock(
                 }
             }
 
-            // Moving White Playhead Needle
+            // Keep the playhead centered while the strip moves underneath it.
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val x = (playheadFraction.coerceIn(0f, 1f) * size.width)
+                val x = size.width / 2f
                 drawLine(Color.White, Offset(x, 0f), Offset(x, size.height), strokeWidth = 2.5.dp.toPx())
                 drawCircle(Color.White, radius = 4.5.dp.toPx(), center = Offset(x, 5.dp.toPx()))
             }
         }
 
-        // 3. Compact Audio / Music / Voiceover Track Bar (with Beat-Sync ticks)
-        val activeMusicConfig = snapshot.musicConfig
-        val hasMusic = activeMusicConfig != null
-        val hasVoice = !snapshot.voiceoverFilePath.isNullOrBlank()
-        // R8-style direct multitrack lane buttons (+ Add audio / + Add text)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (activeMusicConfig != null) {
-                val m = activeMusicConfig
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = Color(0xFF1DB954).copy(alpha = 0.22f),
-                    border = BorderStroke(1.dp, Color(0xFF1DB954).copy(alpha = 0.6f)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { onSelectTool(EditorTool.MUSIC) }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(Icons.Default.MusicNote, contentDescription = null, tint = Color(0xFF4ADE80), modifier = Modifier.size(13.dp))
-                        Text(
-                            text = "${m.name} (${m.windowDurationSec.toInt()}s)" + if (m.beatSyncAutoCut) " • Beat Sync" else "",
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            } else {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = Color.White.copy(alpha = 0.08f),
-                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { onSelectTool(EditorTool.MUSIC) }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(Icons.Default.MusicNote, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(13.dp))
-                        Text("+ Add audio", color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        // R8 keeps both entry points accessible even with an active voiceover.
+        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                val music = snapshot.musicConfig
+                TimelineLane(
+                    music?.let { "${it.name} (${it.windowDurationSec.toInt()}s)" +
+                        if (it.beatSyncAutoCut) " • Beat Sync" else "" } ?: "+ Add audio",
+                    Icons.Default.MusicNote, if (music != null) Color(0xFF4ADE80) else Color.White
+                ) { onSelectTool(EditorTool.MUSIC) }
+                TimelineLane("+ Add text", Icons.Default.TextFields, Color.White) { onSelectTool(EditorTool.TEXT) }
+                if (!snapshot.voiceoverFilePath.isNullOrBlank()) {
+                    TimelineLane("Voiceover", Icons.Default.Mic, Color(0xFF60A5FA)) {
+                        onSelectTool(EditorTool.VOICE_CAPTIONS)
                     }
                 }
             }
-            if (hasVoice) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = Color(0xFF3B82F6).copy(alpha = 0.22f),
-                    border = BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.6f)),
-                    modifier = Modifier.clickable { onSelectTool(EditorTool.VOICE_CAPTIONS) }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(Icons.Default.Mic, contentDescription = null, tint = Color(0xFF60A5FA), modifier = Modifier.size(13.dp))
-                        Text("Voiceover", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
-            } else {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = Color.White.copy(alpha = 0.08f),
-                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { onSelectTool(EditorTool.TEXT) }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(Icons.Default.TextFields, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(13.dp))
-                        Text("+ Add text", color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
+            Canvas(Modifier.matchParentSize()) {
+                drawLine(Color.White, Offset(size.width / 2, 0f), Offset(size.width / 2, size.height),
+                    strokeWidth = 1.dp.toPx())
             }
         }
-
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(Modifier.height(6.dp))
 
         // 4. Bottom Tool Tabs Strip
         val toolTabs = listOf(
@@ -568,4 +544,18 @@ internal fun trimWindow(durationMs: Long, start: Float, seconds: Int): Pair<Floa
     val span = (seconds * 1000f / durationMs).coerceAtMost(1f)
     val from = start.coerceIn(0f, 1f - span)
     return from to (from + span).coerceAtMost(1f)
+}
+
+@Composable
+private fun TimelineLane(label: String, icon: ImageVector, tint: Color, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Color(0xFF202126))
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
+        Text(label, color = tint, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.45f))
+    }
 }

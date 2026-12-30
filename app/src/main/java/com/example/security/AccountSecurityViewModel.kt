@@ -54,7 +54,6 @@ class AccountSecurityViewModel : ViewModel() {
         if (uid.isEmpty()) return
 
         viewModelScope.launch {
-            repository.registerCurrentSession(context, uid)
             repository.recordAuditEvent(
                 context = context,
                 userId = uid,
@@ -132,7 +131,7 @@ class AccountSecurityViewModel : ViewModel() {
                     context = context,
                     userId = currentUserId,
                     eventType = "ALL_OTHER_SESSIONS_REVOKED",
-                    description = "Logged out from all other active devices"
+                    description = "Requested sign-out on other registered devices"
                 )
             }
             onComplete(success)

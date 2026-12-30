@@ -179,10 +179,12 @@ fun World3DMapScreen(
     }
 
     var creatorPins by remember { mutableStateOf<List<CreatorMapPin>>(emptyList()) }
-    var userMarkers by remember { mutableStateOf<List<WorldMapUserMarker>>(emptyList()) }
+    val viewerId = RepositoryManager.getCurrentUserId()
+    val pinScope = rememberCoroutineScope()
+    var userMarkers by remember(viewerId) { mutableStateOf<List<WorldMapUserMarker>>(emptyList()) }
     var isLoadingPins by remember { mutableStateOf(true) }
     var selectedPin by remember { mutableStateOf<CreatorMapPin?>(null) }
-    var selectedUser by remember { mutableStateOf<WorldMapUserMarker?>(null) }
+    var selectedUser by remember(viewerId) { mutableStateOf<WorldMapUserMarker?>(null) }
 
     val fetchCurrentDeviceLocation: () -> Unit = {
         try {
@@ -215,8 +217,8 @@ fun World3DMapScreen(
         }
     }
 
-    // Real-time listeners for BOTH public posts AND live Online/Offline users
-    DisposableEffect(Unit) {
+    // Public posts and private, expiring friend pins have separate read paths.
+    DisposableEffect(viewerId) {
         val db = RepositoryManager.firestore
         var latestPosts: List<CreatorMapPin> = emptyList()
         var latestUsersRaw: List<WorldMapUserMarker> = emptyList()
@@ -277,83 +279,79 @@ fun World3DMapScreen(
                 }
             }
 
-        val usersReg = db.collection("users")
-            .whereEqualTo("shareLocationOnMap", true)
-            .limit(120)
-            .addSnapshotListener { snap, err ->
-                if (err != null) {
-                    isLoadingPins = false
-                    return@addSnapshotListener
-                }
-                if (snap != null) {
-                    val now = System.currentTimeMillis()
-                    latestUsersRaw = snap.documents.mapIndexedNotNull { _, doc ->
-                        if (doc.getBoolean("isPrivate") == true || doc.getBoolean("isPrivateAccount") == true)
-                            return@mapIndexedNotNull null
-                        if (com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(
-                                doc.getBoolean("isBanned") ?: false,
-                                doc.getString("accountStatus"),
-                                (doc.get("suspendedUntil") as? Number)?.toLong() ?: 0L
-                            )
-                        ) return@mapIndexedNotNull null
-                        val uid = doc.id
-                        val username = doc.getString("username").orEmpty().ifBlank { "user_${uid.take(5)}" }
-                        val locVis = com.example.utils.MapLocationPrivacy.let {
-                            com.example.utils.MapLocationVisibility.fromFirestore(doc.getString("locationVisibility"))
+        val pins = mutableMapOf<String, WorldMapUserMarker>()
+        val expiryJobs = mutableMapOf<String, kotlinx.coroutines.Job>()
+        val registrations = mutableListOf<com.google.firebase.firestore.ListenerRegistration>()
+        var generation = 0
+        fun refresh() {
+            latestUsersRaw = pins.values.toList()
+            selectedUser = selectedUser?.let { pins[it.userId] }
+            mergeUsersAndPosts()
+        }
+        fun resetPins() {
+            generation++
+            registrations.forEach { it.remove() }
+            registrations.clear()
+            expiryJobs.values.forEach { it.cancel() }
+            expiryJobs.clear()
+            pins.clear()
+        }
+        val usersReg = if (viewerId.isBlank()) null else db.collection("users").document(viewerId)
+            .collection("following").limit(120).addSnapshotListener { following, _ ->
+                resetPins()
+                refresh()
+                val version = generation
+                following?.documents?.forEach { friend ->
+                    val uid = friend.id
+                    registrations += db.collection("friendLocations").document(uid)
+                        .addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) pinListener@{ pin, _ ->
+                            if (generation != version) return@pinListener
+                            expiryJobs.remove(uid)?.cancel()
+                            pins.remove(uid)
+                            refresh()
+                            if (pin == null || !pin.exists() || pin.metadata.isFromCache || pin.metadata.hasPendingWrites()) return@pinListener
+                            val sharedAt = pin.getTimestamp("sharedAt")?.toDate()?.time ?: return@pinListener
+                            val expires = com.example.utils.MapLocationPrivacy.computeExpiryMillis(sharedAt)
+                            val lat = pin.getDouble("latitude") ?: return@pinListener
+                            val lon = pin.getDouble("longitude") ?: return@pinListener
+                            if (lat !in -85.0..85.0 || lon !in -180.0..180.0) return@pinListener
+                            expiryJobs[uid] = pinScope.launch {
+                                val doc = try {
+                                    db.collection("users").document(uid).get().await()
+                                } catch (_: Exception) { return@launch }
+                                val now = System.currentTimeMillis()
+                                if (!doc.exists() || now >= expires || generation != version ||
+                                    com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(
+                                        doc.getBoolean("isBanned") ?: false, doc.getString("accountStatus"),
+                                        (doc.get("suspendedUntil") as? Number)?.toLong() ?: 0L
+                                    )) return@launch
+                                val username = doc.getString("username").orEmpty()
+                                val lastSeen = com.example.utils.coerceTimestampMillis(doc.get("lastSeen")) ?: 0L
+                                pins[uid] = WorldMapUserMarker(
+                                    userId = uid, username = username,
+                                    displayName = doc.getString("displayName").orEmpty().ifBlank { username },
+                                    avatarUrl = doc.getString("avatarUrl") ?: doc.getString("profilePicUrl").orEmpty(),
+                                    bio = doc.getString("bio").orEmpty(),
+                                    locationName = if (pin.getBoolean("approximate") == true) "Approximate location" else "Shared location",
+                                    lat = lat, lon = lon, lastSeenMs = lastSeen,
+                                    isOnline = resolveUserOnlineState(doc.getString("status"), doc.getBoolean("isOnline"), lastSeen, now),
+                                    isVerified = doc.getBoolean("isVerified") ?: false,
+                                    followersCount = doc.getLong("followerCount")?.toInt() ?: 0
+                                )
+                                refresh()
+                                delay(expires - now)
+                                pins.remove(uid)
+                                refresh()
+                            }
                         }
-                        if (doc.getString("locationVisibility") != null && locVis == com.example.utils.MapLocationVisibility.NO_ONE) {
-                            return@mapIndexedNotNull null
-                        }
-                        val expiresAtMs = com.example.utils.coerceTimestampMillis(doc.get("locationExpiresAt"))
-                        if (com.example.utils.MapLocationPrivacy.isLocationExpired(expiresAtMs, now)) {
-                            return@mapIndexedNotNull null
-                        }
-                        val isApprox = doc.getBoolean("approximateLocation") ?: false
-                        val lat = com.example.utils.MapLocationPrivacy.applyPrecision(
-                            (doc.get("latitude") as? Number)?.toDouble() ?: 0.0,
-                            isApprox
-                        )
-                        val lon = com.example.utils.MapLocationPrivacy.applyPrecision(
-                            (doc.get("longitude") as? Number)?.toDouble() ?: 0.0,
-                            isApprox
-                        )
-                        val locName = doc.getString("locationName")
-                            ?: doc.getString("city")
-                            ?: doc.getString("country")
-                            ?: ""
-                        val status = doc.getString("status")
-                        val isOnlineFlag = doc.getBoolean("isOnline")
-                        val lastSeen = com.example.utils.coerceTimestampMillis(doc.get("lastSeen"))
-                            ?: com.example.utils.coerceTimestampMillis(doc.get("last_seen"))
-                            ?: 0L
-                        val onlineNow = resolveUserOnlineState(status, isOnlineFlag, lastSeen, now)
-                        if (lat !in -85.0..85.0 || lon !in -180.0..180.0 || (lat == 0.0 && lon == 0.0)) return@mapIndexedNotNull null
-                        val coords = lat to lon
-                        WorldMapUserMarker(
-                            userId = uid,
-                            username = username,
-                            displayName = doc.getString("displayName").orEmpty().ifBlank { username },
-                            avatarUrl = doc.getString("avatarUrl")?.ifBlank { null } ?: doc.getString("profilePicUrl").orEmpty(),
-                            bio = doc.getString("bio").orEmpty(),
-                            locationName = locName,
-                            lat = coords.first,
-                            lon = coords.second,
-                            isOnline = onlineNow,
-                            lastSeenMs = lastSeen,
-                            isVerified = doc.getBoolean("isVerified") ?: false,
-                            followersCount = ((doc.get("followerCount") as? Number)?.toLong() ?: 0L).toInt()
-                        )
-                    }
-                    mergeUsersAndPosts()
                 }
             }
-
         onDispose {
             postsReg.remove()
-            usersReg.remove()
+            usersReg?.remove()
+            resetPins()
         }
     }
-
 
     val filteredUsers = remember(userMarkers, activeFilter, searchUserQuery) {
         val q = searchUserQuery.trim().lowercase(Locale.ROOT)
@@ -673,98 +671,7 @@ fun World3DMapScreen(
                                 )
                             }
                             if (showMapPrivacyDialog) {
-                                val mapPrefs = remember { context.getSharedPreferences("map_prefs", android.content.Context.MODE_PRIVATE) }
-                                var selectedVis by remember {
-                                    mutableStateOf(
-                                        com.example.utils.MapLocationVisibility.fromFirestore(
-                                            mapPrefs.getString("location_visibility", com.example.utils.MapLocationVisibility.NO_ONE.firestoreValue)
-                                        )
-                                    )
-                                }
-                                var approximateEnabled by remember {
-                                    mutableStateOf(mapPrefs.getBoolean("approximate_location", true))
-                                }
-                                AlertDialog(
-                                    onDismissRequest = { showMapPrivacyDialog = false },
-                                    title = { Text("Who can see your location", fontWeight = FontWeight.Bold) },
-                                    text = {
-                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            com.example.utils.MapLocationVisibility.entries.forEach { vis ->
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clickable { selectedVis = vis }
-                                                        .padding(vertical = 4.dp)
-                                                ) {
-                                                    RadioButton(selected = selectedVis == vis, onClick = { selectedVis = vis })
-                                                    Text(vis.label, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                                }
-                                            }
-                                            HorizontalDivider()
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                modifier = Modifier.fillMaxWidth()
-                                            ) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text("Approximate location", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                                    Text("Auto-expires after 24 hours", fontSize = 11.sp, color = Color.Gray)
-                                                }
-                                                Switch(checked = approximateEnabled, onCheckedChange = { approximateEnabled = it })
-                                            }
-                                        }
-                                    },
-                                    confirmButton = {
-                                        Button(onClick = {
-                                            val sharing = selectedVis != com.example.utils.MapLocationVisibility.NO_ONE
-                                            mapPrefs.edit()
-                                                .putString("location_visibility", selectedVis.firestoreValue)
-                                                .putBoolean("approximate_location", approximateEnabled)
-                                                .apply()
-                                            val uid = com.example.model.RepositoryManager.getCurrentUserId()
-                                            if (uid.isNotBlank()) {
-                                                com.example.model.RepositoryManager.firestore.collection("users").document(uid).set(
-                                                    mapOf(
-                                                        "shareLocationOnMap" to sharing,
-                                                        "locationVisibility" to selectedVis.firestoreValue,
-                                                        "approximateLocation" to approximateEnabled,
-                                                        "locationExpiresAt" to if (sharing) com.example.utils.MapLocationPrivacy.computeExpiryMillis() else 0L
-                                                    ),
-                                                    com.google.firebase.firestore.SetOptions.merge()
-                                                )
-                                            }
-                                            Toast.makeText(
-                                                context,
-                                                if (sharing) "Location visible to ${selectedVis.label} (24h)" else "Location sharing turned off",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                            showMapPrivacyDialog = false
-                                        }) {
-                                            Text("Save")
-                                        }
-                                    },
-                                    dismissButton = {
-                                        TextButton(onClick = {
-                                            val uid = com.example.model.RepositoryManager.getCurrentUserId()
-                                            mapPrefs.edit().putString("location_visibility", com.example.utils.MapLocationVisibility.NO_ONE.firestoreValue).apply()
-                                            if (uid.isNotBlank()) {
-                                                com.example.model.RepositoryManager.firestore.collection("users").document(uid).set(
-                                                    mapOf(
-                                                        "shareLocationOnMap" to false,
-                                                        "locationVisibility" to com.example.utils.MapLocationVisibility.NO_ONE.firestoreValue,
-                                                        "locationExpiresAt" to 0L
-                                                    ),
-                                                    com.google.firebase.firestore.SetOptions.merge()
-                                                )
-                                            }
-                                            Toast.makeText(context, "Stopped sharing location", Toast.LENGTH_SHORT).show()
-                                            showMapPrivacyDialog = false
-                                        }) {
-                                            Text("Stop sharing", color = Color(0xFFDC2626))
-                                        }
-                                    }
-                                )
+                                FriendLocationSharing(viewerId) { showMapPrivacyDialog = false }
                             }
                             IconButton(
                                 onClick = { showMapPrivacyDialog = true },

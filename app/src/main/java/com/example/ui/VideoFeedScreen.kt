@@ -3236,7 +3236,7 @@ fun VideoOverlay(
 
     var realTimeLikesCount by remember { mutableIntStateOf(video.likesCount) }
     var realTimeCommentsCount by remember { mutableIntStateOf(video.commentsCount) }
-    var realTimeRepostsCount by remember { mutableIntStateOf(0) }
+    var realTimeRepostsCount by remember(video.id) { mutableIntStateOf(video.repostsCount) }
     var realTimeSharesCount by remember { mutableIntStateOf(0) }
     var realTimeSavesCount by remember { mutableIntStateOf(0) }
     var recentReposterAvatars by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -3785,7 +3785,7 @@ fun VideoOverlay(
                 doubleTapTrigger = doubleTapTrigger,
                 commentsCount = realTimeCommentsCount,
                 isReposted = isReelRepostedLocal,
-                repostsCount = realTimeRepostsCount.coerceAtLeast(video.repostsCount),
+                repostsCount = realTimeRepostsCount,
                 isRepostBusy = isRepostWriteInFlight,
                 sharesCount = realTimeSharesCount.coerceAtLeast(video.sharesCount),
                 isSaved = isSaved,
@@ -3942,15 +3942,24 @@ fun VideoOverlay(
                     showRepostThoughtOverlay = true
                 },
                 onUndoClick = {
-                    showReelRepostPill = false
-                    isReelRepostedLocal = false
-                    localRepostNote = ""
-                    realTimeRepostsCount = (realTimeRepostsCount - 1).coerceAtLeast(0)
-                    video.isReposted = false
-                    video.repostsCount = realTimeRepostsCount
-                    if (currentUserId.isNotEmpty()) {
-                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                            RepositoryManager.socialRepository.undoRepost(video.id, currentUserId)
+                    if (!isRepostWriteInFlight && currentUserId.isNotBlank()) {
+                        isRepostWriteInFlight = true
+                        scope.launch {
+                            try {
+                                if (RepositoryManager.socialRepository.undoRepost(video.id, currentUserId)) {
+                                    showReelRepostPill = false
+                                    isReelRepostedLocal = false
+                                    localRepostNote = ""
+                                    realTimeRepostsCount = (realTimeRepostsCount - 1).coerceAtLeast(0)
+                                    video.isReposted = false
+                                    video.repostsCount = realTimeRepostsCount
+                                    video.repostThought = null
+                                } else {
+                                    Toast.makeText(context, "Couldn't undo repost. Try again.", Toast.LENGTH_SHORT).show()
+                                }
+                            } finally {
+                                isRepostWriteInFlight = false
+                            }
                         }
                     }
                 },

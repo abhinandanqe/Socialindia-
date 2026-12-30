@@ -1224,13 +1224,14 @@ class SocialRepository(context: Context) {
         thumbnailDriveFileId: String? = null,
         isAnimated: Boolean = false,
         audioUrl: String? = null,
-        audioDurationSec: Int = 0
-    ) = withContext(Dispatchers.IO) {
-        if (videoId.isBlank() || userId.isBlank()) return@withContext
+        audioDurationSec: Int = 0,
+        requestId: java.util.UUID = java.util.UUID.randomUUID()
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (videoId.isBlank() || userId.isBlank()) return@withContext false
         val safeContent = com.example.security.InputGuard.sanitizeComment(content)
         val hasAttachment = !gifUrl.isNullOrBlank() || !stickerId.isNullOrBlank() || !audioUrl.isNullOrBlank()
-        if (safeContent.isEmpty() && !hasAttachment) return@withContext
-        if (!com.example.security.InputGuard.allowAction("comment:${videoId}:${userId}", 750L)) return@withContext
+        if (safeContent.isEmpty() && !hasAttachment) return@withContext false
+        if (!com.example.security.InputGuard.allowAction("comment:${videoId}:${userId}", 750L)) return@withContext false
 
         var username = "user_${userId.take(5)}"
         var avatarUrl = ""
@@ -1252,7 +1253,7 @@ class SocialRepository(context: Context) {
             throw ce
         } catch (_: Exception) {}
 
-        val commentId = java.util.UUID.randomUUID().toString()
+        val commentId = requestId.toString()
         val commentType = when {
             !audioUrl.isNullOrEmpty() -> "AUDIO"
             !stickerId.isNullOrEmpty() -> "STICKER"
@@ -1398,6 +1399,7 @@ class SocialRepository(context: Context) {
         } catch (e: Exception) {
             android.util.Log.w("SocialRepository", "Failed to dispatch mention notifications", e)
         }
+        true
     }
 
     suspend fun deleteComment(videoId: String, commentId: String) = withContext(Dispatchers.IO) {
@@ -1418,15 +1420,11 @@ class SocialRepository(context: Context) {
         }
     }
 
-    suspend fun editComment(videoId: String, commentId: String, newContent: String) = withContext(Dispatchers.IO) {
-        if (videoId.isEmpty() || commentId.isEmpty()) return@withContext
-        try {
-            firestore.collection("posts").document(videoId).collection("comments").document(commentId)
-                .update(mapOf("text" to newContent.trim(), "isEdited" to true))
-                .await()
-        } catch (e: Exception) {
-            android.util.Log.e("SocialRepository", "Failed to edit comment", e)
-        }
+    suspend fun editComment(videoId: String, commentId: String, newContent: String) {
+        val text = newContent.trim()
+        require(videoId.isNotBlank() && commentId.isNotBlank() && text.length in 1..500)
+        firestore.collection("posts").document(videoId).collection("comments").document(commentId)
+            .update(mapOf("text" to text, "isEdited" to true)).await()
     }
 
     suspend fun togglePinComment(videoId: String, commentId: String, currentPinned: Boolean) = withContext(Dispatchers.IO) {
@@ -1583,6 +1581,31 @@ class SocialRepository(context: Context) {
         } catch (e: Exception) {
             emit(emptyList())
         }
+    }
+
+    private fun dislikesForPost(postId: String, uid: String) =
+        firestore.collection("users").document(uid).collection("commentDislikes")
+            .document(postId).collection("items")
+
+    fun watchCommentDislikes(postId: String, uid: String, update: (Set<String>) -> Unit) =
+        dislikesForPost(postId, uid).addSnapshotListener { snapshot, error ->
+            if (error != null) Log.w("SocialRepository", "Cannot read private reactions", error)
+            update(snapshot?.documents?.map { it.id }?.toSet().orEmpty())
+        }
+
+    // Set the desired state explicitly so retries cannot invert a previous write.
+    suspend fun setCommentReaction(
+        postId: String, commentId: String, uid: String, liked: Boolean, disliked: Boolean, wasDisliked: Boolean
+    ) {
+        require(uid.isNotBlank() && uid == com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid)
+        require(!(liked && disliked))
+        val comment = firestore.collection("posts").document(postId).collection("comments").document(commentId)
+        val privateVote = dislikesForPost(postId, uid).document(commentId)
+        firestore.runBatch { batch ->
+            batch.update(comment, "likedBy", if (liked) FieldValue.arrayUnion(uid) else FieldValue.arrayRemove(uid))
+            if (disliked) batch.set(privateVote, mapOf("disliked" to true))
+            else if (wasDisliked) batch.delete(privateVote)
+        }.await()
     }
 
     suspend fun toggleCommentLikeFirebase(videoId: String, commentId: String, userId: String) = withContext(Dispatchers.IO) {
@@ -2636,7 +2659,12 @@ class SocialRepository(context: Context) {
             val postRef = firestore.collection("posts").document(contentId)
             firestore.runTransaction { tx ->
                 val postSnap = tx.get(postRef)
-                if (postSnap.exists()) {
+                val index = firestore.collection("reposts").document(repostId)
+                val indexed = tx.get(index).exists()
+                val users = postSnap.get("repostedByUserIds") as? List<*>
+                check(postSnap.exists() && (indexed || users?.contains(currentUserId) == true))
+                if (indexed) tx.update(index, "note", cleanNote)
+                run {
                     @Suppress("UNCHECKED_CAST")
                     val thoughts = (postSnap.get("repostThoughts") as? Map<String, String>)?.toMutableMap() ?: mutableMapOf()
                     if (cleanNote.isNotEmpty()) {
@@ -2647,13 +2675,6 @@ class SocialRepository(context: Context) {
                     tx.update(postRef, "repostThoughts", thoughts)
                 }
             }.await()
-            try {
-                val repostRef = firestore.collection("reposts").document(repostId)
-                val repostSnap = repostRef.get().await()
-                if (repostSnap.exists()) {
-                    repostRef.update("note", cleanNote).await()
-                }
-            } catch (_: Exception) { /* optional index */ }
             true
         } catch (e: Exception) {
             Log.e("SocialRepository", "Error updating repost note", e)
@@ -2674,11 +2695,12 @@ class SocialRepository(context: Context) {
             if (currentUserId.isEmpty() || contentId.isBlank()) return@withContext false
             val repostId = "${contentId}_${currentUserId}"
 
-            // 1. Authoritatively update post/video document inside a transaction (always allowed by rules)
+            // The profile index and feed must agree even when the network drops.
             val postRef = firestore.collection("posts").document(contentId)
             firestore.runTransaction { tx ->
                 val snapshot = tx.get(postRef)
-                if (snapshot.exists()) {
+                check(snapshot.exists())
+                run {
                     val currentRepostedUsers = snapshot.get("repostedByUserIds") as? List<*> ?: emptyList<Any>()
                     val newRepostedUsers = currentRepostedUsers.filterIsInstance<String>().toMutableList()
                     if (!newRepostedUsers.contains(currentUserId)) {
@@ -2702,10 +2724,7 @@ class SocialRepository(context: Context) {
                         )
                     )
                 }
-            }.await()
 
-            // 2. Best-effort mirror to reposts index (doesn't abort if rules lag behind)
-            try {
                 val repostMap = mutableMapOf<String, Any>(
                     "id" to repostId,
                     "userId" to currentUserId,
@@ -2720,10 +2739,8 @@ class SocialRepository(context: Context) {
                 if (!note.isNullOrBlank()) {
                     repostMap["note"] = note.trim().take(60)
                 }
-                firestore.collection("reposts").document(repostId).set(repostMap).await()
-            } catch (idxErr: Exception) {
-                Log.w("SocialRepository", "Optional reposts index write skipped: ${idxErr.message}")
-            }
+                tx.set(firestore.collection("reposts").document(repostId), repostMap)
+            }.await()
 
             // 3. Best-effort notification to owner if different user
             if (ownerUid.isNotEmpty() && ownerUid != currentUserId) {
@@ -2773,6 +2790,8 @@ class SocialRepository(context: Context) {
             val postRef = firestore.collection("posts").document(contentId)
             firestore.runTransaction { tx ->
                 val snapshot = tx.get(postRef)
+                val index = firestore.collection("reposts").document(repostId)
+                if (tx.get(index).exists()) tx.delete(index)
                 if (snapshot.exists()) {
                     val currentRepostedUsers = snapshot.get("repostedByUserIds") as? List<*> ?: emptyList<Any>()
                     val newRepostedUsers = currentRepostedUsers.filterIsInstance<String>().toMutableList()
@@ -2793,10 +2812,6 @@ class SocialRepository(context: Context) {
                 }
             }.await()
 
-            // 2. Best-effort delete from reposts index
-            try {
-                firestore.collection("reposts").document(repostId).delete().await()
-            } catch (_: Exception) {}
             true
         } catch (e: Exception) {
             Log.e("SocialRepository", "Error undoing repost", e)

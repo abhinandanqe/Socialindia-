@@ -314,33 +314,19 @@ fun AccountSecurityScreen(
     }
 
     if (showSessionsDialog) {
-        var sessionRevokedError by remember { mutableStateOf(false) }
-        if (sessionRevokedError) {
-            AlertDialog(
-                onDismissRequest = { sessionRevokedError = false },
-                title = { Text("Error", fontWeight = FontWeight.Bold) },
-                text = { Text("This session has been revoked. Please log in again to keep your account secure.") },
-                confirmButton = {
-                    Button(onClick = {
-                        sessionRevokedError = false
-                        showSessionsDialog = false
-                    }) {
-                        Text("OK")
-                    }
-                }
-            )
-        }
         ActiveSessionsModal(
             sessions = sessions,
             onDismiss = { showSessionsDialog = false },
             onRevokeSession = { sessionId ->
-                securityVm.revokeSession(context, sessionId) {
-                    sessionRevokedError = true
+                securityVm.revokeSession(context, sessionId) { success ->
+                    Toast.makeText(context, if (success) "Sign-out requested" else "Could not revoke session",
+                        Toast.LENGTH_SHORT).show()
                 }
             },
             onRevokeAllOther = {
-                securityVm.revokeAllOtherSessions(context) {
-                    Toast.makeText(context, "Logged out from all other devices", Toast.LENGTH_SHORT).show()
+                securityVm.revokeAllOtherSessions(context) { success ->
+                    Toast.makeText(context, if (success) "Sign-out requested on other registered devices" else "Could not revoke sessions",
+                        Toast.LENGTH_SHORT).show()
                 }
             }
         )
@@ -1187,7 +1173,7 @@ private fun ActiveSessionsModal(
                                     }
                                     Spacer(modifier = Modifier.height(3.dp))
                                     Text(
-                                        text = session.locationCity.ifBlank { "India" },
+                                        text = session.locationCity.ifBlank { session.deviceName },
                                         color = Color.White,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold
@@ -1220,7 +1206,7 @@ private fun ActiveSessionsModal(
                                         Text("(This Device)", color = Color(0xFF81C784), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
-                                Text("${s.locationCity} • ${s.osVersion}", color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp)
+                                Text(listOf(s.locationCity, s.osVersion).filter { it.isNotBlank() }.joinToString(" • "), color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp)
                             }
                             if (!s.isCurrentDevice) {
                                 TextButton(

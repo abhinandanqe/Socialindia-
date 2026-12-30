@@ -535,9 +535,9 @@ fun UploadScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = when {
-                            selectedMediaUris.firstOrNull()?.let { isVideoUri(context, it) } == true -> "New Reel"
-                            selectedMediaUris.size > 1 -> "New Post (${selectedMediaUris.size} photos)"
-                            else -> "New Post"
+                            selectedMediaUris.firstOrNull()?.let { isVideoUri(context, it) } == true -> "New reel"
+                            selectedMediaUris.size > 1 -> "New post (${selectedMediaUris.size} photos)"
+                            else -> "New post"
                         },
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
@@ -1220,25 +1220,25 @@ fun UploadScreen(
                     )
                 }
 
-                // 3. Audience Selector (Interactive)
+                SwitchRow("Add AI label", moreOptionsState.aiGeneratedLabel,
+                    "Label realistic images or videos created or altered with AI.") {
+                    moreOptionsState = moreOptionsState.copy(aiGeneratedLabel = it)
+                }
+                SwitchRow("Post only to profile", moreOptionsState.postOnlyToProfile) {
+                    moreOptionsState = moreOptionsState.copy(postOnlyToProfile = it)
+                }
+                var showAudience by remember { mutableStateOf(false) }
                 PostOptionRow(
-                    icon = when {
-                        selectedAudience.startsWith("Everyone") -> Icons.Default.Public
-                        selectedAudience.contains("Close Friends") -> Icons.Default.Stars
-                        selectedAudience.startsWith("Followers") -> Icons.Default.Group
-                        else -> Icons.Default.Lock
-                    },
-                    title = "Audience: $selectedAudience"
-                ) {
-                    com.example.utils.SoundManager.playClickSound()
-                    selectedAudience = when (selectedAudience) {
-                        "Everyone can view this post" -> "Followers Only"
-                        "Followers Only" -> "Close Friends ★"
-                        "Close Friends ★" -> if(com.example.studio.StudioClient.enabled && isVerifiedCreator) "Exclusive subscribers" else "Only Me (Private)"
-                        "Exclusive subscribers" -> "Only Me (Private)"
-                        else -> "Everyone can view this post"
+                    icon = Icons.Default.Group,
+                    title = "Audience",
+                    value = selectedAudience.substringBefore(" can view").removeSuffix(" ★")
+                ) { showAudience = true }
+                if (showAudience) {
+                    PostAudienceSheet(selectedAudience, com.example.studio.StudioClient.enabled,
+                        isVerifiedCreator, onDismiss = { showAudience = false }) {
+                        selectedAudience = it
+                        showAudience = false
                     }
-                    android.widget.Toast.makeText(context, "Visibility set to: $selectedAudience", android.widget.Toast.LENGTH_SHORT).show()
                 }
 
                 // 3b. Hide Like Count Toggle (Instagram Parity)
@@ -1919,6 +1919,10 @@ fun UploadScreen(
                                 selectedAudience.startsWith("Close Friends")->"close"
                                 else->""
                             }
+                            if (audience.isNotEmpty() && !com.example.studio.StudioClient.enabled) {
+                                Toast.makeText(context, "Private publishing is unavailable. Your post was not shared.", Toast.LENGTH_LONG).show()
+                                return@Button
+                            }
                             if(audience.isNotEmpty() && com.example.studio.StudioClient.enabled) {
                                 if(selectedMediaUris.size==1) privateAudience=audience
                                 else Toast.makeText(context,"Private publishing supports one file at a time",Toast.LENGTH_LONG).show()
@@ -2034,7 +2038,7 @@ fun UploadScreen(
                         Icon(Icons.Default.ArrowUpward, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (selectedMediaUris.firstOrNull()?.let { isVideoUri(context, it) } == true) "Share Reel" else "Share Post",
+                            text = "Share",
                             color = Color.White,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 16.sp
@@ -2986,7 +2990,7 @@ data class StickerOverlay(
 
 
 @Composable
-fun PostOptionRow(icon: ImageVector, title: String, onClick: () -> Unit) {
+fun PostOptionRow(icon: ImageVector, title: String, value: String? = null, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -3004,6 +3008,7 @@ fun PostOptionRow(icon: ImageVector, title: String, onClick: () -> Unit) {
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.weight(1f)
         )
+        value?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp) }
         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -3573,3 +3578,49 @@ fun PublishingProgressOverlay(
 }
 
 
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PostAudienceSheet(
+    selected: String,
+    privatePublishing: Boolean,
+    verifiedCreator: Boolean,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
+            Text("Audience", modifier = Modifier.align(Alignment.CenterHorizontally),
+                fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            HorizontalDivider(Modifier.padding(vertical = 14.dp))
+            Text("Who can see your post?", fontWeight = FontWeight.SemiBold)
+            val choices = buildList {
+                add("Everyone can view this post" to "Everyone")
+                add("Close Friends ★" to "Close Friends")
+                add("Followers Only" to "Followers only")
+                if (verifiedCreator && privatePublishing) add("Exclusive subscribers" to "Exclusive subscribers")
+                add("Only Me (Private)" to "Only me")
+            }
+            choices.forEach { (key, label) ->
+                val enabled = privatePublishing || key.startsWith("Everyone") || key.startsWith("Only Me")
+                Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { onSelect(key) }.heightIn(min = 52.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    val icon = when {
+                        key.startsWith("Everyone") -> Icons.Default.Public
+                        key.startsWith("Close") -> Icons.Default.Stars
+                        key.startsWith("Followers") -> Icons.Default.Group
+                        else -> Icons.Default.Lock
+                    }
+                    Icon(icon, contentDescription = null,
+                        tint = if (key.startsWith("Close")) Color(0xFF23B36B) else MaterialTheme.colorScheme.onSurface)
+                    Text(label, Modifier.weight(1f).padding(start = 12.dp))
+                    RadioButton(selected == key, onClick = null, enabled = enabled)
+                }
+            }
+            if (!privatePublishing) Text("Close Friends and followers require the private publishing service.",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}

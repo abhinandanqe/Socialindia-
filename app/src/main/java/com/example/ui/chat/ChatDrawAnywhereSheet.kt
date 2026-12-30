@@ -331,7 +331,8 @@ fun ChatDrawAnywhereOverlay(
                             val file = exportStrokesToPng(context, canvasSize, strokes)
                             if (file != null) {
                                 onSaveAsStickerPng(file)
-                                Toast.makeText(context, "Saved as sticker", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "Could not export drawing", Toast.LENGTH_SHORT).show()
                             }
                         },
                         shape = RoundedCornerShape(22.dp)
@@ -412,7 +413,7 @@ private fun exportStrokesToPng(
 
         val outFile = File(context.cacheDir, "chat_draw_${System.currentTimeMillis()}.png")
         FileOutputStream(outFile).use { fos ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos))
         }
         bitmap.recycle()
         outFile

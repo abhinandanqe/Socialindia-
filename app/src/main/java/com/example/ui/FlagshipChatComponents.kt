@@ -66,7 +66,8 @@ data class PendingUpload(
     val isVideo: Boolean,
     val caption: String,
     val replyToId: String?,
-    val replyToText: String?
+    val replyToText: String?,
+    val isSticker: Boolean = false
 )
 
 @Composable
@@ -446,8 +447,8 @@ fun FlagshipChatWindow(
                     getVideoDurationSeconds(context, pending.uri)
                 } else 0
 
-                val mediaType = if (pending.isVideo) "video" else "image"
-                val defaultText = if (pending.isVideo) "🎥 Video" else "📷 Photo"
+                val mediaType = if (pending.isSticker) "sticker" else if (pending.isVideo) "video" else "image"
+                val defaultText = if (pending.isSticker) "Sticker" else if (pending.isVideo) "🎥 Video" else "📷 Photo"
                 val textToSend = pending.caption.ifEmpty { defaultText }
 
                 onSendMessage(
@@ -1996,11 +1997,28 @@ fun FlagshipChatWindow(
         }
     }
 
+    val drawingStore = remember(currentUserId) {
+        if (currentUserId.isBlank()) null else
+            com.example.ui.chat.DrawingStickerStore(context.noBackupFilesDir, currentUserId)
+    }
+    var drawingRevision by remember(currentUserId) { mutableIntStateOf(0) }
+    val drawings by produceState(emptyList<java.io.File>(), drawingStore, drawingRevision) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { drawingStore?.list().orEmpty() }
+    }
+    var stickerPreview by remember(currentUserId) { mutableStateOf<Uri?>(null) }
+
     // Social Media Picker Sheet (Stickers, GIFs, Emojis)
     if (showSocialMediaPicker) {
         SocialMediaPickerBottomSheet(
             onDismissRequest = { showSocialMediaPicker = false },
             initialTab = MediaPickerTab.STICKER,
+            drawings = drawings,
+            onDrawingSelected = { file ->
+                showSocialMediaPicker = false
+                stickerPreview = Uri.fromFile(file)
+                previewMediaUri = stickerPreview
+                previewIsVideo = false
+            },
             onStickerSelected = { sticker ->
                 showSocialMediaPicker = false
                 val rep = replyingToMessage
@@ -2099,18 +2117,17 @@ fun FlagshipChatWindow(
                 previewIsVideo = false
             },
             onSaveAsStickerPng = { pngFile ->
-                val bmp = android.graphics.BitmapFactory.decodeFile(pngFile.absolutePath)
-                if (bmp != null) {
-                    val ok = com.example.utils.QrCodeGenerator.saveQrBitmapToGallery(
-                        context,
-                        bmp,
-                        "social_india_sticker_${System.currentTimeMillis()}"
-                    )
-                    Toast.makeText(
-                        context,
-                        if (ok) "Saved drawing to gallery" else "Could not save drawing",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                scope.launch {
+                    val saved = try {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            drawingStore?.save(pngFile) != null
+                        }
+                    } catch (_: java.io.IOException) {
+                        false
+                    }
+                    if (saved) drawingRevision++
+                    Toast.makeText(context, if (saved) "Saved to stickers" else "Could not save sticker",
+                        Toast.LENGTH_SHORT).show()
                 }
             }
         )
@@ -2209,6 +2226,7 @@ fun FlagshipChatWindow(
             val pending = PendingUpload(
                 id = "pending_${UUID.randomUUID().toString().take(8)}",
                 uri = finalUri,
+                isSticker = uri == stickerPreview,
                 isVideo = previewIsVideo,
                 caption = finalCaption,
                 replyToId = rep?.id,

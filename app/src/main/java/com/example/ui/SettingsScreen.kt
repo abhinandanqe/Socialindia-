@@ -792,7 +792,7 @@ SettingsActionRow(icon = Icons.Outlined.Category, title = "Creator Category", su
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("Devices where your account is currently signed in:", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("This device", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         
                         Card(
                             modifier = Modifier.fillMaxWidth(),
@@ -817,22 +817,19 @@ SettingsActionRow(icon = Icons.Outlined.Category, title = "Creator Category", su
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text("Android ${Build.VERSION.RELEASE} • Social India App", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Location: India • Verified Device ID", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
 
                         Button(
                             onClick = {
                                 val uid = com.example.model.RepositoryManager.getCurrentUserId()
-                                if (uid.isNotEmpty()) {
-                                    coroutineScope.launch {
-                                        com.example.model.RepositoryManager.firestore.collection("users").document(uid).update(
-                                            "lastOtherSessionsRevocation", System.currentTimeMillis()
-                                        )
-                                    }
+                                coroutineScope.launch {
+                                    val success = uid.isNotBlank() &&
+                                        com.example.security.AccountSecurityRepository.revokeAllOtherSessions(context, uid)
+                                    Toast.makeText(context, if (success) "Sign-out requested on other registered devices"
+                                        else "Could not revoke sessions", Toast.LENGTH_SHORT).show()
+                                    if (success) showActiveSessionsDialog = false
                                 }
-                                Toast.makeText(context, "All other sessions have been logged out", Toast.LENGTH_SHORT).show()
-                                showActiveSessionsDialog = false
                             },
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
