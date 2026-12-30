@@ -68,15 +68,15 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.58.0",
-    versionCode: 185,
-    fileSizeMb: 77.3,
-    releaseDate: "2026-12-29",
-    apkName: "SocialIndia-v12.58.0-code185.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.58.0-c185-b149/SocialIndia-v12.58.0-code185.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.58.0-c185-b149",
+    versionName: "12.59.0",
+    versionCode: 186,
+    fileSizeMb: 77.35,
+    releaseDate: "2026-12-30",
+    apkName: "SocialIndia-v12.59.0-code186.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.59.0-c186-b151/SocialIndia-v12.59.0-code186.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.59.0-c186-b151",
     popupBannerUrl: "",
-    notes: "• Live Streaming, Video Call & Audio Call now work out-of-the-box with built-in ZEGOCLOUD AppID 145426235 + encrypted build-time AppSign authentication (matching the official ZEGOCLOUD Android example — zero server secret required to start).\n• Smart dual-mode auth: automatically upgrades to short-lived Render Token04 whenever ZEGO_SERVER_SECRET is configured on the server.\n• Fixed black screen in CallActivity: video calls now initialize ZegoExpressEngine and display the local camera preview immediately before room login completes.\n• Zero secrets committed in the public GitHub repository (ServerSecret/CallbackSecret remain server-only).",
+    notes: "Social India v12.59.0 (Build 186)",
   }
 };
 
