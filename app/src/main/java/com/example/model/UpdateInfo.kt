@@ -21,7 +21,8 @@ data class UpdateInfo(
     val source: String = "FIREBASE",
     val githubReleaseTag: String = "",
     val githubHtmlUrl: String = "",
-    val popupBannerUrl: String = ""
+    val popupBannerUrl: String = "",
+    val apkSha256: String = ""
 )
 
 /**

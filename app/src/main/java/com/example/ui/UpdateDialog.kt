@@ -85,44 +85,41 @@ fun UpdateDialog(
     var progressPercent by remember { mutableIntStateOf(0) }
     var downloadedMb by remember { mutableDoubleStateOf(0.0) }
     var totalMb by remember { mutableDoubleStateOf(updateInfo.fileSizeMb) }
-    var downloadedApkFile by remember { mutableStateOf<File?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    var awaitingPermission by remember(updateInfo.versionCode) { mutableStateOf(false) }
+
+    suspend fun install(file: File) {
+        val needsPermission = !context.packageManager.canRequestPackageInstalls()
+        awaitingPermission = needsPermission
+        if (!AppUpdateManager.launchOfficialPackageInstaller(context, file)) {
+            awaitingPermission = false
+            errorMessage = "Unable to open the Android installer. Tap Retry."
+            stage = ApkPopupStage.FAILED
+        } else if (!needsPermission) {
+            AppUpdateManager.updateUserDownloadStatus(context, updateInfo, "INSTALLING")
+        }
+    }
+
     fun startApkDownload() {
+        if (stage == ApkPopupStage.DOWNLOADING) return
         stage = ApkPopupStage.DOWNLOADING
         errorMessage = null
         progressPercent = 0
         downloadedMb = 0.0
         scope.launch {
-            val cached = AppUpdateManager.getCachedReadyApk(context, updateInfo.versionCode)
-            if (cached != null) {
-                downloadedApkFile = cached
-                progressPercent = 100
-                stage = ApkPopupStage.READY_TO_INSTALL
-                AppUpdateManager.updateUserDownloadStatus(context, updateInfo, "INSTALLING")
-                AppUpdateManager.launchOfficialPackageInstaller(context, cached)
-                return@launch
-            }
-            val result = AppUpdateManager.downloadApkWithProgress(
-                context = context,
-                updateInfo = updateInfo,
-                onProgress = { prog ->
+            val cached = AppUpdateManager.getCachedReadyApk(context, updateInfo)
+            val result = if (cached != null) Result.success(cached) else
+                AppUpdateManager.downloadApkWithProgress(context, updateInfo) { prog ->
                     progressPercent = prog.percent
                     downloadedMb = prog.downloadedMb
-                    if (prog.totalMb > 0.0) {
-                        totalMb = prog.totalMb
-                    }
+                    if (prog.totalMb > 0.0) totalMb = prog.totalMb
                 }
-            )
             result.fold(
                 onSuccess = { apkFile ->
-                    downloadedApkFile = apkFile
+                    progressPercent = 100
                     stage = ApkPopupStage.READY_TO_INSTALL
-                    AppUpdateManager.updateUserDownloadStatus(context, updateInfo, "INSTALLING")
-                    val launched = AppUpdateManager.launchOfficialPackageInstaller(context, apkFile)
-                    if (!launched) {
-                        Toast.makeText(context, "Update downloaded! Tap INSTALL UPDATE below.", Toast.LENGTH_LONG).show()
-                    }
+                    install(apkFile)
                 },
                 onFailure = { err ->
                     errorMessage = err.message ?: "Download failed. Please check your connection and retry."
@@ -132,46 +129,29 @@ fun UpdateDialog(
         }
     }
 
-    // Automatically start downloading inside the app as soon as update dialog appears
     LaunchedEffect(updateInfo.versionCode) {
-        val cached = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            AppUpdateManager.getCachedReadyApk(context, updateInfo.versionCode)
-        }
-        if (cached != null) {
-            downloadedApkFile = cached
-            progressPercent = 100
-            stage = ApkPopupStage.READY_TO_INSTALL
-            AppUpdateManager.updateUserDownloadStatus(context, updateInfo, "INSTALLING")
-            AppUpdateManager.launchOfficialPackageInstaller(context, cached)
-        } else if (stage == ApkPopupStage.IDLE) {
-            startApkDownload()
-        }
+        if (stage == ApkPopupStage.IDLE) startApkDownload()
     }
 
-    // Verify installed version or resume installer whenever user returns to app (e.g. after granting unknown sources or finishing install)
+    // Only return to the installer once after granting permission. Respect cancellation.
     DisposableEffect(lifecycleOwner, updateInfo.versionCode) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                val resumeInstall = awaitingPermission
+                awaitingPermission = false
                 scope.launch {
-                    val isNowUpdated = AppUpdateManager.syncUserUpdateStatusOnLaunch(context, updateInfo)
-                    if (isNowUpdated) {
+                    if (AppUpdateManager.getInstalledVersionCode(context) >= updateInfo.versionCode) {
                         stage = ApkPopupStage.VERIFIED_INSTALLED
                         onUpdateVerifiedInstalled()
-                    } else if (stage == ApkPopupStage.READY_TO_INSTALL &&
-                        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
-                        context.packageManager.canRequestPackageInstalls()
-                    ) {
-                        downloadedApkFile?.takeIf { it.exists() }?.let { file ->
-                            AppUpdateManager.launchOfficialPackageInstaller(context, file)
-                        }
+                    } else if (resumeInstall && stage == ApkPopupStage.READY_TO_INSTALL &&
+                        context.packageManager.canRequestPackageInstalls()) {
+                        startApkDownload()
                     }
                 }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     Dialog(
@@ -600,17 +580,7 @@ fun UpdateDialog(
                     Button(
                         onClick = {
                             when (stage) {
-                                ApkPopupStage.READY_TO_INSTALL -> {
-                                    val file = downloadedApkFile
-                                    if (file != null && file.exists()) {
-                                        val ok = AppUpdateManager.launchOfficialPackageInstaller(context, file)
-                                        if (!ok) {
-                                            startApkDownload()
-                                        }
-                                    } else {
-                                        startApkDownload()
-                                    }
-                                }
+                                ApkPopupStage.READY_TO_INSTALL -> startApkDownload()
                                 ApkPopupStage.DOWNLOADING -> {
                                     // Already downloading
                                 }

@@ -169,7 +169,7 @@ object AppUpdateManager {
                 versionName = vName,
                 versionCode = vCode,
                 fileSizeMb = roundedMb,
-                isCompatiblePackage = pkgName.isEmpty() || pkgName == context.packageName
+                isCompatiblePackage = pkgName == context.packageName
             )
         } catch (e: Exception) {
             Log.e(TAG, "inspectApkFile error", e)
@@ -223,7 +223,8 @@ object AppUpdateManager {
                 source = source,
                 githubReleaseTag = githubReleaseTag,
                 githubHtmlUrl = githubHtmlUrl,
-                popupBannerUrl = popupBannerUrl
+                popupBannerUrl = popupBannerUrl,
+                apkSha256 = doc.getString("apkSha256").orEmpty()
             )
         } catch (e: Exception) {
             Log.e(TAG, "Error parsing UpdateInfo", e)
@@ -280,7 +281,8 @@ object AppUpdateManager {
         if (releaseJson.isBlank()) return null
         return try {
             val root = Json.parseToJsonElement(releaseJson).jsonObject
-            if (root["draft"]?.jsonPrimitive?.booleanOrNull == true) return null
+            if (root["draft"]?.jsonPrimitive?.booleanOrNull == true ||
+                root["prerelease"]?.jsonPrimitive?.booleanOrNull == true) return null
 
             val tagName = root["tag_name"]?.jsonPrimitive?.contentOrNull?.trim() ?: ""
             val releaseTitle = root["name"]?.jsonPrimitive?.contentOrNull?.trim() ?: ""
@@ -292,12 +294,24 @@ object AppUpdateManager {
             var apkUrl = ""
             var apkAssetName = ""
             var apkSizeBytes = 0L
+            var digest = ""
+            val manifestObj = manifestJson?.takeIf { it.isNotBlank() }?.let {
+                Json.parseToJsonElement(it).jsonObject
+            }
+            val expectedName = manifestObj?.get("apkAssetName")?.jsonPrimitive?.contentOrNull
+            val expectedRepo = manifestObj?.get("githubRepo")?.jsonPrimitive?.contentOrNull
+            if (expectedRepo != null && !repoSlug.equals(expectedRepo, true)) return null
 
             for (element in assets) {
                 val asset = element as? JsonObject ?: continue
                 val name = asset["name"]?.jsonPrimitive?.contentOrNull ?: ""
                 val dlUrl = asset["browser_download_url"]?.jsonPrimitive?.contentOrNull ?: ""
                 if (name.endsWith(".apk", ignoreCase = true) && dlUrl.isNotBlank()) {
+                    if (expectedName != null && name != expectedName) continue
+                    if (asset["state"]?.jsonPrimitive?.contentOrNull?.let { it != "uploaded" } == true) continue
+                    val rawDigest = asset["digest"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    if (rawDigest.isNotEmpty() && !rawDigest.matches(Regex("sha256:[0-9a-fA-F]{64}"))) return null
+                    digest = rawDigest.removePrefix("sha256:").lowercase()
                     apkUrl = dlUrl
                     apkAssetName = name
                     apkSizeBytes = asset["size"]?.jsonPrimitive?.longOrNull ?: 0L
@@ -306,9 +320,7 @@ object AppUpdateManager {
             }
             if (apkUrl.isBlank()) return null
 
-            val manifestObj = if (!manifestJson.isNullOrBlank()) {
-                try { Json.parseToJsonElement(manifestJson) as? JsonObject } catch (_: Exception) { null }
-            } else null
+            if (manifestObj?.get("apkSha256")?.jsonPrimitive?.contentOrNull?.lowercase()?.let { it != digest } == true) return null
 
             // Extract versionCode from manifest, tag (`-c101` / `-code101`), APK filename (`-code101.apk`), or body
             val tagCodeRegex = Regex("(?:-c|-code|code|build-)(\\d+)", RegexOption.IGNORE_CASE)
@@ -330,6 +342,13 @@ object AppUpdateManager {
                 ?: tagVersionRegex.find(apkAssetName)?.groupValues?.getOrNull(1)
                 ?: tagName.removePrefix("v").ifBlank { "1.0" }
 
+            if (parsedCodeFromTag != null && parsedCodeFromTag != versionCode) return null
+            if (repoSlug.equals(FALLBACK_GITHUB_REPO, true)) {
+                if (digest.isEmpty() || apkSizeBytes <= 0L ||
+                    apkAssetName != "SocialIndia-v${versionName}-code${versionCode}.apk" ||
+                    !tagName.startsWith("v${versionName}-c${versionCode}-b") ||
+                    apkUrl != "https://github.com/$repoSlug/releases/download/$tagName/$apkAssetName") return null
+            }
             val sizeMb = manifestObj?.get("fileSizeMb")?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0.0 }
                 ?: if (apkSizeBytes > 0L) {
                     Math.round((apkSizeBytes.toDouble() / (1024.0 * 1024.0)) * 100.0) / 100.0
@@ -366,6 +385,7 @@ object AppUpdateManager {
                 githubRepo = repoSlug,
                 githubAutoSyncEnabled = baseConfig?.githubAutoSyncEnabled ?: true,
                 source = "GITHUB_RELEASE",
+                apkSha256 = digest,
                 githubReleaseTag = tagName,
                 githubHtmlUrl = htmlUrl,
                 popupBannerUrl = baseConfig?.popupBannerUrl ?: ""
@@ -471,7 +491,7 @@ object AppUpdateManager {
             if (githubConfig.versionCode > fbCode) {
                 githubConfig
             } else if (githubConfig.versionCode == fbCode && firebaseConfig != null) {
-                if (firebaseConfig.url.isNotBlank()) firebaseConfig else githubConfig.copy(
+                if (firebaseConfig.url.isNotBlank() && firebaseConfig.url != githubConfig.url) firebaseConfig else githubConfig.copy(
                     popupEnabled = firebaseConfig.popupEnabled,
                     mandatory = firebaseConfig.mandatory
                 )
@@ -761,6 +781,7 @@ object AppUpdateManager {
                 "githubAutoSyncEnabled" to finalInfo.githubAutoSyncEnabled,
                 "source" to finalInfo.source.ifBlank { "FIREBASE" },
                 "githubReleaseTag" to finalInfo.githubReleaseTag,
+                "apkSha256" to finalInfo.apkSha256,
                 "githubHtmlUrl" to finalInfo.githubHtmlUrl
             )
             if (normalizedGitHubRepo.isNotBlank()) {
@@ -1114,7 +1135,7 @@ object AppUpdateManager {
                     -1L
                 }
 
-                val baseDir = context.getExternalFilesDir("updates") ?: File(context.cacheDir, "updates")
+                val baseDir = File(context.cacheDir, "updates")
                 if (!baseDir.exists()) baseDir.mkdirs()
                 targetApkFile = File(baseDir, "SocialIndia_update_v${updateInfo.versionCode}.apk")
                 if (targetApkFile.exists()) targetApkFile.delete()
@@ -1168,14 +1189,10 @@ object AppUpdateManager {
                 return@withContext Result.failure(Exception("Invalid APK file received (make sure the Google Drive file is a valid .apk with public access)."))
             }
 
-            // Verify package compatibility if archive metadata is readable
-            val metadata = inspectApkFile(context, targetApkFile)
-            if (metadata != null && !metadata.isCompatiblePackage) {
+            if (!verifiedUpdate(context, targetApkFile, updateInfo)) {
                 targetApkFile.delete()
                 updateUserDownloadStatus(context, updateInfo, "FAILED")
-                return@withContext Result.failure(
-                    Exception("Package mismatch: APK package (${metadata.packageName}) does not match ${context.packageName}.")
-                )
+                return@withContext Result.failure(Exception("Update verification failed. Please retry the download."))
             }
 
             val finalMb = Math.round((targetApkFile.length().toDouble() / (1024.0 * 1024.0)) * 100.0) / 100.0
@@ -1191,19 +1208,39 @@ object AppUpdateManager {
         }
     }
 
-    /**
-     * Checks whether the APK for [versionCode] has already been pre-downloaded & validated on disk.
-     */
-    fun getCachedReadyApk(context: Context, versionCode: Int): File? {
-        return try {
-            val baseDir = context.getExternalFilesDir("updates") ?: File(context.cacheDir, "updates")
-            val candidate = File(baseDir, "SocialIndia_update_v$versionCode.apk")
-            if (!candidate.exists() || candidate.length() < 1_000_000L) return null
-            val headerBytes = ByteArray(2)
-            candidate.inputStream().use { it.read(headerBytes) }
-            if (headerBytes[0] != 'P'.code.toByte() || headerBytes[1] != 'K'.code.toByte()) return null
-            val meta = inspectApkFile(context, candidate)
-            if (meta != null && meta.isCompatiblePackage && meta.versionCode >= versionCode) candidate else null
+    internal fun matchesDigest(file: File, expected: String): Boolean {
+        if (!expected.matches(Regex("[a-fA-F0-9]{64}"))) return false
+        val hash = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                hash.update(buffer, 0, n)
+            }
+        }
+        return hash.digest().joinToString("") { "%02x".format(it) }.equals(expected, true)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun verifiedUpdate(context: Context, file: File, info: UpdateInfo): Boolean {
+        if (!file.isFile || info.versionCode <= getInstalledVersionCode(context)) return false
+        val requireDigest = info.source == "GITHUB_RELEASE" || info.url.startsWith("https://github.com/", true)
+        if ((requireDigest || info.apkSha256.isNotBlank()) && !matchesDigest(file, info.apkSha256)) return false
+        val pm = context.packageManager
+        val archive = pm.getPackageArchiveInfo(file.absolutePath, PackageManager.GET_SIGNATURES) ?: return false
+        val installed = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+        val signers = installed.signatures?.toSet().orEmpty()
+        return archive.packageName == context.packageName &&
+            PackageInfoCompat.getLongVersionCode(archive) == info.versionCode.toLong() &&
+            archive.versionName == info.versionName && signers.isNotEmpty() &&
+            archive.signatures?.toSet() == signers
+    }
+
+    suspend fun getCachedReadyApk(context: Context, info: UpdateInfo): File? = withContext(Dispatchers.IO) {
+        val candidate = File(context.cacheDir, "updates/SocialIndia_update_v${info.versionCode}.apk")
+        try {
+            candidate.takeIf { verifiedUpdate(context, it, info) }
         } catch (_: Exception) {
             null
         }
