@@ -149,6 +149,7 @@ jobs:
             selection.png
             create-card.png
             map-privacy.png
+            loop-test.mp4
           retention-days: 7
 
   reference-lint:

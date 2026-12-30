@@ -200,4 +200,40 @@ class StudioDeviceTest {
         }
         card.recycle()
     }
+
+    @Test fun boomerangExportsPlayableSilentVideo() {
+        val app = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val frames = listOf(android.graphics.Color.RED, android.graphics.Color.GREEN, android.graphics.Color.BLUE,
+            android.graphics.Color.YELLOW,android.graphics.Color.CYAN,android.graphics.Color.MAGENTA).map { color ->
+            val tile = android.graphics.Bitmap.createBitmap(480,854,android.graphics.Bitmap.Config.ARGB_8888)
+            tile.eraseColor(color)
+            com.example.ui.chat.writePhoto(app,tile)
+        }
+        val reader = android.media.MediaMetadataRetriever()
+        try {
+            val export = kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeout(30000L) { com.example.ui.chat.exportLoop(app,frames) }
+            }
+            reader.setDataSource(export.absolutePath)
+            val ms = reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+            check(ms in 850..1150) { "Unexpected duration $ms" }
+            assertEquals(null, reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO))
+            for ((timeUs,expected) in listOf(0L to android.graphics.Color.RED,500000L to android.graphics.Color.MAGENTA,
+                800000L to android.graphics.Color.BLUE)) {
+                val image = checkNotNull(reader.getFrameAtTime(timeUs,android.media.MediaMetadataRetriever.OPTION_CLOSEST))
+                val pixel = image.getPixel(image.width/2,image.height/2)
+                for (shift in listOf(16,8,0)) {
+                    check(kotlin.math.abs(((pixel shr shift) and 255)-((expected shr shift) and 255)) < 55) {
+                        "Unexpected loop order at $timeUs"
+                    }
+                }
+                image.recycle()
+            }
+            export.copyTo(java.io.File(app.filesDir,"loop-test.mp4"),overwrite=true)
+            export.delete()
+        } finally {
+            reader.release()
+            frames.forEach { it.delete() }
+        }
+    }
 }
