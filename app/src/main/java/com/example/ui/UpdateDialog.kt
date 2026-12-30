@@ -368,9 +368,7 @@ fun UpdateDialog(
                             },
                             fontSize = 11.5.sp,
                             color = Color(0xFF374151),
-                            lineHeight = 16.sp,
-                            maxLines = 4,
-                            overflow = TextOverflow.Ellipsis
+                            lineHeight = 16.sp
                         )
                     }
                 }
@@ -393,7 +391,7 @@ fun UpdateDialog(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Your account, chats & media stay 100% safe.",
+                        text = "Keep Social India installed. Android will ask you to confirm the update.",
                         fontSize = 11.sp,
                         color = Color(0xFF065F46),
                         fontWeight = FontWeight.Medium
@@ -476,7 +474,7 @@ fun UpdateDialog(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Bolt,
-                                contentDescription = "Lightning Charging",
+                                contentDescription = null,
                                 tint = Color(0xFF00B8D4),
                                 modifier = Modifier
                                     .size(16.dp)
@@ -487,7 +485,7 @@ fun UpdateDialog(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Fast Charging APK... $sizeProgressText",
+                                text = "Downloading $sizeProgressText",
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color(0xFF0F172A)
@@ -514,7 +512,7 @@ fun UpdateDialog(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "APK downloaded! Complete installation in the Android installer to verify update.",
+                                text = "APK verified. Confirm the update in the Android installer.",
                                 fontSize = 12.sp,
                                 color = Color(0xFF1E40AF),
                                 fontWeight = FontWeight.SemiBold
@@ -561,9 +559,10 @@ fun UpdateDialog(
                     if (!updateInfo.mandatory) {
                         OutlinedButton(
                             onClick = onDismissRequest,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(42.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("update_dialog_close_button"),
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, Color(0xFFD1D5DB)),
@@ -590,9 +589,10 @@ fun UpdateDialog(
                             }
                         },
                         enabled = stage != ApkPopupStage.DOWNLOADING,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                         modifier = Modifier
-                            .weight(1.4f)
-                            .height(42.dp)
+                            .weight(1.7f)
+                            .heightIn(min = 48.dp)
                             .testTag("update_dialog_download_button"),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -617,8 +617,9 @@ fun UpdateDialog(
                                 ApkPopupStage.FAILED -> "RETRY"
                                 else -> "DOWNLOAD UPDATE"
                             },
+                            textAlign = TextAlign.Center,
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 13.sp
+                            fontSize = 12.sp
                         )
                     }
                 }
