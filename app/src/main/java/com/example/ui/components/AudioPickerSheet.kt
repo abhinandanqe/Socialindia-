@@ -64,6 +64,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MusicOff
@@ -1212,6 +1213,22 @@ fun AudioMiniPlayer(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                // 24dp scissors trim icon (R8)
+                Icon(
+                    imageVector = Icons.Default.ContentCut,
+                    contentDescription = "Trim audio",
+                    tint = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier
+                        .size(22.dp)
+                        .bounceClick(pressedScale = 0.92f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onUseAudio() }
+                )
 
                 Spacer(modifier = Modifier.width(12.dp))
 

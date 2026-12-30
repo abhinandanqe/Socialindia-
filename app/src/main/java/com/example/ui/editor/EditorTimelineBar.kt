@@ -377,56 +377,90 @@ fun EditorBottomTimelineDock(
         val activeMusicConfig = snapshot.musicConfig
         val hasMusic = activeMusicConfig != null
         val hasVoice = !snapshot.voiceoverFilePath.isNullOrBlank()
-        if (hasMusic || hasVoice) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (activeMusicConfig != null) {
-                    val m = activeMusicConfig
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFF1DB954).copy(alpha = 0.22f),
-                        border = BorderStroke(1.dp, Color(0xFF1DB954).copy(alpha = 0.6f)),
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { onSelectTool(EditorTool.MUSIC) }
+        // R8-style direct multitrack lane buttons (+ Add audio / + Add text)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (activeMusicConfig != null) {
+                val m = activeMusicConfig
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF1DB954).copy(alpha = 0.22f),
+                    border = BorderStroke(1.dp, Color(0xFF1DB954).copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onSelectTool(EditorTool.MUSIC) }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(Icons.Default.MusicNote, contentDescription = null, tint = Color(0xFF4ADE80), modifier = Modifier.size(13.dp))
-                            Text(
-                                text = "${m.name} (${m.windowDurationSec.toInt()}s)" + if (m.beatSyncAutoCut) " • Beat Sync" else "",
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Icon(Icons.Default.MusicNote, contentDescription = null, tint = Color(0xFF4ADE80), modifier = Modifier.size(13.dp))
+                        Text(
+                            text = "${m.name} (${m.windowDurationSec.toInt()}s)" + if (m.beatSyncAutoCut) " • Beat Sync" else "",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
-                if (hasVoice) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFF3B82F6).copy(alpha = 0.22f),
-                        border = BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.6f)),
-                        modifier = Modifier
-                            .clickable { onSelectTool(EditorTool.VOICE_CAPTIONS) }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color.White.copy(alpha = 0.08f),
+                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onSelectTool(EditorTool.MUSIC) }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(Icons.Default.Mic, contentDescription = null, tint = Color(0xFF60A5FA), modifier = Modifier.size(13.dp))
-                            Text("Voiceover", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                        }
+                        Icon(Icons.Default.MusicNote, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(13.dp))
+                        Text("+ Add audio", color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            if (hasVoice) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF3B82F6).copy(alpha = 0.22f),
+                    border = BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.6f)),
+                    modifier = Modifier.clickable { onSelectTool(EditorTool.VOICE_CAPTIONS) }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Default.Mic, contentDescription = null, tint = Color(0xFF60A5FA), modifier = Modifier.size(13.dp))
+                        Text("Voiceover", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color.White.copy(alpha = 0.08f),
+                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onSelectTool(EditorTool.TEXT) }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(Icons.Default.TextFields, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(13.dp))
+                        Text("+ Add text", color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

@@ -357,7 +357,7 @@ fun SettingsScreen(
                 onClick = { showAccountStatusCenterDialog = true }
             )
 
-            SettingsGroupTitle("Account")
+            SettingsGroupTitle("Your account")
             SettingsActionRow(
                 icon = Icons.Outlined.Verified,
                 title = "Social India Verification",
@@ -389,7 +389,7 @@ fun SettingsScreen(
             SettingsActionRow(icon = Icons.Outlined.PersonAdd, title = "Add Account", subtitle = "Log into another account", onClick = onLogin)
             SettingsActionRow(icon = Icons.Outlined.Lock, title = "Privacy & Security", subtitle = "Control who sees your content", onClick = onPrivacyClick)
 
-            SettingsGroupTitle("Storage & Backup")
+            SettingsGroupTitle("Your app and media")
             SettingsPerformanceCard()
             SettingsActionRow(
                 icon = Icons.Outlined.CloudUpload,
@@ -413,7 +413,7 @@ fun SettingsScreen(
                 }
             )
 
-SettingsGroupTitle("Business & Professional Suite")
+SettingsGroupTitle("Your insights and tools")
             SettingsActionRow(
                 icon = Icons.Outlined.SwitchAccount,
                 title = "Account Type",
@@ -454,7 +454,7 @@ SettingsGroupTitle("Business & Professional Suite")
                 )
             }
 
-SettingsGroupTitle("Creator & Monetization")
+SettingsGroupTitle("How you use Social India")
             SettingsActionRow(icon = Icons.Outlined.Insights, title = "Creator Studio", subtitle = "Content, audience and free community support", onClick = onStudioClick)
             SettingsActionRow(icon = Icons.Outlined.BarChart, title = "Creator Dashboard", subtitle = "Analytics and insights", onClick = onDashboardClick)
             SettingsActionRow(icon = Icons.Outlined.AttachMoney, title = "Monetization", subtitle = "Earnings and gifts", onClick = onMonetizationClick)
@@ -490,14 +490,14 @@ SettingsActionRow(icon = Icons.Outlined.Category, title = "Creator Category", su
             SettingsActionRow(icon = Icons.Outlined.PeopleAlt, title = "Close Friends", subtitle = "Manage close friends list", onClick = onNavigateToCloseFriends)
             SettingsActionRow(icon = Icons.Outlined.Podcasts, title = "Broadcast Channels", subtitle = "Create or join channels", onClick = onNavigateToChannels)
             
-            SettingsGroupTitle("Controls")
+            SettingsGroupTitle("How others can interact with you")
             SettingsActionRow(icon = Icons.Outlined.VideoSettings, title = "Content Controls", subtitle = "Mentions, tags & comment filters", onClick = onPrivacyClick)
             SettingsActionRow(icon = Icons.Outlined.Tune, title = "Topics & Interests", subtitle = "Personalize your For You feed & reels", onClick = { showTopicEditorDialog = true })
-            SettingsActionRow(icon = Icons.Outlined.SupervisorAccount, title = "Family & Supervision", subtitle = "Daily limits, safety & guardian controls", onClick = { showFamilyControlsDialog = true })
+            SettingsActionRow(icon = Icons.Outlined.SupervisorAccount, title = "Family Center & Supervision", subtitle = "Daily limits, safety & guardian controls", onClick = { showFamilyControlsDialog = true })
             SettingsActionRow(icon = Icons.Outlined.QrCodeScanner, title = "Redeem Group Invite", subtitle = "Join a group via invite code or QR", onClick = { showRedeemInviteDialog = true })
             SettingsActionRow(icon = Icons.Outlined.ManageAccounts, title = "Account Controls", subtitle = "Privacy & interaction rules", onClick = { showAccountControlsDialog = true })
 
-            SettingsGroupTitle("Security & Privacy")
+            SettingsGroupTitle("Who can see your content")
             SettingsSwitchRow(
                 icon = Icons.Outlined.Face,
                 title = "Face Lock",
@@ -541,7 +541,7 @@ SettingsActionRow(icon = Icons.Outlined.Category, title = "Creator Category", su
                 onClick = { showExportDataDialog = true }
             )
 
-            SettingsGroupTitle("Preferences")
+            SettingsGroupTitle("What you see")
             SettingsActionRow(
                 icon = Icons.Default.AutoAwesome,
                 title = "AI Super Hub",
@@ -559,11 +559,11 @@ SettingsActionRow(icon = Icons.Outlined.Category, title = "Creator Category", su
             SettingsActionRow(icon = Icons.Outlined.Language, title = "Language", subtitle = currentLanguage, onClick = { showLanguageDialog = true })
             SettingsActionRow(icon = Icons.Outlined.Accessibility, title = "Accessibility", subtitle = "Contrast, haptics & typography", onClick = { showAccessibilityDialog = true })
             
-            SettingsGroupTitle("Support & About")
+            SettingsGroupTitle("More info and support")
             SettingsActionRow(icon = Icons.Outlined.HelpOutline, title = "Help Center", subtitle = "FAQ & 24/7 support tickets", onClick = { showHelpCenterDialog = true })
             SettingsActionRow(icon = Icons.Outlined.Policy, title = "Privacy Policy", subtitle = "Data protection & user privacy rights", onClick = { showPrivacyPolicyDialog = true })
             SettingsActionRow(icon = Icons.Outlined.Gavel, title = "Terms of Service", subtitle = "User agreements & platform rules", onClick = { showTermsDialog = true })
-            SettingsActionRow(icon = Icons.Outlined.Info, title = "About Social India", subtitle = "Version 5.0.0 (Production)", onClick = { showAboutDialog = true })
+            SettingsActionRow(icon = Icons.Outlined.Info, title = "About Social India", subtitle = "Version ${com.example.BuildConfig.VERSION_NAME} (Build ${com.example.BuildConfig.VERSION_CODE})", onClick = { showAboutDialog = true })
 
             if (isAdmin) {
                 SettingsGroupTitle("Admin Actions")

@@ -578,6 +578,73 @@ fun HomeFeedScreen(
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f),
                             thickness = 0.5.dp
                         )
+                        val homeActiveUpload by com.example.model.GlobalUploadManager.currentUpload.collectAsStateWithLifecycle()
+                        homeActiveUpload?.takeIf { it.status != com.example.model.UploadStatus.IDLE }?.let { activeUp ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        if (activeUp.thumbnailUri != null) {
+                                            AsyncImage(
+                                                model = activeUp.thumbnailUri,
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            val label = when (activeUp.status) {
+                                                com.example.model.UploadStatus.SUCCESS -> "Posted to @${currentUsername.ifBlank { "you" }}"
+                                                com.example.model.UploadStatus.ERROR -> activeUp.errorMessage?.ifBlank { "Upload failed" } ?: "Upload failed"
+                                                else -> "Posting to @${currentUsername.ifBlank { "you" }}..."
+                                            }
+                                            Text(
+                                                text = label,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            LinearProgressIndicator(
+                                                progress = { activeUp.progress.coerceIn(0.05f, 1f) },
+                                                color = if (activeUp.status == com.example.model.UploadStatus.ERROR) Color(0xFFDC2626) else Color(0xFF0095F6),
+                                                trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(2.5.dp)
+                                                    .clip(RoundedCornerShape(2.dp))
+                                            )
+                                        }
+                                        if (activeUp.status == com.example.model.UploadStatus.ERROR && activeUp.canRetry) {
+                                            TextButton(onClick = { com.example.model.GlobalUploadManager.retryLastUpload(context) }) {
+                                                Text("Retry", color = Color(0xFF0095F6), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                        if (activeUp.status == com.example.model.UploadStatus.ERROR || activeUp.status == com.example.model.UploadStatus.SUCCESS) {
+                                            IconButton(
+                                                onClick = { com.example.model.GlobalUploadManager.dismissUpload() },
+                                                modifier = Modifier.size(28.dp)
+                                            ) {
+                                                Icon(Icons.Default.Close, contentDescription = "Dismiss upload", modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                    }
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f), thickness = 0.5.dp)
+                                }
+                            }
+                        }
                         // Creator Pro Suite Quick-Launch Strip (Crisp Vector Icons)
                         val proSuiteShortcuts = remember {
                             listOf(
@@ -1184,6 +1251,98 @@ fun HomeFeedScreen(
                                 }
                             )
                         }
+
+                            if (index > 0 && (index + 1) % 5 == 0) {
+                                val interestPrefs = remember(context) {
+                                    context.getSharedPreferences("feed_interest_prefs", android.content.Context.MODE_PRIVATE)
+                                }
+                                var interestStatus by remember(video.id) {
+                                    mutableStateOf(interestPrefs.getString("interest_${video.id}", null))
+                                }
+                                if (interestStatus == null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                        border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.16f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = "Are you interested in this post?",
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                IconButton(
+                                                    onClick = {
+                                                        interestStatus = "dismissed"
+                                                        interestPrefs.edit().putString("interest_${video.id}", "dismissed").apply()
+                                                    },
+                                                    modifier = Modifier.size(26.dp)
+                                                ) {
+                                                    Icon(Icons.Default.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        interestStatus = "not_interested"
+                                                        interestPrefs.edit().putString("interest_${video.id}", "not_interested").apply()
+                                                        if (currentUserId.isNotBlank()) {
+                                                            runCatching {
+                                                                RepositoryManager.firestore.collection("users")
+                                                                    .document(currentUserId)
+                                                                    .collection("feed_feedback")
+                                                                    .document(video.id)
+                                                                    .set(mapOf("signal" to "not_interested", "timestamp" to System.currentTimeMillis()))
+                                                            }
+                                                        }
+                                                        android.widget.Toast.makeText(context, "We'll show fewer posts like this", android.widget.Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Text("Not interested", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                                }
+                                                Button(
+                                                    onClick = {
+                                                        interestStatus = "interested"
+                                                        interestPrefs.edit().putString("interest_${video.id}", "interested").apply()
+                                                        if (currentUserId.isNotBlank()) {
+                                                            runCatching {
+                                                                RepositoryManager.firestore.collection("users")
+                                                                    .document(currentUserId)
+                                                                    .collection("feed_feedback")
+                                                                    .document(video.id)
+                                                                    .set(mapOf("signal" to "interested", "timestamp" to System.currentTimeMillis()))
+                                                            }
+                                                        }
+                                                        android.widget.Toast.makeText(context, "We'll show more posts like this", android.widget.Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0095F6)),
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Text("Interested", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
 
                             if (index == 2) {
                                 HomeFeedPollsStrip(
@@ -2252,15 +2411,54 @@ fun HomeVideoPostItem(
                 modifier = androidx.compose.ui.Modifier
                     .weight(1f)
             ) {
-                com.example.ui.components.StoryAvatar(
-                    userId = video.userId,
-                    size = 34.dp,
-                    avatarUrl = avatarModel,
-                    username = effectiveUsername,
-                    displayName = video.user.displayName,
-                    onOpenProfile = onProfileClick,
-                    contentDescription = "Avatar"
-                )
+                if (video.collaborators.isNotEmpty()) {
+                    val firstCollab = video.collaborators.first()
+                    val ringBg = androidx.compose.material3.MaterialTheme.colorScheme.background
+                    androidx.compose.foundation.layout.Box(
+                        modifier = androidx.compose.ui.Modifier
+                            .size(width = 40.dp, height = 34.dp)
+                            .clickable { onProfileClick() }
+                    ) {
+                        com.example.ui.components.StoryAvatar(
+                            userId = video.userId,
+                            size = 25.dp,
+                            avatarUrl = avatarModel,
+                            username = effectiveUsername,
+                            displayName = video.user.displayName,
+                            onOpenProfile = onProfileClick,
+                            contentDescription = "Author Avatar",
+                            modifier = androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.TopStart)
+                        )
+                        androidx.compose.foundation.layout.Box(
+                            modifier = androidx.compose.ui.Modifier
+                                .align(androidx.compose.ui.Alignment.BottomEnd)
+                                .size(25.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(ringBg)
+                                .padding(1.5.dp)
+                        ) {
+                            com.example.ui.components.StoryAvatar(
+                                userId = firstCollab.id,
+                                size = 22.dp,
+                                avatarUrl = firstCollab.avatarUrl,
+                                username = firstCollab.username,
+                                displayName = firstCollab.displayName,
+                                onOpenProfile = onProfileClick,
+                                contentDescription = "Collaborator Avatar"
+                            )
+                        }
+                    }
+                } else {
+                    com.example.ui.components.StoryAvatar(
+                        userId = video.userId,
+                        size = 34.dp,
+                        avatarUrl = avatarModel,
+                        username = effectiveUsername,
+                        displayName = video.user.displayName,
+                        onOpenProfile = onProfileClick,
+                        contentDescription = "Avatar"
+                    )
+                }
                 androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.width(10.dp))
                 androidx.compose.foundation.layout.Column(
                     modifier = androidx.compose.ui.Modifier.weight(1f)
@@ -3525,30 +3723,80 @@ fun HomeVideoPostItem(
             }
             }
 
-            // Tagged Users Popover Chips when toggled (hidden while locked)
-            androidx.compose.animation.AnimatedVisibility(
-                visible = showTaggedUsersOverlay && !isExclusiveLocked,
-                enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.85f),
-                exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.85f),
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 12.dp, bottom = 46.dp)
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    taggedUsernames.take(3).forEach { taggedName ->
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color.Black.copy(alpha = 0.8f),
-                            modifier = Modifier.clickable { onProfileClick() }
-                        ) {
-                            Text(
-                                text = "@$taggedName",
-                                color = Color.White,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
+            if (showTaggedUsersOverlay && !isExclusiveLocked) {
+                ModalBottomSheet(
+                    onDismissRequest = { showTaggedUsersOverlay = false },
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .navigationBarsPadding(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "In this video",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        val people = remember(video.user, video.collaborators, taggedUsernames) {
+                            buildList {
+                                add(Triple(video.userId, video.user.username.ifBlank { "creator" }, video.user.avatarUrl))
+                                video.collaborators.forEach { c ->
+                                    if (none { it.first == c.id }) add(Triple(c.id, c.username, c.avatarUrl))
+                                }
+                                taggedUsernames.forEach { handle ->
+                                    if (none { it.second.equals(handle, ignoreCase = true) }) {
+                                        add(Triple("", handle, ""))
+                                    }
+                                }
+                            }
                         }
+                        people.forEach { (uid, handle, avatar) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        showTaggedUsersOverlay = false
+                                        if (uid.isNotBlank() && uid != video.userId) {
+                                            onMentionClick(uid)
+                                        } else {
+                                            onProfileClick()
+                                        }
+                                    }
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                com.example.ui.components.StoryAvatar(
+                                    userId = uid,
+                                    size = 40.dp,
+                                    avatarUrl = avatar,
+                                    username = handle,
+                                    enableStoryTap = false
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "@$handle",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (uid == video.userId) "Creator" else "Tagged in this post",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
                     }
                 }
             }
@@ -4197,12 +4445,20 @@ fun HomeVideoPostItem(
                     }
                 )
 
-                // 4. 1:1 Instagram Paper-Plane Share + Inline Quick Share Bar
+                // 4. 1:1 Instagram Paper-Plane Share + Hold Drag Quick Share Bar
                 InstagramShareButton(
                     shareCount = video.sharesCount,
                     tint = actionIconColor,
                     iconSize = 22.dp,
                     formatCount = { com.example.utils.NumberFormatUtils.formatCount(it) },
+                    onLongClick = {
+                        showFeedQuickEmojiBar = false
+                        if (effectiveHomeViewerUid.isNotEmpty()) {
+                            showFeedQuickShareBar = true
+                        } else {
+                            onShareClick()
+                        }
+                    },
                     onClick = {
                         com.example.utils.SoundManager.playClickSound()
                         showFeedQuickEmojiBar = false

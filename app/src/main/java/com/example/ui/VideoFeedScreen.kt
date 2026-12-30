@@ -2932,7 +2932,7 @@ fun FriendsFeedEmptyState(
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "Watch Reels from Friends",
+            text = "You're all caught up",
             color = MaterialTheme.colorScheme.onBackground,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold
@@ -2941,15 +2941,24 @@ fun FriendsFeedEmptyState(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-            text = "Follow friends and creators to watch their reels, creative stories, and latest posts right here.",
+            text = "You're all caught up with reels your friends are into.",
             color = Color.Gray,
-            fontSize = 13.sp,
+            fontSize = 13.5.sp,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            lineHeight = 18.sp,
+            lineHeight = 19.sp,
             modifier = Modifier.padding(horizontal = 16.dp)
         )
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(14.dp))
+
+        OutlinedButton(
+            onClick = { viewModel.setFeedType(VideoViewModel.FeedType.FOR_YOU) },
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Text("See more reels", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
 
         // Quick action buttons
         Row(
@@ -4586,10 +4595,17 @@ fun CommentBottomSheet(
                     .fillMaxHeight(0.75f)
                     .padding(horizontal = 16.dp)
             ) {
-                // Header (Instagram style search bar)
+                // Header (Instagram style clickable search bar)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clickable {
+                            val tag = Regex("#([A-Za-z0-9_]+)").find(video.description)?.groupValues?.getOrNull(1)
+                            val query = tag ?: video.description.trim().split(Regex("\\s+")).take(3).joinToString(" ")
+                            if (query.isNotBlank()) GlobalState.pendingSearchQuery.value = query
+                            GlobalState.pendingDeepLinkRoute.value = "search"
+                            onDismiss()
+                        }
                         .padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -4604,7 +4620,9 @@ fun CommentBottomSheet(
                         text = "Search · " + (video.description.takeIf { it.isNotBlank() } ?: "comments"),
                         color = Color(0xFF6A92D4),
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 

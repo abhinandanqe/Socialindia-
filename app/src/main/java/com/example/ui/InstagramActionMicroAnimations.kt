@@ -24,6 +24,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.input.pointer.pointerInput
@@ -275,6 +276,7 @@ fun AnimatedCounterText(
 /**
  * 1:1 Instagram Paper-Plane Share Button with upward-right glide impulse & spring bounce
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun InstagramShareButton(
     shareCount: Int,
@@ -283,6 +285,7 @@ fun InstagramShareButton(
     iconSize: Dp = 23.dp,
     tint: Color = Color.White,
     isVerticalLayout: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     formatCount: (Int) -> String = { it.toString() }
 ) {
     val context = LocalContext.current
@@ -314,15 +317,26 @@ fun InstagramShareButton(
         onClick()
     }
 
+    val handleLongPress: (() -> Unit)? = onLongClick?.let { cb ->
+        {
+            if (com.example.utils.AccessibilityPreferences.hapticFeedbackEnabled.value) {
+                triggerCrispMicroHaptic(context)
+            }
+            cb()
+        }
+    }
+
     if (isVerticalLayout) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = modifier
                 .bounceClick(enableHaptics = false)
-                .clickable(
+                .combinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { handleTap() }
+                    indication = null,
+                    onClick = { handleTap() },
+                    onLongClick = handleLongPress
+                )
         ) {
             Icon(
                 imageVector = InstagramIcons.ShareOutline,
@@ -353,10 +367,12 @@ fun InstagramShareButton(
             verticalAlignment = Alignment.CenterVertically,
             modifier = modifier
                 .bounceClick(enableHaptics = false)
-                .clickable(
+                .combinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { handleTap() }
+                    indication = null,
+                    onClick = { handleTap() },
+                    onLongClick = handleLongPress
+                )
         ) {
             Icon(
                 imageVector = InstagramIcons.ShareOutline,

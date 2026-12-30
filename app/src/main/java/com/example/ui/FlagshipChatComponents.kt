@@ -3177,7 +3177,7 @@ fun FlagshipMessageBubble(
                                 showDeleteDialog = false
                             }
                         ) {
-                            Text("Delete for everyone", color = Color(0xFFE53935), fontWeight = FontWeight.Bold)
+                            Text("Unsend", color = Color(0xFFE53935), fontWeight = FontWeight.Bold)
                         }
                     }
                     TextButton(
@@ -3186,7 +3186,7 @@ fun FlagshipMessageBubble(
                             showDeleteDialog = false
                         }
                     ) {
-                        Text("Delete for me", color = Color(0xFFE53935))
+                        Text("Delete for you", color = Color(0xFFE53935))
                     }
                 }
             },

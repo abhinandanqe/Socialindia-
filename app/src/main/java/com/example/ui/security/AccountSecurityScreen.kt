@@ -314,12 +314,28 @@ fun AccountSecurityScreen(
     }
 
     if (showSessionsDialog) {
+        var sessionRevokedError by remember { mutableStateOf(false) }
+        if (sessionRevokedError) {
+            AlertDialog(
+                onDismissRequest = { sessionRevokedError = false },
+                title = { Text("Error", fontWeight = FontWeight.Bold) },
+                text = { Text("This session has been revoked. Please log in again to keep your account secure.") },
+                confirmButton = {
+                    Button(onClick = {
+                        sessionRevokedError = false
+                        showSessionsDialog = false
+                    }) {
+                        Text("OK")
+                    }
+                }
+            )
+        }
         ActiveSessionsModal(
             sessions = sessions,
             onDismiss = { showSessionsDialog = false },
             onRevokeSession = { sessionId ->
                 securityVm.revokeSession(context, sessionId) {
-                    Toast.makeText(context, "Session revoked", Toast.LENGTH_SHORT).show()
+                    sessionRevokedError = true
                 }
             },
             onRevokeAllOther = {

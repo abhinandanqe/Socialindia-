@@ -19,6 +19,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -40,7 +41,9 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -389,10 +392,39 @@ fun QuickShareBar(
 
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     var showCenteredSent by remember(visible, video.id) { mutableStateOf(false) }
+    var hoveredIdx by remember(visible, video.id) { mutableIntStateOf(-1) }
+    var barWidthPx by remember { mutableIntStateOf(1) }
     LaunchedEffect(showCenteredSent) {
         if (showCenteredSent) {
             kotlinx.coroutines.delay(1100L)
             showCenteredSent = false
+        }
+    }
+    val sendToTarget: (User) -> Unit = { target ->
+        if (target.id !in sentIds) {
+            sentIds = sentIds + target.id
+            scope.launch {
+                try {
+                    val thumb = video.thumbnailUrl?.takeIf { it.isNotBlank() } ?: video.videoUrl
+                    RepositoryManager.socialRepository.sendMessage(
+                        senderId = currentUserId,
+                        receiverId = target.id,
+                        message = video.description.take(60).ifBlank { "Shared a reel" },
+                        sharedVideoId = video.id,
+                        mediaType = if (video.isMediaAnImage) "shared_post" else "shared_reel",
+                        mediaUrl = video.videoUrl,
+                        thumbnailUrl = thumb
+                    )
+                    RepositoryManager.socialRepository.recordUniquePostShare(video.id, currentUserId)
+                    if (com.example.utils.AccessibilityPreferences.hapticFeedbackEnabled.value) {
+                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                    }
+                    showCenteredSent = true
+                } catch (_: Exception) {
+                    sentIds = sentIds - target.id
+                    Toast.makeText(context, "Couldn't send. Try again.", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
     AnimatedVisibility(
@@ -401,70 +433,102 @@ fun QuickShareBar(
         exit = fadeOut(tween(120)) + scaleOut(tween(120)),
         modifier = modifier
     ) {
-        Box(contentAlignment = Alignment.Center) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = Color(0xF214141C),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-            shadowElevation = 12.dp
-        ) {
-            Row(
-                modifier = Modifier
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
-                    .horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        color = Color(0xFF38BDF8),
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(24.dp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (hoveredIdx in targets.indices) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xE61A1F24),
+                    modifier = Modifier.padding(bottom = 6.dp)
+                ) {
+                    Text(
+                        text = "@${targets[hoveredIdx].username}",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                     )
-                } else {
-                    targets.forEach { target ->
-                        val isSent = target.id in sentIds
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .width(50.dp)
-                                .clickable(enabled = !isSent) {
-                                    sentIds = sentIds + target.id
-                                    scope.launch {
-                                        try {
-                                            val thumb = video.thumbnailUrl?.takeIf { it.isNotBlank() } ?: video.videoUrl
-                                            RepositoryManager.socialRepository.sendMessage(
-                                                senderId = currentUserId,
-                                                receiverId = target.id,
-                                                message = video.description.take(60).ifBlank { "Shared a reel" },
-                                                sharedVideoId = video.id,
-                                                mediaType = if (video.isMediaAnImage) "shared_post" else "shared_reel",
-                                                mediaUrl = video.videoUrl,
-                                                thumbnailUrl = thumb
-                                            )
-                                            RepositoryManager.socialRepository.recordUniquePostShare(video.id, currentUserId)
-                                            if (com.example.utils.AccessibilityPreferences.hapticFeedbackEnabled.value) {
-                                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                            }
-                                            showCenteredSent = true
-                                        } catch (_: Exception) {
-                                            sentIds = sentIds - target.id
-                                            Toast.makeText(context, "Couldn't send. Try again.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            Box(contentAlignment = Alignment.Center) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = Color(0xF51A1F24),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                    shadowElevation = 14.dp
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .onGloballyPositioned { barWidthPx = it.size.width.coerceAtLeast(1) }
+                            .pointerInput(targets) {
+                                if (targets.isEmpty()) return@pointerInput
+                                detectHorizontalDragGestures(
+                                    onDragStart = { offset ->
+                                        val idx = ((offset.x / barWidthPx.toFloat()) * targets.size).toInt().coerceIn(0, targets.lastIndex)
+                                        hoveredIdx = idx
+                                        if (com.example.utils.AccessibilityPreferences.hapticFeedbackEnabled.value) {
+                                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                         }
-                                    }
-                                }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                if (target.avatarUrl.isNotBlank()) {
-                                    AsyncImage(
-                                        model = target.avatarUrl,
-                                        contentDescription = target.username,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(CircleShape)
-                                            .border(
-                                                1.5.dp,
+                                    },
+                                    onHorizontalDrag = { change, _ ->
+                                        val idx = ((change.position.x / barWidthPx.toFloat()) * targets.size).toInt().coerceIn(0, targets.lastIndex)
+                                        if (idx != hoveredIdx) {
+                                            hoveredIdx = idx
+                                            if (com.example.utils.AccessibilityPreferences.hapticFeedbackEnabled.value) {
+                                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                            }
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        val sel = hoveredIdx
+                                        hoveredIdx = -1
+                                        if (sel in targets.indices) {
+                                            sendToTarget(targets[sel])
+                                        }
+                                    },
+                                    onDragCancel = { hoveredIdx = -1 }
+                                )
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                color = Color(0xFF38BDF8),
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        } else {
+                            targets.forEachIndexed { idx, target ->
+                                val isSent = target.id in sentIds
+                                val isHovered = idx == hoveredIdx
+                                val avatarScale by androidx.compose.animation.core.animateFloatAsState(
+                                    targetValue = if (isHovered) 1.28f else 1f,
+                                    animationSpec = spring(dampingRatio = 0.6f, stiffness = 420f),
+                                    label = "quick_send_hover_$idx"
+                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .width(50.dp)
+                                        .graphicsLayer {
+                                            scaleX = avatarScale
+                                            scaleY = avatarScale
+                                        }
+                                        .clickable(enabled = !isSent) { sendToTarget(target) }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        if (target.avatarUrl.isNotBlank()) {
+                                            AsyncImage(
+                                                model = target.avatarUrl,
+                                                contentDescription = target.username,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(38.dp)
+                                                    .clip(CircleShape)
+                                                    .border(
+                                                        if (isHovered) 2.dp else 1.5.dp,
                                                 if (isSent) Color(0xFF10B981) else Color(0xFF38BDF8),
                                                 CircleShape
                                             )
@@ -537,7 +601,7 @@ fun QuickShareBar(
                 }
             }
         }
-        AnimatedVisibility(
+        androidx.compose.animation.AnimatedVisibility(
             visible = showCenteredSent,
             enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.85f),
             exit = fadeOut(tween(160))
@@ -556,6 +620,7 @@ fun QuickShareBar(
                     Text("Sent", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
             }
+        }
         }
         }
     }

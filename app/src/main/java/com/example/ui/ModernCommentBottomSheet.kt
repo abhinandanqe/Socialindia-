@@ -1195,6 +1195,7 @@ private fun ModernCommentSheetContent(
                 }
 
                 val canSend = commentText.isNotBlank() || selectedGifUrl != null
+                var pendingPostingText by remember(videoId) { mutableStateOf<String?>(null) }
                 val submitComment: () -> Unit = {
                     if (canSend) {
                         val content = commentText.trim()
@@ -1202,6 +1203,7 @@ private fun ModernCommentSheetContent(
                         val sticker = selectedSticker
                         val replyParent = replyingToComment
                         val mentionsToSend = selectedMentions.toList()
+                        pendingPostingText = content.ifBlank { if (gif != null) "GIF" else "Sticker" }
                         commentText = ""
                         selectedGifUrl = null
                         selectedSticker = null
@@ -1211,22 +1213,50 @@ private fun ModernCommentSheetContent(
                         focusManager.clearFocus()
 
                         scope.launch {
-                            RepositoryManager.socialRepository.setCommentTypingStatus(videoId, currentUserId, currentUsername, false)
-                            RepositoryManager.socialRepository.addComment(
-                                videoId = videoId,
-                                userId = currentUserId,
-                                content = content,
-                                gifUrl = gif,
-                                parentCommentId = replyParent?.let { if (!it.parentCommentId.isNullOrEmpty()) it.parentCommentId else it.id },
-                                parentUsername = replyParent?.username,
-                                mentions = mentionsToSend,
-                                stickerId = sticker?.stickerId,
-                                packId = sticker?.packId,
-                                driveFileId = sticker?.driveFileId,
-                                thumbnailDriveFileId = sticker?.thumbnailDriveFileId,
-                                isAnimated = sticker?.isAnimated ?: false
-                            )
+                            try {
+                                RepositoryManager.socialRepository.setCommentTypingStatus(videoId, currentUserId, currentUsername, false)
+                                RepositoryManager.socialRepository.addComment(
+                                    videoId = videoId,
+                                    userId = currentUserId,
+                                    content = content,
+                                    gifUrl = gif,
+                                    parentCommentId = replyParent?.let { if (!it.parentCommentId.isNullOrEmpty()) it.parentCommentId else it.id },
+                                    parentUsername = replyParent?.username,
+                                    mentions = mentionsToSend,
+                                    stickerId = sticker?.stickerId,
+                                    packId = sticker?.packId,
+                                    driveFileId = sticker?.driveFileId,
+                                    thumbnailDriveFileId = sticker?.thumbnailDriveFileId,
+                                    isAnimated = sticker?.isAnimated ?: false
+                                )
+                            } catch (_: Exception) {
+                                Toast.makeText(context, "Could not post comment. Try again.", Toast.LENGTH_SHORT).show()
+                            } finally {
+                                pendingPostingText = null
+                            }
                         }
+                    }
+                }
+                if (pendingPostingText != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(12.dp),
+                            strokeWidth = 1.5.dp,
+                            color = Color(0xFF0095F6)
+                        )
+                        Text(
+                            text = "Posting… ${pendingPostingText.orEmpty().take(36)}",
+                            color = palette.secondaryText,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 

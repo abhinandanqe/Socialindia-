@@ -303,34 +303,28 @@ fun LiquidGlassDock(
     val isLowRam = remember(context) { com.example.utils.DevicePerformanceManager.isConstrained(context) }
     val pillShape = RoundedCornerShape(30.dp)
     val baseGlass = if (isDark) {
-        if (isLowRam) Color(0xF014141B) else Color(0xD914141B)
+        if (isLowRam) Color(0xF51A1F24) else Color(0xEC1A1F24)
     } else {
-        if (isLowRam) Color(0xF5FFFFFF) else Color(0xDEFFFFFF)
+        if (isLowRam) Color(0xFAFFFFFF) else Color(0xF2FFFFFF)
     }
-    val iosRim = Brush.horizontalGradient(
-        listOf(
-            if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.06f),
-            if (isDark) Color(0xFF0A84FF).copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.10f),
-            if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.06f)
-        )
-    )
+    val capsuleBorder = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .drawBehind {
-                val fadeHeightPx = 22.dp.toPx().coerceAtMost(size.height * 0.42f)
-                val fadeStop = (fadeHeightPx / size.height.coerceAtLeast(1f)).coerceIn(0.05f, 0.45f)
+                val fadeHeightPx = 18.dp.toPx().coerceAtMost(size.height * 0.36f)
+                val fadeStop = (fadeHeightPx / size.height.coerceAtLeast(1f)).coerceIn(0.05f, 0.42f)
                 drawRect(
                     brush = Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        fadeStop to fadeColor.copy(alpha = 0.80f),
-                        1.0f to fadeColor.copy(alpha = 0.96f)
+                        fadeStop to fadeColor.copy(alpha = 0.72f),
+                        1.0f to fadeColor.copy(alpha = 0.94f)
                     )
                 )
             }
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 18.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Box(
@@ -339,7 +333,7 @@ fun LiquidGlassDock(
                 .fillMaxWidth()
                 .then(
                     if (isLowRam) Modifier else Modifier.graphicsLayer {
-                        shadowElevation = 14.dp.toPx()
+                        shadowElevation = 12.dp.toPx()
                         shape = pillShape
                         clip = false
                     }
@@ -347,42 +341,20 @@ fun LiquidGlassDock(
                 .clip(pillShape)
                 .drawBehind {
                     drawRect(color = baseGlass)
-                    if (!isLowRam) {
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    Color(0xFF0A84FF).copy(alpha = if (isDark) 0.10f else 0.06f),
-                                    Color.Transparent
-                                ),
-                                center = Offset(size.width * 0.22f, size.height * 0.50f),
-                                radius = size.width * 0.50f
-                            )
-                        )
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    Color(0xFFFF2D5F).copy(alpha = if (isDark) 0.09f else 0.05f),
-                                    Color.Transparent
-                                ),
-                                center = Offset(size.width * 0.78f, size.height * 0.50f),
-                                radius = size.width * 0.50f
-                            )
-                        )
-                    }
                     drawRect(
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = if (isDark) 0.12f else 0.42f),
+                                Color.White.copy(alpha = if (isDark) 0.09f else 0.50f),
                                 Color.Transparent
                             ),
                             startY = 0f,
-                            endY = size.height * 0.42f
+                            endY = size.height * 0.35f
                         )
                     )
                 }
                 .border(
                     width = 0.75.dp,
-                    brush = iosRim,
+                    color = capsuleBorder,
                     shape = pillShape
                 )
         ) {
