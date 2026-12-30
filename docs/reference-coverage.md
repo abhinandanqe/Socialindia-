@@ -1,12 +1,13 @@
-# Social India — Reference Redesign Coverage Matrix (`v12.62.0` / Build `189`)
+# Social India — Reference Redesign Coverage Matrix (`v12.63.0` / Build `190`)
 
-> **Environment honesty notice:** This headless Linux VM has **no attached Android emulator or physical device** (`adb devices` empty) and no `ffmpeg`. Before/after device screenshots and live 2-account runtime verification **could NOT be executed here**. Every item below distinguishes clearly between **code-level redesign compiled/tested in CI** vs **pending real-device / 2-account visual & runtime verification** vs **genuinely missing / externally blocked**.
+> **Environment honesty notice:** This headless Linux VM has **no attached Android emulator or physical device** (`adb devices` empty) and no `ffmpeg`. Before/after device screenshots and live 2-account runtime verification **could NOT be executed here** — fixes in `v12.63.0` were diagnosed directly from the user's two attached device screenshots. Every item below distinguishes clearly between **code-level redesign compiled/tested in CI** vs **pending real-device / 2-account visual & runtime verification** vs **genuinely missing / externally blocked**.
 > **Privacy notice:** No reference recordings, personal handles, messages, QR payloads, songs, ads, counters, or external URLs are stored in this repository.
 
 ---
 
 ## Status Legend
-- `REDESIGNED_V12_62` — Implemented/hardened in `v12.62.0` (including `MasterSpecCoreTest` now wired directly into CI)
+- `FIXED_V12_63` — Diagnosed from user's real-device screenshots & fixed/redesigned in `v12.63.0`
+- `REDESIGNED_V12_62` — Implemented/hardened in `v12.62.0` (including `MasterSpecCoreTest` wired directly into CI)
 - `REDESIGNED_V12_61` — Implemented/redesigned in source during `v12.61.0` pass; needs real-device visual screenshot check
 - `REDESIGNED_V12_60` — Redesigned & reimplemented in source during `v12.60.0` pass; needs real-device visual screenshot check
 - `FIXED_V12_59` — Fixed/implemented in `v12.59.0` pass; CI unit tests passed
@@ -22,6 +23,8 @@
 
 | Module | Reference | Control / Redesign Change | Source Files | Backend / Persistence | Code Status | Device Visual & 2-Account Status |
 |---|---|---|---|---|---|---|
+| Open World Map Blank Screen + Header/Chips Fix | R1 (10.1) + User Screenshot | Inlined bundled `assets/leaflet/leaflet.css` & `leaflet.js` directly into HTML, removed `useWideViewPort`/`loadWithOverviewMode` OEM blank-screen bug, forced `100vw x 100vh` + `invalidateSize(true)`, switched default Light layer to colorful `Esri World_Street_Map` → `CartoDB Voyager` → `OpenStreetMap` (Dark: `CartoDB Dark Matter`, Sat: `Esri World_Imagery`), added interactive `NativeOpenWorldMapFallback` canvas, fixed header truncation & washed-out `All (0)` chip contrast | `ui/World3DMapScreen.kt`, `app/src/test/java/com/example/V119FeaturesTest.kt`, `app/src/test/java/com/example/V120FeaturesTest.kt` | WebView + Esri/CARTO/OSM tiles + Firestore pins | `FIXED_V12_63` | Needs re-test on user's phone |
+| Story Viewer Reshared Reel Card, Header & Bottom Toolbar | R1 (05.1–05.3), R2 (00:18) + User Screenshot | Eliminated blurry duplicate `AsyncImage` over live playing video (keeps crisp transparent rounded Reel frame with creator badge & single `"Watch full reel"` pill; skips `"blur"` URLs), fixed cramped top header & tiny `×` close button (`40dp` / `24dp` uniform icons), rebuilt own-story bottom bar as compact 6-item icon-above-label row (`Activity`, `Add`, `Highlight`, `Send`, `Mention`, `More`) with zero right-edge clipping | `ui/StoryViewer.kt` | Firestore `stories` + `videos` + `users` | `FIXED_V12_63` | Needs re-test on user's phone |
 | Chat Multi-Select `Delete for you ({n})` + `Undo` | R3 (11.4) | Added `Select messages` overflow action, per-row `Checkbox`, inline `"{n} selected"` + red `Delete for you ({n})` bar, confirmation dialog, and real `Undo` banner calling `SocialRepository.restoreChatMessagesForUser` (`FieldValue.arrayRemove`) | `ui/FlagshipChatComponents.kt`, `model/SocialRepository.kt` | Firestore `chats/{id}.deletedFor` | `REDESIGNED_V12_62` | Needs 2-account delete + undo check |
 | Chat `Hide all` Session-Only Overlays | R1/R3 (11.6) | Added `Hide all emoji, stickers and drawings?` confirmation dialog, session-only hiding of sticker/GIF overlays, and `"Stickers & drawings hidden · Show"` restore pill | `ui/FlagshipChatComponents.kt` | Session state only | `REDESIGNED_V12_62` | Needs device check |
 | Discover People Privacy-Safe Contacts Matching | R1 (07.5) | Local SHA-256 phone hashing (`ContactHashHelper`), explicit `Allow access` / `Don't allow access` consent dialog, chunked `phoneHash` query (never uploads raw numbers), connected flag, and `Disconnect` button | `ui/DiscoverPeopleScreen.kt`, `utils/ContactHashHelper.kt` | SharedPreferences + Firestore `users.phoneHash` | `REDESIGNED_V12_62` | Needs device permission check |

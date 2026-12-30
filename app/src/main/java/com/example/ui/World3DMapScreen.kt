@@ -162,7 +162,7 @@ fun World3DMapScreen(
 
     LaunchedEffect(mapUnavailable, mapReady) {
         if (!mapUnavailable && !mapReady) {
-            kotlinx.coroutines.delay(14000L)
+            kotlinx.coroutines.delay(9000L)
             if (!mapReady) {
                 mapUnavailable = true
             }
@@ -440,36 +440,46 @@ fun World3DMapScreen(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (mapUnavailable) {
-                Button(modifier = Modifier.align(Alignment.Center), onClick = {
-                    mapReady = false
-                    mapUnavailable = false
-                }) { Text("Map unavailable • Retry") }
-            } else if (!mapReady) {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = Color(0xFF0A84FF))
-            }
-            if (!mapUnavailable) {
-                val webViewAlpha by animateFloatAsState(
-                    targetValue = if (mapReady) 1f else 0f,
-                    animationSpec = tween(durationMillis = 320),
-                    label = "map_webview_alpha"
+                NativeOpenWorldMapFallback(
+                    users = filteredUsers,
+                    posts = filteredPosts,
+                    onUserClick = { u ->
+                        selectedPin = null
+                        selectedUser = u
+                    },
+                    onPostClick = { p ->
+                        selectedUser = null
+                        selectedPin = p
+                    },
+                    onRetryLiveMap = {
+                        mapReady = false
+                        mapUnavailable = false
+                    }
                 )
+            } else {
                 @SuppressLint("SetJavaScriptEnabled")
                 AndroidView(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = webViewAlpha },
+                    modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
+                        val inlineCss = runCatching {
+                            ctx.assets.open("leaflet/leaflet.css").bufferedReader().use { it.readText() }
+                        }.getOrDefault("")
+                        val inlineJs = runCatching {
+                            ctx.assets.open("leaflet/leaflet.js").bufferedReader().use { it.readText() }
+                        }.getOrDefault("")
                         WebView(ctx).apply {
-                            setBackgroundColor(AndroidColor.parseColor("#EEF2F6"))
+                            setBackgroundColor(AndroidColor.parseColor("#CAE3F4"))
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
+                            settings.loadsImagesAutomatically = true
+                            settings.blockNetworkImage = false
                             settings.allowFileAccess = false
-                            settings.cacheMode = WebSettings.LOAD_DEFAULT
-                            settings.useWideViewPort = true
-                            settings.loadWithOverviewMode = true
-                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             settings.allowContentAccess = false
-                            settings.userAgentString = "${settings.userAgentString} SocialIndiaAndroid/12.55"
+                            settings.cacheMode = WebSettings.LOAD_DEFAULT
+                            settings.useWideViewPort = false
+                            settings.loadWithOverviewMode = false
+                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            settings.userAgentString = "${settings.userAgentString} SocialIndiaAndroid/12.63"
                             webChromeClient = object : WebChromeClient() {
                                 override fun onConsoleMessage(msg: android.webkit.ConsoleMessage?): Boolean {
                                     if (msg != null) {
@@ -522,7 +532,6 @@ fun World3DMapScreen(
                                             val stream = ctx.assets.open("leaflet/$safeFile")
                                             android.webkit.WebResourceResponse(mime, "UTF-8", stream)
                                         } catch (e: Exception) {
-                                            android.util.Log.w("WorldMapWebView", "Missing local asset leaflet/$safeFile: ${e.message}")
                                             null
                                         }
                                     }
@@ -542,14 +551,6 @@ fun World3DMapScreen(
                                     }
                                 }
 
-                                override fun onReceivedHttpError(
-                                    view: WebView?,
-                                    request: WebResourceRequest?,
-                                    errorResponse: android.webkit.WebResourceResponse?
-                                ) {
-                                    android.util.Log.w("WorldMapWebView", "HTTP ${errorResponse?.statusCode} for ${request?.url}")
-                                }
-
                                 override fun onReceivedSslError(
                                     view: WebView?,
                                     handler: android.webkit.SslErrorHandler?,
@@ -563,14 +564,13 @@ fun World3DMapScreen(
                                     view: WebView?,
                                     detail: android.webkit.RenderProcessGoneDetail?
                                 ): Boolean {
-                                    android.util.Log.e("WorldMapWebView", "WebView render process gone; showing retry")
                                     post { mapUnavailable = true }
                                     return true
                                 }
                             }
                             loadDataWithBaseURL(
-                                "https://socialindia-l.github.io/",
-                                buildWorldMapHtml(isSatelliteLayer),
+                                "https://socialindia.app/",
+                                buildWorldMapHtml(isSatelliteLayer, inlineCss = inlineCss, inlineJs = inlineJs),
                                 "text/html",
                                 "UTF-8",
                                 null
@@ -588,6 +588,35 @@ fun World3DMapScreen(
                         webViewRef = wv
                     }
                 )
+                if (!mapReady) {
+                    Surface(
+                        color = Color.White.copy(alpha = 0.94f),
+                        shape = RoundedCornerShape(999.dp),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 24.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                                color = Color(0xFF0A84FF)
+                            )
+                            Text(
+                                text = "Loading Open World Map…",
+                                color = Color(0xFF0F172A),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
             }
 
             // Top Glass Control Header + Online/Offline Filter Chips
@@ -629,9 +658,9 @@ fun World3DMapScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    "🟢 $onlineTotalCount Online • ⚪ $offlineTotalCount Offline • ${creatorPins.size} Pins",
+                                    "$onlineTotalCount online · ${creatorPins.size} reels · ${userMarkers.size} people",
                                     color = Color(0xFF0284C7),
-                                    fontSize = 10.5.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -858,27 +887,31 @@ fun World3DMapScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     val chips = listOf(
-                        Triple("ALL", "🌍 All (${userMarkers.size})", Color(0xFF38BDF8)),
-                        Triple("ONLINE", "🟢 Online ($onlineTotalCount)", Color(0xFF00E676)),
-                        Triple("OFFLINE", "⚪ Offline ($offlineTotalCount)", Color(0xFF94A3B8)),
-                        Triple("POSTS", "🎬 Videos (${creatorPins.size})", Color(0xFFEE1D52))
+                        Triple("ALL", "🌍 All (${userMarkers.size})", Color(0xFF0284C7)),
+                        Triple("ONLINE", "🟢 Online ($onlineTotalCount)", Color(0xFF059669)),
+                        Triple("OFFLINE", "⚪ Offline ($offlineTotalCount)", Color(0xFF475569)),
+                        Triple("POSTS", "🎬 Reels (${creatorPins.size})", Color(0xFFE11D48))
                     )
                     items(chips, key = { it.first }) { (key, label, tint) ->
                         val active = activeFilter == key
                         Surface(
                             onClick = { activeFilter = key },
                             shape = RoundedCornerShape(20.dp),
-                            color = if (active) tint.copy(alpha = 0.24f) else Color(0xFF0A1020).copy(alpha = 0.85f),
-                            border = BorderStroke(1.dp, if (active) tint else Color.White.copy(alpha = 0.16f))
+                            color = if (active) tint else Color.White.copy(alpha = 0.94f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (active) tint else Color(0xFF0F172A).copy(alpha = 0.14f)
+                            ),
+                            shadowElevation = if (active) 3.dp else 2.dp
                         ) {
                             Text(
                                 text = label,
-                                color = if (active) Color.White else Color.White.copy(alpha = 0.82f),
+                                color = if (active) Color.White else Color(0xFF0F172A),
                                 fontSize = 11.5.sp,
-                                fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
                                 maxLines = 1,
                                 softWrap = false,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                             )
                         }
                     }
@@ -1245,31 +1278,28 @@ fun World3DMapScreen(
 private fun android.location.Location.latSafe(): Double = latitude
 private fun android.location.Location.lonSafe(): Double = longitude
 
-internal fun buildWorldMapHtml(isSatellite: Boolean): String {
-    return """
-<!DOCTYPE html>
-<html>
-<head>
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<link href="https://socialindia-l.github.io/assets/leaflet/leaflet.css" rel="stylesheet" />
-<style>
-  html, body, #map { margin:0; padding:0; width:100%; height:100%; background:#EEF2F6; overflow:hidden; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; touch-action:none; }
-  .si-user-pin { display:flex; align-items:center; gap:5px; background:rgba(255,255,255,0.95); color:#0F172A; border-radius:20px; padding:3px 9px 3px 4px; border:1.5px solid #CBD5E1; box-shadow:0 4px 14px rgba(15,23,42,0.16); cursor:pointer; }
-  .si-user-pin.online { border-color:#10B981; }
-  .si-dot { width:8px; height:8px; border-radius:50%; background:#94A3B8; flex-shrink:0; }
-  .si-user-pin.online .si-dot { background:#10B981; box-shadow:0 0 8px rgba(16,185,129,0.7); }
-  .si-avatar { width:20px; height:20px; border-radius:50%; object-fit:cover; background:#E2E8F0; border:1px solid #fff; flex-shrink:0; }
-  .si-handle { font-size:11px; font-weight:700; white-space:nowrap; color:#0F172A; }
-  .si-post-pin { background:#FF2D5F; color:#fff; border-radius:14px; padding:3px 8px; font-size:10px; font-weight:800; border:1.5px solid #fff; box-shadow:0 3px 10px rgba(255,45,95,0.38); white-space:nowrap; cursor:pointer; }
-  .si-me-dot { width:16px; height:16px; border-radius:50%; background:#0A84FF; border:3px solid #fff; box-shadow:0 0 12px rgba(10,132,255,0.7); }
-  .leaflet-div-icon { background:transparent !important; border:none !important; }
-  .leaflet-control-attribution { background:rgba(255,255,255,0.85) !important; color:#475569 !important; font-size:9px !important; border-radius:6px 0 0 0; }
-</style>
-</head>
-<body>
-<div id="map"></div>
+internal fun buildWorldMapHtml(
+    isSatellite: Boolean,
+    inlineCss: String = "",
+    inlineJs: String = ""
+): String {
+    val cssBlock = if (inlineCss.isNotBlank()) {
+        "<style>$inlineCss</style>"
+    } else {
+        "<link href=\"https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css\" rel=\"stylesheet\" />"
+    }
+    val safeInlineJs = inlineJs.replace("</script>", "<\\/script>")
+    val jsLoader = if (safeInlineJs.isNotBlank()) {
+        "<script>$safeInlineJs</script>\n<script>window._siLeafletReady = function(cb, fail){ if (typeof L !== 'undefined') { cb(); } else { fail && fail(); } };</script>"
+    } else {
+        """
 <script>
-  window._siLoadScript = function(urls, onReady, onAllFailed) {
+  window._siLeafletReady = function(onReady, onAllFailed) {
+    const urls = [
+      'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',
+      'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
+      'https://socialindia-l.github.io/assets/leaflet/leaflet.js'
+    ];
     let idx = 0;
     function next() {
       if (idx >= urls.length) { onAllFailed && onAllFailed(); return; }
@@ -1282,11 +1312,41 @@ internal fun buildWorldMapHtml(isSatellite: Boolean): String {
     }
     next();
   };
-
+</script>
+        """.trimIndent()
+    }
+    return """
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+$cssBlock
+<style>
+  html, body { margin:0; padding:0; width:100vw; height:100vh; background:#CAE3F4; overflow:hidden; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; touch-action:none; }
+  #map { position:fixed; top:0; left:0; right:0; bottom:0; width:100vw; height:100vh; background:#CAE3F4; }
+  .si-user-pin { display:flex; align-items:center; gap:5px; background:rgba(255,255,255,0.96); color:#0F172A; border-radius:20px; padding:3px 9px 3px 4px; border:1.5px solid #CBD5E1; box-shadow:0 4px 14px rgba(15,23,42,0.18); cursor:pointer; }
+  .si-user-pin.online { border-color:#10B981; }
+  .si-dot { width:8px; height:8px; border-radius:50%; background:#94A3B8; flex-shrink:0; }
+  .si-user-pin.online .si-dot { background:#10B981; box-shadow:0 0 8px rgba(16,185,129,0.7); }
+  .si-avatar { width:20px; height:20px; border-radius:50%; object-fit:cover; background:#E2E8F0; border:1px solid #fff; flex-shrink:0; }
+  .si-handle { font-size:11px; font-weight:700; white-space:nowrap; color:#0F172A; }
+  .si-post-pin { background:#E11D48; color:#fff; border-radius:14px; padding:3px 8px; font-size:10px; font-weight:800; border:1.5px solid #fff; box-shadow:0 3px 10px rgba(225,29,72,0.4); white-space:nowrap; cursor:pointer; }
+  .si-me-dot { width:16px; height:16px; border-radius:50%; background:#0A84FF; border:3px solid #fff; box-shadow:0 0 12px rgba(10,132,255,0.7); }
+  .leaflet-div-icon { background:transparent !important; border:none !important; }
+  .leaflet-control-attribution { background:rgba(255,255,255,0.85) !important; color:#475569 !important; font-size:9px !important; border-radius:6px 0 0 0; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+$jsLoader
+<script>
   let latestMarkersState = { users: [], posts: [], myLat: null, myLon: null };
   let isSatState = ${if (isSatellite) "true" else "false"};
+  let currentMode = isSatState ? 'sat' : 'light';
   let notifiedReady = false;
   let hasAnyTile = false;
+
   function notifyReadyOnce() {
     hasAnyTile = true;
     if (!notifiedReady) {
@@ -1296,62 +1356,78 @@ internal fun buildWorldMapHtml(isSatellite: Boolean): String {
   }
 
   function startMap() {
-    window._siLoadScript([
-      'https://socialindia-l.github.io/assets/leaflet/leaflet.js',
-      'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',
-      'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
-    ], function() {
+    window._siLeafletReady(function() {
       try {
         if (typeof L === 'undefined') { AndroidMapBridge.onMapError(); return; }
-        document.getElementById('map').innerHTML = '';
-        const lMap = L.map('map', { zoomControl: false, worldCopyJump: true, fadeAnimation: true }).setView([20.59, 78.96], 4);
-        lMap.attributionControl.setPrefix(false);
-        lMap.attributionControl.addAttribution('© Esri · © OpenStreetMap contributors');
+        const mapEl = document.getElementById('map');
+        mapEl.innerHTML = '';
+        const lMap = L.map('map', {
+          zoomControl: false,
+          worldCopyJump: true,
+          fadeAnimation: true,
+          preferCanvas: true,
+          minZoom: 2,
+          maxZoom: 18
+        }).setView([20.5937, 78.9629], 5);
 
-        const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
-        const refLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
-        const lightBaseLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16 });
-        const lightRefLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16 });
+        lMap.attributionControl.setPrefix(false);
+        lMap.attributionControl.addAttribution('© Esri · © CARTO · © OpenStreetMap');
+
+        // Colorful, real Open World Map tiles (oceans, countries, India states, highways, labels)
+        const lightStreetLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
+        const cartoVoyagerLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { subdomains: 'abcd', maxZoom: 19 });
+        const osmStreetLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 });
+
+        // Dark mode world map tiles
+        const cartoDarkLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { subdomains: 'abcd', maxZoom: 19 });
         const darkBaseLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16 });
         const darkRefLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16 });
-        const esriStreetFallback = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
-        const osmStreetFallback = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 });
 
-        let lightErrCount = 0;
-        let streetErrCount = 0;
-        let osmErrCount = 0;
-        let satErrCount = 0;
+        // Satellite world map tiles
+        const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
+        const refLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 });
 
-        [satLayer, lightBaseLayer, esriStreetFallback, osmStreetFallback].forEach(layer => {
-          layer.on('tileload', notifyReadyOnce);
+        let errLight = 0, errVoyager = 0, errOsm = 0, errDark = 0, errSat = 0;
+        [lightStreetLayer, cartoVoyagerLayer, osmStreetLayer, cartoDarkLayer, darkBaseLayer, satLayer].forEach(layer => {
+          layer.on('tileload', function(e) {
+            if (!e.tile || e.tile.naturalWidth > 0) notifyReadyOnce();
+          });
         });
 
-        lightBaseLayer.on('tileerror', () => {
-          lightErrCount++;
-          if (!hasAnyTile && lightErrCount >= 3 && !isSatState && !lMap.hasLayer(esriStreetFallback)) {
-            if (lMap.hasLayer(lightBaseLayer)) lMap.removeLayer(lightBaseLayer);
-            if (lMap.hasLayer(lightRefLayer)) lMap.removeLayer(lightRefLayer);
-            esriStreetFallback.addTo(lMap);
+        lightStreetLayer.on('tileerror', () => {
+          errLight++;
+          if (!hasAnyTile && errLight >= 3 && currentMode === 'light' && !lMap.hasLayer(cartoVoyagerLayer)) {
+            if (lMap.hasLayer(lightStreetLayer)) lMap.removeLayer(lightStreetLayer);
+            cartoVoyagerLayer.addTo(lMap);
           }
         });
-        esriStreetFallback.on('tileerror', () => {
-          streetErrCount++;
-          if (!hasAnyTile && streetErrCount >= 3 && !lMap.hasLayer(osmStreetFallback)) {
-            osmStreetFallback.addTo(lMap);
+        cartoVoyagerLayer.on('tileerror', () => {
+          errVoyager++;
+          if (!hasAnyTile && errVoyager >= 3 && currentMode === 'light' && !lMap.hasLayer(osmStreetLayer)) {
+            if (lMap.hasLayer(cartoVoyagerLayer)) lMap.removeLayer(cartoVoyagerLayer);
+            osmStreetLayer.addTo(lMap);
           }
         });
-        osmStreetFallback.on('tileerror', () => {
-          osmErrCount++;
-          if (!hasAnyTile && osmErrCount >= 4) {
-            AndroidMapBridge.onMapError();
+        osmStreetLayer.on('tileerror', () => {
+          errOsm++;
+          if (!hasAnyTile && errOsm >= 4) {
+            try { AndroidMapBridge.onMapError(); } catch (e) {}
+          }
+        });
+        cartoDarkLayer.on('tileerror', () => {
+          errDark++;
+          if (!hasAnyTile && errDark >= 3 && currentMode === 'dark' && !lMap.hasLayer(darkBaseLayer)) {
+            if (lMap.hasLayer(cartoDarkLayer)) lMap.removeLayer(cartoDarkLayer);
+            darkBaseLayer.addTo(lMap);
+            darkRefLayer.addTo(lMap);
           }
         });
         satLayer.on('tileerror', () => {
-          satErrCount++;
-          if (!hasAnyTile && satErrCount >= 4 && isSatState && !lMap.hasLayer(esriStreetFallback)) {
+          errSat++;
+          if (!hasAnyTile && errSat >= 4 && currentMode === 'sat' && !lMap.hasLayer(lightStreetLayer)) {
             if (lMap.hasLayer(satLayer)) lMap.removeLayer(satLayer);
             if (lMap.hasLayer(refLayer)) lMap.removeLayer(refLayer);
-            esriStreetFallback.addTo(lMap);
+            lightStreetLayer.addTo(lMap);
           }
         });
 
@@ -1359,30 +1435,38 @@ internal fun buildWorldMapHtml(isSatellite: Boolean): String {
           satLayer.addTo(lMap);
           refLayer.addTo(lMap);
         } else {
-          lightBaseLayer.addTo(lMap);
-          lightRefLayer.addTo(lMap);
+          lightStreetLayer.addTo(lMap);
         }
+
+        // Prevent Android OEM WebView 0x0 viewport blank render bug
+        [100, 350, 800, 1500].forEach(ms => setTimeout(() => { try { lMap.invalidateSize(true); } catch (e) {} }, ms));
+        window.addEventListener('resize', () => { try { lMap.invalidateSize(true); } catch (e) {} });
 
         let lMarkers = [];
         window.setMapStyle = function(mode) {
-          const allLayers = [satLayer, refLayer, lightBaseLayer, lightRefLayer, darkBaseLayer, darkRefLayer, esriStreetFallback, osmStreetFallback];
+          const allLayers = [satLayer, refLayer, lightStreetLayer, cartoVoyagerLayer, osmStreetLayer, cartoDarkLayer, darkBaseLayer, darkRefLayer];
           allLayers.forEach(layer => { if (lMap.hasLayer(layer)) lMap.removeLayer(layer); });
           if (mode === true || mode === 'sat') {
+            currentMode = 'sat';
             isSatState = true;
+            mapEl.style.background = '#0B1726';
             satLayer.addTo(lMap);
             refLayer.addTo(lMap);
           } else if (mode === 'dark') {
+            currentMode = 'dark';
             isSatState = false;
-            darkBaseLayer.addTo(lMap);
-            darkRefLayer.addTo(lMap);
+            mapEl.style.background = '#111827';
+            cartoDarkLayer.addTo(lMap);
           } else {
+            currentMode = 'light';
             isSatState = false;
-            lightBaseLayer.addTo(lMap);
-            lightRefLayer.addTo(lMap);
+            mapEl.style.background = '#CAE3F4';
+            lightStreetLayer.addTo(lMap);
           }
+          setTimeout(() => { try { lMap.invalidateSize(true); } catch (e) {} }, 120);
         };
         window.zoomMapBy = function(delta) { lMap.setZoom(Math.min(18, Math.max(2, lMap.getZoom() + delta))); };
-        window.flyToLocation = function(lat, lon, z) { lMap.flyTo([lat, lon], z || 13, { duration: 0.9 }); };
+        window.flyToLocation = function(lat, lon, z) { lMap.flyTo([lat, lon], z || 12, { duration: 0.9 }); };
         window.updateWorldMarkers = function(users, posts, myLat, myLon) {
           latestMarkersState = { users: users || [], posts: posts || [], myLat, myLon };
           lMarkers.forEach(m => lMap.removeLayer(m));
@@ -1423,18 +1507,152 @@ internal fun buildWorldMapHtml(isSatellite: Boolean): String {
         };
         window.updateWorldMarkers(latestMarkersState.users, latestMarkersState.posts, latestMarkersState.myLat, latestMarkersState.myLon);
       } catch (e) {
-        AndroidMapBridge.onMapError();
+        try { AndroidMapBridge.onMapError(); } catch (err) {}
       }
     }, function() {
-      AndroidMapBridge.onMapError();
+      try { AndroidMapBridge.onMapError(); } catch (err) {}
     });
   }
 
-  startMap();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', startMap);
+  } else {
+    startMap();
+  }
 </script>
 </body>
 </html>
     """.trimIndent()
+}
+
+/**
+ * Interactive offline/fallback Open World Map canvas rendered using equirectangular continents,
+ * ocean gradient, coordinate grid, and clickable live user/reel pins when tile servers are unreachable.
+ */
+@Composable
+private fun NativeOpenWorldMapFallback(
+    users: List<WorldMapUserMarker>,
+    posts: List<CreatorMapPin>,
+    onUserClick: (WorldMapUserMarker) -> Unit,
+    onPostClick: (CreatorMapPin) -> Unit,
+    onRetryLiveMap: () -> Unit
+) {
+    var centerLat by remember { mutableFloatStateOf(20.59f) }
+    var centerLon by remember { mutableFloatStateOf(78.96f) }
+    var zoom by remember { mutableFloatStateOf(1.6f) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFFB3D9F2), Color(0xFFD4ECFA), Color(0xFFB3D9F2))
+                )
+            )
+            .pointerInput(Unit) {
+                detectTransformGestures { _, pan, gestureZoom, _ ->
+                    zoom = (zoom * gestureZoom).coerceIn(1f, 6f)
+                    centerLon = (centerLon - pan.x / (3.2f * zoom)).coerceIn(-180f, 180f)
+                    centerLat = (centerLat + pan.y / (3.2f * zoom)).coerceIn(-65f, 75f)
+                }
+            }
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            fun proj(lat: Double, lon: Double): Offset {
+                val dx = (lon - centerLon).toFloat() * (w / 360f) * zoom
+                val dy = (centerLat - lat).toFloat() * (h / 180f) * zoom
+                return Offset(w / 2f + dx, h / 2f + dy)
+            }
+            // Lat/Lon subtle graticule
+            val gridColor = Color(0xFF0F172A).copy(alpha = 0.08f)
+            for (lat in -60..60 step 20) {
+                val y = proj(lat.toDouble(), centerLon.toDouble()).y
+                drawLine(gridColor, Offset(0f, y), Offset(w, y), strokeWidth = 1f)
+            }
+            for (lon in -180..180 step 30) {
+                val x = proj(centerLat.toDouble(), lon.toDouble()).x
+                drawLine(gridColor, Offset(x, 0f), Offset(x, h), strokeWidth = 1f)
+            }
+            // Continents + highlighted India
+            WORLD_CONTINENT_POLYGONS.forEach { (pts, isIndia) ->
+                if (pts.size >= 3) {
+                    val path = Path()
+                    val first = proj(pts.first().first, pts.first().second)
+                    path.moveTo(first.x, first.y)
+                    pts.drop(1).forEach { (lat, lon) ->
+                        val p = proj(lat, lon)
+                        path.lineTo(p.x, p.y)
+                    }
+                    path.close()
+                    drawPath(
+                        path = path,
+                        color = if (isIndia) Color(0xFF86EFAC) else Color(0xFFE2E8F0)
+                    )
+                    drawPath(
+                        path = path,
+                        color = if (isIndia) Color(0xFF15803D) else Color(0xFF64748B),
+                        style = Stroke(width = if (isIndia) 2.2f else 1.4f)
+                    )
+                }
+            }
+            // Render clickable-area dots for live pins
+            users.forEach { u ->
+                val p = proj(u.lat, u.lon)
+                drawCircle(
+                    color = if (u.isOnline) Color(0xFF10B981) else Color(0xFF334155),
+                    radius = 10f,
+                    center = p
+                )
+                drawCircle(color = Color.White, radius = 10f, center = p, style = Stroke(width = 3f))
+            }
+            posts.forEach { post ->
+                val p = proj(post.lat, post.lon)
+                drawCircle(color = Color(0xFFE11D48), radius = 11f, center = p)
+                drawCircle(color = Color.White, radius = 11f, center = p, style = Stroke(width = 3f))
+            }
+        }
+
+        // Bottom retry pill + quick count info
+        Surface(
+            color = Color.White.copy(alpha = 0.95f),
+            shape = RoundedCornerShape(20.dp),
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 22.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Icon(Icons.Default.WifiOff, contentDescription = null, tint = Color(0xFF0284C7), modifier = Modifier.size(18.dp))
+                Column(modifier = Modifier.weight(1f, fill = false)) {
+                    Text(
+                        text = "Offline World Map",
+                        color = Color(0xFF0F172A),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Live map tiles couldn't load — tap Retry",
+                        color = Color(0xFF64748B),
+                        fontSize = 10.5.sp
+                    )
+                }
+                Button(
+                    onClick = onRetryLiveMap,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text("Retry", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
 }
 
 /**

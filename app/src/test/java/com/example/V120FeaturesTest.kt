@@ -55,7 +55,8 @@ class V120FeaturesTest {
         assertTrue(html.contains("tileload"))
         assertTrue(html.contains("notifyReadyOnce"))
         assertTrue(html.contains("AndroidMapBridge.onMapError()"))
-        assertTrue(html.contains("Canvas/World_Light_Gray_Base/MapServer/tile"))
+        assertTrue(html.contains("World_Street_Map/MapServer/tile"))
+        assertTrue(html.contains("basemaps.cartocdn.com/rastertiles/voyager"))
         assertTrue(html.contains("tile.openstreetmap.org"))
         assertTrue(html.contains("World_Imagery/MapServer/tile"))
     }
