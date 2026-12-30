@@ -1,3 +1,4 @@
+import { friendMap } from "../friendMap.ts"
 import { test, after, before } from "node:test"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
@@ -200,6 +201,7 @@ test("authenticated Android clients cannot write or read Studio documents or for
       await assertFails(getDoc(ref))
       for (const path of [
         "identityProofs",
+        "mapApprovals","mapPins","mapLimits","mapRevisions",
         "payoutEligibility",
         "budgets",
         "grants",
@@ -611,4 +613,39 @@ test("direct messages hide and restore only the caller, including concurrent hid
     assert.deepEqual((await getDoc(doc(a,"chats","first"))).get("deletedFor"), [owner])
     assert.deepEqual((await getDoc(doc(b,"chats","second"))).get("deletedFor"), [u])
   } finally { await env.cleanup() }
+})
+
+test("map requires trusted approvals, mutual follows, current audience and unexpired consent", async () => {
+  const a = "mapA", b = "mapB", c = "mapC"
+  const read = (uid: string, at = time) => friendMap(db,uid,{op:"mapRead",pinsOnly:true},at)
+  const send = (to: string, revision: number, audience = "custom", x = -50) =>
+    friendMap(db,a,{op:"mapShare", revision, to, audience, x, y:500},time)
+  const sees = async (uid:string, at=time) => (await read(uid,at)).rows.some(r => r.x === -50)
+  const grant = (uid:string) => db.doc(base+"mapApprovals/"+uid)
+  for(const uid of [a,b,c]) await db.doc("users/"+uid).set({username:uid})
+  await assert.rejects(send(b,0))
+  for(const uid of [a,b,c]) await grant(uid).set({peers:[a,b,c],ageEligible:true,supervisionCleared:true,until:time+80000})
+  await assert.rejects(send(b,0))
+  for(const [from,to] of [[a,b],[b,a],[a,c],[c,a]]) await db.doc("follows/"+from+"_"+to).set({followerId:from,followingId:to})
+  await assert.rejects(send(b,0,"close_friends"))
+  await assert.rejects(send(b,0,"custom",0.12345))
+  await send(b,0)
+  assert.equal(await sees(b),true)
+  assert.equal(await sees(c),false)
+  await assert.rejects(send(c,0))
+  const block = db.doc("users/"+b+"/blocked_users/"+a)
+  await block.set({active:true})
+  assert.equal(await sees(b),false)
+  await block.delete()
+  await grant(b).update({supervisionCleared:false})
+  assert.equal(await sees(b),false)
+  await grant(b).update({supervisionCleared:true})
+  await send(c,1)
+  assert.equal(await sees(b),false)
+  assert.equal(await sees(c),true)
+  assert.equal(await sees(c,time+60000),false)
+  await friendMap(db,a,{op:"mapStop"},time)
+  assert.equal(await sees(c),false)
+  await assert.rejects(send(b,2))
+  assert.equal((await db.doc(base+"mapPins/"+a).get()).get("x"),undefined)
 })

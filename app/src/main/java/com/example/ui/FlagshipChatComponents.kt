@@ -372,8 +372,9 @@ fun FlagshipChatWindow(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
+            val type = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+            previewIsVideo = type?.startsWith("video/") == true
             previewMediaUri = uri
-            previewIsVideo = false
         }
     }
 
@@ -2168,7 +2169,7 @@ fun FlagshipChatWindow(
             onProfile = onViewProfile,
             onGallery = {
                 showMessageCameraOverlay = false
-                photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
             },
             onPhotoCaptured = { file, mode ->
                 previewMediaUri = android.net.Uri.fromFile(file)

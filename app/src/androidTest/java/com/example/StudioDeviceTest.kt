@@ -167,4 +167,37 @@ class StudioDeviceTest {
         grid.recycle()
         images.forEach { it.recycle() }
     }
+
+    @Test fun mapPrivacyDefaultsToNoOneAndShowsExpiry() {
+        val session = com.example.ui.MapSession("isolated")
+        compose.setContent {
+            MaterialTheme(colorScheme = lightColorScheme()) {
+                com.example.ui.MapPrivacyDialog(session, androidx.compose.ui.platform.LocalContext.current,
+                    { error("Unexpected permission request") }, {})
+            }
+        }
+        compose.onNodeWithText("No one").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Done").assertIsDisplayed()
+        compose.onNodeWithTag("map_friends",useUnmergedTree=true).assertIsNotEnabled()
+        compose.onNodeWithTag("map_no_one",useUnmergedTree=true).assertIsSelected()
+        compose.onNodeWithText("Learn more").performScrollTo().performClick()
+        compose.onNodeWithText("If offline",substring=true).performScrollTo().assertIsDisplayed()
+        val app = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val bitmap = compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
+        app.openFileOutput("map-privacy.png", Context.MODE_PRIVATE).use {
+            check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+        }
+    }
+
+    @Test fun createModeProducesLocalPortraitCard() {
+        val card = com.example.ui.chat.gradientCard("नमस्ते!\nSocial India", intArrayOf(0xff4D5FFF.toInt(),0xff982A84.toInt()))
+        assertEquals(720,card.width)
+        assertEquals(1280,card.height)
+        check(card.getPixel(0,0) != card.getPixel(0,1279))
+        val app = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        app.openFileOutput("create-card.png", Context.MODE_PRIVATE).use {
+            check(card.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+        }
+        card.recycle()
+    }
 }

@@ -179,27 +179,47 @@ fun World3DMapScreen(
     }
 
     var creatorPins by remember { mutableStateOf<List<CreatorMapPin>>(emptyList()) }
-    var userMarkers by remember { mutableStateOf<List<WorldMapUserMarker>>(emptyList()) }
+    val uid = RepositoryManager.getCurrentUserId()
+    val session = remember(uid) { MapSession(uid) }
+    var showMapPrivacyDialog by remember(uid) { mutableStateOf(false) }
+    val userMarkers = remember(session.pins, creatorPins) {
+        val latest = creatorPins.asReversed().associateBy { it.userId }
+        session.pins.map { u -> latest[u.userId]?.let { p ->
+            u.copy(latestPostId=p.postId, latestPostThumb=p.thumbnailUrl,
+                latestPostCaption=p.caption, latestPostIsVideo=p.isVideo)
+        } ?: u }
+    }
     var isLoadingPins by remember { mutableStateOf(true) }
     var selectedPin by remember { mutableStateOf<CreatorMapPin?>(null) }
     var selectedUser by remember { mutableStateOf<WorldMapUserMarker?>(null) }
 
+    val latestUsers by rememberUpdatedState(userMarkers)
+    val mapScope = rememberCoroutineScope()
+    ObserveMap(session,context,showMapPrivacyDialog) {
+        myLocationLat = null
+        myLocationLon = null
+        selectedUser = null
+    }
+    LaunchedEffect(userMarkers) {
+        selectedUser = userMarkers.firstOrNull { it.userId == selectedUser?.userId }
+    }
+    LaunchedEffect(creatorPins) {
+        selectedPin = creatorPins.firstOrNull { it.postId == selectedPin?.postId }
+    }
     val fetchCurrentDeviceLocation: () -> Unit = {
-        try {
-            LocationServices.getFusedLocationProviderClient(context)
-                .lastLocation
-                .addOnSuccessListener { loc ->
-                    if (loc != null) {
-                        myLocationLat = loc.latitude
-                        myLocationLon = loc.longitude
-                        webViewRef?.evaluateJavascript(
-                            "window.flyToLocation && window.flyToLocation(${loc.latSafe()}, ${loc.lonSafe()}, 14.5);",
-                            null
-                        )
-                        Toast.makeText(context, "Map centered on your location", Toast.LENGTH_SHORT).show()
-                    }
-                }
-        } catch (_: SecurityException) {}
+        mapScope.launch {
+            val cell = try { context.freshMapCell() }
+                catch (e:kotlinx.coroutines.CancellationException) { throw e }
+                catch (_:Exception) { null }
+            myLocationLat = cell?.first?.div(50.0)
+            myLocationLon = cell?.second?.div(50.0)
+            if (cell == null) {
+                Toast.makeText(context,"No fresh location. Check device location and retry.",Toast.LENGTH_SHORT).show()
+            } else {
+                webViewRef?.evaluateJavascript(
+                    "window.flyToLocation && window.flyToLocation($myLocationLat, $myLocationLon, 12);",null)
+            }
+        }
     }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
@@ -209,45 +229,27 @@ fun World3DMapScreen(
             grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         hasLocationPermission = granted
         if (granted) {
-            fetchCurrentDeviceLocation()
+            if (!showMapPrivacyDialog) fetchCurrentDeviceLocation()
         } else {
-            Toast.makeText(context, "Enable location permission to show your live Earth pin", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Browsing tagged posts without device location", Toast.LENGTH_SHORT).show()
         }
     }
 
-    // Real-time listeners for BOTH public posts AND live Online/Offline users
-    DisposableEffect(Unit) {
+    // Tagged public posts are independent from private, time-limited check-ins.
+    DisposableEffect(uid) {
         val db = RepositoryManager.firestore
-        var latestPosts: List<CreatorMapPin> = emptyList()
-        var latestUsersRaw: List<WorldMapUserMarker> = emptyList()
-
-        fun mergeUsersAndPosts() {
-            val postByUser = latestPosts.associateBy { it.userId }
-            userMarkers = latestUsersRaw.map { u ->
-                val p = postByUser[u.userId]
-                if (p != null) {
-                    u.copy(
-                        latestPostId = p.postId,
-                        latestPostThumb = p.thumbnailUrl,
-                        latestPostCaption = p.caption,
-                        latestPostIsVideo = p.isVideo
-                    )
-                } else u
-            }.sortedByDescending { it.isOnline }
-            creatorPins = latestPosts
-            isLoadingPins = false
-        }
-
         val postsReg = db.collection("posts")
             .whereEqualTo("visibility", "PUBLIC")
             .limit(80)
             .addSnapshotListener { snap, err ->
                 if (err != null) {
+                    creatorPins = emptyList()
                     isLoadingPins = false
                     return@addSnapshotListener
                 }
                 if (snap != null) {
-                    latestPosts = snap.documents.mapNotNull { doc ->
+                    creatorPins = snap.documents.mapNotNull { doc ->
+                        if (!publicShareAllowed(doc.data,System.currentTimeMillis())) return@mapNotNull null
                         if (doc.getBoolean("isDeleted") == true || doc.getBoolean("isArchived") == true || doc.getBoolean("isRemovedByAdmin") == true || doc.getBoolean("isAuthorBanned") == true) {
                             return@mapNotNull null
                         }
@@ -273,94 +275,17 @@ fun World3DMapScreen(
                             likesCount = ((doc.get("likesCount") as? Number)?.toLong() ?: 0L).toInt()
                         )
                     }
-                    mergeUsersAndPosts()
-                }
-            }
-
-        val usersReg = db.collection("users")
-            .whereEqualTo("shareLocationOnMap", true)
-            .limit(120)
-            .addSnapshotListener { snap, err ->
-                if (err != null) {
                     isLoadingPins = false
-                    return@addSnapshotListener
-                }
-                if (snap != null) {
-                    val now = System.currentTimeMillis()
-                    latestUsersRaw = snap.documents.mapIndexedNotNull { _, doc ->
-                        if (doc.getBoolean("isPrivate") == true || doc.getBoolean("isPrivateAccount") == true)
-                            return@mapIndexedNotNull null
-                        if (com.example.security.AccountSuspensionManager.isPubliclyHiddenStatus(
-                                doc.getBoolean("isBanned") ?: false,
-                                doc.getString("accountStatus"),
-                                (doc.get("suspendedUntil") as? Number)?.toLong() ?: 0L
-                            )
-                        ) return@mapIndexedNotNull null
-                        val uid = doc.id
-                        val username = doc.getString("username").orEmpty().ifBlank { "user_${uid.take(5)}" }
-                        val locVis = com.example.utils.MapLocationPrivacy.let {
-                            com.example.utils.MapLocationVisibility.fromFirestore(doc.getString("locationVisibility"))
-                        }
-                        if (doc.getString("locationVisibility") != null && locVis == com.example.utils.MapLocationVisibility.NO_ONE) {
-                            return@mapIndexedNotNull null
-                        }
-                        val expiresAtMs = com.example.utils.coerceTimestampMillis(doc.get("locationExpiresAt"))
-                        if (com.example.utils.MapLocationPrivacy.isLocationExpired(expiresAtMs, now)) {
-                            return@mapIndexedNotNull null
-                        }
-                        val isApprox = doc.getBoolean("approximateLocation") ?: false
-                        val lat = com.example.utils.MapLocationPrivacy.applyPrecision(
-                            (doc.get("latitude") as? Number)?.toDouble() ?: 0.0,
-                            isApprox
-                        )
-                        val lon = com.example.utils.MapLocationPrivacy.applyPrecision(
-                            (doc.get("longitude") as? Number)?.toDouble() ?: 0.0,
-                            isApprox
-                        )
-                        val locName = doc.getString("locationName")
-                            ?: doc.getString("city")
-                            ?: doc.getString("country")
-                            ?: ""
-                        val status = doc.getString("status")
-                        val isOnlineFlag = doc.getBoolean("isOnline")
-                        val lastSeen = com.example.utils.coerceTimestampMillis(doc.get("lastSeen"))
-                            ?: com.example.utils.coerceTimestampMillis(doc.get("last_seen"))
-                            ?: 0L
-                        val onlineNow = resolveUserOnlineState(status, isOnlineFlag, lastSeen, now)
-                        if (lat !in -85.0..85.0 || lon !in -180.0..180.0 || (lat == 0.0 && lon == 0.0)) return@mapIndexedNotNull null
-                        val coords = lat to lon
-                        WorldMapUserMarker(
-                            userId = uid,
-                            username = username,
-                            displayName = doc.getString("displayName").orEmpty().ifBlank { username },
-                            avatarUrl = doc.getString("avatarUrl")?.ifBlank { null } ?: doc.getString("profilePicUrl").orEmpty(),
-                            bio = doc.getString("bio").orEmpty(),
-                            locationName = locName,
-                            lat = coords.first,
-                            lon = coords.second,
-                            isOnline = onlineNow,
-                            lastSeenMs = lastSeen,
-                            isVerified = doc.getBoolean("isVerified") ?: false,
-                            followersCount = ((doc.get("followerCount") as? Number)?.toLong() ?: 0L).toInt()
-                        )
-                    }
-                    mergeUsersAndPosts()
                 }
             }
-
-        onDispose {
-            postsReg.remove()
-            usersReg.remove()
-        }
+        onDispose { postsReg.remove() }
     }
-
 
     val filteredUsers = remember(userMarkers, activeFilter, searchUserQuery) {
         val q = searchUserQuery.trim().lowercase(Locale.ROOT)
         userMarkers.filter { u ->
             val filterMatch = when (activeFilter) {
-                "ONLINE" -> u.isOnline
-                "OFFLINE" -> !u.isOnline
+                "FRIENDS" -> true
                 "POSTS" -> false
                 else -> true
             }
@@ -429,8 +354,6 @@ fun World3DMapScreen(
         }
     }
 
-    val onlineTotalCount = remember(userMarkers) { userMarkers.count { it.isOnline } }
-    val offlineTotalCount = remember(userMarkers) { userMarkers.count { !it.isOnline } }
 
     Surface(
         modifier = Modifier
@@ -470,21 +393,14 @@ fun World3DMapScreen(
                             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             settings.allowContentAccess = false
                             settings.userAgentString = "${settings.userAgentString} SocialIndiaAndroid/12.55"
-                            webChromeClient = object : WebChromeClient() {
-                                override fun onConsoleMessage(msg: android.webkit.ConsoleMessage?): Boolean {
-                                    if (msg != null) {
-                                        android.util.Log.d("WorldMapWebView", "[${msg.messageLevel()}] ${msg.message()} (${msg.lineNumber()})")
-                                    }
-                                    return true
-                                }
-                            }
+                            settings.setGeolocationEnabled(false)
                             addJavascriptInterface(
                                 object {
                                     @JavascriptInterface
                                     fun onUserPinClick(userId: String) {
                                         post {
                                             selectedPin = null
-                                            selectedUser = userMarkers.firstOrNull { it.userId == userId }
+                                            selectedUser = latestUsers.firstOrNull { it.userId == userId }
                                         }
                                     }
 
@@ -516,17 +432,18 @@ fun World3DMapScreen(
                                     val urlStr = request?.url?.toString().orEmpty()
                                     if (urlStr.startsWith("https://socialindia-l.github.io/assets/leaflet/")) {
                                         val assetFile = urlStr.substringAfter("assets/leaflet/").substringBefore("?")
-                                        val safeFile = if (assetFile == "leaflet.js" || assetFile == "leaflet.css") assetFile else return null
+                                        val safeFile = if (assetFile == "leaflet.js" || assetFile == "leaflet.css") assetFile else return android.webkit.WebResourceResponse("text/plain","UTF-8",null)
                                         val mime = if (safeFile.endsWith(".css")) "text/css" else "application/javascript"
                                         return try {
                                             val stream = ctx.assets.open("leaflet/$safeFile")
                                             android.webkit.WebResourceResponse(mime, "UTF-8", stream)
                                         } catch (e: Exception) {
-                                            android.util.Log.w("WorldMapWebView", "Missing local asset leaflet/$safeFile: ${e.message}")
-                                            null
+                                            android.webkit.WebResourceResponse(mime,"UTF-8",null)
                                         }
                                     }
-                                    return super.shouldInterceptRequest(view, request)
+                                    if (urlStr.startsWith("https://server.arcgisonline.com/ArcGIS/") ||
+                                        urlStr.startsWith("https://tile.openstreetmap.org/")) return null
+                                    return android.webkit.WebResourceResponse("text/plain","UTF-8",null)
                                 }
 
                                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?) = true
@@ -536,7 +453,6 @@ fun World3DMapScreen(
                                     request: WebResourceRequest?,
                                     error: WebResourceError?
                                 ) {
-                                    android.util.Log.w("WorldMapWebView", "Resource error ${error?.errorCode}: ${error?.description} (${request?.url})")
                                     if (request?.isForMainFrame == true) {
                                         post { mapUnavailable = true }
                                     }
@@ -547,7 +463,6 @@ fun World3DMapScreen(
                                     request: WebResourceRequest?,
                                     errorResponse: android.webkit.WebResourceResponse?
                                 ) {
-                                    android.util.Log.w("WorldMapWebView", "HTTP ${errorResponse?.statusCode} for ${request?.url}")
                                 }
 
                                 override fun onReceivedSslError(
@@ -619,7 +534,7 @@ fun World3DMapScreen(
                             IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color(0xFF0F172A))
                             }
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f).clickable { showMapPrivacyDialog=true }) {
                                 Text(
                                     "World Map",
                                     color = Color(0xFF0F172A),
@@ -629,7 +544,12 @@ fun World3DMapScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    "🟢 $onlineTotalCount Online • ⚪ $offlineTotalCount Offline • ${creatorPins.size} Pins",
+                                    when {
+                                        session.problem -> "Check sharing • Retry"
+                                        session.sharing -> "Sharing location • Stop"
+                                        !hasLocationPermission -> "Device location off"
+                                        else -> "Location off • ${creatorPins.size} pins"
+                                    },
                                     color = Color(0xFF0284C7),
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -640,11 +560,11 @@ fun World3DMapScreen(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            var showMapPrivacyDialog by remember { mutableStateOf(false) }
-                            var showMapOnboarding by remember {
+
+                            var showMapOnboarding by remember(uid) {
                                 mutableStateOf(
                                     !context.getSharedPreferences("map_prefs", android.content.Context.MODE_PRIVATE)
-                                        .getBoolean("onboarding_seen", false)
+                                        .getBoolean("onboarding_seen_$uid", false)
                                 )
                             }
                             if (showMapOnboarding) {
@@ -652,7 +572,7 @@ fun World3DMapScreen(
                                     onDismissRequest = {
                                         showMapOnboarding = false
                                         context.getSharedPreferences("map_prefs", android.content.Context.MODE_PRIVATE)
-                                            .edit().putBoolean("onboarding_seen", true).apply()
+                                            .edit().putBoolean("onboarding_seen_$uid", true).apply()
                                     },
                                     title = { Text("See what everyone's up to", fontWeight = FontWeight.Bold) },
                                     text = {
@@ -664,8 +584,9 @@ fun World3DMapScreen(
                                     confirmButton = {
                                         Button(onClick = {
                                             showMapOnboarding = false
+                                            showMapPrivacyDialog = true
                                             context.getSharedPreferences("map_prefs", android.content.Context.MODE_PRIVATE)
-                                                .edit().putBoolean("onboarding_seen", true).apply()
+                                                .edit().putBoolean("onboarding_seen_$uid", true).apply()
                                         }) {
                                             Text("Next")
                                         }
@@ -673,98 +594,9 @@ fun World3DMapScreen(
                                 )
                             }
                             if (showMapPrivacyDialog) {
-                                val mapPrefs = remember { context.getSharedPreferences("map_prefs", android.content.Context.MODE_PRIVATE) }
-                                var selectedVis by remember {
-                                    mutableStateOf(
-                                        com.example.utils.MapLocationVisibility.fromFirestore(
-                                            mapPrefs.getString("location_visibility", com.example.utils.MapLocationVisibility.NO_ONE.firestoreValue)
-                                        )
-                                    )
-                                }
-                                var approximateEnabled by remember {
-                                    mutableStateOf(mapPrefs.getBoolean("approximate_location", true))
-                                }
-                                AlertDialog(
-                                    onDismissRequest = { showMapPrivacyDialog = false },
-                                    title = { Text("Who can see your location", fontWeight = FontWeight.Bold) },
-                                    text = {
-                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            com.example.utils.MapLocationVisibility.entries.forEach { vis ->
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clickable { selectedVis = vis }
-                                                        .padding(vertical = 4.dp)
-                                                ) {
-                                                    RadioButton(selected = selectedVis == vis, onClick = { selectedVis = vis })
-                                                    Text(vis.label, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                                }
-                                            }
-                                            HorizontalDivider()
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                modifier = Modifier.fillMaxWidth()
-                                            ) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text("Approximate location", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                                    Text("Auto-expires after 24 hours", fontSize = 11.sp, color = Color.Gray)
-                                                }
-                                                Switch(checked = approximateEnabled, onCheckedChange = { approximateEnabled = it })
-                                            }
-                                        }
-                                    },
-                                    confirmButton = {
-                                        Button(onClick = {
-                                            val sharing = selectedVis != com.example.utils.MapLocationVisibility.NO_ONE
-                                            mapPrefs.edit()
-                                                .putString("location_visibility", selectedVis.firestoreValue)
-                                                .putBoolean("approximate_location", approximateEnabled)
-                                                .apply()
-                                            val uid = com.example.model.RepositoryManager.getCurrentUserId()
-                                            if (uid.isNotBlank()) {
-                                                com.example.model.RepositoryManager.firestore.collection("users").document(uid).set(
-                                                    mapOf(
-                                                        "shareLocationOnMap" to sharing,
-                                                        "locationVisibility" to selectedVis.firestoreValue,
-                                                        "approximateLocation" to approximateEnabled,
-                                                        "locationExpiresAt" to if (sharing) com.example.utils.MapLocationPrivacy.computeExpiryMillis() else 0L
-                                                    ),
-                                                    com.google.firebase.firestore.SetOptions.merge()
-                                                )
-                                            }
-                                            Toast.makeText(
-                                                context,
-                                                if (sharing) "Location visible to ${selectedVis.label} (24h)" else "Location sharing turned off",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                            showMapPrivacyDialog = false
-                                        }) {
-                                            Text("Save")
-                                        }
-                                    },
-                                    dismissButton = {
-                                        TextButton(onClick = {
-                                            val uid = com.example.model.RepositoryManager.getCurrentUserId()
-                                            mapPrefs.edit().putString("location_visibility", com.example.utils.MapLocationVisibility.NO_ONE.firestoreValue).apply()
-                                            if (uid.isNotBlank()) {
-                                                com.example.model.RepositoryManager.firestore.collection("users").document(uid).set(
-                                                    mapOf(
-                                                        "shareLocationOnMap" to false,
-                                                        "locationVisibility" to com.example.utils.MapLocationVisibility.NO_ONE.firestoreValue,
-                                                        "locationExpiresAt" to 0L
-                                                    ),
-                                                    com.google.firebase.firestore.SetOptions.merge()
-                                                )
-                                            }
-                                            Toast.makeText(context, "Stopped sharing location", Toast.LENGTH_SHORT).show()
-                                            showMapPrivacyDialog = false
-                                        }) {
-                                            Text("Stop sharing", color = Color(0xFFDC2626))
-                                        }
-                                    }
-                                )
+                                MapPrivacyDialog(session,context,{
+                                    locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION))
+                                }) { showMapPrivacyDialog = false }
                             }
                             IconButton(
                                 onClick = { showMapPrivacyDialog = true },
@@ -859,8 +691,7 @@ fun World3DMapScreen(
                 ) {
                     val chips = listOf(
                         Triple("ALL", "🌍 All (${userMarkers.size})", Color(0xFF38BDF8)),
-                        Triple("ONLINE", "🟢 Online ($onlineTotalCount)", Color(0xFF00E676)),
-                        Triple("OFFLINE", "⚪ Offline ($offlineTotalCount)", Color(0xFF94A3B8)),
+                        Triple("FRIENDS", "Friends (${userMarkers.size})", Color(0xFF38BDF8)),
                         Triple("POSTS", "🎬 Videos (${creatorPins.size})", Color(0xFFEE1D52))
                     )
                     items(chips, key = { it.first }) { (key, label, tint) ->
@@ -929,11 +760,11 @@ fun World3DMapScreen(
 
                 FloatingActionButton(
                     onClick = {
-                        if (hasLocationPermission) {
+                        if (context.hasMapPermission()) {
                             fetchCurrentDeviceLocation()
                         } else {
                             locationPermissionLauncher.launch(
-                                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                                arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION)
                             )
                         }
                     },
@@ -982,7 +813,7 @@ fun World3DMapScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Box(modifier = Modifier.size(54.dp)) {
                                         AsyncImage(
-                                            model = user.avatarUrl.ifBlank { "https://api.dicebear.com/7.x/avataaars/svg?seed=${user.username}" },
+                                            model = user.avatarUrl.takeIf { it.isNotBlank() } ?: android.R.drawable.ic_menu_myplaces,
                                             contentDescription = user.username,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier
@@ -1019,7 +850,7 @@ fun World3DMapScreen(
                                             }
                                         }
                                         Text(
-                                            text = "${formatLastSeenLabel(user.isOnline, user.lastSeenMs)} • 📍 ${user.locationName}",
+                                            text = "Approximate check-in",
                                             color = if (user.isOnline) Color(0xFF00E676) else Color(0xFF94A3B8),
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -1027,7 +858,7 @@ fun World3DMapScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = if (user.bio.isNotBlank()) user.bio else "${user.displayName} • ${user.followersCount} followers",
+                                            text = "Visible for up to one minute",
                                             color = Color.White.copy(alpha = 0.78f),
                                             fontSize = 11.5.sp,
                                             maxLines = 1,
@@ -1194,7 +1025,7 @@ fun World3DMapScreen(
                                     selectedUser = u
                                     if (!mapUnavailable) {
                                         webViewRef?.evaluateJavascript(
-                                            "window.flyToLocation && window.flyToLocation(${u.lat}, ${u.lon}, 15.5);",
+                                            "window.flyToLocation && window.flyToLocation(${u.lat}, ${u.lon}, 12.0);",
                                             null
                                         )
                                     }
@@ -1226,7 +1057,7 @@ fun World3DMapScreen(
                                         softWrap = false
                                     )
                                     Text(
-                                        if (u.isOnline) "Online" else "Offline",
+                                        "Shared pin",
                                         color = if (u.isOnline) Color(0xFF00E676) else Color(0xFF94A3B8),
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -1242,8 +1073,6 @@ fun World3DMapScreen(
     }
 }
 
-private fun android.location.Location.latSafe(): Double = latitude
-private fun android.location.Location.lonSafe(): Double = longitude
 
 internal fun buildWorldMapHtml(isSatellite: Boolean): String {
     return """
@@ -1297,9 +1126,7 @@ internal fun buildWorldMapHtml(isSatellite: Boolean): String {
 
   function startMap() {
     window._siLoadScript([
-      'https://socialindia-l.github.io/assets/leaflet/leaflet.js',
-      'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',
-      'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
+      'https://socialindia-l.github.io/assets/leaflet/leaflet.js'
     ], function() {
       try {
         if (typeof L === 'undefined') { AndroidMapBridge.onMapError(); return; }

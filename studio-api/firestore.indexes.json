@@ -1,6 +1,15 @@
 {
   "indexes": [
     {
+      "collectionGroup": "chats",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "senderId", "order": "ASCENDING" },
+        { "fieldPath": "receiverId", "order": "ASCENDING" },
+        { "fieldPath": "timestamp", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "contracts",
       "queryScope": "COLLECTION",
       "fields": [
@@ -58,6 +67,12 @@
     }
   ],
   "fieldOverrides": [
+    {
+      "collectionGroup": "mapPins",
+      "fieldPath": "expires",
+      "ttl": true,
+      "indexes": []
+    },
     {
       "collectionGroup": "studioRequests",
       "fieldPath": "expires",

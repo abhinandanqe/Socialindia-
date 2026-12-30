@@ -2,6 +2,7 @@ name: Social playback checks
 on:
   push:
     branches: ['features/social-playback-*']
+    paths-ignore: ['docs/**']
   workflow_dispatch:
 
 permissions:
@@ -35,6 +36,15 @@ jobs:
           STUDIO_API_HOST: ${{ startsWith(github.ref_name, 'features/social-playback-studio') && vars.STUDIO_API_HOST || '' }}
         run: |
           gradle :app:assembleDebug :app:testDebugUnitTest \
+            --tests com.example.utils.MasterSpecCoreTest \
+            --tests com.example.InstagramFilterPipelineTest \
+            --tests com.example.MediaMultiUploadFixTest \
+            --tests com.example.V119FeaturesTest \
+            --tests com.example.V120FeaturesTest \
+            --tests com.example.V129UploadAndUiFixTest \
+            --tests com.example.V130PerformanceAndRecoveryTest \
+            --tests com.example.V131MasterUiAndSecurityTest \
+            --tests com.example.V132FixesAndMediaSyncTest \
             --tests com.example.Social170Test \
             --tests com.example.GalleryPlaybackTest \
             --tests com.example.GalleryControlsTest \
@@ -76,8 +86,7 @@ jobs:
         with:
           name: creator-studio-results
           path: |
-            app/build/test-results/testDebugUnitTest/TEST-com.example.StudioTest.xml
-            app/build/test-results/testDebugUnitTest/TEST-com.example.ui.ReferenceInteractionsTest.xml
+            app/build/test-results/testDebugUnitTest/TEST-*.xml
           retention-days: 7
 
   studio-service:
@@ -136,7 +145,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: offline-reference-ui
-          path: selection.png
+          path: |
+            selection.png
+            create-card.png
+            map-privacy.png
           retention-days: 7
 
   reference-lint:

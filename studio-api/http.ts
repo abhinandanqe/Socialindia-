@@ -1,3 +1,4 @@
+import { friendMap } from "./friendMap.ts"
 import { createServer, type IncomingMessage } from "node:http"
 import type { Firestore } from "firebase-admin/firestore"
 import { id, adminClaims, Failure, requireThat, type Row } from "./policy.ts"
@@ -88,6 +89,10 @@ export function studioServer(
       400,
     )
     if (download) return getPrivate(db, store!, uid, id(body.content), Date.now())
+    if (["mapRead","mapShare","mapStop"].includes(String(body.op))) {
+      if (body.op !== "mapStop") requireThat(process.env.PRIVATE_MAP_ENABLED === "true", "Private map unavailable", 503)
+      return friendMap(db,uid,body,Date.now())
+    }
     return studio(db, { uid, admin: adminClaims(claims, Date.now() / 1000) }, body, Date.now(), !!store)
   }
   return createServer({ requestTimeout: 120000, headersTimeout: 10000 }, async (req, res) => {

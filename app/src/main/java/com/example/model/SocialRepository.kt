@@ -883,7 +883,7 @@ class SocialRepository(context: Context) {
             close()
             return@callbackFlow
         }
-        val listener = firestore.collection("chats")
+        val thread = firestore.collection("chats")
             .where(com.google.firebase.firestore.Filter.or(
                 com.google.firebase.firestore.Filter.and(
                     com.google.firebase.firestore.Filter.equalTo("senderId", u1),
@@ -892,8 +892,18 @@ class SocialRepository(context: Context) {
                     com.google.firebase.firestore.Filter.equalTo("senderId", u2),
                     com.google.firebase.firestore.Filter.equalTo("receiverId", u1))
             ))
-            .limit(250)
-            .addSnapshotListener { snapshot, error ->
+        var listener: com.google.firebase.firestore.ListenerRegistration? = null
+        fun listen(indexed: Boolean) {
+            val query = if (indexed) thread.orderBy("timestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                .limit(250) else thread
+            listener = query.addSnapshotListener { snapshot, error ->
+                if (error?.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.FAILED_PRECONDITION && indexed) {
+                    // A deployment may still be building the timestamp index. A limit without
+                    // order would silently drop recent messages when the IDs are random.
+                    listener?.remove()
+                    if (isActive) listen(false)
+                    return@addSnapshotListener
+                }
                 if (error == null && snapshot != null) {
                     val list = snapshot.documents.mapNotNull { doc ->
                         val sId = doc.getString("senderId") ?: ""
@@ -932,7 +942,7 @@ class SocialRepository(context: Context) {
                                 }
                             )
                         } else null
-                    }.sortedBy { it.timestamp }
+                    }.sortedBy { it.timestamp }.takeLast(250)
                     val available = list.filterNot { it.isDeleted }.mapTo(hashSetOf()) { it.id }
                     trySend(list.map { msg ->
                         if (msg.replyToId != null && msg.replyToId !in available) msg.copy(replyToText = null)
@@ -940,7 +950,9 @@ class SocialRepository(context: Context) {
                     })
                 } else if (error != null) trySend(emptyList())
             }
-        awaitClose { listener.remove() }
+        }
+        listen(true)
+        awaitClose { listener?.remove() }
     }
 
     fun getActiveChatUserIds(userId: String): Flow<Set<String>> = callbackFlow {

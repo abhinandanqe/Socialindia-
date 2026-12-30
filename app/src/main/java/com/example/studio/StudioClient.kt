@@ -50,11 +50,14 @@ internal object StudioClient {
             .build()
     }
 
-    suspend fun call(op: String, body: JSONObject = JSONObject()): JSONObject =
+    suspend fun call(op: String, body: JSONObject = JSONObject()): JSONObject = call(op, body, null)
+
+    suspend fun call(op: String, body: JSONObject = JSONObject(), expectedUid:String?): JSONObject =
         withContext(Dispatchers.IO) {
             val user =
                 RepositoryManager.auth.currentUser
                     ?: throw StudioError("Sign in to use Creator Studio")
+            if (expectedUid != null && expectedUid != user.uid) throw StudioError("Account changed")
             if (!enabled) {
                 val result = local(user.uid, op, body)
                 if (RepositoryManager.auth.currentUser?.uid != user.uid)

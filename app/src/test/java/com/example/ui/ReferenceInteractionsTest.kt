@@ -71,4 +71,13 @@ class ReferenceInteractionsTest {
     @Test fun boomerangDoesNotDuplicateTurnaroundFrames() {
         assertEquals(listOf(0,1,2,3,2,1),com.example.ui.chat.loopOrder(4))
     }
+
+    @Test fun mapRejectsInvalidLocationsAndReducesPrecision() {
+        assertNull(mapCell(Double.NaN, 0.0))
+        assertNull(mapCell(0.0, -181.0))
+        assertEquals(500 to -800, mapCell(10.0047, -16.0031))
+        val html = buildWorldMapHtml(false)
+        assertFalse(html.contains("unpkg.com"))
+        assertFalse(html.contains("jsdelivr.net"))
+    }
 }
