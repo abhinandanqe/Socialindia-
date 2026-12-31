@@ -99,7 +99,7 @@ class StudioTest {
     @Test
     fun pausedNoticeClosesWithoutStartingAnyTransaction() {
         var closed = false
-        assertFalse(com.example.ui.PublicAccess.transactionsPaused)
+        assertTrue(com.example.ui.PublicAccess.transactionsPaused)
         compose.setContent { MaterialTheme { com.example.ui.PausedTransactions { closed = true } } }
         compose.onNodeWithText("Close").performClick()
         compose.runOnIdle { assertTrue(closed) }

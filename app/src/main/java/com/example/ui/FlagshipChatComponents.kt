@@ -4710,32 +4710,19 @@ fun ChatLocationBubbleCard(
     val parsed = remember(message.mediaUrl) {
         com.example.utils.SocialDeepLinkParser.parseChatLocationPayload(message.mediaUrl)
     }
-    val lat = parsed?.latitude ?: 20.5937
-    val lon = parsed?.longitude ?: 78.9629
-    val isLiveActive = parsed?.isCurrentlyActive() == true
-    val minsLeft = parsed?.remainingMinutes() ?: 0
-    val zoom = 14
-    val tileX = (com.example.utils.WebMercatorProjection.lonToWorldX(lon, zoom.toDouble()) / com.example.utils.WebMercatorProjection.TILE_SIZE).toInt()
-    val tileY = (com.example.utils.WebMercatorProjection.latToWorldY(lat, zoom.toDouble()) / com.example.utils.WebMercatorProjection.TILE_SIZE).toInt()
-    val tileUrl = remember(tileX, tileY) {
-        com.example.utils.WebMercatorProjection.tileUrlCandidates("light", zoom, tileX, tileY).first()
+    if (parsed == null || parsed.latitude !in -90.0..90.0 || parsed.longitude !in -180.0..180.0) {
+        Text("Location unavailable")
+        return
     }
-
-    val ctx = LocalContext.current
-    val tileReq = remember(tileUrl) {
-        coil.request.ImageRequest.Builder(ctx)
-            .data(tileUrl)
-            .addHeader("User-Agent", "SocialIndiaAndroid/12.65")
-            .crossfade(true)
-            .build()
-    }
-
+    val lat = parsed.latitude
+    val lon = parsed.longitude
+    // Never contact a map provider until the reader explicitly opens a pin.
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
         border = androidx.compose.foundation.BorderStroke(
             1.dp,
-            if (isLiveActive) Color(0xFF10B981).copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
         ),
         shadowElevation = 2.dp,
         modifier = Modifier
@@ -4749,32 +4736,26 @@ fun ChatLocationBubbleCard(
                     .height(126.dp)
                     .background(Color(0xFFCAE3F4))
             ) {
-                coil.compose.AsyncImage(
-                    model = tileReq,
-                    contentDescription = "Map Preview",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
                 // Blue pulsing GPS pin
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .size(28.dp)
                         .clip(CircleShape)
-                        .background(if (isLiveActive) Color(0xFF10B981).copy(alpha = 0.25f) else Color(0xFF0A84FF).copy(alpha = 0.25f)),
+                        .background(Color(0xFF0A84FF).copy(alpha = 0.25f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
                             .size(14.dp)
                             .clip(CircleShape)
-                            .background(if (isLiveActive) Color(0xFF10B981) else Color(0xFF0A84FF))
+                            .background(Color(0xFF0A84FF))
                             .border(2.5.dp, Color.White, CircleShape)
                     )
                 }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (isLiveActive) Color(0xFF059669) else Color.Black.copy(alpha = 0.65f),
+                    color = Color.Black.copy(alpha = 0.65f),
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(8.dp)
@@ -4818,7 +4799,7 @@ fun ChatLocationBubbleCard(
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                     }
-                    if (isMine && isLiveActive) {
+                    if (isMine) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = Color(0xFFEF4444).copy(alpha = 0.14f),
