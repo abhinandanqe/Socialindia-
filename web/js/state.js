@@ -68,15 +68,16 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.65.0",
-    versionCode: 192,
-    fileSizeMb: 77.49,
+    versionName: "12.66.0",
+    versionCode: 193,
+    fileSizeMb: 77.55,
     releaseDate: "2026-12-31",
-    apkName: "SocialIndia-v12.65.0-code192.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.65.0-c192-b161/SocialIndia-v12.65.0-code192.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.65.0-c192-b161",
+    apkSha256: "b065a3021ecd40e7daea4b650e45c26cc0f852a0cb8aad0bdd706849ef42f29e",
+    apkName: "SocialIndia-v12.66.0-code193.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.66.0-c193-b162/SocialIndia-v12.66.0-code193.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.66.0-c193-b162",
     popupBannerUrl: "",
-    notes: "Social India v12.65.0 (Build 192)",
+    notes: "Chat selection and Undo, camera layouts and loops, improved comment retries, timeline scrubbing and upload account checks. Map sharing defaults to off. Paid actions and reward boxes are paused.",
   }
 };
 

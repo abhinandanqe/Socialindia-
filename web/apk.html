@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0D0D11" />
   <title>Download Social India — Official Android App</title>
-  <meta name="description" content="Download the latest official Social India Android APK. Watch Reels, share Stories, chat live, and earn creator rewards." />
+  <meta name="description" content="Download the latest official Social India Android APK. Watch Reels, share Stories, and chat with friends." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Grand+Hotel&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -21,28 +21,29 @@
         <img src="./assets/icon-classic.svg" alt="Social India" class="si-apk-icon" />
         <div class="si-apk-hero-meta">
           <span class="si-update-pill-badge">OFFICIAL RELEASE</span>
-          <h1 id="siApkTitle">Social India v12.65.0</h1>
-          <p id="siApkMeta">Build 192 • 77.49 MB APK • Android 8.0+</p>
+          <h1 id="siApkTitle">Social India v12.66.0</h1>
+          <p id="siApkMeta">Build 193 • 77.55 MB APK • Android 8.0+</p>
         </div>
       </div>
 
       <div class="si-apk-stats-row">
-        <div class="si-apk-stat"><b>Reels &amp; HD</b><span>Smooth 60fps</span></div>
-        <div class="si-apk-stat"><b>Server Wallet</b><span>Verified payouts</span></div>
-        <div class="si-apk-stat"><b>Multi-Drive</b><span>Fast uploads</span></div>
+        <div class="si-apk-stat"><b>Reels</b><span>Video feed</span></div>
+        <div class="si-apk-stat"><b>Chat</b><span>Camera tools</span></div>
+        <div class="si-apk-stat"><b>Video</b><span>Timeline editing</span></div>
       </div>
 
       <div class="si-apk-notes-box">
         <div class="si-apk-notes-title">What's New in This Release</div>
         <ul id="siApkNotes">
-          <li>Social India v12.65.0 (Build 192)</li>
+          <li>Chat selection and Undo, camera layouts and loops, improved comment retries, timeline scrubbing and upload account checks. Map sharing defaults to off. Paid actions and reward boxes are paused.</li>
         </ul>
       </div>
 
-      <a id="siApkBtn" href="https://github.com/abhinandanqe/Socialindia-/releases/download/v12.65.0-c192-b161/SocialIndia-v12.65.0-code192.apk" download="SocialIndia-v12.65.0-code192.apk" class="si-btn-primary si-btn-glow si-apk-cta">
-        ⬇ Download Android APK v12.65.0 (77.49 MB)
+      <a id="siApkBtn" href="https://github.com/abhinandanqe/Socialindia-/releases/download/v12.66.0-c193-b162/SocialIndia-v12.66.0-code193.apk" download="SocialIndia-v12.66.0-code193.apk" class="si-btn-primary si-btn-glow si-apk-cta">
+        ⬇ Download Android APK v12.66.0 (77.55 MB)
       </a>
 
+      <p id="siApkHash" class="si-apk-install-tip" style="overflow-wrap:anywhere">Build 193 · SHA-256 <code>b065a3021ecd40e7daea4b650e45c26cc0f852a0cb8aad0bdd706849ef42f29e</code></p>
       <div class="si-apk-secondary-row">
         <a href="./" class="si-btn-secondary">Open Web App →</a>
         <a id="siApkReleasesLink" href="https://github.com/abhinandanqe/Socialindia-/releases" target="_blank" rel="noopener" class="si-btn-secondary">All Releases</a>
@@ -60,6 +61,7 @@
       // The API may return a legacy fallback when GitHub is offline or rate limited.
       const publishedBuild = Number(document.getElementById("siApkMeta").textContent.match(/Build\s+(\d+)/)?.[1]);
       if (!info?.downloadUrl || !(Number(info.versionCode) > publishedBuild)) return;
+      document.getElementById("siApkHash").hidden = true;
       document.getElementById("siApkTitle").textContent = `Social India v${info.versionName}`;
       document.getElementById("siApkMeta").textContent = `Build ${info.versionCode} • ${info.fileSizeMb} MB APK • Released ${info.releaseDate}`;
       const btn = document.getElementById("siApkBtn");
