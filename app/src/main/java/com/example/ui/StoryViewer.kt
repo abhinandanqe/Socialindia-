@@ -1460,7 +1460,7 @@ fun StoryPlayerOverlay(
                                     .padding(vertical = 6.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.Send,
+                                    imageVector = InstagramIcons.ShareOutline,
                                     contentDescription = "Send",
                                     tint = Color.White,
                                     modifier = Modifier.size(22.dp)
@@ -1790,12 +1790,10 @@ fun StoryPlayerOverlay(
                                 modifier = Modifier.size(38.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Send,
+                                    imageVector = InstagramIcons.ShareOutline,
                                     contentDescription = "Share Story",
                                     tint = Color.White,
-                                    modifier = Modifier
-                                        .size(23.dp)
-                                        .graphicsLayer { rotationZ = -22f }
+                                    modifier = Modifier.size(23.dp)
                                 )
                             }
                         }

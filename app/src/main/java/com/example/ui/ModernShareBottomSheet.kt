@@ -903,8 +903,14 @@ fun ModernShareBottomSheet(
                                                     caption = listOf(payload.caption, payload.ownerUsername).filter { it.isNotBlank() }.joinToString(" - "),
                                                     note = messageText
                                                 )
-                                            messageText.isNotBlank() -> messageText
-                                            else -> "Shared ${payload.contentType.label.lowercase()}: ${payload.canonicalUrl.ifBlank { "https://socialindia-2cdf0.web.app/?post=${payload.contentId}" }}"
+                                            payload.contentType == ShareContentType.STORY ||
+                                                payload.contentType == ShareContentType.REEL ||
+                                                payload.contentType == ShareContentType.POST ||
+                                                payload.contentType == ShareContentType.PHOTO ||
+                                                payload.contentType == ShareContentType.PROFILE ->
+                                                messageText.trim()
+                                            messageText.isNotBlank() -> messageText.trim()
+                                            else -> ""
                                         }
 
                                         val mediaTypeStr = when (payload.contentType) {

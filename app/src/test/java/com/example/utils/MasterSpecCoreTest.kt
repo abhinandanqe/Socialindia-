@@ -154,4 +154,85 @@ class MasterSpecCoreTest {
         val satUrls = WebMercatorProjection.tileUrlCandidates("sat", 5, 22, 12)
         assertTrue(satUrls.first().contains("World_Imagery"))
     }
+
+    @Test
+    fun socialDeepLinkParserRoutesStoryReelPostProfileAudioCorrectly() {
+        assertEquals(
+            SocialDeepLinkTarget.Story("st_123"),
+            SocialDeepLinkParser.parse("https://socialindia-2cdf0.web.app/story/st_123")
+        )
+        assertEquals(
+            SocialDeepLinkTarget.Story("st_456"),
+            SocialDeepLinkParser.parse("socialindia://story/st_456")
+        )
+        assertEquals(
+            SocialDeepLinkTarget.Story("st_789"),
+            SocialDeepLinkParser.parse("https://socialindia-2cdf0.web.app/?story=st_789")
+        )
+        assertEquals(
+            SocialDeepLinkTarget.Reel("vid_001"),
+            SocialDeepLinkParser.parse("https://socialindia-2cdf0.web.app/reel/vid_001")
+        )
+        assertEquals(
+            SocialDeepLinkTarget.Reel("vid_002"),
+            SocialDeepLinkParser.parse("https://socialindia-2cdf0.web.app/video/vid_002")
+        )
+        assertEquals(
+            SocialDeepLinkTarget.Reel("vid_003"),
+            SocialDeepLinkParser.parse("https://socialindia-2cdf0.web.app/?v=vid_003")
+        )
+        assertEquals(
+            SocialDeepLinkTarget.Reel("vid_004"),
+            SocialDeepLinkParser.parse("socialindia://reel/vid_004")
+        )
+        assertEquals(
+            SocialDeepLinkTarget.Post("post_9"),
+            SocialDeepLinkParser.parse("https://socialindia-2cdf0.web.app/post/post_9")
+        )
+        assertEquals(
+            SocialDeepLinkTarget.Post("post_10"),
+            SocialDeepLinkParser.parse("https://socialindia-2cdf0.web.app/?post=post_10")
+        )
+        assertEquals(
+            SocialDeepLinkTarget.ProfileUsername("creator_in"),
+            SocialDeepLinkParser.parse("https://socialindia-2cdf0.web.app/u/@creator_in")
+        )
+        assertEquals(
+            SocialDeepLinkTarget.ProfileId("uid_abc"),
+            SocialDeepLinkParser.parse("socialindia://profile/uid_abc")
+        )
+        assertEquals(
+            SocialDeepLinkTarget.Audio("track_7"),
+            SocialDeepLinkParser.parse("https://socialindia-2cdf0.web.app/audio/track_7")
+        )
+        assertEquals(SocialDeepLinkTarget.Unknown, SocialDeepLinkParser.parse(""))
+        assertEquals(SocialDeepLinkTarget.Unknown, SocialDeepLinkParser.parse("not a url"))
+
+        assertEquals("https://socialindia-2cdf0.web.app/story/s1", SocialDeepLinkParser.canonicalStoryUrl("s1"))
+        assertEquals("https://socialindia-2cdf0.web.app/reel/r1", SocialDeepLinkParser.canonicalReelUrl("r1"))
+        assertEquals("https://socialindia-2cdf0.web.app/post/p1", SocialDeepLinkParser.canonicalPostUrl("p1"))
+    }
+
+    @Test
+    fun chatLiveLocationPayloadEncodesDecodesAndChecksExpiry() {
+        val now = 1_700_000_000_000L
+        val staticGeo = SocialDeepLinkParser.formatChatLocationPayload(28.613939, 77.209021, 0, now)
+        val parsedStatic = SocialDeepLinkParser.parseChatLocationPayload(staticGeo)
+        assertTrue(parsedStatic != null)
+        assertEquals(28.613939, parsedStatic!!.latitude, 0.0001)
+        assertEquals(77.209021, parsedStatic.longitude, 0.0001)
+        assertFalse(parsedStatic.isLive)
+        assertFalse(parsedStatic.isCurrentlyActive(now))
+
+        val liveGeo = SocialDeepLinkParser.formatChatLocationPayload(19.0760, 72.8777, 60, now)
+        val parsedLive = SocialDeepLinkParser.parseChatLocationPayload(liveGeo)
+        assertTrue(parsedLive != null)
+        assertTrue(parsedLive!!.isLive)
+        assertTrue(parsedLive.isCurrentlyActive(now + 10_000L))
+        assertEquals(59, parsedLive.remainingMinutes(now + 60_000L))
+        assertFalse(parsedLive.isCurrentlyActive(now + 61 * 60_000L))
+
+        assertNull(SocialDeepLinkParser.parseChatLocationPayload("invalid"))
+        assertNull(SocialDeepLinkParser.parseChatLocationPayload("geo:999,999"))
+    }
 }

@@ -129,6 +129,48 @@ fun StoryOwnerMoreBottomSheet(
                 Text("Story Settings & Privacy", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
             }
 
+            // Copy Canonical Story Link
+            val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
+            val moreCtx = androidx.compose.ui.platform.LocalContext.current
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        runCatching {
+                            val storyUrl = com.example.utils.SocialDeepLinkParser.canonicalStoryUrl(story.id)
+                            clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(storyUrl))
+                            android.widget.Toast.makeText(moreCtx, "Story link copied!", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                        onDismiss()
+                    }
+                    .padding(vertical = 12.dp)
+            ) {
+                Icon(Icons.Outlined.Link, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                Spacer(modifier = Modifier.width(16.dp))
+                Text("Copy Story Link", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            }
+
+            if (story.textOverlay.isNotBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            runCatching {
+                                clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(story.textOverlay))
+                                android.widget.Toast.makeText(moreCtx, "Caption copied!", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                            onDismiss()
+                        }
+                        .padding(vertical = 12.dp)
+                ) {
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Text("Copy Story Caption", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+
             HorizontalDivider(color = Color.White.copy(alpha = 0.15f), modifier = Modifier.padding(vertical = 4.dp))
 
             // Delete Story (Destructive)

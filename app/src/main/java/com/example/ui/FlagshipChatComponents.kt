@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -116,6 +117,14 @@ internal fun extractSharedChatMedia(message: MessageEntity): SharedChatMediaMatc
     val explicitId = message.sharedVideoId?.trim()?.ifEmpty { null }
     val explicitType = message.mediaType?.trim()?.lowercase().orEmpty()
 
+    if (explicitType == "shared_story" || explicitType == "story") {
+        val storyId = explicitId ?: extractSharedMediaIdFromText(rawText)
+        return SharedChatMediaMatch(postId = storyId, mediaType = "story")
+    }
+    if (explicitType == "shared_profile" || explicitType == "profile") {
+        val profileId = explicitId ?: extractSharedMediaIdFromText(rawText)
+        return SharedChatMediaMatch(postId = profileId, mediaType = "profile")
+    }
     if (explicitId != null || explicitType == "shared_reel" || explicitType == "shared_post" || explicitType == "shared_photo") {
         val inferredType = if (explicitType == "shared_post" || explicitType == "shared_photo") "image" else "video"
         return SharedChatMediaMatch(
@@ -124,34 +133,41 @@ internal fun extractSharedChatMedia(message: MessageEntity): SharedChatMediaMatc
         )
     }
 
+    // Parse any embedded canonical deep link using SocialDeepLinkParser
+    val urlMatch = Regex("""(?:https?|socialindia|story|stories|reel|reels|post|posts)://[^\s]+""", RegexOption.IGNORE_CASE)
+        .find(rawText)?.value
+    if (urlMatch != null) {
+        when (val parsed = com.example.utils.SocialDeepLinkParser.parse(urlMatch)) {
+            is com.example.utils.SocialDeepLinkTarget.Story ->
+                return SharedChatMediaMatch(postId = parsed.id, mediaType = "story")
+            is com.example.utils.SocialDeepLinkTarget.Reel ->
+                return SharedChatMediaMatch(postId = parsed.id, mediaType = "video")
+            is com.example.utils.SocialDeepLinkTarget.Post ->
+                return SharedChatMediaMatch(postId = parsed.id, mediaType = "image")
+            is com.example.utils.SocialDeepLinkTarget.ProfileId ->
+                return SharedChatMediaMatch(postId = parsed.userId, mediaType = "profile")
+            is com.example.utils.SocialDeepLinkTarget.ProfileUsername ->
+                return SharedChatMediaMatch(postId = parsed.username, mediaType = "profile")
+            else -> Unit
+        }
+    }
+
     val lower = rawText.lowercase()
-    val hasSchemeToken = lower.contains("reels://") ||
-        lower.contains("post://") ||
-        lower.contains("socialindia://reel/") ||
-        lower.contains("socialindia://post/")
-    val hasSharedLabel = lower.startsWith("shared a reel") ||
+    val hasSharedLabel = lower.startsWith("shared a story") ||
+        lower.startsWith("shared story") ||
+        lower.startsWith("shared a reel") ||
         lower.startsWith("shared reel") ||
         lower.startsWith("shared a post") ||
         lower.startsWith("shared post")
-    val hasUrlPattern = Regex("""https?://[^\s]*[?&](?:video|reel|post)=[A-Za-z0-9_-]+""", RegexOption.IGNORE_CASE).containsMatchIn(rawText) ||
-        Regex("""https?://(?:socialindia[^\s/]*|upload\.app/socialindia)/(?:reel|reels|video|post|p)/[A-Za-z0-9_-]+""", RegexOption.IGNORE_CASE).containsMatchIn(rawText)
-
-    if (!hasSchemeToken && !hasSharedLabel && !hasUrlPattern) return null
+    if (!hasSharedLabel) return null
 
     val extractedId = extractSharedMediaIdFromText(rawText)
-    val isPost = explicitType == "shared_post" ||
-        lower.contains("post://") ||
-        lower.contains("socialindia://post/") ||
-        lower.contains("?post=") ||
-        lower.contains("&post=") ||
-        lower.contains("/post/") ||
-        lower.contains("/p/") ||
-        lower.contains("shared a post") ||
-        lower.contains("shared post")
-    return SharedChatMediaMatch(
-        postId = extractedId,
-        mediaType = if (isPost) "image" else "video"
-    )
+    val mediaType = when {
+        lower.contains("story") -> "story"
+        lower.contains("post") -> "image"
+        else -> "video"
+    }
+    return SharedChatMediaMatch(postId = extractedId, mediaType = mediaType)
 }
 
 internal fun extractSharedMediaIdFromText(text: String): String? {
@@ -163,13 +179,13 @@ internal fun extractSharedMediaIdFromText(text: String): String? {
             .trim()
             .ifBlank { null }
     }
-    Regex("""(?:reels|post|story)://([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
+    Regex("""(?:reels|post|story|stories)://([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
         .find(text)?.groupValues?.getOrNull(1)?.let { return cleanToken(it) }
-    Regex("""socialindia://(?:reel|post)/([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
+    Regex("""socialindia://(?:reel|reels|video|post|p|story|stories|profile|u)/([A-Za-z0-9_.-]+)""", RegexOption.IGNORE_CASE)
         .find(text)?.groupValues?.getOrNull(1)?.let { return cleanToken(it) }
-    Regex("""[?&](?:video|reel|post)=([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
+    Regex("""[?&](?:story|video|reel|v|videoId|post|u|profile)=([A-Za-z0-9_.-]+)""", RegexOption.IGNORE_CASE)
         .find(text)?.groupValues?.getOrNull(1)?.let { return cleanToken(it) }
-    Regex("""https?://(?:socialindia[^\s/]*|upload\.app/socialindia)/(?:reel|reels|video|post|p)/([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
+    Regex("""https?://(?:socialindia[^\s/]*|upload\.app/socialindia)/(?:story|stories|reel|reels|video|videos|post|posts|p|u|profile)/([A-Za-z0-9_.-]+)""", RegexOption.IGNORE_CASE)
         .find(text)?.groupValues?.getOrNull(1)?.let { return cleanToken(it) }
     return null
 }
@@ -308,6 +324,8 @@ fun FlagshipChatWindow(
     var showMessageEffectsSheet by remember { mutableStateOf(false) }
     var showMessageCameraOverlay by remember { mutableStateOf(false) }
     var showMusicPicker by remember { mutableStateOf(false) }
+    var showCreatePollDialog by remember { mutableStateOf(false) }
+
     var cutoutSourceUri by remember { mutableStateOf<Uri?>(null) }
     val cutoutPhotoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -1525,6 +1543,55 @@ fun FlagshipChatWindow(
             }
         }
         if (!selection.selecting) {
+        // Jump-to-Latest Floating Pill when scrolled up
+        val showJumpToBottom by remember(listState) {
+            androidx.compose.runtime.derivedStateOf {
+                val total = listState.layoutInfo.totalItemsCount
+                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                total > 6 && lastVisible < total - 3
+            }
+        }
+        AnimatedVisibility(
+            visible = showJumpToBottom,
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.End)
+                .padding(end = 14.dp, bottom = 6.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 6.dp,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                modifier = Modifier.clickable {
+                    scope.launch {
+                        val lastIdx = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                        listState.animateScrollToItem(lastIdx)
+                    }
+                }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = "Jump to latest",
+                        tint = Color(0xFF0A84FF),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Latest",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+
         // Replying Preview Banner
         AnimatedVisibility(visible = replyingToMessage != null) {
             replyingToMessage?.let { targetMsg ->
@@ -1802,6 +1869,15 @@ fun FlagshipChatWindow(
                         )
                     }
 
+                    if (messageText.length > 180) {
+                        Text(
+                            text = "${messageText.length}/1000",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (messageText.length >= 900) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            modifier = Modifier.padding(end = 4.dp)
+                        )
+                    }
                     if (messageText.isNotBlank()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
@@ -1950,81 +2026,108 @@ fun FlagshipChatWindow(
         }
     }
 
-    // Attachment Options Bottom Sheet
+    // Attachment Options Bottom Sheet (Redesigned compact 2×4 iOS grid — zero blank gap, zero pill wrap)
     if (showAttachSheet) {
+        val attachSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { showAttachSheet = false },
+            sheetState = attachSheetState,
             containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)) }
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp)
+                    .padding(bottom = 22.dp)
+                    .navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text(
-                    text = "Share Content",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    modifier = Modifier.padding(bottom = 12.dp)
-                )
-
-                // Disappearing Media Mode Selector (View Once / Allow Replay / Keep in Chat)
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Share Content",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = disappearingMediaMode,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF0095F6),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                // Single-line scrollable Disappearing Media Mode Selector (never wraps "Keep in Chat")
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    listOf("View Once", "Allow Replay", "Keep in Chat").forEach { mode ->
+                    items(listOf("View Once", "Allow Replay", "Keep in Chat")) { mode ->
                         val isSelected = disappearingMediaMode == mode
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(18.dp),
                             color = if (isSelected) Color(0xFF0095F6) else MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier.clickable { disappearingMediaMode = mode }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = if (mode == "View Once") Icons.Default.Timer else if (mode == "Allow Replay") Icons.Default.Replay else Icons.Default.LockOpen,
+                                    imageVector = when (mode) {
+                                        "View Once" -> Icons.Default.Timer
+                                        "Allow Replay" -> Icons.Default.Replay
+                                        else -> Icons.Default.LockOpen
+                                    },
                                     contentDescription = null,
                                     tint = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(13.dp)
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = mode,
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
                     }
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (isSpoilerModeActive) Color(0xFFFFD700) else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.clickable { isSpoilerModeActive = !isSpoilerModeActive }
-                    ) {
-                        Text(
-                            text = "✨ Gold Blur",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isSpoilerModeActive) Color(0xFF1F1604) else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = if (isSpoilerModeActive) Color(0xFFFFD700) else MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.clickable { isSpoilerModeActive = !isSpoilerModeActive }
+                        ) {
+                            Text(
+                                text = "✨ Gold Blur",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isSpoilerModeActive) Color(0xFF1F1604) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
                     }
                 }
 
+                // Row 1: Photo | Video | Camera | Stickers
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceAround
+                    horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    // Photo Option
                     AttachmentOptionItem(
                         icon = Icons.Default.Image,
                         label = "Photo",
@@ -2037,8 +2140,6 @@ fun FlagshipChatWindow(
                             )
                         }
                     )
-
-                    // Video Option
                     AttachmentOptionItem(
                         icon = Icons.Default.Videocam,
                         label = "Video",
@@ -2051,8 +2152,6 @@ fun FlagshipChatWindow(
                             )
                         }
                     )
-
-                    // Camera Option
                     AttachmentOptionItem(
                         icon = Icons.Default.CameraAlt,
                         label = "Camera",
@@ -2062,13 +2161,11 @@ fun FlagshipChatWindow(
                             showAttachSheet = false
                             try {
                                 cameraPhotoLauncher.launch(null)
-                            } catch (e: Exception) {
+                            } catch (_: Exception) {
                                 Toast.makeText(context, "Camera unavailable", Toast.LENGTH_SHORT).show()
                             }
                         }
                     )
-
-                    // Stickers & GIFs Option
                     AttachmentOptionItem(
                         icon = Icons.Default.EmojiEmotions,
                         label = "Stickers",
@@ -2079,8 +2176,13 @@ fun FlagshipChatWindow(
                             showSocialMediaPicker = true
                         }
                     )
+                }
 
-                    // Instagram-style Gift Box Option
+                // Row 2: Gift Box | Location | Draw | Poll
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
                     AttachmentOptionItem(
                         icon = Icons.Default.CardGiftcard,
                         label = "Gift Box",
@@ -2091,11 +2193,118 @@ fun FlagshipChatWindow(
                             showGiftBoxWrapDialog = true
                         }
                     )
+                    AttachmentOptionItem(
+                        icon = Icons.Default.LocationOn,
+                        label = "Map",
+                        containerColor = Color(0xFFE0F2FE),
+                        tintColor = Color(0xFF0284C7),
+                        onClick = {
+                            showAttachSheet = false
+                            // Do not persist GPS coordinates in a message. Map consent is separate.
+                            onNavigateRoute("world_map")
+                        }
+                    )
+                    AttachmentOptionItem(
+                        icon = Icons.Default.Brush,
+                        label = "Draw",
+                        containerColor = Color(0xFFF3E5F5),
+                        tintColor = Color(0xFF8E24AA),
+                        onClick = {
+                            showAttachSheet = false
+                            showDrawAnywhereOverlay = true
+                        }
+                    )
+                    AttachmentOptionItem(
+                        icon = Icons.Default.Poll,
+                        label = "Poll",
+                        containerColor = Color(0xFFE0F7FA),
+                        tintColor = Color(0xFF00838F),
+                        onClick = {
+                            showAttachSheet = false
+                            showCreatePollDialog = true
+                        }
+                    )
                 }
-
-                Spacer(modifier = Modifier.height(16.dp))
             }
         }
+    }
+
+    // DM Quick Poll Creator Dialog
+    if (showCreatePollDialog) {
+        var pollQuestion by remember { mutableStateOf("") }
+        var opt1 by remember { mutableStateOf("") }
+        var opt2 by remember { mutableStateOf("") }
+        var opt3 by remember { mutableStateOf("") }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showCreatePollDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Poll, contentDescription = null, tint = Color(0xFF00838F))
+                    Text("Create Poll", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pollQuestion,
+                        onValueChange = { pollQuestion = it.take(120) },
+                        label = { Text("Question") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = opt1,
+                        onValueChange = { opt1 = it.take(50) },
+                        label = { Text("Option 1") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = opt2,
+                        onValueChange = { opt2 = it.take(50) },
+                        label = { Text("Option 2") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = opt3,
+                        onValueChange = { opt3 = it.take(50) },
+                        label = { Text("Option 3 (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = pollQuestion.isNotBlank() && opt1.isNotBlank() && opt2.isNotBlank(),
+                    onClick = {
+                        val options = listOf(opt1, opt2, opt3).map { it.trim().replace("|", " ") }.filter { it.isNotBlank() }
+                        val encoded = "poll_v1|" + options.joinToString("|")
+                        val rep = replyingToMessage
+                        replyingToMessage = null
+                        onSendMessage(
+                            pollQuestion.trim(),
+                            "poll",
+                            encoded,
+                            options.size,
+                            rep?.id,
+                            rep?.message?.ifEmpty { rep.mediaType },
+                            null
+                        )
+                        showCreatePollDialog = false
+                    }
+                ) {
+                    Text("Send Poll")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreatePollDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     // Social Media Picker Sheet (Stickers, GIFs, Emojis)
@@ -2855,7 +3064,84 @@ fun FlagshipMessageBubble(
                     extractSharedChatMedia(message)
                 }
 
-                if (sharedMediaMatch != null) {
+                if (message.mediaType == "location") {
+                    Box(
+                        modifier = Modifier.pointerInput(Unit) {
+                            detectTapGestures(onLongPress = { showReactionMenu = !showReactionMenu })
+                        }
+                    ) {
+                        ChatLocationBubbleCard(
+                            message = message,
+                            isMine = isMine,
+                            onOpenOnMap = { lat, lon ->
+                                try {
+                                    val geoUri = android.net.Uri.parse("geo:$lat,$lon?q=$lat,$lon(Shared+Location)")
+                                    val mapIntent = android.content.Intent(android.content.Intent.ACTION_VIEW, geoUri)
+                                    if (mapIntent.resolveActivity(context.packageManager) != null) {
+                                        context.startActivity(mapIntent)
+                                    } else {
+                                        onNavigateRoute("world_map")
+                                    }
+                                } catch (_: Exception) {
+                                    onNavigateRoute("world_map")
+                                }
+                            },
+                            onStopLive = { if (isMine) onDelete(true) }
+                        )
+                    }
+                } else if (message.mediaType == "poll") {
+                    Box(
+                        modifier = Modifier.pointerInput(Unit) {
+                            detectTapGestures(onLongPress = { showReactionMenu = !showReactionMenu })
+                        }
+                    ) {
+                        ChatPollBubbleCard(
+                            message = message,
+                            currentUserId = currentUserId,
+                            isMine = isMine
+                        )
+                    }
+                } else if (sharedMediaMatch != null && sharedMediaMatch.mediaType == "story") {
+                    val storyId = sharedMediaMatch.postId.orEmpty()
+                    Box(
+                        modifier = Modifier.pointerInput(Unit) {
+                            detectTapGestures(onLongPress = { showReactionMenu = !showReactionMenu })
+                        }
+                    ) {
+                        ChatStoryPreviewCard(
+                            storyId = storyId,
+                            fallbackThumbnail = message.thumbnailUrl.orEmpty().ifEmpty { message.mediaUrl.orEmpty() },
+                            note = ChatUpgradeCatalog.stripSystemTags(message.message),
+                            isMine = isMine,
+                            onOpenStory = { id ->
+                                if (id.isNotBlank()) {
+                                    onNavigateRoute("story_viewer/${android.net.Uri.encode(id)}")
+                                } else {
+                                    Toast.makeText(context, "Story unavailable", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        )
+                    }
+                } else if (sharedMediaMatch != null && sharedMediaMatch.mediaType == "profile") {
+                    val profileTarget = sharedMediaMatch.postId.orEmpty()
+                    Box(
+                        modifier = Modifier.pointerInput(Unit) {
+                            detectTapGestures(onLongPress = { showReactionMenu = !showReactionMenu })
+                        }
+                    ) {
+                        ChatProfilePreviewCard(
+                            profileTarget = profileTarget,
+                            fallbackAvatar = message.thumbnailUrl.orEmpty().ifEmpty { message.mediaUrl.orEmpty() },
+                            note = ChatUpgradeCatalog.stripSystemTags(message.message),
+                            isMine = isMine,
+                            onOpenProfile = { uidOrHandle ->
+                                if (uidOrHandle.isNotBlank()) {
+                                    onViewProfile(uidOrHandle)
+                                }
+                            }
+                        )
+                    }
+                } else if (sharedMediaMatch != null) {
                     val extractedPostId = sharedMediaMatch.postId
 
                     val gated = !extractedPostId.isNullOrBlank() && message.mediaUrl.isNullOrBlank() &&
@@ -3669,12 +3955,37 @@ fun VoiceMessageBubbleItem(
             } else {
                 formatDurationSeconds(durationSeconds)
             }
+            val currentSpeed by voicePlayer.playbackSpeed.collectAsState()
+            val speedLabel = when (currentSpeed) {
+                1.5f -> "1.5x"
+                2.0f -> "2x"
+                else -> "1x"
+            }
 
-            Text(
-                text = displayDuration,
-                fontSize = 11.sp,
-                color = if (isMine) Color.White.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = displayDuration,
+                    fontSize = 11.sp,
+                    color = if (isMine) Color.White.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isMine) Color.White.copy(alpha = 0.22f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    modifier = Modifier.clickable { voicePlayer.cyclePlaybackSpeed() }
+                ) {
+                    Text(
+                        text = speedLabel,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isMine) Color.White else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
         }
         }
     }
@@ -4050,6 +4361,606 @@ fun InstagramTypingBubbleRow(
                             .clip(CircleShape)
                             .background(dotBaseColor)
                     )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Rich Instagram-style Story Preview Card inside Messenger DM.
+ * Fetches live story metadata & thumbnail from Firestore, NEVER shows raw URL text,
+ * and opens StoryViewer directly on tap (never Reels).
+ */
+@Composable
+fun ChatStoryPreviewCard(
+    storyId: String,
+    fallbackThumbnail: String,
+    note: String,
+    isMine: Boolean,
+    onOpenStory: (String) -> Unit
+) {
+    var creatorName by remember(storyId) { mutableStateOf("Story") }
+    var creatorAvatar by remember(storyId) { mutableStateOf("") }
+    var thumbUrl by remember(storyId, fallbackThumbnail) { mutableStateOf(fallbackThumbnail) }
+    var isExpired by remember(storyId) { mutableStateOf(false) }
+    var isVerified by remember(storyId) { mutableStateOf(false) }
+
+    LaunchedEffect(storyId) {
+        if (storyId.isBlank()) return@LaunchedEffect
+        try {
+            val doc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                RepositoryManager.firestore.collection("stories").document(storyId).get().await()
+            }
+            if (doc != null && doc.exists()) {
+                creatorName = doc.getString("username").orEmpty().ifBlank { "Creator" }
+                creatorAvatar = doc.getString("avatarUrl").orEmpty()
+                val media = (doc.getString("mediaUrl") ?: doc.getString("imageUrl") ?: doc.getString("videoUrl")).orEmpty()
+                if (media.isNotBlank()) thumbUrl = media
+                val exp = doc.getLong("expiresAt") ?: 0L
+                isExpired = exp > 0L && exp < System.currentTimeMillis()
+                isVerified = doc.getBoolean("isVerified") ?: false
+            } else {
+                isExpired = true
+            }
+        } catch (_: Exception) {
+            // Keep fallback preview gracefully
+        }
+    }
+
+    val cleanNote = remember(note) {
+        val stripped = note.trim()
+        if (stripped.startsWith("http://", true) || stripped.startsWith("https://", true) || stripped.startsWith("socialindia://", true)) ""
+        else stripped
+    }
+
+    val storyRingBrush = remember {
+        androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color(0xFFFEDA75), Color(0xFFFA7E1E), Color(0xFFD62976), Color(0xFF962FBF), Color(0xFF4F5BD5))
+        )
+    }
+
+    Column(
+        horizontalAlignment = if (isMine) Alignment.End else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .width(168.dp)
+                .height(242.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .border(2.dp, if (isExpired) androidx.compose.ui.graphics.SolidColor(Color.Gray.copy(alpha = 0.5f)) else storyRingBrush, RoundedCornerShape(20.dp))
+                .background(Color(0xFF141418))
+                .clickable { onOpenStory(storyId) }
+        ) {
+            if (thumbUrl.isNotBlank() && !isExpired) {
+                coil.compose.AsyncImage(
+                    model = thumbUrl,
+                    contentDescription = "Shared Story",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(Color(0xFF27272A), Color(0xFF18181B))
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.7f),
+                            modifier = Modifier.size(30.dp)
+                        )
+                        Text(
+                            text = if (isExpired) "Story unavailable" else "Tap to view story",
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            // Top/Bottom subtle readability scrims
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent)
+                        )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))
+                        )
+                    )
+            )
+
+            // Creator Header
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .border(1.5.dp, storyRingBrush, CircleShape)
+                        .background(Color(0xFF27272A))
+                ) {
+                    if (creatorAvatar.isNotBlank()) {
+                        coil.compose.AsyncImage(
+                            model = creatorAvatar,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = creatorName,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (isVerified) {
+                            Icon(
+                                imageVector = Icons.Default.Verified,
+                                contentDescription = null,
+                                tint = Color(0xFF38BDF8),
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = if (isExpired) "EXPIRED" else "STORY",
+                        color = Color.White.copy(alpha = 0.8f),
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.5.sp
+                    )
+                }
+            }
+
+            // Bottom CTA pill
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color.White.copy(alpha = 0.22f),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = if (isExpired) "Unavailable" else "View Story",
+                        color = Color.White,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        if (cleanNote.isNotBlank()) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (isMine) Color(0xFF0A84FF) else MaterialTheme.colorScheme.surfaceVariant
+            ) {
+                Text(
+                    text = cleanNote,
+                    color = if (isMine) Color.White else MaterialTheme.colorScheme.onSurface,
+                    fontSize = 13.5.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Clean native Profile Card inside Messenger DM (replaces raw profile URLs).
+ */
+@Composable
+fun ChatProfilePreviewCard(
+    profileTarget: String,
+    fallbackAvatar: String,
+    note: String,
+    isMine: Boolean,
+    onOpenProfile: (String) -> Unit
+) {
+    var displayName by remember(profileTarget) { mutableStateOf(profileTarget.removePrefix("@")) }
+    var avatarUrl by remember(profileTarget, fallbackAvatar) { mutableStateOf(fallbackAvatar) }
+    var resolvedUid by remember(profileTarget) { mutableStateOf(profileTarget) }
+    var isVerified by remember(profileTarget) { mutableStateOf(false) }
+
+    LaunchedEffect(profileTarget) {
+        if (profileTarget.isBlank()) return@LaunchedEffect
+        try {
+            val clean = profileTarget.removePrefix("@").trim()
+            val doc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val direct = RepositoryManager.firestore.collection("users").document(clean).get().await()
+                if (direct.exists()) direct
+                else RepositoryManager.firestore.collection("users").whereEqualTo("username", clean).limit(1).get().await().documents.firstOrNull()
+            }
+            if (doc != null && doc.exists()) {
+                resolvedUid = doc.id
+                displayName = doc.getString("username").orEmpty().ifBlank { displayName }
+                val pic = (doc.getString("profilePicUrl") ?: doc.getString("avatarUrl")).orEmpty()
+                if (pic.isNotBlank()) avatarUrl = pic
+                isVerified = doc.getBoolean("isVerified") ?: false
+            }
+        } catch (_: Exception) {}
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        shadowElevation = 2.dp,
+        modifier = Modifier
+            .width(220.dp)
+            .clickable { onOpenProfile(resolvedUid) }
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (avatarUrl.isNotBlank()) {
+                        coil.compose.AsyncImage(
+                            model = avatarUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "@$displayName",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (isVerified) {
+                            Icon(Icons.Default.Verified, contentDescription = null, tint = Color(0xFF0A84FF), modifier = Modifier.size(14.dp))
+                        }
+                    }
+                    Text(
+                        text = "Social India Profile",
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (note.isNotBlank() && !note.startsWith("http", true)) {
+                Text(text = note, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface)
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = Color(0xFF0A84FF).copy(alpha = 0.14f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "View Profile",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF0A84FF),
+                    modifier = Modifier.padding(vertical = 7.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Native Mini-Map Location Bubble Card (uses WebMercatorProjection + Coil tiles — zero WebView!).
+ * Supports both one-time location pins and 1-hour Live Location sharing with Stop control.
+ */
+@Composable
+fun ChatLocationBubbleCard(
+    message: MessageEntity,
+    isMine: Boolean,
+    onOpenOnMap: (Double, Double) -> Unit,
+    onStopLive: () -> Unit
+) {
+    val parsed = remember(message.mediaUrl) {
+        com.example.utils.SocialDeepLinkParser.parseChatLocationPayload(message.mediaUrl)
+    }
+    val lat = parsed?.latitude ?: 20.5937
+    val lon = parsed?.longitude ?: 78.9629
+    val isLiveActive = parsed?.isCurrentlyActive() == true
+    val minsLeft = parsed?.remainingMinutes() ?: 0
+    val zoom = 14
+    val tileX = (com.example.utils.WebMercatorProjection.lonToWorldX(lon, zoom.toDouble()) / com.example.utils.WebMercatorProjection.TILE_SIZE).toInt()
+    val tileY = (com.example.utils.WebMercatorProjection.latToWorldY(lat, zoom.toDouble()) / com.example.utils.WebMercatorProjection.TILE_SIZE).toInt()
+    val tileUrl = remember(tileX, tileY) {
+        com.example.utils.WebMercatorProjection.tileUrlCandidates("light", zoom, tileX, tileY).first()
+    }
+
+    val ctx = LocalContext.current
+    val tileReq = remember(tileUrl) {
+        coil.request.ImageRequest.Builder(ctx)
+            .data(tileUrl)
+            .addHeader("User-Agent", "SocialIndiaAndroid/12.65")
+            .crossfade(true)
+            .build()
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (isLiveActive) Color(0xFF10B981).copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        ),
+        shadowElevation = 2.dp,
+        modifier = Modifier
+            .width(236.dp)
+            .clickable { onOpenOnMap(lat, lon) }
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(126.dp)
+                    .background(Color(0xFFCAE3F4))
+            ) {
+                coil.compose.AsyncImage(
+                    model = tileReq,
+                    contentDescription = "Map Preview",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                // Blue pulsing GPS pin
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(if (isLiveActive) Color(0xFF10B981).copy(alpha = 0.25f) else Color(0xFF0A84FF).copy(alpha = 0.25f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(14.dp)
+                            .clip(CircleShape)
+                            .background(if (isLiveActive) Color(0xFF10B981) else Color(0xFF0A84FF))
+                            .border(2.5.dp, Color.White, CircleShape)
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isLiveActive) Color(0xFF059669) else Color.Black.copy(alpha = 0.65f),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                ) {
+                    Text(
+                        text = "Shared location pin",
+                        color = Color.White,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Snapshot at send time",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = String.format(java.util.Locale.US, "%.4f, %.4f", lat, lon),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF0284C7).copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onOpenOnMap(lat, lon) }
+                    ) {
+                        Text(
+                            text = "Open on Map",
+                            color = Color(0xFF0284C7),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(vertical = 6.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+                    if (isMine && isLiveActive) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFFEF4444).copy(alpha = 0.14f),
+                            modifier = Modifier.clickable { onStopLive() }
+                        ) {
+                            Text(
+                                text = "Unsend",
+                                color = Color(0xFFDC2626),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Interactive Quick Poll Card inside Messenger DM with live Firestore voting & progress bars.
+ */
+@Composable
+fun ChatPollBubbleCard(
+    message: MessageEntity,
+    currentUserId: String,
+    isMine: Boolean
+) {
+    val options = remember(message.mediaUrl) {
+        val raw = message.mediaUrl.orEmpty()
+        if (raw.startsWith("poll_v1|")) raw.removePrefix("poll_v1|").split("|").filter { it.isNotBlank() }
+        else listOf("Yes", "No")
+    }
+    var votesMap by remember(message.id) { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    val scope = rememberCoroutineScope()
+
+    DisposableEffect(message.id) {
+        if (message.id.isBlank()) return@DisposableEffect onDispose {}
+        val reg = RepositoryManager.firestore.collection("messages")
+            .document(message.id)
+            .addSnapshotListener { doc, _ ->
+                if (doc != null && doc.exists()) {
+                    val rawVotes = doc.get("pollVotes") as? Map<*, *>
+                    if (rawVotes != null) {
+                        votesMap = rawVotes.entries.mapNotNull { (k, v) ->
+                            val key = k?.toString() ?: return@mapNotNull null
+                            val idx = (v as? Number)?.toInt() ?: return@mapNotNull null
+                            key to idx
+                        }.toMap()
+                    }
+                }
+            }
+        onDispose { reg.remove() }
+    }
+
+    val totalVotes = votesMap.size
+    val myVote = votesMap[currentUserId]
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        shadowElevation = 2.dp,
+        modifier = Modifier.width(238.dp)
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Default.Poll, contentDescription = null, tint = Color(0xFF00838F), modifier = Modifier.size(16.dp))
+                Text("POLL", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF00838F), letterSpacing = 0.6.sp)
+                Spacer(modifier = Modifier.weight(1f))
+                Text("$totalVotes vote${if (totalVotes == 1) "" else "s"}", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(
+                text = message.message.ifBlank { "Quick Poll" },
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.5.sp,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            options.forEachIndexed { idx, opt ->
+                val count = votesMap.values.count { it == idx }
+                val ratio = if (totalVotes > 0) count.toFloat() / totalVotes.toFloat() else 0f
+                val selected = myVote == idx
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                        .border(
+                            width = if (selected) 1.5.dp else 0.5.dp,
+                            color = if (selected) Color(0xFF00838F) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                        .clickable {
+                            if (message.id.isNotBlank() && currentUserId.isNotBlank()) {
+                                votesMap = votesMap.toMutableMap().apply { put(currentUserId, idx) }
+                                scope.launch {
+                                    runCatching {
+                                        RepositoryManager.firestore.collection("messages")
+                                            .document(message.id)
+                                            .update("pollVotes.$currentUserId", idx)
+                                    }
+                                }
+                            }
+                        }
+                ) {
+                    if (ratio > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(ratio.coerceIn(0.02f, 1f))
+                                .background(
+                                    if (selected) Color(0xFF00838F).copy(alpha = 0.28f)
+                                    else Color(0xFF0A84FF).copy(alpha = 0.14f)
+                                )
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = (if (selected) "✓ " else "") + opt,
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (totalVotes > 0) {
+                            Text(
+                                text = "${(ratio * 100).toInt()}%",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (selected) Color(0xFF00838F) else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
         }
