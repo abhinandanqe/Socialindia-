@@ -80,4 +80,23 @@ class ReferenceInteractionsTest {
         assertFalse(html.contains("unpkg.com"))
         assertFalse(html.contains("jsdelivr.net"))
     }
+
+    @Test fun menuSelectionCanStartEmptyAndCannotSubmitUntilChosen() = runBlocking {
+        val state = MessageSelection()
+        state.begin()
+        assertTrue(state.selecting)
+        state.commit { _,_ -> error("Empty selection") }
+        assertFalse(state.failed)
+        state.toggle("one")
+        state.toggle("one")
+        assertTrue(state.selecting)
+        state.toggle("two")
+        state.commit { ids,hide -> assertTrue(hide); ids }
+        assertFalse(state.selecting)
+        assertEquals(setOf("two"),state.undo)
+        state.begin()
+        assertTrue(state.undo.isEmpty())
+        state.reset()
+        assertFalse(state.selecting)
+    }
 }

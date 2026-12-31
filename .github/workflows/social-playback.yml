@@ -167,3 +167,20 @@ jobs:
         with:
           gradle-version: '9.3.1'
       - run: gradle :app:lintDebug
+      - name: Count lint findings without publishing source excerpts
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import collections, pathlib, xml.etree.ElementTree as ET
+          report = pathlib.Path("app/build/reports/lint-results-debug.xml")
+          if report.exists():
+              issues = ET.parse(report).findall("issue")
+              print("Lint counts", dict(collections.Counter(i.get("severity") for i in issues)))
+              for issue in issues:
+                  if issue.get("severity") in ("Fatal","Error"):
+                      loc = issue.find("location")
+                      if loc is not None:
+                          print("Lint error",issue.get("id"),pathlib.Path(loc.get("file","")).name,loc.get("line"))
+          else:
+              print("No lint XML available")
+          PY

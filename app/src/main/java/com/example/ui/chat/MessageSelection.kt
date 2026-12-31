@@ -30,15 +30,22 @@ internal class MessageSelection {
         private set
     var confirm by mutableStateOf(false)
     var failed by mutableStateOf(false)
-    val selecting get() = ids.isNotEmpty()
+    private var picking by mutableStateOf(false)
+    val selecting get() = picking || ids.isNotEmpty()
+    fun begin() {
+        if (busy) return
+        reset()
+        picking = true
+    }
     fun toggle(id: String) {
-        if (busy || id.isBlank()) return
+        if (busy || id.isBlank() || (id !in ids && ids.size >= 250)) return
         undo = emptySet()
         failed = false
         ids = if (id in ids) ids - id else ids + id
     }
     fun reset() {
         if (busy) return
+        picking = false
         ids = emptySet()
         undo = emptySet()
         confirm = false
@@ -55,6 +62,7 @@ internal class MessageSelection {
         try {
             val changed = change(snapshot, hide)
             undo = if (hide) changed else emptySet()
+            picking = false
             ids = emptySet()
         } catch (cancel: CancellationException) {
             throw cancel
@@ -120,7 +128,7 @@ internal fun SelectionBar(state: MessageSelection, change: suspend (Set<String>,
                         Icon(Icons.Default.Close, stringResource(android.R.string.cancel))
                     }
                     if (state.selecting) {
-                        TextButton(onClick = { state.confirm = true }, enabled = !state.busy,
+                        TextButton(onClick = { state.confirm = true }, enabled = !state.busy && state.ids.isNotEmpty(),
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                             Text(stringResource(R.string.hide_count, state.ids.size), color = MaterialTheme.colorScheme.error)
                         }

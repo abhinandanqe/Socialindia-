@@ -118,6 +118,7 @@ fun StoryPlayerOverlay(
         var previewUserId by remember { mutableStateOf<String?>(null) }
         var showReactionDock by remember { mutableStateOf(false) }
         var showStoryGiftSheet by remember { mutableStateOf(false) }
+        var isStoryMuted by remember { mutableStateOf(false) }
         var storyGiftBurst by remember { mutableStateOf<ContentGiftBurstEvent?>(null) }
         var storyReactionParticles by remember { mutableStateOf<List<FloatingParticle>>(emptyList()) }
 
@@ -546,6 +547,8 @@ fun StoryPlayerOverlay(
             val isImage = com.example.utils.MediaResolver.isImage(resolvedMediaUrl)
             val isStoryVideo = !resolvedMediaUrl.isNullOrEmpty() && !isImage
 
+            val isResharedReelStory = !pageStory.repostedPostId.isNullOrEmpty() && (!isExclusiveStory || isStoryUnlocked)
+
             if (isStoryVideo && (!isExclusiveStory || isStoryUnlocked)) {
                 var exoPlayer by remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
 
@@ -555,6 +558,7 @@ fun StoryPlayerOverlay(
                         try {
                             player = ExoPlayerUtils.createExoPlayer(context).apply {
                                 repeatMode = Player.REPEAT_MODE_ALL
+                                volume = if (isStoryMuted) 0f else 1f
                                 val dataSourceFactory = VideoCacheManager.createCacheDataSourceFactory(context)
                                 val playUrl = com.example.utils.MediaResolver.resolveVideoUrl(resolvedMediaUrl)
                                 if (playUrl.isNotBlank()) {
@@ -582,46 +586,112 @@ fun StoryPlayerOverlay(
                     }
                 }
 
-                Box(modifier = Modifier.fillMaxSize()) {
-                    MediaShimmerPlaceholder(modifier = Modifier.fillMaxSize())
-                    if (exoPlayer != null) {
-                        LaunchedEffect(isPaused, isCurrentPage, isDragging, hideUiOnHold) {
-                            exoPlayer?.playWhenReady = isCurrentPage && !isPaused && !isDragging && !hideUiOnHold
-                        }
+                LaunchedEffect(isStoryMuted, exoPlayer) {
+                    exoPlayer?.volume = if (isStoryMuted) 0f else 1f
+                }
+                LaunchedEffect(isPaused, isCurrentPage, isDragging, hideUiOnHold, exoPlayer) {
+                    exoPlayer?.playWhenReady = isCurrentPage && !isPaused && !isDragging && !hideUiOnHold
+                }
 
-                        AndroidView(
-                            factory = { ctx ->
-                                com.example.utils.ExoPlayerUtils.createTexturePlayerView(ctx).apply {
-                                    useController = false
-                                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                    isClickable = false
-                                    isFocusable = false
-                                    setOnTouchListener { _, _ -> false }
-                                }
-                            },
-                            update = { playerView ->
-                                if (playerView.player != exoPlayer) {
-                                    playerView.player = exoPlayer
-                                }
-                                if (!pageStory.isFilterBaked) {
-                                    com.example.filters.InstagramFilterPipeline.applyVideoRenderFilter(
-                                        playerView = playerView,
+                if (isResharedReelStory) {
+                    // Instagram R1/R2 ambient backdrop — NO cropped full-screen video behind a hollow wireframe box!
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color(0xFF1E202B), Color(0xFF0E1016), Color(0xFF191624))
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = Color.Black,
+                            shadowElevation = 18.dp,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                            modifier = Modifier
+                                .fillMaxWidth(0.76f)
+                                .aspectRatio(9f / 15.5f)
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                MediaShimmerPlaceholder(modifier = Modifier.fillMaxSize())
+                                if (exoPlayer != null) {
+                                    AndroidView(
+                                        factory = { ctx ->
+                                            com.example.utils.ExoPlayerUtils.createTexturePlayerView(ctx).apply {
+                                                useController = false
+                                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                                isClickable = false
+                                                isFocusable = false
+                                                setOnTouchListener { _, _ -> false }
+                                            }
+                                        },
+                                        update = { playerView ->
+                                            if (playerView.player != exoPlayer) {
+                                                playerView.player = exoPlayer
+                                            }
+                                            if (!pageStory.isFilterBaked) {
+                                                com.example.filters.InstagramFilterPipeline.applyVideoRenderFilter(
+                                                    playerView = playerView,
+                                                    filterId = pageStory.filterId,
+                                                    intensity = pageStory.filterIntensity
+                                                )
+                                            }
+                                        },
+                                        onRelease = { playerView ->
+                                            playerView.player = null
+                                        },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    com.example.filters.FilterEffectOverlay(
                                         filterId = pageStory.filterId,
-                                        intensity = pageStory.filterIntensity
+                                        intensity = pageStory.filterIntensity,
+                                        isVideo = true,
+                                        isFilterBaked = pageStory.isFilterBaked
                                     )
                                 }
-                            },
-                            onRelease = { playerView ->
-                                playerView.player = null
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        com.example.filters.FilterEffectOverlay(
-                            filterId = pageStory.filterId,
-                            intensity = pageStory.filterIntensity,
-                            isVideo = true,
-                            isFilterBaked = pageStory.isFilterBaked
-                        )
+                            }
+                        }
+                    }
+                } else {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        MediaShimmerPlaceholder(modifier = Modifier.fillMaxSize())
+                        if (exoPlayer != null) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    com.example.utils.ExoPlayerUtils.createTexturePlayerView(ctx).apply {
+                                        useController = false
+                                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                        isClickable = false
+                                        isFocusable = false
+                                        setOnTouchListener { _, _ -> false }
+                                    }
+                                },
+                                update = { playerView ->
+                                    if (playerView.player != exoPlayer) {
+                                        playerView.player = exoPlayer
+                                    }
+                                    if (!pageStory.isFilterBaked) {
+                                        com.example.filters.InstagramFilterPipeline.applyVideoRenderFilter(
+                                            playerView = playerView,
+                                            filterId = pageStory.filterId,
+                                            intensity = pageStory.filterIntensity
+                                        )
+                                    }
+                                },
+                                onRelease = { playerView ->
+                                    playerView.player = null
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            com.example.filters.FilterEffectOverlay(
+                                filterId = pageStory.filterId,
+                                intensity = pageStory.filterIntensity,
+                                isVideo = true,
+                                isFilterBaked = pageStory.isFilterBaked
+                            )
+                        }
                     }
                 }
             } else if (!isExclusiveStory || isStoryUnlocked) {
@@ -826,10 +896,15 @@ fun StoryPlayerOverlay(
                                 ?: false
                             var badgeUrl = postDoc.getString("userVerificationBadgeUrl")
                                 ?: postDoc.getString("verificationBadgeUrl").orEmpty()
-                            val thumb = postDoc.getString("thumbnailUrl")
-                                ?: postDoc.getString("posterUrl")
-                                ?: postDoc.getString("imageUrl")
-                                ?: ""
+                            val cleanPosterCandidates = listOfNotNull(
+                                postDoc.getString("coverUrl"),
+                                postDoc.getString("posterUrl"),
+                                postDoc.getString("thumbnailUrl"),
+                                postDoc.getString("imageUrl")
+                            ).filter { url ->
+                                url.isNotBlank() && !url.contains("blur", ignoreCase = true)
+                            }
+                            val thumb = cleanPosterCandidates.firstOrNull().orEmpty()
                             if (thumb.isNotBlank()) {
                                 origPosterUrl = com.example.utils.MediaResolver.resolveImageUrl(thumb)
                             }
@@ -869,88 +944,79 @@ fun StoryPlayerOverlay(
                     }
                 }
 
-                val cardThumb = origPosterUrl.ifBlank { resolvedMediaUrl }
+                val cardThumb = remember(origPosterUrl, resolvedMediaUrl, isStoryVideo) {
+                    val safePoster = origPosterUrl.takeIf {
+                        it.isNotBlank() && !it.contains("blur", ignoreCase = true)
+                    }
+                    when {
+                        safePoster != null -> safePoster
+                        !isStoryVideo && !resolvedMediaUrl.contains("blur", ignoreCase = true) -> resolvedMediaUrl
+                        else -> ""
+                    }
+                }
                 val cardCreator = origCreatorUsername.ifBlank { pageStory.mentionedUsername.orEmpty() }
                 val cardAvatar = origCreatorAvatar
+                val showOpaquePosterInsideCard = !isStoryVideo && cardThumb.isNotBlank()
 
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.32f))
-                )
-                Box(
-                    modifier = Modifier
                         .align(Alignment.Center)
-                        .fillMaxWidth(0.68f)
-                        .aspectRatio(0.68f)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF141418))
-                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(20.dp))
-                        .bounceClick(pressedScale = 0.96f)
+                        .fillMaxWidth(0.76f)
+                        .aspectRatio(9f / 15.5f)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(if (showOpaquePosterInsideCard) Color(0xFF141418) else Color.Transparent)
+                        .then(
+                            if (showOpaquePosterInsideCard) {
+                                Modifier.border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(22.dp))
+                            } else Modifier
+                        )
+                        .bounceClick(pressedScale = 0.97f)
                         .clickable {
                             onDismiss()
                             onNavigateToReel(previewRepostedId)
                         }
                 ) {
-                    AsyncImage(
-                        model = cardThumb,
-                        contentDescription = "Shared Reel Preview",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    // Top-left Reel icon + explicit "Watch full reel" pill CTA
+                    if (showOpaquePosterInsideCard) {
+                        AsyncImage(
+                            model = coil.request.ImageRequest.Builder(context)
+                                .data(cardThumb)
+                                .size(coil.size.Size.ORIGINAL)
+                                .crossfade(true)
+                                .diskCachePolicy(coil.request.CachePolicy.ENABLED)
+                                .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+                                .build(),
+                            contentDescription = "Shared Reel Preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    // Top-left crisp original creator badge pill (Instagram R1/R2 style)
                     Row(
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(10.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color.Black.copy(alpha = 0.62f))
-                            .border(0.75.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
-                            .padding(horizontal = 9.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Movie,
-                            contentDescription = "Reel",
-                            tint = Color.White,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "Watch full reel",
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    // Bottom dark gradient scrim with original creator avatar, username & verification badge
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .background(
                                 Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        Color.Black.copy(alpha = 0.72f),
-                                        Color.Black.copy(alpha = 0.88f)
-                                    )
+                                    colors = listOf(Color.Black.copy(alpha = 0.56f), Color.Transparent)
                                 )
                             )
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         if (cardCreator.isNotBlank()) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(26.dp)
+                                        .size(24.dp)
                                         .clip(CircleShape)
                                         .background(Color(0xFF2B2C32))
-                                        .border(1.dp, Color.White.copy(alpha = 0.75f), CircleShape),
+                                        .border(1.dp, Color.White.copy(alpha = 0.85f), CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (cardAvatar.isNotBlank()) {
@@ -964,7 +1030,7 @@ fun StoryPlayerOverlay(
                                         Text(
                                             text = cardCreator.take(1).uppercase(),
                                             color = Color.White,
-                                            fontSize = 11.sp,
+                                            fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
@@ -972,7 +1038,7 @@ fun StoryPlayerOverlay(
                                 Text(
                                     text = cardCreator,
                                     color = Color.White,
-                                    fontSize = 13.sp,
+                                    fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -982,22 +1048,55 @@ fun StoryPlayerOverlay(
                                     VerificationBadge(
                                         isVerified = true,
                                         badgeUrl = origCreatorBadgeUrl,
-                                        modifier = Modifier.size(14.dp),
+                                        modifier = Modifier.size(13.dp),
                                         showDialogOnClick = false
                                     )
                                 }
                             }
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
-                        Box(
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Default.Movie,
+                            contentDescription = "Reel",
+                            tint = Color.White.copy(alpha = 0.92f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    // Single clean bottom CTA pill ("Watch full reel") — no duplicate text
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.58f))
+                                )
+                            )
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color.White.copy(alpha = 0.18f))
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color.Black.copy(alpha = 0.62f))
+                                .border(0.75.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
+                                .padding(horizontal = 11.dp, vertical = 6.dp)
                         ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
                             Text(
-                                text = "Tap to watch reel",
+                                text = "Watch full reel",
                                 color = Color.White,
-                                fontSize = 11.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -1098,8 +1197,9 @@ fun StoryPlayerOverlay(
                             model = pageStory.avatarUrl,
                             contentDescription = null,
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(34.dp)
                                 .clip(CircleShape)
+                                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                                 .background(Color.Gray)
                                 .bounceClick().clickable {
                                     if (!pageStory.userId.isNullOrEmpty()) {
@@ -1109,9 +1209,10 @@ fun StoryPlayerOverlay(
                                 },
                             contentScale = ContentScale.Crop
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
                         Column(
                             modifier = Modifier
+                                .weight(1f)
                                 .bounceClick().clickable {
                                     if (!pageStory.userId.isNullOrEmpty()) {
                                         isPaused = true
@@ -1119,14 +1220,25 @@ fun StoryPlayerOverlay(
                                     }
                                 }
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(pageStory.username, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = pageStory.username,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
                                 if (pageStory.isVerified) {
                                     Spacer(modifier = Modifier.width(4.dp))
                                     VerificationBadge(
                                         isVerified = true,
                                         badgeUrl = pageStory.verificationBadgeUrl.ifBlank { null },
-                                        modifier = Modifier.size(15.dp),
+                                        modifier = Modifier.size(14.dp),
                                         showDialogOnClick = true
                                     )
                                 }
@@ -1134,19 +1246,24 @@ fun StoryPlayerOverlay(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(12.dp))
+                                            .clip(RoundedCornerShape(10.dp))
                                             .background(Color(0xFF10B981))
                                             .padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(Icons.Default.Star, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
                                             Spacer(modifier = Modifier.width(2.dp))
-                                            Text("Close Friends", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            Text("Close Friends", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(pageStory.timeAgo, color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = pageStory.timeAgo,
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    fontSize = 12.5.sp,
+                                    maxLines = 1
+                                )
                             }
                             if (!pageStory.musicTrackName.isNullOrBlank()) {
                                 Spacer(modifier = Modifier.height(2.dp))
@@ -1173,31 +1290,56 @@ fun StoryPlayerOverlay(
                                         color = Color.White.copy(alpha = 0.9f),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                     )
                                 }
                             }
                         }
 
-                        Spacer(modifier = Modifier.weight(1f))
+                        Spacer(modifier = Modifier.width(4.dp))
 
-                        if (pageStory.userId == currentUserId) {
-                            IconButton(onClick = {
-                                onDismiss()
-                                onAddStoryClick()
-                            }) {
-                                Icon(Icons.Default.Add, contentDescription = "Add to Story", tint = Color.White)
-                            }
-                            IconButton(onClick = {
-                                isPaused = true
-                                showOwnerMoreMenu = true
-                            }) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "Story Options", tint = Color.White)
+                        if (isStoryVideo) {
+                            IconButton(
+                                onClick = { isStoryMuted = !isStoryMuted },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isStoryMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                    contentDescription = if (isStoryMuted) "Unmute" else "Mute",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
                         }
 
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                        if (pageStory.userId == currentUserId) {
+                            IconButton(
+                                onClick = {
+                                    isPaused = true
+                                    showOwnerMoreMenu = true
+                                },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.MoreVert,
+                                    contentDescription = "Story Options",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Close",
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
                         }
                     }
                 }
@@ -1213,97 +1355,152 @@ fun StoryPlayerOverlay(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f))))
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.62f), Color.Black.copy(alpha = 0.86f))
+                            )
+                        )
                         .navigationBarsPadding()
-                        .padding(start=16.dp, end=16.dp, top=16.dp, bottom=32.dp)
+                        .padding(start = 10.dp, end = 10.dp, top = 16.dp, bottom = 36.dp)
                 ) {
                     val pageStory = activeStories.getOrNull(currentStoryIndex)
                     if (pageStory != null && pageStory.userId == currentUserId) {
+                        val viewTotal = maxOf(liveViewCount, pageStory.viewers.size)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 58.dp)
                         ) {
-                            // 1:1 Instagram "Seen by" Viewers & Reactions Pill
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
+                            // 1. Activity (with live count badge)
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(22.dp))
-                                    .background(Color.White.copy(alpha = 0.22f))
-                                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(22.dp))
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
                                     .clickable {
                                         isPaused = true
                                         showViewersSheet = true
                                     }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                                    .padding(vertical = 6.dp)
                             ) {
-                                Icon(Icons.Default.Visibility, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Activity • ${maxOf(liveViewCount, pageStory.viewers.size)}",
-                                    color = Color.White,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                if (liveLikesCount > 0) {
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "❤️🔥 $liveLikesCount",
-                                        color = Color(0xFFFFD54F),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.ExtraBold
+                                Box(contentAlignment = Alignment.TopEnd) {
+                                    Icon(
+                                        imageVector = Icons.Default.Visibility,
+                                        contentDescription = "Activity",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp)
                                     )
+                                    if (viewTotal > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .offset(x = 8.dp, y = (-4).dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (liveLikesCount > 0) Color(0xFFFF2D55) else Color(0xFF0095F6))
+                                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                                        ) {
+                                            Text(
+                                                text = "$viewTotal",
+                                                color = Color.White,
+                                                fontSize = 8.5.sp,
+                                                fontWeight = FontWeight.ExtraBold
+                                            )
+                                        }
+                                    }
                                 }
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text("Activity", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                             }
 
-                            // Add to Highlight button
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
+                            // 2. Add Story
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(Color.White.copy(alpha = 0.2f))
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        onDismiss()
+                                        onAddStoryClick()
+                                    }
+                                    .padding(vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Default.AddCircleOutline, contentDescription = "Add", tint = Color.White, modifier = Modifier.size(22.dp))
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text("Add", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                            }
+
+                            // 3. Highlight
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
                                     .clickable {
                                         isPaused = true
                                         showAddToHighlightDialog = true
                                     }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                                    .padding(vertical = 6.dp)
                             ) {
-                                Icon(Icons.Default.BookmarkBorder, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Highlight", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Icon(Icons.Default.BookmarkBorder, contentDescription = "Highlight", tint = Color.White, modifier = Modifier.size(22.dp))
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text("Highlight", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                             }
 
-                            // Share button (opens ModernShareBottomSheet)
-                            IconButton(
-                                onClick = {
-                                    isPaused = true
-                                    showShareSheet = true
-                                },
-                                modifier = Modifier.size(38.dp)
+                            // 4. Send / Share
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        isPaused = true
+                                        showShareSheet = true
+                                    }
+                                    .padding(vertical = 6.dp)
                             ) {
-                                Icon(Icons.Default.Send, contentDescription = "Share", tint = Color.White)
+                                Icon(
+                                    imageVector = Icons.Filled.Send,
+                                    contentDescription = "Send",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text("Send", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                             }
 
-                            // Mention button (opens hidden mentions sheet)
-                            IconButton(
-                                onClick = {
-                                    isPaused = true
-                                    showHiddenMentionsSheet = true
-                                },
-                                modifier = Modifier.size(38.dp)
+                            // 5. Mention (hidden mentions)
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        isPaused = true
+                                        showHiddenMentionsSheet = true
+                                    }
+                                    .padding(vertical = 6.dp)
                             ) {
-                                Icon(Icons.Default.AlternateEmail, contentDescription = "Mention", tint = Color.White)
+                                Icon(Icons.Default.AlternateEmail, contentDescription = "Mention", tint = Color.White, modifier = Modifier.size(22.dp))
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text("Mention", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                             }
 
-                            // More options button (Edit, Delete, Settings)
-                            IconButton(
-                                onClick = {
-                                    isPaused = true
-                                    showOwnerMoreMenu = true
-                                },
-                                modifier = Modifier.size(40.dp)
+                            // 6. More
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        isPaused = true
+                                        showOwnerMoreMenu = true
+                                    }
+                                    .padding(vertical = 6.dp)
                             ) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "More", tint = Color.White)
+                                Icon(Icons.Default.MoreVert, contentDescription = "More", tint = Color.White, modifier = Modifier.size(22.dp))
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text("More", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                             }
                         }
                     } else if (pageStory != null) {

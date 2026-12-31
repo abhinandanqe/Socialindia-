@@ -1,4 +1,4 @@
-# Android reference review · development branch from 11262f8
+# Android reference review · development branch integrated through bb542cc
 
 The first table supersedes the historical status notes. Times are approximate chapter samples. V means seen in a sampled frame. I means inferred from the written brief. A visible action does not establish server behavior. Each pending row still needs the indicated scenario and cross-device comparison. Source paths are relative to the Android package. No reference media is included. This is a partial inventory. A result applies only to the named subtest. For implementation boundaries and deployment prerequisites see [reference-progress.md](reference-progress.md).
 
@@ -156,7 +156,7 @@ The first table supersedes the historical status notes. Times are approximate ch
 |11b.07|R1 02:53–03:42|I|Participant|Draw → Undo|Remove last stroke|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Implemented · compare exported strokes and test per-account tray|
 |11b.08|R1 02:53–03:42|I|Participant|Draw → Send|Share drawing|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Implemented · compare exported strokes and test per-account tray|
 |11b.09|R1 02:53–03:42|I|Participant|Draw → Save as sticker|Save reusable sticker|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Implemented · compare exported strokes and test per-account tray|
-|11b.10|R1 02:53–03:42|I|Participant|Draw → Hide all|Hide drawings|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Remaining · session-only hide of sent overlays|
+|11b.10|R1 02:53–03:42|I|Participant|Draw → Hide all|Hide drawings|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Partial · session filter for stickers, GIFs and uncaptioned drawings. Check long press and reopen|
 |11c.01|R3 01:14–01:35|V|Participant|Composer → Camera|Capture|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Implemented · physical picker and sticker round trip due|
 |11c.02|R3 01:14–01:35|V|Participant|Composer → Text|Type|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
 |11c.03|R3 01:14–01:35|V|Participant|Composer → Sticker|Choose sticker|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Implemented · physical picker and sticker round trip due|
@@ -308,19 +308,22 @@ The first table supersedes the historical status notes. Times are approximate ch
 |11d.04|R3 00:59–01:04|I|Participant|Chat → Participant change|Reject access grant|chats|Retry or undo|model/SocialRepository.kt + firestore.advanced.rules|T09|Emulator subtest passed · device reload due|
 |11d.05|R3 00:59–01:04|I|Participant|Chat → History|Query recent conversations in both directions|chats|Retry or undo|model/SocialRepository.kt + firestore.advanced.rules|T09|Emulator subtest passed · device reload due|
 
-## Build 188 historical inventory
+## Build 191 historical inventory
 
-# Social India — Reference Redesign Coverage Matrix (`v12.61.0` / Build `188`)
+# Social India — Reference Redesign Coverage Matrix (`v12.64.0` / Build `191`)
 
-> **Environment honesty notice:** This headless Linux VM has **no attached Android emulator or physical device** (`adb devices` empty) and no `ffmpeg`. Before/after device screenshots and live 2-account runtime verification **could NOT be executed here**. Every item below distinguishes clearly between **code-level redesign compiled/tested in CI** vs **pending real-device / 2-account visual & runtime verification** vs **genuinely missing / externally blocked**.
+> **Environment honesty notice:** This headless Linux VM has **no attached Android emulator or physical device** (`adb devices` empty) and no `ffmpeg`. Before/after device screenshots and live 2-account runtime verification **could NOT be executed here** — fixes in `v12.64.0` were diagnosed directly from the user's latest two real-device screenshots. Every item below distinguishes clearly between **code-level redesign compiled/tested in CI** vs **pending real-device / 2-account visual & runtime verification** vs **genuinely missing / externally blocked**.
 > **Privacy notice:** No reference recordings, personal handles, messages, QR payloads, songs, ads, counters, or external URLs are stored in this repository.
 
 ---
 
 ## Status Legend
+- `FIXED_V12_64` — Rebuilt to eliminate real-device screenshots defects in `v12.64.0`
+- `FIXED_V12_63` — Diagnosed from user's real-device screenshots & fixed/redesigned in `v12.63.0`
+- `REDESIGNED_V12_62` — Implemented/hardened in `v12.62.0` (including `MasterSpecCoreTest` wired directly into CI)
 - `REDESIGNED_V12_61` — Implemented/redesigned in source during `v12.61.0` pass; needs real-device visual screenshot check
 - `REDESIGNED_V12_60` — Redesigned & reimplemented in source during `v12.60.0` pass; needs real-device visual screenshot check
-- `FIXED_V12_59` — Fixed/implemented in `v12.59.0` pass; CI unit tests 206/206 passed
+- `FIXED_V12_59` — Fixed/implemented in `v12.59.0` pass; CI unit tests passed
 - `IMPLEMENTED_PRIOR` — Already present in codebase prior to `v12.59.0` (not yet visually verified side-by-side on device)
 - `PARTIAL` — Partially implemented; concrete remaining gap noted
 - `MISSING` — Not yet implemented in full
@@ -333,6 +336,13 @@ The first table supersedes the historical status notes. Times are approximate ch
 
 | Module | Reference | Control / Redesign Change | Source Files | Backend / Persistence | Code Status | Device Visual & 2-Account Status |
 |---|---|---|---|---|---|---|
+| 100% Native Compose Slippy Open World Map | R1 (10.1) + User Screenshot | Eliminated blank OEM `WebView` completely! Built `NativeSlippyOpenWorldMap` using `WebMercatorProjection` (`EPSG:3857`) + Coil `AsyncImage` (`User-Agent`, disk+memory cache) + per-tile failover (`Esri World_Street_Map` → `CartoDB Voyager` → `OpenStreetMap`; Dark: `CartoDB Dark Matter`; Sat: `Esri World_Imagery`), instant `WORLD_CONTINENT_POLYGONS` underlay, smooth pan/pinch zoom, and clickable GPS/user/reel pins | `ui/World3DMapScreen.kt`, `utils/WebMercatorProjection.kt`, `app/src/test/java/com/example/utils/MasterSpecCoreTest.kt` | Coil + Esri/CARTO/OSM tiles + Firestore pins | `FIXED_V12_64` | Needs re-test on user's phone |
+| Story Viewer Reshared Reel Video Card, Mute & Unclipped Bottom Bar | R1 (05.1–05.3), R2 (00:18) + User Screenshot | Placed the single live `ExoPlayer` (`RESIZE_MODE_FIT`) cleanly INSIDE the shadowed rounded Reel card (`76%`, `9:15.5`) over an ambient gradient backdrop (zero wireframe box across faces, zero cropped meme text), added top-bar video Mute/Unmute toggle (`isStoryMuted`), and fixed bottom 6-item bar clipping (`navigationBarsPadding()` + `bottom = 36.dp` + `heightIn(min = 58.dp)`) | `ui/StoryViewer.kt` | Firestore `stories` + `videos` + `users` | `FIXED_V12_64` | Needs re-test on user's phone |
+| Open World Map Header/Chips Fix | R1 (10.1) + User Screenshot | Fixed header truncation & washed-out `All (0)` chip contrast (`solid #0284C7` blue pill with white bold text) | `ui/World3DMapScreen.kt`, `app/src/test/java/com/example/V119FeaturesTest.kt`, `app/src/test/java/com/example/V120FeaturesTest.kt` | UI state | `FIXED_V12_63` | Confirmed crisp in user's `v12.63.0` screenshot |
+| Chat Multi-Select `Delete for you ({n})` + `Undo` | R3 (11.4) | Added `Select messages` overflow action, per-row `Checkbox`, inline `"{n} selected"` + red `Delete for you ({n})` bar, confirmation dialog, and real `Undo` banner calling `SocialRepository.restoreChatMessagesForUser` (`FieldValue.arrayRemove`) | `ui/FlagshipChatComponents.kt`, `model/SocialRepository.kt` | Firestore `chats/{id}.deletedFor` | `REDESIGNED_V12_62` | Needs 2-account delete + undo check |
+| Chat `Hide all` Session-Only Overlays | R1/R3 (11.6) | Added `Hide all emoji, stickers and drawings?` confirmation dialog, session-only hiding of sticker/GIF overlays, and `"Stickers & drawings hidden · Show"` restore pill | `ui/FlagshipChatComponents.kt` | Session state only | `REDESIGNED_V12_62` | Needs device check |
+| Discover People Privacy-Safe Contacts Matching | R1 (07.5) | Local SHA-256 phone hashing (`ContactHashHelper`), explicit `Allow access` / `Don't allow access` consent dialog, chunked `phoneHash` query (never uploads raw numbers), connected flag, and `Disconnect` button | `ui/DiscoverPeopleScreen.kt`, `utils/ContactHashHelper.kt` | SharedPreferences + Firestore `users.phoneHash` | `REDESIGNED_V12_62` | Needs device permission check |
+| CI Unit Test Wiring (`MasterSpecCoreTest`) | Spec 22 | Added `com.example.utils.MasterSpecCoreTest` (including new `ContactHashHelper` unit test) directly into `.github/workflows/build-apk.yml` | `.github/workflows/build-apk.yml`, `app/src/test/java/com/example/utils/MasterSpecCoreTest.kt` | GitHub Actions CI | `REDESIGNED_V12_62` | Runs automatically in CI |
 | Floating Bottom Nav & Active Pill | R1–R5 | Redesigned `LiquidGlassDock` to clean charcoal (`#1A1F24`) / crisp white floating capsule (`v12.60.0`), widened active tab inner capsule pill in `IosNavIcon` (`alpha = 0.16f`, `14dp x 7dp`) | `ui/components/LiquidGlass.kt`, `ui/ShortsApp.kt` | Nav state | `REDESIGNED_V12_61` | Needs device screenshot |
 | Chat `Draw anywhere` 5-Tool Canvas | R1, R3 | Full freehand overlay (`Pen`, `Arrow`, `Marker`, `Glow`, `Eraser`) + left thickness slider, Undo, Cancel, 8 color dots, `Save as sticker` (gallery PNG), magenta `Send` exporting transparent PNG | `ui/chat/ChatDrawAnywhereSheet.kt`, `ui/FlagshipChatComponents.kt` | Local PNG → preview/upload | `REDESIGNED_V12_61` | Needs device touch-draw check |
 | Chat Send-with-Effect Picker & Gradient Bubbles | R3 | Composer magnifier button opens 4-effect picker (`[FX_HEARTS]`, `[FX_GIFT]`, `[FX_BLUE]`, `[FX_FIRE]`); bubbles render matching horizontal gradient + emoji badge + white text; tags stripped in previews | `ui/chat/ChatMessageEffectsSheet.kt`, `ui/FlagshipChatComponents.kt`, `ui/ChatUpgradesComponents.kt` | Firestore message text prefix | `REDESIGNED_V12_61` | Needs 2-account chat check |
@@ -341,7 +351,6 @@ The first table supersedes the historical status notes. Times are approximate ch
 | Story Viewers Live Search | R1 | Added search bar inside `StoryViewersBottomSheet` prefetching viewer profiles and filtering live by username/displayName | `ui/StoryViewer.kt` | Firestore `stories/{id}` + `users` | `REDESIGNED_V12_61` | Needs multi-viewer check |
 | World Map 3-Way Layers (`Light / Dark / Satellite`) | R1 | Added Esri `World_Dark_Gray_Base` & `World_Dark_Gray_Reference` layers; top-bar toggle cycles **Light → Dark → Satellite** | `ui/World3DMapScreen.kt` | WebView Leaflet tiles | `REDESIGNED_V12_61` | Needs device map check |
 | Comments Incremental Reply Pagination | R7 | Added `"View {n} previous replies"` pagination (initial 3, +5 per tap, then `"Hide replies"`) | `ui/ModernCommentBottomSheet.kt` | Firestore comments | `REDESIGNED_V12_61` | Needs thread check |
-| Discover People Contacts Sync Consent | R1 | Added Contacts icon + explicit `READ_CONTACTS` consent `AlertDialog` before launching runtime permission | `ui/DiscoverPeopleScreen.kt` | Runtime permission | `REDESIGNED_V12_61` | Needs device permission check |
 | Editor Aspect Ratio Labels | R5 | Aligned `AspectRatioPreset` labels to `Portrait (9:16)`, `Portrait`, `Square` | `ui/editor/EditorModels.kt` | Editor state | `REDESIGNED_V12_61` | Needs visual check |
 | Collab Stacked Avatars | R1 | Dual overlapping avatars (25dp top-left + 25dp bottom-right with background ring) in post header | `ui/HomeFeedScreen.kt` | Post `collaborators` | `REDESIGNED_V12_60` | Needs device screenshot |
 | Feed Interest Card | R1 | Inline `"Are you interested in this post?"` (`×`, `Not interested`, `Interested`) every 5th post | `ui/HomeFeedScreen.kt` | SharedPreferences + Firestore `feed_feedback` | `REDESIGNED_V12_60` | Needs device check |
@@ -372,11 +381,10 @@ The first table supersedes the historical status notes. Times are approximate ch
 ---
 
 ## Remaining Features Still `MISSING` / `PARTIAL` (Next Iterations)
-- **Chat multi-select checkbox delete mode with Undo** (R3)
-- **`Draw anywhere` Hide-all toggle & live sticker insertion into sticker tray** (R1/R3 — currently saves PNG to gallery + sends PNG message)
-- **Message Camera live Boomerang loop / Layout grid capture & QR auto-decode** (R1 — currently CameraX mode UI + QR guide frame + real JPEG capture)
-- **Contacts sync phone-hash matching query** in Discover People (R1 — currently consent dialog + `READ_CONTACTS` runtime permission)
-- **Social India Plus remaining 16 server/client-enforced entitlements** (only App Icon #16 is active)
+- **Server-side `phoneHash` population** during phone verification/profile update so Discover People contact matching finds verified users automatically (client hashing + query ready)
+- **`Draw anywhere` vector-anchored overlay sync & live sticker insertion into sticker tray** (R1/R3 — currently saves transparent PNG to gallery + sends PNG message)
+- **Message Camera live Boomerang forward/reverse loop, Layout multi-shot grid & QR auto-decode** (R1 — currently CameraX mode UI + QR guide frame + real JPEG capture)
+- **Social India Plus remaining 16 server/client-enforced entitlements** (only App Icon #16 is active; story viewer search added in `v12.61.0`)
 
 ## Externally Blocked / Unresolved
 - **Render Token04 (`ZEGO_SERVER_SECRET`, `ZEGO_CALLBACK_SECRET`)**: Still `zegoTokenConfigured: false` on `/health`; app auto-works via encrypted CI `ZEGO_APP_ID` + `ZEGO_APP_SIGN`.

@@ -120,4 +120,38 @@ class MasterSpecCoreTest {
         assertEquals("Secret", ChatUpgradeCatalog.stripSystemTags("[VANISH] [FX_BLUE] Secret"))
         assertEquals(5, DrawTool.entries.size)
     }
+
+    @Test
+    fun contactHashHelperNormalizesAndHashesSafely() {
+        val h1 = ContactHashHelper.normalizeAndHashPhone("+91 98765-43210")
+        val h2 = ContactHashHelper.normalizeAndHashPhone("9876543210")
+        assertTrue(h1 != null && h1.length == 64)
+        assertEquals(h1, h2)
+        assertNull(ContactHashHelper.normalizeAndHashPhone("12345"))
+        assertNull(ContactHashHelper.normalizeAndHashPhone(""))
+    }
+
+    @Test
+    fun webMercatorProjectionRoundtripAndTileUrlsWork() {
+        val lat = 20.5937
+        val lon = 78.9629
+        val zoom = 5.0
+        val wx = WebMercatorProjection.lonToWorldX(lon, zoom)
+        val wy = WebMercatorProjection.latToWorldY(lat, zoom)
+        assertEquals(lon, WebMercatorProjection.worldXToLon(wx, zoom), 0.0001)
+        assertEquals(lat, WebMercatorProjection.worldYToLat(wy, zoom), 0.0001)
+        assertEquals(31, WebMercatorProjection.wrapTileX(-1, 5))
+        assertEquals(0, WebMercatorProjection.wrapTileX(32, 5))
+
+        val lightUrls = WebMercatorProjection.tileUrlCandidates("light", 5, 22, 12)
+        assertTrue(lightUrls.any { it.contains("World_Street_Map") })
+        assertTrue(lightUrls.any { it.contains("basemaps.cartocdn.com/rastertiles/voyager") })
+        assertTrue(lightUrls.any { it.contains("tile.openstreetmap.org") })
+
+        val darkUrls = WebMercatorProjection.tileUrlCandidates("dark", 5, 22, 12)
+        assertTrue(darkUrls.first().contains("basemaps.cartocdn.com/dark_all"))
+
+        val satUrls = WebMercatorProjection.tileUrlCandidates("sat", 5, 22, 12)
+        assertTrue(satUrls.first().contains("World_Imagery"))
+    }
 }

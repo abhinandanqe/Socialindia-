@@ -23,6 +23,7 @@ import com.example.model.RepositoryManager
 import com.example.model.SuggestedUser
 import com.example.utils.SoundManager
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,47 +78,132 @@ fun DiscoverPeopleScreen(
                     }
                 },
                 actions = {
-                    var showContactsConsent by remember { mutableStateOf(false) }
                     val context = androidx.compose.ui.platform.LocalContext.current
+                    val prefs = remember { context.getSharedPreferences("si_contacts_prefs", android.content.Context.MODE_PRIVATE) }
+                    var contactsConnected by remember { mutableStateOf(prefs.getBoolean("contacts_connected", false)) }
+                    var showContactsConsent by remember { mutableStateOf(false) }
+                    var isSyncingContacts by remember { mutableStateOf(false) }
+
+                    fun syncContactsHashed() {
+                        if (isSyncingContacts) return
+                        isSyncingContacts = true
+                        scope.launch {
+                            try {
+                                val hashes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    val set = mutableSetOf<String>()
+                                    val cursor = context.contentResolver.query(
+                                        android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                                        arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER),
+                                        null,
+                                        null,
+                                        null
+                                    )
+                                    cursor?.use { c ->
+                                        val idx = c.getColumnIndex(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER)
+                                        while (c.moveToNext() && set.size < 300) {
+                                            val raw = if (idx >= 0) c.getString(idx).orEmpty() else ""
+                                            com.example.utils.ContactHashHelper.normalizeAndHashPhone(raw)?.let { set.add(it) }
+                                        }
+                                    }
+                                    set.toList()
+                                }
+                                var matchedCount = 0
+                                if (hashes.isNotEmpty()) {
+                                    val matchedIds = mutableSetOf<String>()
+                                    hashes.chunked(30).take(5).forEach { chunk ->
+                                        try {
+                                            val snap = RepositoryManager.firestore.collection("users")
+                                                .whereIn("phoneHash", chunk)
+                                                .get()
+                                                .await()
+                                            snap.documents.forEach { matchedIds.add(it.id) }
+                                        } catch (_: Exception) {}
+                                    }
+                                    matchedCount = matchedIds.size
+                                }
+                                prefs.edit().putBoolean("contacts_connected", true).apply()
+                                contactsConnected = true
+                                android.widget.Toast.makeText(
+                                    context,
+                                    if (matchedCount > 0) "Contacts connected — $matchedCount matches found" else "Contacts connected — 0 matches found yet",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            } catch (_: Exception) {
+                                android.widget.Toast.makeText(context, "Could not read contacts", android.widget.Toast.LENGTH_SHORT).show()
+                            } finally {
+                                isSyncingContacts = false
+                            }
+                        }
+                    }
+
                     val contactsPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
                         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
                     ) { granted ->
-                        android.widget.Toast.makeText(
-                            context,
-                            if (granted) "Contacts access granted — matching friends" else "Contacts sync skipped",
-                            android.widget.Toast.LENGTH_SHORT
-                        ).show()
+                        if (granted) {
+                            syncContactsHashed()
+                        } else {
+                            android.widget.Toast.makeText(context, "Contacts sync skipped", android.widget.Toast.LENGTH_SHORT).show()
+                        }
                     }
                     if (showContactsConsent) {
                         AlertDialog(
                             onDismissRequest = { showContactsConsent = false },
-                            title = { Text("Sync contacts", fontWeight = FontWeight.Bold) },
+                            title = {
+                                Text(
+                                    if (contactsConnected) "Contacts connected" else "Connect contacts",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
                             text = {
                                 Text(
-                                    "Allow Social India to check which people from your contacts already use the app so you can follow friends. You can skip this anytime.",
+                                    if (contactsConnected) {
+                                        "Contacts sync is enabled. Phone numbers are hashed on your device and never stored in plain text. You can disconnect anytime."
+                                    } else {
+                                        "Allow Social India to check hashed phone numbers from your contacts to find friends who already use the app. Raw phone numbers are never uploaded."
+                                    },
                                     fontSize = 13.5.sp
                                 )
                             },
                             confirmButton = {
-                                Button(onClick = {
-                                    showContactsConsent = false
-                                    contactsPermLauncher.launch(android.Manifest.permission.READ_CONTACTS)
-                                }) {
-                                    Text("Allow")
+                                if (contactsConnected) {
+                                    Button(onClick = {
+                                        showContactsConsent = false
+                                        syncContactsHashed()
+                                    }) {
+                                        Text("Sync again")
+                                    }
+                                } else {
+                                    Button(onClick = {
+                                        showContactsConsent = false
+                                        contactsPermLauncher.launch(android.Manifest.permission.READ_CONTACTS)
+                                    }) {
+                                        Text("Allow access")
+                                    }
                                 }
                             },
                             dismissButton = {
-                                TextButton(onClick = { showContactsConsent = false }) {
-                                    Text("Not now")
+                                if (contactsConnected) {
+                                    TextButton(onClick = {
+                                        showContactsConsent = false
+                                        prefs.edit().putBoolean("contacts_connected", false).apply()
+                                        contactsConnected = false
+                                        android.widget.Toast.makeText(context, "Contacts disconnected", android.widget.Toast.LENGTH_SHORT).show()
+                                    }) {
+                                        Text("Disconnect", color = MaterialTheme.colorScheme.error)
+                                    }
+                                } else {
+                                    TextButton(onClick = { showContactsConsent = false }) {
+                                        Text("Don't allow access")
+                                    }
                                 }
                             }
                         )
                     }
-                    IconButton(onClick = { showContactsConsent = true }) {
+                    IconButton(onClick = { showContactsConsent = true }, enabled = !isSyncingContacts) {
                         Icon(
                             Icons.Default.Contacts,
-                            contentDescription = "Sync Contacts",
-                            tint = MaterialTheme.colorScheme.onBackground
+                            contentDescription = "Connect Contacts",
+                            tint = if (contactsConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
                         )
                     }
                     IconButton(onClick = {

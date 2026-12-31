@@ -66,7 +66,8 @@ data class PendingUpload(
     val isVideo: Boolean,
     val caption: String,
     val replyToId: String?,
-    val replyToText: String?
+    val replyToText: String?,
+    val isDrawing: Boolean = false
 )
 
 @Composable
@@ -300,6 +301,9 @@ fun FlagshipChatWindow(
     var previewMediaUri by remember { mutableStateOf<Uri?>(null) }
     var previewIsVideo by remember { mutableStateOf(false) }
     var showGiftBoxWrapDialog by remember { mutableStateOf(false) }
+    var showHideAllConfirm by remember(currentUserId,otherUser.id) { mutableStateOf(false) }
+    var hideAllOverlaysForSession by remember(currentUserId,otherUser.id) { mutableStateOf(false) }
+    var drawingPreview by remember(currentUserId,otherUser.id) { mutableStateOf<Uri?>(null) }
     var showDrawAnywhereOverlay by remember { mutableStateOf(false) }
     var showMessageEffectsSheet by remember { mutableStateOf(false) }
     var showMessageCameraOverlay by remember { mutableStateOf(false) }
@@ -452,7 +456,7 @@ fun FlagshipChatWindow(
                     getVideoDurationSeconds(context, pending.uri)
                 } else 0
 
-                val mediaType = if (pending.isVideo) "video" else "image"
+                val mediaType = if (pending.isVideo) "video" else if (pending.isDrawing && pending.caption.isBlank()) "sticker" else "image"
                 val defaultText = if (pending.isVideo) "🎥 Video" else "📷 Photo"
                 val textToSend = pending.caption.ifEmpty { defaultText }
 
@@ -501,11 +505,12 @@ fun FlagshipChatWindow(
     }.collectAsState(initial = com.example.model.PrivacyControlsData())
     val effectiveWordFilterActive = chatWordFilterEnabled && (privacyControls.filterOffensiveComments || privacyControls.customBlockedWords.isNotEmpty())
 
-    val displayedMessages = remember(messages, inChatSearchQuery, showInChatSearch, effectiveWordFilterActive, privacyControls.customBlockedWords, currentUserId) {
-        if (!showInChatSearch || inChatSearchQuery.isBlank()) messages
+    val displayedMessages = remember(hideAllOverlaysForSession, messages, inChatSearchQuery, showInChatSearch, effectiveWordFilterActive, privacyControls.customBlockedWords, currentUserId) {
+        val visible = if (!hideAllOverlaysForSession) messages else messages.filterNot { it.mediaType in setOf("gif","sticker","drawing") }
+        if (!showInChatSearch || inChatSearchQuery.isBlank()) visible
         else {
             val q = inChatSearchQuery.trim()
-            messages.filter { msg ->
+            visible.filter { msg ->
                 val isFiltered = msg.senderId != currentUserId &&
                     effectiveWordFilterActive &&
                     com.example.utils.InstagramFeaturesManager.matchFilteredChatMessage(
@@ -805,6 +810,37 @@ fun FlagshipChatWindow(
                             onClick = {
                                 showHeaderOverflowMenu = false
                                 showDrawAnywhereOverlay = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (selection.selecting) "Cancel selection" else "Select messages") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.CheckBox,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            },
+                            onClick = {
+                                showHeaderOverflowMenu = false
+                                if (selection.selecting) selection.reset() else selection.begin()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (hideAllOverlaysForSession) "Show stickers & drawings" else "Hide all stickers & drawings") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (hideAllOverlaysForSession) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                    contentDescription = null
+                                )
+                            },
+                            onClick = {
+                                showHeaderOverflowMenu = false
+                                if (hideAllOverlaysForSession) {
+                                    hideAllOverlaysForSession = false
+                                } else {
+                                    showHideAllConfirm = true
+                                }
                             }
                         )
                         DropdownMenuItem(
@@ -1252,6 +1288,48 @@ fun FlagshipChatWindow(
                     TextButton(onClick = { showClearChatConfirm = false }) { Text("Cancel") }
                 }
             )
+        }
+
+        // Hide-all session overlay confirmation (Spec 11.6)
+        if (showHideAllConfirm) {
+            AlertDialog(
+                onDismissRequest = { showHideAllConfirm = false },
+                title = { Text("Hide stickers, GIFs and drawings?", fontWeight = FontWeight.Bold) },
+                text = { Text("Items will be hidden only for this viewing session and will reappear when you reopen the chat.") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showHideAllConfirm = false
+                            hideAllOverlaysForSession = true
+                        }
+                    ) {
+                        Text("Hide all", color = Color(0xFFE53935), fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showHideAllConfirm = false }) { Text("Cancel") }
+                }
+            )
+        }
+
+        // Session-only hidden stickers/drawings indicator
+        if (hideAllOverlaysForSession) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(top = 6.dp)
+                    .clickable { hideAllOverlaysForSession = false }
+            ) {
+                Text(
+                    text = "Stickers & drawings hidden · Show",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                )
+            }
         }
 
         LazyColumn(
@@ -2139,7 +2217,8 @@ fun FlagshipChatWindow(
         com.example.ui.chat.ChatDrawAnywhereOverlay(
             onDismiss = { showDrawAnywhereOverlay = false },
             onSendDrawingPng = { pngFile ->
-                previewMediaUri = android.net.Uri.fromFile(pngFile)
+                drawingPreview = android.net.Uri.fromFile(pngFile)
+                previewMediaUri = drawingPreview
                 previewIsVideo = false
             },
             onSaveAsStickerPng = { pngFile ->
@@ -2259,6 +2338,7 @@ fun FlagshipChatWindow(
             val pending = PendingUpload(
                 id = "pending_${UUID.randomUUID().toString().take(8)}",
                 uri = finalUri,
+                isDrawing = drawingPreview == uri,
                 isVideo = previewIsVideo,
                 caption = finalCaption,
                 replyToId = rep?.id,
