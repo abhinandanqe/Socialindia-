@@ -37,7 +37,7 @@ def checked_info(release, artifacts):
         raise ValueError("Wrong APK size in update manifest")
     return dict(versionName=version, versionCode=code, fileSizeMb=size,
                 releaseDate=datetime.date.fromisoformat(info["releaseDate"]).isoformat(),
-                apkName=name, downloadUrl=url, releasePageUrl=f"{base}/tag/{tag}", notes=info["notes"])
+                apkName=name, apkSha256=digest.removeprefix("sha256:"), downloadUrl=url, releasePageUrl=f"{base}/tag/{tag}", notes=info["notes"])
 
 
 def replace_one(text, pattern, value):
@@ -56,7 +56,11 @@ def render(root, info):
     section, = re.findall(r"^  apkInfo: \{\n.*?^  \}", js, re.M | re.S)
     if int(re.search(r"versionCode: (\d+)", section)[1]) > info["versionCode"]:
         raise ValueError("Refusing to roll back a newer download")
+    if not re.fullmatch("[a-f0-9]{64}", info["apkSha256"]):
+        raise ValueError("Missing verified digest")
     updated = section
+    if "    apkSha256: " not in section:
+        updated = updated.replace("    apkName: ", '    apkSha256: "",\n    apkName: ')
     for key, value in info.items():
         literal = json.dumps(value, ensure_ascii=False)
         updated = replace_one(updated, rf"^    {key}: [^\n]*$", f"    {key}: {literal},")
@@ -74,6 +78,23 @@ def render(root, info):
                           re.search(rf'id="{element}"([^>]*>)', doc)[1] + value)
     doc = replace_one(doc, r'id="siApkBtn" href="[^"]+" download="[^"]+"',
                       f'id="siApkBtn" href="{info["downloadUrl"]}" download="{info["apkName"]}"')
+    # Both the standalone Pages site and the in-repo mirror use this template.
+    doc = (doc.replace("chat live, and earn creator rewards.", "and chat with friends.")
+           .replace("Reels &amp; HD</b><span>Smooth 60fps", "Reels</b><span>Video feed")
+           .replace("Server Wallet</b><span>Verified payouts", "Chat</b><span>Camera tools")
+           .replace("Multi-Drive</b><span>Fast uploads", "Video</b><span>Timeline editing"))
+    checksum = (f'<p id="siApkHash" class="si-apk-install-tip" style="overflow-wrap:anywhere">'
+                f'Build {info["versionCode"]} · SHA-256 <code>{info["apkSha256"]}</code></p>')
+    if 'id="siApkHash"' in doc:
+        doc = replace_one(doc, r'<p id="siApkHash".*?</p>', checksum)
+    else:
+        doc = replace_one(doc, r'(?=<div class="si-apk-secondary-row">)', checksum + "\n      ")
+    if "if (!info) return;" in doc:
+        doc = doc.replace("if (!info) return;", r"""const publishedBuild = Number(document.getElementById("siApkMeta").textContent.match(/Build\s+(\d+)/)?.[1]);
+      if (!info?.downloadUrl || !(Number(info.versionCode) > publishedBuild)) return;""")
+    hide = 'document.getElementById("siApkHash").hidden = true;'
+    if hide not in doc:
+        doc = replace_one(doc, r'(?=document.getElementById\("siApkTitle"\).textContent =)', hide + "\n      ")
     return {page: doc, state: js.replace(section, updated)}
 
 

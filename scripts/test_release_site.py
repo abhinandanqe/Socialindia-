@@ -39,6 +39,20 @@ class DownloadPageTests(unittest.TestCase):
         self.assertIn(json.dumps(info["notes"], ensure_ascii=False), files[self.root / "js/state.js"])
         self.assertEqual(files, render(self.root, info))
 
+    def test_checksum_bound_to_static_apk(self):
+        info = checked_info(self.release, self.root)
+        digest = hashlib.sha256(bytes(1024 * 1024)).hexdigest()
+        self.assertEqual(digest, info["apkSha256"])
+        files = render(self.root, info)
+        for contents in files.values():
+            self.assertIn(digest, contents)
+        page = files[self.root / "apk.html"]
+        self.assertIn('document.getElementById("siApkHash").hidden = true', page)
+        self.assertNotIn("Verified payouts", page)
+        self.assertLess(page.index(" > publishedBuild"), page.index('siApkHash").hidden'))
+        with self.assertRaises(ValueError):
+            render(self.root, {**info, "apkSha256": "wrong"})
+
     def test_reject_digest_mismatch(self):
         for item in self.release["assets"]:
             original = item["digest"]
