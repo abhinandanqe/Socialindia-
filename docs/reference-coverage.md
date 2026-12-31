@@ -1,6 +1,6 @@
 # Android reference review · development branch from 11262f8
 
-The first table supersedes the historical status notes. Times are approximate chapter samples. V means seen in a sampled frame. I means inferred from the written brief. A visible action does not establish server behavior. Each pending row still needs the indicated scenario and cross-device comparison. Source paths are relative to the Android package. No reference media is included.
+The first table supersedes the historical status notes. Times are approximate chapter samples. V means seen in a sampled frame. I means inferred from the written brief. A visible action does not establish server behavior. Each pending row still needs the indicated scenario and cross-device comparison. Source paths are relative to the Android package. No reference media is included. This is a partial inventory. A result applies only to the named subtest. For implementation boundaries and deployment prerequisites see [reference-progress.md](reference-progress.md).
 
 |ID|Reference|Basis|Role|Entry and control|Expected result|Data|Failure or undo|Source|Test|Status and evidence|
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -32,12 +32,12 @@ The first table supersedes the historical status notes. Times are approximate ch
 |02b.02|R1 06:10|V|Viewer|Feedback → Not interested|Suppress suggestion|feed_feedback|Dismiss prompt|ui/HomeFeedScreen.kt|T03|Pending · R1 sample / T03 needed|
 |02b.03|R1 06:10|V|Viewer|Feedback → Close|Dismiss|feed_feedback|Dismiss prompt|ui/HomeFeedScreen.kt|T03|Pending · R1 sample / T03 needed|
 |02b.04|R1 06:10|I|Viewer|Feedback → Tags|View people|feed_feedback|Dismiss prompt|ui/HomeFeedScreen.kt|T03|Pending · R1 sample / T03 needed|
-|03.01|R2 00:03–00:14|I|Sender|Plane → Hold|Reveal recipients|chats and posts|Cancel outside|ui/InstagramQuickActions.kt|T04|Pending · R2 sample / T04 needed|
-|03.02|R2 00:03–00:14|I|Sender|Plane → Hover|Enlarge recipient|chats and posts|Cancel outside|ui/InstagramQuickActions.kt|T04|Pending · R2 sample / T04 needed|
-|03.03|R2 00:03–00:14|I|Sender|Plane → Release|Send once|chats and posts|Cancel outside|ui/InstagramQuickActions.kt|T04|Pending · R2 sample / T04 needed|
-|03.04|R2 00:03–00:14|I|Sender|Plane → Cancel|No message|chats and posts|Cancel outside|ui/InstagramQuickActions.kt|T04|Pending · R2 sample / T04 needed|
-|03.05|R2 00:03–00:14|V|Sender|Plane → Sent|Show after acknowledgement|chats and posts|Cancel outside|ui/InstagramQuickActions.kt|T04|Pending · R2 sample / T04 needed|
-|03.06|R2 00:03–00:14|I|Sender|Plane → Retry|Reuse operation ID|chats and posts|Cancel outside|ui/InstagramQuickActions.kt|T04|Pending · R2 sample / T04 needed|
+|03.01|R2 00:03–00:14|I|Sender|Plane → Hold|Reveal recipients|chats and posts|Cancel outside|ui/InstagramQuickActions.kt + ui/ReferenceInteractions.kt|T04|Partial · hit, cancel and public audience checks in ReferenceInteractionsTest. Need two devices|
+|03.02|R2 00:03–00:14|I|Sender|Plane → Hover|Enlarge recipient|chats and posts|Cancel outside|ui/InstagramQuickActions.kt + ui/ReferenceInteractions.kt|T04|Partial · hit, cancel and public audience checks in ReferenceInteractionsTest. Need two devices|
+|03.03|R2 00:03–00:14|I|Sender|Plane → Release|Send once|chats and posts|Cancel outside|ui/InstagramQuickActions.kt + ui/ReferenceInteractions.kt|T04|Partial · hit, cancel and public audience checks in ReferenceInteractionsTest. Need two devices|
+|03.04|R2 00:03–00:14|I|Sender|Plane → Cancel|No message|chats and posts|Cancel outside|ui/InstagramQuickActions.kt + ui/ReferenceInteractions.kt|T04|Partial · hit, cancel and public audience checks in ReferenceInteractionsTest. Need two devices|
+|03.05|R2 00:03–00:14|V|Sender|Plane → Sent|Show after acknowledgement|chats and posts|Cancel outside|ui/InstagramQuickActions.kt + ui/ReferenceInteractions.kt|T04|Partial · hit, cancel and public audience checks in ReferenceInteractionsTest. Need two devices|
+|03.06|R2 00:03–00:14|I|Sender|Plane → Retry|Reuse operation ID|chats and posts|Cancel outside|ui/InstagramQuickActions.kt + ui/ReferenceInteractions.kt|T04|Partial · hit, cancel and public audience checks in ReferenceInteractionsTest. Need two devices|
 |03b.01|R3 00:31|V|Member|Save → Bookmark|Save to All Posts|Saved posts|Unsave|ui/HomeFeedScreen.kt|T03|Pending · R3 sample / T03 needed|
 |03b.02|R3 00:31|V|Member|Save → Saved notice|Confirm write|Saved posts|Unsave|ui/HomeFeedScreen.kt|T03|Pending · R3 sample / T03 needed|
 |03b.03|R3 00:31|V|Member|Save → Create collection|Name collection|Saved posts|Unsave|ui/HomeFeedScreen.kt|T03|Pending · R3 sample / T03 needed|
@@ -49,12 +49,12 @@ The first table supersedes the historical status notes. Times are approximate ch
 |04.05|R2 00:26|V|Commenter|Sheet → Avatar|Current account|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt|T05|Pending · R2 sample / T05 needed|
 |04.06|R2 00:26|V|Commenter|Sheet → GIF|Pick animation|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt|T05|Pending · R2 sample / T05 needed|
 |04.07|R2 00:26|V|Commenter|Sheet → Image|Choose attachment|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt|T05|Pending · R2 sample / T05 needed|
-|04.08|R2 00:26|V|Commenter|Sheet → Composer|Enter message|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt|T05|Pending · R2 sample / T05 needed|
-|04.09|R2 00:26|V|Commenter|Sheet → Send arrow|Post once|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt|T05|Pending · R2 sample / T05 needed|
-|04.10|R2 00:26|I|Commenter|Sheet → Posting|Wait for acknowledgement|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt|T05|Pending · R2 sample / T05 needed|
-|04.11|R2 00:26|I|Commenter|Sheet → Failure|Keep text and target|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt|T05|Pending · R2 sample / T05 needed|
+|04.08|R2 00:26|V|Commenter|Sheet → Composer|Enter message|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt + model/SocialRepository.kt|T05|Partial · emulator comment retry and parent test. Device posting still due|
+|04.09|R2 00:26|V|Commenter|Sheet → Send arrow|Post once|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt + model/SocialRepository.kt|T05|Partial · emulator comment retry and parent test. Device posting still due|
+|04.10|R2 00:26|I|Commenter|Sheet → Posting|Wait for acknowledgement|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt + model/SocialRepository.kt|T05|Partial · emulator comment retry and parent test. Device posting still due|
+|04.11|R2 00:26|I|Commenter|Sheet → Failure|Keep text and target|Post comments|Retry with draft|ui/ModernCommentBottomSheet.kt + model/SocialRepository.kt|T05|Partial · emulator comment retry and parent test. Device posting still due|
 |04b.01|R7 00:00–00:16|V|Commenter|Thread → Pin|Identify pinned comment|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
-|04b.02|R7 00:00–00:16|V|Commenter|Thread → Reply|Focus child composer|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04b.02|R7 00:00–00:16|V|Commenter|Thread → Reply|Focus child composer|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt + model/SocialRepository.kt|T05|Partial · emulator comment retry and parent test. Device posting still due|
 |04b.03|R7 00:00–00:16|V|Commenter|Thread → Author|Identify creator|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
 |04b.04|R7 00:00–00:16|V|Commenter|Thread → Previous replies|Page older items|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
 |04b.05|R7 00:00–00:16|V|Commenter|Thread → More replies|Expand children|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
@@ -65,14 +65,14 @@ The first table supersedes the historical status notes. Times are approximate ch
 |04b.10|R7 00:00–00:16|I|Commenter|Thread → Edit|Update own text|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
 |04b.11|R7 00:00–00:16|I|Commenter|Thread → Delete|Remove authorized content|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
 |04b.12|R7 00:00–00:16|I|Commenter|Thread → Report|Send moderation request|Post comments|Collapse replies|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
-|04c.01|R7 00:02|V|Commenter|Quick strip → ❤️|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
-|04c.02|R7 00:02|V|Commenter|Quick strip → 🙌|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
-|04c.03|R7 00:02|V|Commenter|Quick strip → 🔥|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
-|04c.04|R7 00:02|V|Commenter|Quick strip → 👏|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
-|04c.05|R7 00:02|V|Commenter|Quick strip → 😢|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
-|04c.06|R7 00:02|V|Commenter|Quick strip → 😍|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
-|04c.07|R7 00:02|V|Commenter|Quick strip → 😮|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
-|04c.08|R7 00:02|V|Commenter|Quick strip → 😂|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Pending · R7 sample / T05 needed|
+|04c.01|R7 00:02|V|Commenter|Quick strip → ❤️|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Partial · selection and repeats in ReferenceInteractionsTest. Check IME|
+|04c.02|R7 00:02|V|Commenter|Quick strip → 🙌|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Partial · selection and repeats in ReferenceInteractionsTest. Check IME|
+|04c.03|R7 00:02|V|Commenter|Quick strip → 🔥|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Partial · selection and repeats in ReferenceInteractionsTest. Check IME|
+|04c.04|R7 00:02|V|Commenter|Quick strip → 👏|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Partial · selection and repeats in ReferenceInteractionsTest. Check IME|
+|04c.05|R7 00:02|V|Commenter|Quick strip → 😢|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Partial · selection and repeats in ReferenceInteractionsTest. Check IME|
+|04c.06|R7 00:02|V|Commenter|Quick strip → 😍|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Partial · selection and repeats in ReferenceInteractionsTest. Check IME|
+|04c.07|R7 00:02|V|Commenter|Quick strip → 😮|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Partial · selection and repeats in ReferenceInteractionsTest. Check IME|
+|04c.08|R7 00:02|V|Commenter|Quick strip → 😂|Insert at cursor|Draft selection|Backspace|ui/ModernCommentBottomSheet.kt|T05|Partial · selection and repeats in ReferenceInteractionsTest. Check IME|
 |05.01|R1 00:43–01:16|V|Owner or viewer|Story → Activity|View activity|stories|Close viewer|ui/StoryViewer.kt|T06|Pending · R1 sample / T06 needed|
 |05.02|R1 00:43–01:16|V|Owner or viewer|Story → Highlight|Save to highlights|stories|Close viewer|ui/StoryViewer.kt|T06|Pending · R1 sample / T06 needed|
 |05.03|R1 00:43–01:16|V|Owner or viewer|Story → Send|Share|stories|Close viewer|ui/StoryViewer.kt|T06|Pending · R1 sample / T06 needed|
@@ -126,12 +126,12 @@ The first table supersedes the historical status notes. Times are approximate ch
 |09.07|R1 01:53–02:48|V|Member|Inbox → Requests|Review requests|notes and chat|Dismiss composer|ui/InboxScreen.kt|T08|Pending · R1 sample / T08 needed|
 |09.08|R1 01:53–02:48|V|Member|Inbox → Note shared|Confirm publication|notes and chat|Dismiss composer|ui/InboxScreen.kt|T08|Pending · R1 sample / T08 needed|
 |09.09|R1 01:53–02:48|I|Member|Inbox → Reaction|Reply with context|notes and chat|Dismiss composer|ui/InboxScreen.kt|T08|Pending · R1 sample / T08 needed|
-|10.01|R1 01:56|V|Owner|Map → Onboarding|Explain visibility|Map preferences|Stop sharing|ui/World3DMapScreen.kt|T08|Pending · R1 sample / T08 needed|
-|10.02|R1 01:56|V|Owner|Map → Next|Choose audience|Map preferences|Stop sharing|ui/World3DMapScreen.kt|T08|Pending · R1 sample / T08 needed|
-|10.03|R1 01:56|I|Owner|Map → No one|Disable sharing|Map preferences|Stop sharing|ui/World3DMapScreen.kt|T08|Pending · R1 sample / T08 needed|
-|10.04|R1 01:56|I|Owner|Map → Location permission|Request on use|Map preferences|Stop sharing|ui/World3DMapScreen.kt|T08|Pending · R1 sample / T08 needed|
-|10.05|R1 01:56|I|Owner|Map → Expiry|End visibility|Map preferences|Stop sharing|ui/World3DMapScreen.kt|T08|Pending · R1 sample / T08 needed|
-|10.06|R1 01:56|I|Owner|Map → Layers|Switch map tiles|Map preferences|Stop sharing|ui/World3DMapScreen.kt|T08|Pending · R1 sample / T08 needed|
+|10.01|R1 01:56|V|Owner|Map → Onboarding|Explain visibility|Map preferences|Stop sharing|ui/World3DMapScreen.kt + ui/PrivateMap.kt|T08|Partial · server expiry and audience test. Provider and device checks due|
+|10.02|R1 01:56|V|Owner|Map → Next|Choose audience|Map preferences|Stop sharing|ui/World3DMapScreen.kt + ui/PrivateMap.kt|T08|Partial · server expiry and audience test. Provider and device checks due|
+|10.03|R1 01:56|I|Owner|Map → No one|Disable sharing|Map preferences|Stop sharing|ui/World3DMapScreen.kt + ui/PrivateMap.kt|T08|Partial · server expiry and audience test. Provider and device checks due|
+|10.04|R1 01:56|I|Owner|Map → Location permission|Request on use|Map preferences|Stop sharing|ui/World3DMapScreen.kt + ui/PrivateMap.kt|T08|Partial · server expiry and audience test. Provider and device checks due|
+|10.05|R1 01:56|I|Owner|Map → Expiry|End visibility|Map preferences|Stop sharing|ui/World3DMapScreen.kt + ui/PrivateMap.kt|T08|Partial · server expiry and audience test. Provider and device checks due|
+|10.06|R1 01:56|I|Owner|Map → Layers|Switch map tiles|Map preferences|Stop sharing|ui/World3DMapScreen.kt + ui/PrivateMap.kt|T08|Partial · server expiry and audience test. Provider and device checks due|
 |11.01|R3 00:59–01:04|V|Participant|Long press → Super react|Choose reaction|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
 |11.02|R3 00:59–01:04|V|Participant|Long press → Plus|More reactions|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
 |11.03|R3 00:59–01:04|V|Participant|Long press → Reply|Quote message|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
@@ -139,51 +139,51 @@ The first table supersedes the historical status notes. Times are approximate ch
 |11.05|R3 00:59–01:04|V|Participant|Long press → Translate|Show translation|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
 |11.06|R3 00:59–01:04|V|Participant|Long press → Pin|Pin in thread|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
 |11.07|R3 00:59–01:04|V|Participant|Long press → Add sticker|Attach sticker|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
-|11.08|R3 00:59–01:04|V|Participant|Long press → Delete for you|Select multiple messages|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
-|11.09|R3 00:59–01:04|V|Participant|Long press → Checkbox|Toggle selected row|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
-|11.10|R3 00:59–01:04|V|Participant|Long press → Close|Cancel selection|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
-|11.11|R3 00:59–01:04|V|Participant|Long press → Count|Reflect selected IDs|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
-|11.12|R3 00:59–01:04|V|Participant|Long press → Confirm|Hide for current account|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
-|11.13|R3 00:59–01:04|V|Participant|Long press → Cancel|Keep history|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
-|11.14|R3 00:59–01:04|V|Participant|Long press → Undo|Restore messages|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
-|11.15|R3 00:59–01:04|V|Participant|Long press → Unsend|Retract own message|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11.08|R3 00:59–01:04|V|Participant|Long press → Delete for you|Select multiple messages|chats|Dismiss menu|ui/FlagshipChatComponents.kt + ui/chat/MessageSelection.kt + model/SocialRepository.kt|T09|Partial · selection state, failure and rules tested. Check two clients after restart|
+|11.09|R3 00:59–01:04|V|Participant|Long press → Checkbox|Toggle selected row|chats|Dismiss menu|ui/FlagshipChatComponents.kt + ui/chat/MessageSelection.kt + model/SocialRepository.kt|T09|Partial · selection state, failure and rules tested. Check two clients after restart|
+|11.10|R3 00:59–01:04|V|Participant|Long press → Close|Cancel selection|chats|Dismiss menu|ui/FlagshipChatComponents.kt + ui/chat/MessageSelection.kt + model/SocialRepository.kt|T09|Partial · selection state, failure and rules tested. Check two clients after restart|
+|11.11|R3 00:59–01:04|V|Participant|Long press → Count|Reflect selected IDs|chats|Dismiss menu|ui/FlagshipChatComponents.kt + ui/chat/MessageSelection.kt + model/SocialRepository.kt|T09|Partial · selection state, failure and rules tested. Check two clients after restart|
+|11.12|R3 00:59–01:04|V|Participant|Long press → Confirm|Hide for current account|chats|Dismiss menu|ui/FlagshipChatComponents.kt + ui/chat/MessageSelection.kt + model/SocialRepository.kt|T09|Partial · selection state, failure and rules tested. Check two clients after restart|
+|11.13|R3 00:59–01:04|V|Participant|Long press → Cancel|Keep history|chats|Dismiss menu|ui/FlagshipChatComponents.kt + ui/chat/MessageSelection.kt + model/SocialRepository.kt|T09|Partial · selection state, failure and rules tested. Check two clients after restart|
+|11.14|R3 00:59–01:04|V|Participant|Long press → Undo|Restore messages|chats|Dismiss menu|ui/FlagshipChatComponents.kt + ui/chat/MessageSelection.kt + model/SocialRepository.kt|T09|Partial · selection state, failure and rules tested. Check two clients after restart|
+|11.15|R3 00:59–01:04|V|Participant|Long press → Unsend|Retract own message|chats|Dismiss menu|ui/FlagshipChatComponents.kt + ui/chat/MessageSelection.kt + model/SocialRepository.kt|T09|Implemented · check retraction, quotes and notification on receiving device|
 |11b.01|R1 02:53–03:42|V|Participant|Draw → Try it|Begin drawing|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Pending · R1 sample / T09 needed|
-|11b.02|R1 02:53–03:42|I|Participant|Draw → Pen|Draw|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Pending · R1 sample / T09 needed|
-|11b.03|R1 02:53–03:42|I|Participant|Draw → Arrow|Add arrow|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Pending · R1 sample / T09 needed|
-|11b.04|R1 02:53–03:42|I|Participant|Draw → Marker|Highlight|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Pending · R1 sample / T09 needed|
-|11b.05|R1 02:53–03:42|I|Participant|Draw → Glow|Neon path|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Pending · R1 sample / T09 needed|
-|11b.06|R1 02:53–03:42|I|Participant|Draw → Eraser|Remove path|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Pending · R1 sample / T09 needed|
-|11b.07|R1 02:53–03:42|I|Participant|Draw → Undo|Remove last stroke|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Pending · R1 sample / T09 needed|
-|11b.08|R1 02:53–03:42|I|Participant|Draw → Send|Share drawing|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Pending · R1 sample / T09 needed|
-|11b.09|R1 02:53–03:42|I|Participant|Draw → Save as sticker|Save reusable sticker|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Pending · R1 sample / T09 needed|
-|11b.10|R1 02:53–03:42|I|Participant|Draw → Hide all|Hide drawings|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Pending · R1 sample / T09 needed|
-|11c.01|R3 01:14–01:35|V|Participant|Composer → Camera|Capture|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11b.02|R1 02:53–03:42|I|Participant|Draw → Pen|Draw|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Implemented · compare exported strokes and test per-account tray|
+|11b.03|R1 02:53–03:42|I|Participant|Draw → Arrow|Add arrow|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Implemented · compare exported strokes and test per-account tray|
+|11b.04|R1 02:53–03:42|I|Participant|Draw → Marker|Highlight|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Implemented · compare exported strokes and test per-account tray|
+|11b.05|R1 02:53–03:42|I|Participant|Draw → Glow|Neon path|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Implemented · compare exported strokes and test per-account tray|
+|11b.06|R1 02:53–03:42|I|Participant|Draw → Eraser|Remove path|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Implemented · compare exported strokes and test per-account tray|
+|11b.07|R1 02:53–03:42|I|Participant|Draw → Undo|Remove last stroke|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Implemented · compare exported strokes and test per-account tray|
+|11b.08|R1 02:53–03:42|I|Participant|Draw → Send|Share drawing|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Implemented · compare exported strokes and test per-account tray|
+|11b.09|R1 02:53–03:42|I|Participant|Draw → Save as sticker|Save reusable sticker|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Implemented · compare exported strokes and test per-account tray|
+|11b.10|R1 02:53–03:42|I|Participant|Draw → Hide all|Hide drawings|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Remaining · session-only hide of sent overlays|
+|11c.01|R3 01:14–01:35|V|Participant|Composer → Camera|Capture|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Implemented · physical picker and sticker round trip due|
 |11c.02|R3 01:14–01:35|V|Participant|Composer → Text|Type|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
-|11c.03|R3 01:14–01:35|V|Participant|Composer → Sticker|Choose sticker|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
+|11c.03|R3 01:14–01:35|V|Participant|Composer → Sticker|Choose sticker|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Implemented · physical picker and sticker round trip due|
 |11c.04|R3 01:14–01:35|V|Participant|Composer → GIF|Search|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
 |11c.05|R3 01:14–01:35|V|Participant|Composer → Microphone|Record|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
 |11c.06|R3 01:14–01:35|V|Participant|Composer → Effects|Select style|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
 |11c.07|R3 01:14–01:35|V|Participant|Composer → Send|Post message|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
 |11c.08|R3 01:14–01:35|I|Participant|Composer → Music|Share audio|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
-|12.01|R1 03:42–04:37|V|Participant|Camera → Close|Release camera|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
-|12.02|R1 03:42–04:37|V|Participant|Camera → Flash|Toggle torch|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
-|12.03|R1 03:42–04:37|V|Participant|Camera → Create|Text mode|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
-|12.04|R1 03:42–04:37|V|Participant|Camera → Boomerang|Loop|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
-|12.05|R1 03:42–04:37|V|Participant|Camera → Layout|Grid|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
-|12.06|R1 03:42–04:37|V|Participant|Camera → Capture|Photo|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
-|12.07|R1 03:42–04:37|V|Participant|Camera → Flip|Switch camera|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
-|12.08|R1 03:42–04:37|I|Participant|Camera → QR|Scan with consent|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
+|12.01|R1 03:42–04:37|V|Participant|Camera → Close|Release camera|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T09|Implemented · synthetic inputs only. Camera hardware and DM delivery due|
+|12.02|R1 03:42–04:37|V|Participant|Camera → Flash|Toggle photo flash when available|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T09|Implemented · synthetic inputs only. Camera hardware and DM delivery due|
+|12.03|R1 03:42–04:37|V|Participant|Camera → Create|Text mode|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt + ui/chat/CameraEdits.kt|T09|Implemented · synthetic inputs only. Camera hardware and DM delivery due|
+|12.04|R1 03:42–04:37|V|Participant|Camera → Boomerang|Loop|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt + ui/chat/CameraEdits.kt|T09|Implemented · synthetic inputs only. Camera hardware and DM delivery due|
+|12.05|R1 03:42–04:37|V|Participant|Camera → Layout|Grid|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt + ui/chat/CameraEdits.kt|T09|Implemented · synthetic inputs only. Camera hardware and DM delivery due|
+|12.06|R1 03:42–04:37|V|Participant|Camera → Capture|Photo|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T09|Implemented · synthetic inputs only. Camera hardware and DM delivery due|
+|12.07|R1 03:42–04:37|V|Participant|Camera → Flip|Switch camera|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T09|Implemented · synthetic inputs only. Camera hardware and DM delivery due|
+|12.08|R1 03:42–04:37|I|Participant|Camera → QR|Scan with consent|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt + ui/chat/CameraEdits.kt|T09|Implemented · synthetic inputs only. Camera hardware and DM delivery due|
 |12.09|R1 03:42–04:37|I|Participant|Camera → Settings|Open details|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
 |12.10|R1 03:42–04:37|I|Participant|Camera → Nicknames|Manage access|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
 |12.11|R1 03:42–04:37|I|Participant|Camera → Mute|Persist preference|Camera and settings|Deny access|ui/chat/MessageCameraScreen.kt|T10|Pending · R1 sample / T10 needed|
-|13.01|R4 00:00–00:13|V|Caller|Call → Decline|Dismiss call|RTC|End and release|ui/CallActivity.kt|T11|Pending · R4 sample / T11 needed|
-|13.02|R4 00:00–00:13|V|Caller|Call → Answer|Join|RTC|End and release|ui/CallActivity.kt|T11|Pending · R4 sample / T11 needed|
-|13.03|R4 00:00–00:13|V|Caller|Call → Join|Resume call|RTC|End and release|ui/CallActivity.kt|T11|Pending · R4 sample / T11 needed|
-|13.04|R4 00:00–00:13|V|Caller|Call → End call|Release devices|RTC|End and release|ui/CallActivity.kt|T11|Pending · R4 sample / T11 needed|
-|13.05|R4 00:00–00:13|I|Caller|Call → Mute|Toggle mic|RTC|End and release|ui/CallActivity.kt|T11|Pending · R4 sample / T11 needed|
-|13.06|R4 00:00–00:13|I|Caller|Call → Speaker|Route sound|RTC|End and release|ui/CallActivity.kt|T11|Pending · R4 sample / T11 needed|
-|13.07|R4 00:00–00:13|I|Caller|Call → Flip|Switch camera|RTC|End and release|ui/CallActivity.kt|T11|Pending · R4 sample / T11 needed|
-|13.08|R4 00:00–00:13|I|Caller|Call → Feedback|Save rating|RTC|End and release|ui/CallActivity.kt|T11|Pending · R4 sample / T11 needed|
+|13.01|R4 00:00–00:13|V|Caller|Call → Decline|Dismiss call|RTC|End and release|ui/CallActivity.kt|T11|External · test SDK session and two devices required|
+|13.02|R4 00:00–00:13|V|Caller|Call → Answer|Join|RTC|End and release|ui/CallActivity.kt|T11|External · test SDK session and two devices required|
+|13.03|R4 00:00–00:13|V|Caller|Call → Join|Resume call|RTC|End and release|ui/CallActivity.kt|T11|External · test SDK session and two devices required|
+|13.04|R4 00:00–00:13|V|Caller|Call → End call|Release devices|RTC|End and release|ui/CallActivity.kt|T11|External · test SDK session and two devices required|
+|13.05|R4 00:00–00:13|I|Caller|Call → Mute|Toggle mic|RTC|End and release|ui/CallActivity.kt|T11|External · test SDK session and two devices required|
+|13.06|R4 00:00–00:13|I|Caller|Call → Speaker|Route sound|RTC|End and release|ui/CallActivity.kt|T11|External · test SDK session and two devices required|
+|13.07|R4 00:00–00:13|I|Caller|Call → Flip|Switch camera|RTC|End and release|ui/CallActivity.kt|T11|External · test SDK session and two devices required|
+|13.08|R4 00:00–00:13|I|Caller|Call → Feedback|Save rating|RTC|End and release|ui/CallActivity.kt|T11|External · test SDK session and two devices required|
 |14.01|R4 01:05–01:49|V|Listener|Song → Play|Start sound|Music catalog|Stop preview|ui/components/AudioPickerSheet.kt|T12|Pending · R4 sample / T12 needed|
 |14.02|R4 01:05–01:49|V|Listener|Song → Pause|Stop sound|Music catalog|Stop preview|ui/components/AudioPickerSheet.kt|T12|Pending · R4 sample / T12 needed|
 |14.03|R4 01:05–01:49|V|Listener|Song → Bookmark|Save audio|Music catalog|Stop preview|ui/components/AudioPickerSheet.kt|T12|Pending · R4 sample / T12 needed|
@@ -207,10 +207,10 @@ The first table supersedes the historical status notes. Times are approximate ch
 |15.12|R5 00:00–01:31|V|Creator|Editor → Done|Apply|Local draft|Cancel edits|ui/editor/EditorToolSheetsA.kt|T13|Pending · R5 sample / T13 needed|
 |16.01|R8 00:00–00:23|V|Creator|Timeline → Down|Return|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
 |16.02|R8 00:00–00:23|V|Creator|Timeline → Next|Continue|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
-|16.03|R8 00:00–00:23|V|Creator|Timeline → Play|Preview|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
+|16.03|R8 00:00–00:23|V|Creator|Timeline → Play|Preview|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Partial · trim, speed, boundary math in ReferenceInteractionsTest. Check playback|
 |16.04|R8 00:00–00:23|V|Creator|Timeline → Undo|Previous edit|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
 |16.05|R8 00:00–00:23|V|Creator|Timeline → Redo|Reapply|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
-|16.06|R8 00:00–00:23|V|Creator|Timeline → Scrub|Seek|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
+|16.06|R8 00:00–00:23|V|Creator|Timeline → Scrub|Seek|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Partial · trim, speed, boundary math in ReferenceInteractionsTest. Check playback|
 |16.07|R8 00:00–00:23|V|Creator|Timeline → Plus|Append clip|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
 |16.08|R8 00:00–00:23|V|Creator|Timeline → Add audio|Choose track|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
 |16.09|R8 00:00–00:23|V|Creator|Timeline → Add text|Text layer|Composition|Undo|ui/editor/EditorTimelineBar.kt|T14|Pending · R8 sample / T14 needed|
@@ -233,24 +233,24 @@ The first table supersedes the historical status notes. Times are approximate ch
 |17.11|R5 01:31–02:16|V|Creator|New post → Not now|Decline external action|Upload job|Retry same job|ui/UploadScreen.kt|T15|Pending · R5 sample / T15 needed|
 |17.12|R5 01:31–02:16|V|Creator|New post → Progress|Monitor job|Upload job|Retry same job|ui/UploadScreen.kt|T15|Pending · R5 sample / T15 needed|
 |18.01|R5 01:45|V|Eligible user|Plus → Close|Dismiss|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
-|18.02|R5 01:45|I|Eligible user|Plus → Restore|Verify entitlement|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
-|18.03|R5 01:45|I|Eligible user|Plus → Story preview|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
-|18.04|R5 01:45|I|Eligible user|Plus → Replay count|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
-|18.05|R5 01:45|I|Eligible user|Plus → Message preview|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
-|18.06|R5 01:45|I|Eligible user|Plus → View time|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
-|18.07|R5 01:45|I|Eligible user|Plus → Story preference|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
-|18.08|R5 01:45|I|Eligible user|Plus → Story fonts|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
-|18.09|R5 01:45|I|Eligible user|Plus → Super hearts|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
-|18.10|R5 01:45|I|Eligible user|Plus → Extended expiry|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
-|18.11|R5 01:45|I|Eligible user|Plus → Bio fonts|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
-|18.12|R5 01:45|I|Eligible user|Plus → Viewer search|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
-|18.13|R5 01:45|I|Eligible user|Plus → Highlight only|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
-|18.14|R5 01:45|I|Eligible user|Plus → Six pins|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
-|18.15|R5 01:45|I|Eligible user|Plus → Profile only|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
-|18.16|R5 01:45|I|Eligible user|Plus → Story audience|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
-|18.17|R5 01:45|I|Eligible user|Plus → Message fonts|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
-|18.18|R5 01:45|I|Eligible user|Plus → App icon|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
-|18.19|R5 01:45|I|Eligible user|Plus → Viewer notice|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
+|18.02|R5 01:45|I|Eligible user|Plus → Restore|Verify entitlement|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|External · verified entitlement and benefit checks outstanding|
+|18.03|R5 01:45|I|Eligible user|Plus → Story preview|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|External · verified entitlement and benefit checks outstanding|
+|18.04|R5 01:45|I|Eligible user|Plus → Replay count|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|External · verified entitlement and benefit checks outstanding|
+|18.05|R5 01:45|I|Eligible user|Plus → Message preview|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|External · verified entitlement and benefit checks outstanding|
+|18.06|R5 01:45|I|Eligible user|Plus → View time|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|External · verified entitlement and benefit checks outstanding|
+|18.07|R5 01:45|I|Eligible user|Plus → Story preference|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|External · verified entitlement and benefit checks outstanding|
+|18.08|R5 01:45|I|Eligible user|Plus → Story fonts|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|External · verified entitlement and benefit checks outstanding|
+|18.09|R5 01:45|I|Eligible user|Plus → Super hearts|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|External · verified entitlement and benefit checks outstanding|
+|18.10|R5 01:45|I|Eligible user|Plus → Extended expiry|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|External · verified entitlement and benefit checks outstanding|
+|18.11|R5 01:45|I|Eligible user|Plus → Bio fonts|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|External · verified entitlement and benefit checks outstanding|
+|18.12|R5 01:45|I|Eligible user|Plus → Viewer search|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|External · verified entitlement and benefit checks outstanding|
+|18.13|R5 01:45|I|Eligible user|Plus → Highlight only|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|External · verified entitlement and benefit checks outstanding|
+|18.14|R5 01:45|I|Eligible user|Plus → Six pins|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|External · verified entitlement and benefit checks outstanding|
+|18.15|R5 01:45|I|Eligible user|Plus → Profile only|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|External · verified entitlement and benefit checks outstanding|
+|18.16|R5 01:45|I|Eligible user|Plus → Story audience|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|External · verified entitlement and benefit checks outstanding|
+|18.17|R5 01:45|I|Eligible user|Plus → Message fonts|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|External · verified entitlement and benefit checks outstanding|
+|18.18|R5 01:45|I|Eligible user|Plus → App icon|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|External · verified entitlement and benefit checks outstanding|
+|18.19|R5 01:45|I|Eligible user|Plus → Viewer notice|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|External · verified entitlement and benefit checks outstanding|
 |19.01|R1 05:21|V|Owner|Settings → Search|Filter|User preferences|Restore prior state|ui/SettingsScreen.kt|T16|Pending · R1 sample / T16 needed|
 |19.02|R1 05:21|V|Owner|Settings → Accounts Center|Manage account|User preferences|Restore prior state|ui/SettingsScreen.kt|T16|Pending · R1 sample / T16 needed|
 |19.03|R1 05:21|V|Owner|Settings → Saved|Open collection|User preferences|Restore prior state|ui/SettingsScreen.kt|T16|Pending · R1 sample / T16 needed|
@@ -262,9 +262,51 @@ The first table supersedes the historical status notes. Times are approximate ch
 |19.09|R1 05:21|I|Owner|Settings → Privacy|Control audience|User preferences|Restore prior state|ui/SettingsScreen.kt|T16|Pending · R1 sample / T16 needed|
 |19.10|R1 05:21|I|Owner|Settings → Family Center|Supervision|User preferences|Restore prior state|ui/SettingsScreen.kt|T16|Pending · R1 sample / T16 needed|
 |19.11|R1 05:21|I|Owner|Settings → Help|Support|User preferences|Restore prior state|ui/SettingsScreen.kt|T16|Pending · R1 sample / T16 needed|
-|20.01|All|I|Member|Persistence → Account scope|Separate listeners|Firestore|Retry without duplication|model/SocialRepository.kt|T17|Pending · All sample / T17 needed|
-|20.02|All|I|Member|Persistence → Acknowledgement|Reconcile writes|Firestore|Retry without duplication|model/SocialRepository.kt|T17|Pending · All sample / T17 needed|
-|20.03|All|I|Member|Persistence → Media access|Check current audience|Firestore|Retry without duplication|model/SocialRepository.kt|T17|Pending · All sample / T17 needed|
+|20.01|All|I|Member|Persistence → Account scope|Separate listeners|Firestore|Retry without duplication|model/SocialRepository.kt|T17|Partial · selected comment, DM and map paths. Full security audit pending|
+|20.02|All|I|Member|Persistence → Acknowledgement|Reconcile writes|Firestore|Retry without duplication|model/SocialRepository.kt|T17|Partial · selected comment, DM and map paths. Full security audit pending|
+|20.03|All|I|Member|Persistence → Media access|Check current audience|Firestore|Retry without duplication|model/SocialRepository.kt|T17|Partial · selected comment, DM and map paths. Full security audit pending|
+|10a.01|R1 01:56|I|Owner|Map privacy → Friends|Only preapproved mutuals|mapPins and mapApprovals|Expiry or retry|ui/PrivateMap.kt + studio-api/friendMap.ts|T08|Partial · emulator policy tested, live safety provider required|
+|10a.02|R1 01:56|I|Owner|Map privacy → Close Friends|Intersect mutuals with close list|mapPins and mapApprovals|Expiry or retry|ui/PrivateMap.kt + studio-api/friendMap.ts|T08|Partial · emulator policy tested, live safety provider required|
+|10a.03|R1 01:56|I|Owner|Map privacy → Only these friends|Confirm a subset|mapPins and mapApprovals|Expiry or retry|ui/PrivateMap.kt + studio-api/friendMap.ts|T08|Partial · emulator policy tested, live safety provider required|
+|10a.04|R1 01:56|I|Owner|Map privacy → Share location|One coarse cell for one minute|mapPins and mapApprovals|Expiry or retry|ui/PrivateMap.kt + studio-api/friendMap.ts|T08|Partial · emulator policy tested, live safety provider required|
+|10a.05|R1 01:56|I|Owner|Map privacy → Stop sharing|Remove latest pin and change revision|mapPins and mapApprovals|Expiry or retry|ui/PrivateMap.kt + studio-api/friendMap.ts|T08|Partial · emulator policy tested, live safety provider required|
+|10a.06|R1 01:56|I|Owner|Map privacy → Permission revoked|Attempt stop on resume|mapPins and mapApprovals|Expiry or retry|ui/PrivateMap.kt + studio-api/friendMap.ts|T08|Partial · emulator policy tested, live safety provider required|
+|10a.07|R1 01:56|I|Owner|Map privacy → Block|Reject next read|mapPins and mapApprovals|Expiry or retry|ui/PrivateMap.kt + studio-api/friendMap.ts|T08|Partial · emulator policy tested, live safety provider required|
+|10a.08|R1 01:56|I|Owner|Map privacy → Sharing status|Show server response|mapPins and mapApprovals|Expiry or retry|ui/PrivateMap.kt + studio-api/friendMap.ts|T08|Partial · emulator policy tested, live safety provider required|
+|10a.09|R1 01:56|I|Owner|Map privacy → Learn more|Explain limits|mapPins and mapApprovals|Expiry or retry|ui/PrivateMap.kt + studio-api/friendMap.ts|T08|Partial · emulator policy tested, live safety provider required|
+|12a.01|R1 03:42–04:37|I|Participant|Camera → Hold|Record up to 30 seconds|Local capture|Dismiss before sending|ui/chat/MessageCameraScreen.kt + CameraEdits.kt|T09|Implemented · camera hardware needed|
+|12a.02|R1 03:42–04:37|I|Participant|Camera → Release|Finalize video|Local capture|Dismiss before sending|ui/chat/MessageCameraScreen.kt + CameraEdits.kt|T09|Implemented · camera hardware needed|
+|12a.03|R1 03:42–04:37|I|Participant|Camera → Silent video|Show muted capture when mic denied|Local capture|Dismiss before sending|ui/chat/MessageCameraScreen.kt + CameraEdits.kt|T09|Implemented · camera hardware needed|
+|12a.04|R1 03:42–04:37|I|Participant|Camera → Gallery|Pick photo or video|Local capture|Dismiss before sending|ui/chat/MessageCameraScreen.kt + CameraEdits.kt|T09|Implemented · camera hardware needed|
+|12a.05|R1 03:42–04:37|I|Participant|Camera → Retry|Rebind use cases|Local capture|Dismiss before sending|ui/chat/MessageCameraScreen.kt + CameraEdits.kt|T09|Implemented · camera hardware needed|
+|12a.06|R1 03:42–04:37|I|Participant|Camera → Change colour|Cycle gradients|Local capture|Dismiss before sending|ui/chat/MessageCameraScreen.kt + CameraEdits.kt|T09|Implemented · camera hardware needed|
+|12a.07|R1 03:42–04:37|I|Participant|Camera → Retake last tile|Remove last layout capture|Local capture|Dismiss before sending|ui/chat/MessageCameraScreen.kt + CameraEdits.kt|T09|Implemented · camera hardware needed|
+|12a.08|R1 03:42–04:37|I|Participant|Camera → Scan|Validate internal profile|Local capture|Dismiss before sending|ui/chat/MessageCameraScreen.kt + CameraEdits.kt|T09|Implemented · camera hardware needed|
+|12a.09|R1 03:42–04:37|I|Participant|Camera → Cancel|Dismiss QR destination|Local capture|Dismiss before sending|ui/chat/MessageCameraScreen.kt + CameraEdits.kt|T09|Implemented · camera hardware needed|
+|12a.10|R1 03:42–04:37|I|Participant|Camera → Open profile|Navigate after confirmation|Local capture|Dismiss before sending|ui/chat/MessageCameraScreen.kt + CameraEdits.kt|T09|Implemented · camera hardware needed|
+|12b.01|R1 03:42–04:37|I|Participant|Camera looks → Blur|Apply to saved capture|Local media|Restore original|ui/chat/MessageCameraScreen.kt|T09|Remaining · compare saved pixels against preview|
+|12b.02|R1 03:42–04:37|I|Participant|Camera looks → High detail|Avoid resolution claims|Local media|Restore original|ui/chat/MessageCameraScreen.kt|T09|Remaining · compare saved pixels against preview|
+|12b.03|R1 03:42–04:37|I|Participant|Camera looks → HDR look|Preview and export|Local media|Restore original|ui/chat/MessageCameraScreen.kt|T09|Remaining · compare saved pixels against preview|
+|12b.04|R1 03:42–04:37|I|Participant|Camera looks → Gloss|Preview and export|Local media|Restore original|ui/chat/MessageCameraScreen.kt|T09|Remaining · compare saved pixels against preview|
+|12b.05|R1 03:42–04:37|I|Participant|Camera looks → Bookmark|Save preference|Local media|Restore original|ui/chat/MessageCameraScreen.kt|T09|Remaining · compare saved pixels against preview|
+|16a.01|R8 00:00–00:23|I|Editor|Timeline → Zoom|Change scale under fixed cursor|Draft and player|Restore previous edit|ui/editor/EditorTimelineBar.kt + EditorCanvasOverlay.kt|T14|Partial · boundary math in ReferenceInteractionsTest, A/V replay due|
+|16a.02|R8 00:00–00:23|I|Editor|Timeline → Clip boundary|Advance to next segment|Draft and player|Restore previous edit|ui/editor/EditorTimelineBar.kt + EditorCanvasOverlay.kt|T14|Partial · boundary math in ReferenceInteractionsTest, A/V replay due|
+|16a.03|R8 00:00–00:23|I|Editor|Timeline → Paused seek|Refresh preview and timed overlays|Draft and player|Restore previous edit|ui/editor/EditorTimelineBar.kt + EditorCanvasOverlay.kt|T14|Partial · boundary math in ReferenceInteractionsTest, A/V replay due|
+|16a.04|R8 00:00–00:23|I|Editor|Timeline → Drag to end|Clamp to project duration|Draft and player|Restore previous edit|ui/editor/EditorTimelineBar.kt + EditorCanvasOverlay.kt|T14|Partial · boundary math in ReferenceInteractionsTest, A/V replay due|
+|16a.05|R8 00:00–00:23|I|Editor|Timeline → Trim|Calculate effective clip length|Draft and player|Restore previous edit|ui/editor/EditorTimelineBar.kt + EditorCanvasOverlay.kt|T14|Partial · boundary math in ReferenceInteractionsTest, A/V replay due|
+|16a.06|R8 00:00–00:23|I|Editor|Timeline → Playback speed|Include speed in duration|Draft and player|Restore previous edit|ui/editor/EditorTimelineBar.kt + EditorCanvasOverlay.kt|T14|Partial · boundary math in ReferenceInteractionsTest, A/V replay due|
+|16a.07|R8 00:00–00:23|I|Editor|Timeline → Music seek|Align soundtrack|Draft and player|Restore previous edit|ui/editor/EditorTimelineBar.kt + EditorCanvasOverlay.kt|T14|Partial · boundary math in ReferenceInteractionsTest, A/V replay due|
+|16a.08|R8 00:00–00:23|I|Editor|Timeline → Voice seek|Align voice track|Draft and player|Restore previous edit|ui/editor/EditorTimelineBar.kt + EditorCanvasOverlay.kt|T14|Partial · boundary math in ReferenceInteractionsTest, A/V replay due|
+|04d.01|R6 00:00–00:06|I|Commenter|Light comments → Composer|Keep typed text on error|posts and nested comments|Retry in same session|ui/ModernCommentBottomSheet.kt + model/SocialRepository.kt|T05|Partial · Firestore emulator, device flow pending|
+|04d.02|R6 00:00–00:06|I|Commenter|Light comments → Retry|Reuse pending submission ID|posts and nested comments|Retry in same session|ui/ModernCommentBottomSheet.kt + model/SocialRepository.kt|T05|Partial · Firestore emulator, device flow pending|
+|04d.03|R6 00:00–00:06|I|Commenter|Light comments → Reply parent|Reject removed or unrelated parent|posts and nested comments|Retry in same session|ui/ModernCommentBottomSheet.kt + model/SocialRepository.kt|T05|Partial · Firestore emulator, device flow pending|
+|04d.04|R6 00:00–00:06|I|Commenter|Light comments → Posting|Disable duplicate taps|posts and nested comments|Retry in same session|ui/ModernCommentBottomSheet.kt + model/SocialRepository.kt|T05|Partial · Firestore emulator, device flow pending|
+|04d.05|R6 00:00–00:06|I|Commenter|Light comments → Disabled|Reject new writes|posts and nested comments|Retry in same session|ui/ModernCommentBottomSheet.kt + model/SocialRepository.kt|T05|Partial · Firestore emulator, device flow pending|
+|11d.01|R3 00:59–01:04|I|Participant|Chat → Concurrent hide|Keep both personal decisions|chats|Retry or undo|model/SocialRepository.kt + firestore.advanced.rules|T09|Emulator subtest passed · device reload due|
+|11d.02|R3 00:59–01:04|I|Participant|Chat → Restore|Only caller leaves hidden list|chats|Retry or undo|model/SocialRepository.kt + firestore.advanced.rules|T09|Emulator subtest passed · device reload due|
+|11d.03|R3 00:59–01:04|I|Participant|Chat → Block|Stop new delivery|chats|Retry or undo|model/SocialRepository.kt + firestore.advanced.rules|T09|Emulator subtest passed · device reload due|
+|11d.04|R3 00:59–01:04|I|Participant|Chat → Participant change|Reject access grant|chats|Retry or undo|model/SocialRepository.kt + firestore.advanced.rules|T09|Emulator subtest passed · device reload due|
+|11d.05|R3 00:59–01:04|I|Participant|Chat → History|Query recent conversations in both directions|chats|Retry or undo|model/SocialRepository.kt + firestore.advanced.rules|T09|Emulator subtest passed · device reload due|
 
 ## Build 188 historical inventory
 
