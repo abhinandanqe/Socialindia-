@@ -2312,6 +2312,7 @@ private val HomePostRingGradient = Brush.linearGradient(
 )
 
 @Composable
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 fun HomeVideoPostItem(
     video: com.example.model.Video,
     isPlaying: Boolean,

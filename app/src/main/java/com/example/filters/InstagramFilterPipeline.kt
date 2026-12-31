@@ -292,6 +292,7 @@ object InstagramFilterPipeline {
     /**
      * Hardware-accelerated 60fps Video RenderEffect for ExoPlayer TextureView on Android 12+ (API 31+).
      */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun applyVideoRenderFilter(
         playerView: PlayerView,
         filterId: String?,

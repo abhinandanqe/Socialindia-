@@ -37,6 +37,7 @@ internal fun EditorClip.needsVideoExport(): Boolean {
         flipVertical
 }
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun EditorClip.exportItem(sourceMs: Long): EditedMediaItem {
     require(!isReversed) { "Reverse is preview only. Turn off Reverse before exporting." }
     require(speed in 0.3f..3.0f && volume in 0f..1f && rotationDeg.isFinite()) {
@@ -90,6 +91,7 @@ internal fun EditorClip.exportItem(sourceMs: Long): EditedMediaItem {
         .build()
 }
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal suspend fun exportVideoClip(
     context: Context,
     clip: EditorClip,

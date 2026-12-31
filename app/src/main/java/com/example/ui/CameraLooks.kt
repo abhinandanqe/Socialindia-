@@ -60,7 +60,7 @@ internal fun CameraColorPreview(
 ) {
     DisposableEffect(view) {
         onDispose {
-            view.setLayerType(0, null)
+            view.setLayerType(android.view.View.LAYER_TYPE_NONE, null)
         }
     }
     LaunchedEffect(view, id, strength) {
@@ -76,7 +76,7 @@ internal fun CameraColorPreview(
                 view.setLayerPaint(paint)
             }
         } else {
-            view.setLayerType(0, null)
+            view.setLayerType(android.view.View.LAYER_TYPE_NONE, null)
         }
     }
     if (!video) {

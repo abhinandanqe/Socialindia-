@@ -70,22 +70,28 @@ object EditorExportEngine {
 
             for (i in 0 until count) {
                 val timeUs = (i * stepUs).coerceIn(0L, durationMs * 1000L)
-                val raw = try {
-                    retriever.getScaledFrameAtTime(
-                        timeUs,
-                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                        targetWidth,
-                        targetHeight
-                    )
-                } catch (_: Throwable) {
-                    retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                val scaled = if (android.os.Build.VERSION.SDK_INT >= 27) {
+                    try {
+                        retriever.getScaledFrameAtTime(
+                            timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, targetWidth, targetHeight
+                        )
+                    } catch (_: RuntimeException) { null }
+                } else null
+                val raw = scaled ?: retriever.getFrameAtTime(
+                    timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                )?.let { frame ->
+                    val scale = minOf(1f, targetWidth.toFloat() / frame.width, targetHeight.toFloat() / frame.height)
+                    if (scale >= 1f) frame else try {
+                        Bitmap.createScaledBitmap(frame, (frame.width * scale).roundToInt().coerceAtLeast(1),
+                            (frame.height * scale).roundToInt().coerceAtLeast(1), true)
+                    } finally { frame.recycle() }
                 }
                 if (raw != null) {
                     frames.add((timeUs / 1000L) to raw)
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Frame extraction error for $uri: ${e.message}")
+            Log.w(TAG, "Frame extraction failed (${e.javaClass.simpleName})")
         } finally {
             try {
                 retriever?.release()

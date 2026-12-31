@@ -20,6 +20,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
       androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
   ) { _ -> }
 
+  @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     try {

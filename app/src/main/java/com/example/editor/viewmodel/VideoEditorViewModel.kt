@@ -128,14 +128,14 @@ class VideoEditorViewModel : ViewModel() {
     fun undo() {
         if (undoStack.isNotEmpty()) {
             redoStack.add(_state.value)
-            _state.value = undoStack.removeLast()
+            _state.value = undoStack.removeAt(undoStack.lastIndex)
         }
     }
 
     fun redo() {
         if (redoStack.isNotEmpty()) {
             undoStack.add(_state.value)
-            _state.value = redoStack.removeLast()
+            _state.value = redoStack.removeAt(redoStack.lastIndex)
         }
     }
 }

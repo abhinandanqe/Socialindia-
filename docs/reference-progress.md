@@ -4,7 +4,7 @@ This work starts at `11262f8`, the download-site sync for Android 12.61.0 (188),
 
 ## Evidence and next checks
 
-The 303 IDs in [the inventory](reference-coverage.md) cover sampled states and inferred destinations. There may be additional controls between samples. The first unresolved end-to-end check is T01. Do not treat any entire scenario as signed off.
+The 308 IDs in [the inventory](reference-coverage.md) cover sampled states and inferred destinations. There may be additional controls between samples. The first unresolved end-to-end check is T01. Do not treat any entire scenario as signed off.
 
 |Scenario and section|Implemented or inspected|Still required|
 |---|---|---|
@@ -22,7 +22,7 @@ The 303 IDs in [the inventory](reference-coverage.md) cover sampled states and i
 |T12 • 14 • R4 01:05|Profile QR decoder is limited to the internal profile scheme.|Use a licensed catalog and test account for song save/reuse, original audio, profile song, disabled track recovery and exported song QR reopen.|
 |T13 • 15, 17 • R5|Existing photo and filter code retained.|Compare a rendered Hindi/English photo and audio with B. Exercise collaborator approval, privacy, scheduling, cancellation and distribution.|
 |T14 • 16 • R8 00:00–00:23|Fixed cursor timeline, trim and speed-aware scrubbing, clip boundaries, paused overlays and soundtrack position. Test math includes end clamp.|Compare multi-track audio, silent source, timed text, captions, undo and exported edit against second device. A standalone synthetic loop cannot establish full timeline export parity.|
-|T15 • 17 • R5 end|Retained MediaUploadWorker and existing upload regression tests.|Interrupt render, revoke auth, retry, restart offline, cancel and verify a single server publication and thumbnail.|
+|T15 • 17 • R5 end|MediaUploadWorker checks the original UID before decoding media, updating progress and publishing. Missing post IDs use the stable queue ID. An owner mismatch retains the job spec, clears caption and thumbnail on the pause path, and permits retry for the original account.|Interrupt render, revoke auth, retry, restart offline, cancel and verify a single server publication and thumbnail.|
 |T16 • 18–19 • R1, R5|Existing entitlement path left in place. No billing activation.|Sandbox entitlement issuer, eligible test profiles, receipt validation and family controls. Test every benefit, settings search, expiry, restoration and session isolation.|
 |T17 • 01–20 • all|Sampled all eight compressed previews. Source recordings and personal details are excluded from deliverables.|Check full transitions beside real devices, both themes, large type, screen reader, small tablet, reduced motion and sustained performance. No pixel match claim.|
 
@@ -36,3 +36,11 @@ The 303 IDs in [the inventory](reference-coverage.md) cover sampled states and i
 * mapPins/{uid} stores one integer grid cell per account plus audience, recipients, revision, server deadline and a Firestore expires timestamp. Configure TTL on mapPins.expires. TTL cleanup is asynchronous. The service denies expired pins at read time. Separate mapRevisions guard against stale writes. mapLimits bounds reads and shares. A successful stop deletes the pin, retains the revision and clears legacy sharing flags. Review old public coordinate fields separately without deleting existing records.
 * The privacy default is off. Sharing requires a deliberate action and a fresh coarse foreground fix. One snapshot lasts at most 60 seconds. Precision uses a 0.02 degree grid, about 2 km north to south. Backgrounding requests stop. Offline clients cannot promise instant removal. A foreground map refresh normally happens every 20 seconds. A previously displayed pin may remain until refresh or expiry, including while a dialog is open. Device force-stop, disabled GPS and revoked permissions require real device tests. Map tiles use existing third-party providers, which receive the requested tile areas.
 * No external service was provisioned. No user credentials, reference URLs, production rules or recordings are bundled. The app preview uses the existing package and backend configuration. Use a separate QA device and authorized test accounts. Do not uninstall a personal installation to resolve a signature mismatch.
+
+
+## Upload and playback trace
+
+1. GlobalUploadManager copies media for background work and writes the upload and publication IDs in the local specification. MediaUploadWorker reads the recorded owner. Legacy entries without an owner require explicit reselection. Account checks stop later stages. A request already in flight may still finish at the provider.
+2. MediaRepository.uploadMediaWithMeta processes the file and tries the configured Drive path and existing alternatives. Some paths accept a URL based on its scheme without probing the bytes. A successful write does not prove a second account can stream it or that a private asset has appropriate permissions. Test redirects, owner-only links, expired credentials and partial reads before enabling private publishing.
+3. PostRepository.createPost stores the metadata. Story publishing has a separate write and ring index update. A stable ID limits duplicate documents. Repeated full document writes may still overwrite intervening changes after an uncertain commit. A crash between upload and acknowledgement still needs reconciliation and orphan cleanup. Never treat this as exactly-once publication.
+4. VideoCacheManager checks some HTML responses and handles certain rejected range requests. Use a storage sandbox and two test accounts for the actual byte transfer. Verify that a blocked third client gets neither a download URL nor visible cached content. Do not attach user-owned URLs or raw network traces.

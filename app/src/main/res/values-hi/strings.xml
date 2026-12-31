@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Social India</string>
+    <string name="crash_title">ऐप क्रैश रिपोर्ट</string>
+    <string name="crash_copy_button">गड़बड़ी की जानकारी कॉपी करें</string>
+    <string name="crash_copied_button">कॉपी हो गया</string>
+    <string name="crash_restart_button">फिर से शुरू करें</string>
+    <string name="crash_copied_toast">रिपोर्ट क्लिपबोर्ड पर कॉपी हो गई</string>
+    <string name="crash_copy_failed_toast">रिपोर्ट कॉपी नहीं हो सकी</string>
+    <string name="crash_label_exception">गड़बड़ी का प्रकार</string>
+    <string name="crash_label_message">संदेश</string>
+    <string name="crash_label_location">कोड में जगह</string>
+    <string name="crash_label_method">मेथड</string>
+    <string name="crash_label_thread">थ्रेड</string>
+    <string name="crash_label_stacktrace">पूरा स्टैक ट्रेस</string>
+</resources>

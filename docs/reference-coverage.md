@@ -126,12 +126,12 @@ The first table supersedes the historical status notes. Times are approximate ch
 |09.07|R1 01:53–02:48|V|Member|Inbox → Requests|Review requests|notes and chat|Dismiss composer|ui/InboxScreen.kt|T08|Pending · R1 sample / T08 needed|
 |09.08|R1 01:53–02:48|V|Member|Inbox → Note shared|Confirm publication|notes and chat|Dismiss composer|ui/InboxScreen.kt|T08|Pending · R1 sample / T08 needed|
 |09.09|R1 01:53–02:48|I|Member|Inbox → Reaction|Reply with context|notes and chat|Dismiss composer|ui/InboxScreen.kt|T08|Pending · R1 sample / T08 needed|
-|10.01|R1 01:56|V|Owner|Map → Onboarding|Explain visibility|Map preferences|Stop sharing|ui/World3DMapScreen.kt + ui/PrivateMap.kt|T08|Partial · server expiry and audience test. Provider and device checks due|
-|10.02|R1 01:56|V|Owner|Map → Next|Choose audience|Map preferences|Stop sharing|ui/World3DMapScreen.kt + ui/PrivateMap.kt|T08|Partial · server expiry and audience test. Provider and device checks due|
-|10.03|R1 01:56|I|Owner|Map → No one|Disable sharing|Map preferences|Stop sharing|ui/World3DMapScreen.kt + ui/PrivateMap.kt|T08|Partial · server expiry and audience test. Provider and device checks due|
-|10.04|R1 01:56|I|Owner|Map → Location permission|Request on use|Map preferences|Stop sharing|ui/World3DMapScreen.kt + ui/PrivateMap.kt|T08|Partial · server expiry and audience test. Provider and device checks due|
-|10.05|R1 01:56|I|Owner|Map → Expiry|End visibility|Map preferences|Stop sharing|ui/World3DMapScreen.kt + ui/PrivateMap.kt|T08|Partial · server expiry and audience test. Provider and device checks due|
-|10.06|R1 01:56|I|Owner|Map → Layers|Switch map tiles|Map preferences|Stop sharing|ui/World3DMapScreen.kt + ui/PrivateMap.kt|T08|Partial · server expiry and audience test. Provider and device checks due|
+|10.01|R1 01:56|V|Owner|Map → Onboarding|Explain visibility|Map consent, local position and service state|Stop sharing|ui/World3DMapScreen.kt + ui/PrivateMap.kt|T08|Partial · server expiry and audience test. Provider and device checks due|
+|10.02|R1 01:56|V|Owner|Map → Next|Choose audience|Map consent, local position and service state|Stop sharing|ui/World3DMapScreen.kt + ui/PrivateMap.kt|T08|Partial · server expiry and audience test. Provider and device checks due|
+|10.03|R1 01:56|I|Owner|Map → No one|Disable sharing|Map consent, local position and service state|Stop sharing|ui/World3DMapScreen.kt + ui/PrivateMap.kt|T08|Partial · server expiry and audience test. Provider and device checks due|
+|10.04|R1 01:56|I|Owner|Map → Location permission|Request on use|Map consent, local position and service state|Stop sharing|ui/World3DMapScreen.kt + ui/PrivateMap.kt|T08|Partial · server expiry and audience test. Provider and device checks due|
+|10.05|R1 01:56|I|Owner|Map → Expiry|End visibility|Map consent, local position and service state|Stop sharing|ui/World3DMapScreen.kt + ui/PrivateMap.kt|T08|Partial · server expiry and audience test. Provider and device checks due|
+|10.06|R1 01:56|I|Owner|Map → Layers|Switch map tiles|Map consent, local position and service state|Stop sharing|ui/World3DMapScreen.kt + ui/PrivateMap.kt|T08|Partial · server expiry and audience test. Provider and device checks due|
 |11.01|R3 00:59–01:04|V|Participant|Long press → Super react|Choose reaction|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
 |11.02|R3 00:59–01:04|V|Participant|Long press → Plus|More reactions|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
 |11.03|R3 00:59–01:04|V|Participant|Long press → Reply|Quote message|chats|Dismiss menu|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
@@ -156,7 +156,7 @@ The first table supersedes the historical status notes. Times are approximate ch
 |11b.07|R1 02:53–03:42|I|Participant|Draw → Undo|Remove last stroke|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Implemented · compare exported strokes and test per-account tray|
 |11b.08|R1 02:53–03:42|I|Participant|Draw → Send|Share drawing|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Implemented · compare exported strokes and test per-account tray|
 |11b.09|R1 02:53–03:42|I|Participant|Draw → Save as sticker|Save reusable sticker|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Implemented · compare exported strokes and test per-account tray|
-|11b.10|R1 02:53–03:42|I|Participant|Draw → Hide all|Hide drawings|Drawing|Cancel canvas|ui/chat/ChatDrawAnywhereSheet.kt|T09|Partial · session filter for stickers, GIFs and uncaptioned drawings. Check long press and reopen|
+|11b.10|R1 02:53–03:42|I|Participant|Draw → Hide all|Hide compatible attachments|Session-only|Reopen thread|ui/FlagshipChatComponents.kt|T09|Partial · session filter for stickers, GIFs and uncaptioned drawings. Check long press and reopen|
 |11c.01|R3 01:14–01:35|V|Participant|Composer → Camera|Capture|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Implemented · physical picker and sticker round trip due|
 |11c.02|R3 01:14–01:35|V|Participant|Composer → Text|Type|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Pending · R3 sample / T09 needed|
 |11c.03|R3 01:14–01:35|V|Participant|Composer → Sticker|Choose sticker|chats|Retain unsent draft|ui/FlagshipChatComponents.kt|T09|Implemented · physical picker and sticker round trip due|
@@ -232,6 +232,11 @@ The first table supersedes the historical status notes. Times are approximate ch
 |17.10|R5 01:31–02:16|V|Creator|New post → Share|Start upload|Upload job|Retry same job|ui/UploadScreen.kt|T15|Pending · R5 sample / T15 needed|
 |17.11|R5 01:31–02:16|V|Creator|New post → Not now|Decline external action|Upload job|Retry same job|ui/UploadScreen.kt|T15|Pending · R5 sample / T15 needed|
 |17.12|R5 01:31–02:16|V|Creator|New post → Progress|Monitor job|Upload job|Retry same job|ui/UploadScreen.kt|T15|Pending · R5 sample / T15 needed|
+|17a.01|R5 02:05–02:16|I|Creator|Upload → Queue owner|Require matching signed-in UID|Saved upload specification and Firestore|Manual retry with original account|worker/MediaUploadWorker.kt|T15|Implemented · process restart and server test due|
+|17a.02|R5 02:05–02:16|I|Creator|Upload → Restart|Reuse publication identifier|Saved upload specification and Firestore|Manual retry with original account|worker/MediaUploadWorker.kt|T15|Implemented · process restart and server test due|
+|17a.03|R5 02:05–02:16|I|Creator|Upload → Account change|Suppress prior owner preview|Saved upload specification and Firestore|Manual retry with original account|worker/MediaUploadWorker.kt|T15|Implemented · process restart and server test due|
+|17a.04|R5 02:05–02:16|I|Creator|Upload → Original account retry|Recheck account before media read|Saved upload specification and Firestore|Manual retry with original account|worker/MediaUploadWorker.kt|T15|Implemented · process restart and server test due|
+|17a.05|R5 02:05–02:16|I|Creator|Upload → Story upload|Scope story publish to creator|Saved upload specification and Firestore|Manual retry with original account|worker/MediaUploadWorker.kt|T15|Implemented · process restart and server test due|
 |18.01|R5 01:45|V|Eligible user|Plus → Close|Dismiss|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|Pending · R5 sample / T16 needed|
 |18.02|R5 01:45|I|Eligible user|Plus → Restore|Verify entitlement|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|External · verified entitlement and benefit checks outstanding|
 |18.03|R5 01:45|I|Eligible user|Plus → Story preview|Enforce eligibility|Entitlements|No purchase|ui/SubscriptionActivity.kt|T16|External · verified entitlement and benefit checks outstanding|

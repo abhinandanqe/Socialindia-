@@ -780,6 +780,7 @@ fun DiscoverScreen(
 }
 
 @Composable
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 fun ExplorePostItem(
     post: ExplorePost,
     aspectRatio: Float = 0.75f,

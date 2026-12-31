@@ -567,6 +567,7 @@ fun EditorPreviewCanvas(
 }
 
 @Composable
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 private fun VideoPreviewLayer(
     clip: EditorClip,
     isPlaying: Boolean,

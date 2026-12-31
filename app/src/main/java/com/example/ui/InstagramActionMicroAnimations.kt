@@ -1756,6 +1756,7 @@ fun ChallengeHubBottomSheet(
  * Co-Watch Party (Synchronized Reels Player for DM Chats & Calls)
  */
 @Composable
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 fun CoWatchPartyOverlay(
     roomId: String,
     partnerName: String,

@@ -112,6 +112,9 @@ class CallActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = handleCallTermination("call_ended_by_self")
+        })
 
         try {
             WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -171,11 +174,7 @@ class CallActivity : AppCompatActivity() {
 
         runCatching {
             val filter = IntentFilter(ActiveCallForegroundService.ACTION_END_CALL_BROADCAST)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(endCallReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                registerReceiver(endCallReceiver, filter)
-            }
+            ContextCompat.registerReceiver(this, endCallReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         }
 
         val hasMicAtStart = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -588,11 +587,6 @@ class CallActivity : AppCompatActivity() {
                 am.mode = AudioManager.MODE_NORMAL
             } catch (_: Exception) {}
         }
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        handleCallTermination("call_ended_by_self")
     }
 
     override fun onDestroy() {

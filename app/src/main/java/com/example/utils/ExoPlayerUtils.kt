@@ -264,6 +264,7 @@ object ExoPlayerUtils {
             .createMediaSource(MediaItem.fromUri(Uri.parse(url)))
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun createTexturePlayerView(context: Context, initialResizeMode: Int = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT): androidx.media3.ui.PlayerView {
         val playerView = try {
             val view = android.view.LayoutInflater.from(context).inflate(com.example.R.layout.texture_player_view, null, false) as androidx.media3.ui.PlayerView

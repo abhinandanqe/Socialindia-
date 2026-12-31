@@ -35,7 +35,8 @@ internal fun mapCell(lat: Double, lon: Double): Pair<Int,Int>? =
     if (lat in -85.0..85.0 && lon in -180.0..180.0) (lat * 50).roundToInt() to (lon * 50).roundToInt() else null
 
 internal suspend fun Context.freshMapCell(): Pair<Int,Int>? {
-    if (!hasMapPermission()) return null
+    if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) !=
+        PackageManager.PERMISSION_GRANTED) return null
     val token = CancellationTokenSource()
     try {
         val request = CurrentLocationRequest.Builder()
@@ -46,6 +47,9 @@ internal suspend fun Context.freshMapCell(): Pair<Int,Int>? {
             .getCurrentLocation(request, token.token).await() ?: return null
         if (!hasMapPermission() || (SystemClock.elapsedRealtimeNanos()-fix.elapsedRealtimeNanos) !in 0..30_000_000_000L) return null
         return mapCell(fix.latitude, fix.longitude)
+    } catch (_: SecurityException) {
+        // The grant can be withdrawn while the location request is pending.
+        return null
     } finally {
         token.cancel()
     }

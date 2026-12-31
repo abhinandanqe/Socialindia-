@@ -64,6 +64,7 @@ import java.util.Locale
  * - Brand Kit 1-tap studio + Creator Publish Template button
  */
 @Composable
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 fun TemplateBrowserScreen(
     initialTemplateId: String? = null,
     onClose: () -> Unit,
