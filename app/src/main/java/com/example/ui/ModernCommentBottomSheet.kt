@@ -1750,6 +1750,53 @@ private val AuthorLabelGradientBrush = Brush.linearGradient(
 )
 
 /**
+ * Flowing multi-color animated "Author" pill displayed whenever the video creator
+ * posts a top-level comment or nested reply.
+ */
+@Composable
+fun AnimatedAuthorBadge(fontSizeSp: Float = 11.5f) {
+    val transition = rememberInfiniteTransition(label = "author_badge_rainbow")
+    val shift by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 320f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "author_badge_shift"
+    )
+    val animatedBrush = Brush.linearGradient(
+        colors = listOf(
+            Color(0xFFFF2D55),
+            Color(0xFFFF9500),
+            Color(0xFFFACC15),
+            Color(0xFF10B981),
+            Color(0xFF0A84FF),
+            Color(0xFF8B5CF6),
+            Color(0xFFFF2D55)
+        ),
+        start = androidx.compose.ui.geometry.Offset(shift - 160f, 0f),
+        end = androidx.compose.ui.geometry.Offset(shift + 160f, 40f),
+        tileMode = androidx.compose.ui.graphics.TileMode.Mirror
+    )
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(animatedBrush)
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "Author",
+            fontSize = fontSizeSp.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = Color.White,
+            letterSpacing = 0.2.sp
+        )
+    }
+}
+
+/**
  * Top-level comment row with support for nested replies, collapse/expand,
  * verified badge, creator Author label, Liked-by-author indicator, @mentions, #hashtags, and like animations.
  */
@@ -1853,12 +1900,7 @@ fun ModernCommentItem(
                             fontSize = 13.sp
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Author",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            style = androidx.compose.ui.text.TextStyle(brush = AuthorLabelGradientBrush)
-                        )
+                        AnimatedAuthorBadge(fontSizeSp = 11.5f)
                     }
 
                     if (isLikedByCreator) {
@@ -2374,12 +2416,7 @@ fun ModernReplyItem(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(text = "•", color = palette.secondaryText, fontSize = 12.sp)
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Author",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        style = androidx.compose.ui.text.TextStyle(brush = AuthorLabelGradientBrush)
-                    )
+                    AnimatedAuthorBadge(fontSizeSp = 10.5f)
                 }
 
                 if (isLikedByCreator) {

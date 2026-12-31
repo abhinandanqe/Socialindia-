@@ -210,12 +210,12 @@ class Real3DAIFilterEngineTest {
         val videoPayload = com.example.model.SharePayload.fromVideo(
             com.example.model.Video(id = "vid123", videoUrl = "https://cdn.example.com/v.mp4")
         )
-        assertEquals("https://socialindia-2cdf0.web.app/?video=vid123", videoPayload.canonicalUrl)
+        assertEquals("https://socialindia-2cdf0.web.app/reel/vid123", videoPayload.canonicalUrl)
 
         val userPayload = com.example.model.SharePayload.fromUser(
             com.example.model.User(id = "u1", username = "ananya_k")
         )
-        assertEquals("https://socialindia-2cdf0.web.app/?u=ananya_k", userPayload.canonicalUrl)
+        assertEquals("https://socialindia-2cdf0.web.app/u/ananya_k", userPayload.canonicalUrl)
     }
 
     @Test

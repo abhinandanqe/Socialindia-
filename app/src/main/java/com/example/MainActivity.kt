@@ -197,51 +197,34 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     // 1. Parse incoming App Links & Deep Links (https://socialindia-2cdf0.web.app/... or socialindia://...)
     val uri = intent.data
     if (uri != null) {
-        val videoParam = uri.getQueryParameter("video") ?: uri.getQueryParameter("reel")
-        val postParam = uri.getQueryParameter("post")
-        val userParam = uri.getQueryParameter("u") ?: uri.getQueryParameter("profile")
-        val segs = uri.pathSegments.orEmpty()
-        when {
-            !videoParam.isNullOrBlank() -> {
-                com.example.viewmodel.VideoViewModel.selectedVideoIdToPlay = videoParam
+        when (val target = com.example.utils.SocialDeepLinkParser.parse(uri.toString())) {
+            is com.example.utils.SocialDeepLinkTarget.Story -> {
+                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "story_viewer/${target.id}"
+                return
+            }
+            is com.example.utils.SocialDeepLinkTarget.Reel -> {
+                com.example.viewmodel.VideoViewModel.selectedVideoIdToPlay = target.id
                 com.example.ui.GlobalState.pendingDeepLinkRoute.value = "reels"
                 return
             }
-            !postParam.isNullOrBlank() -> {
-                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "post_detail/$postParam"
+            is com.example.utils.SocialDeepLinkTarget.Post -> {
+                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "post_detail/${target.id}"
                 return
             }
-            !userParam.isNullOrBlank() -> {
-                val clean = userParam.removePrefix("@").trim()
-                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "profile_username/$clean"
+            is com.example.utils.SocialDeepLinkTarget.ProfileId -> {
+                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "profile/${target.userId}"
                 return
             }
-            segs.size >= 2 && (segs[0] == "reel" || segs[0] == "video") -> {
-                com.example.viewmodel.VideoViewModel.selectedVideoIdToPlay = segs[1]
-                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "reels"
+            is com.example.utils.SocialDeepLinkTarget.ProfileUsername -> {
+                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "profile_username/${target.username}"
                 return
             }
-            segs.size >= 2 && (segs[0] == "post" || segs[0] == "p") -> {
-                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "post_detail/${segs[1]}"
+            is com.example.utils.SocialDeepLinkTarget.Audio -> {
+                val safeId = java.net.URLEncoder.encode(target.id, "UTF-8")
+                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "audio_details/$safeId/Original%20Audio/Artist/default"
                 return
             }
-            segs.size >= 2 && (segs[0] == "u" || segs[0] == "profile") -> {
-                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "profile_username/${segs[1].removePrefix("@")}"
-                return
-            }
-            uri.scheme == "socialindia" && uri.host == "reel" && !segs.firstOrNull().isNullOrBlank() -> {
-                com.example.viewmodel.VideoViewModel.selectedVideoIdToPlay = segs.first()
-                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "reels"
-                return
-            }
-            uri.scheme == "socialindia" && uri.host == "post" && !segs.firstOrNull().isNullOrBlank() -> {
-                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "post_detail/${segs.first()}"
-                return
-            }
-            uri.scheme == "socialindia" && uri.host == "profile" && !segs.firstOrNull().isNullOrBlank() -> {
-                com.example.ui.GlobalState.pendingDeepLinkRoute.value = "profile/${segs.first()}"
-                return
-            }
+            com.example.utils.SocialDeepLinkTarget.Unknown -> Unit
         }
     }
 

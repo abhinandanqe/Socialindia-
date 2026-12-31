@@ -24,7 +24,11 @@ data class SharePayload(
         fun fromVideo(video: Video): SharePayload {
             val isReel = video.videoUrl.isNotBlank()
             val type = if (isReel) ShareContentType.REEL else ShareContentType.POST
-            val canonical = "https://socialindia-2cdf0.web.app/?video=${video.id}"
+            val canonical = if (isReel) {
+                com.example.utils.SocialDeepLinkParser.canonicalReelUrl(video.id)
+            } else {
+                com.example.utils.SocialDeepLinkParser.canonicalPostUrl(video.id)
+            }
             val thumb = if (isReel) {
                 com.example.utils.MediaResolver.resolveVideoPosterUrl(video.videoUrl, video.thumbnailUrl)
                     .ifBlank { video.thumbnailUrl.ifBlank { video.videoUrls.firstOrNull().orEmpty() } }
@@ -63,7 +67,7 @@ data class SharePayload(
         }
 
         fun fromUser(user: User): SharePayload {
-            val canonical = "https://socialindia-2cdf0.web.app/?u=${user.username.ifBlank { user.id }}"
+            val canonical = com.example.utils.SocialDeepLinkParser.canonicalProfileUrl(user.username.ifBlank { user.id })
             return SharePayload(
                 contentType = ShareContentType.PROFILE,
                 contentId = user.id,
@@ -87,7 +91,7 @@ data class SharePayload(
             isExclusiveContent: Boolean = false,
             isUnlocked: Boolean = true
         ): SharePayload {
-            val canonical = "https://socialindia-2cdf0.web.app/?story=$storyId"
+            val canonical = com.example.utils.SocialDeepLinkParser.canonicalStoryUrl(storyId)
             return SharePayload(
                 contentType = ShareContentType.STORY,
                 contentId = storyId,
@@ -104,7 +108,7 @@ data class SharePayload(
         }
 
         fun fromAudio(audioId: String, title: String, artist: String, coverUrl: String, audioUrl: String = ""): SharePayload {
-            val canonical = "https://socialindia-2cdf0.web.app/?audio=$audioId"
+            val canonical = com.example.utils.SocialDeepLinkParser.canonicalAudioUrl(audioId)
             return SharePayload(
                 contentType = ShareContentType.AUDIO,
                 contentId = audioId,

@@ -1741,6 +1741,152 @@ composable("audio_details/{trackId}/{trackName}/{artistName}/{trackImageUrl}") {
                         }
                     )
                 }
+                composable("story_viewer/{storyId}") { backStackEntry ->
+                    val storyId = backStackEntry.arguments?.getString("storyId").orEmpty()
+                    val clearCtx = androidx.compose.ui.platform.LocalContext.current
+                    var loadedStory by remember(storyId) { mutableStateOf<com.example.model.StoryUiModel?>(null) }
+                    var isLoading by remember(storyId) { mutableStateOf(true) }
+                    var errorText by remember(storyId) { mutableStateOf<String?>(null) }
+
+                    LaunchedEffect(storyId) {
+                        isLoading = true
+                        errorText = null
+                        com.example.notification.SocialIndiaNotificationManager.clearNotificationsForTarget(clearCtx, storyId)
+                        if (storyId.isBlank()) {
+                            errorText = "Story link is invalid."
+                            isLoading = false
+                            return@LaunchedEffect
+                        }
+                        try {
+                            val doc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                RepositoryManager.firestore.collection("stories").document(storyId).get().await()
+                            }
+                            if (doc != null && doc.exists()) {
+                                val userId = doc.getString("userId").orEmpty()
+                                var username = doc.getString("username").orEmpty().ifBlank { "Creator" }
+                                var avatarUrl = doc.getString("avatarUrl").orEmpty()
+                                var isVerified = doc.getBoolean("isVerified") ?: false
+                                var badgeUrl = doc.getString("verificationBadgeUrl").orEmpty()
+                                if (userId.isNotBlank() && (avatarUrl.isBlank() || username == "Creator")) {
+                                    runCatching {
+                                        val uDoc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            RepositoryManager.firestore.collection("users").document(userId).get().await()
+                                        }
+                                        if (uDoc != null && uDoc.exists()) {
+                                            username = uDoc.getString("username")?.ifBlank { username } ?: username
+                                            avatarUrl = (uDoc.getString("profilePicUrl") ?: uDoc.getString("avatarUrl")).orEmpty().ifBlank { avatarUrl }
+                                            isVerified = isVerified || (uDoc.getBoolean("isVerified") ?: false)
+                                            badgeUrl = uDoc.getString("verificationBadgeUrl").orEmpty().ifBlank { badgeUrl }
+                                        }
+                                    }
+                                }
+                                val mediaUrl = (doc.getString("mediaUrl") ?: doc.getString("imageUrl") ?: doc.getString("videoUrl")).orEmpty()
+                                val ts = doc.getLong("timestamp") ?: System.currentTimeMillis()
+                                val expiresAt = doc.getLong("expiresAt") ?: 0L
+                                val now = System.currentTimeMillis()
+                                val isExpired = expiresAt > 0L && expiresAt < now
+                                val ageMinutes = ((now - ts) / 60_000L).coerceAtLeast(0L)
+                                val timeAgo = when {
+                                    ageMinutes < 1L -> "Just now"
+                                    ageMinutes < 60L -> "${ageMinutes}m ago"
+                                    ageMinutes < 1440L -> "${ageMinutes / 60L}h ago"
+                                    else -> "${ageMinutes / 1440L}d ago"
+                                }
+                                val likedList = (doc.get("likedBy") as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
+                                val viewersList = (doc.get("viewers") as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
+                                if (mediaUrl.isBlank()) {
+                                    errorText = "This story media is unavailable."
+                                } else if (isExpired) {
+                                    errorText = "This story has expired (older than 24h)."
+                                } else {
+                                    loadedStory = com.example.model.StoryUiModel(
+                                        id = doc.id,
+                                        username = username,
+                                        avatarUrl = avatarUrl,
+                                        imageUrl = mediaUrl,
+                                        textOverlay = doc.getString("textOverlay").orEmpty(),
+                                        timeAgo = timeAgo,
+                                        mentionedUserId = doc.getString("mentionedUserId"),
+                                        mentionedUsername = doc.getString("mentionedUsername"),
+                                        isReback = doc.getBoolean("isReback") ?: false,
+                                        repostedPostId = doc.getString("repostedPostId"),
+                                        userId = userId.ifBlank { null },
+                                        musicTrackName = doc.getString("musicTrackName"),
+                                        musicTrackArtist = doc.getString("musicTrackArtist"),
+                                        musicTrackUrl = doc.getString("musicTrackUrl"),
+                                        viewers = viewersList,
+                                        likedBy = likedList,
+                                        likesCount = (doc.getLong("likesCount") ?: likedList.size.toLong()).toInt(),
+                                        isVerified = isVerified,
+                                        verificationBadgeUrl = badgeUrl,
+                                        timestamp = ts,
+                                        isCloseFriendsOnly = doc.getBoolean("isCloseFriendsOnly") ?: false,
+                                        isExclusiveContent = doc.getBoolean("isExclusiveContent") ?: false,
+                                        exclusivePrice = doc.getDouble("exclusivePrice") ?: 0.0,
+                                        teaserCaption = doc.getString("teaserCaption").orEmpty(),
+                                        blurredThumbnailUrl = doc.getString("blurredThumbnailUrl").orEmpty()
+                                    )
+                                }
+                            } else {
+                                errorText = "Story expired or unavailable."
+                            }
+                        } catch (e: Exception) {
+                            errorText = e.localizedMessage?.ifBlank { "Unable to load story." } ?: "Unable to load story."
+                        } finally {
+                            isLoading = false
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when {
+                            isLoading -> {
+                                androidx.compose.material3.CircularProgressIndicator(color = Color.White)
+                            }
+                            loadedStory != null -> {
+                                StoryPlayerOverlay(
+                                    stories = listOf(loadedStory!!),
+                                    initialIndex = 0,
+                                    onDismiss = { navController.safePopBackStack() },
+                                    onRebackClick = { _, _ -> navController.safePopBackStack() },
+                                    onProfileClick = { uid ->
+                                        if (uid.isNotBlank()) {
+                                            navController.safeNavigate("profile/${android.net.Uri.encode(uid)}")
+                                        }
+                                    },
+                                    onAddStoryClick = { navController.safeNavigate("upload") },
+                                    onNavigateToReel = { postId ->
+                                        if (postId.isNotBlank()) {
+                                            navController.safeNavigate("reel/$postId")
+                                        }
+                                    }
+                                )
+                            }
+                            else -> {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.padding(24.dp)
+                                ) {
+                                    Text(
+                                        text = errorText ?: "Story expired or unavailable.",
+                                        color = Color.White,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                    Button(onClick = { navController.safePopBackStack() }) {
+                                        Text("Go Back")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 composable("calendar") {
                     CalendarScreen(onBack = { navController.safePopBackStack() })
                 }
