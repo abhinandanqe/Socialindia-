@@ -16,6 +16,7 @@ import java.util.UUID
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -105,7 +106,6 @@ class PostRepository {
                 visibility.equals("FOLLOWERS_ONLY", ignoreCase = true) || visibility.contains("Followers", ignoreCase = true) -> "FOLLOWERS_ONLY"
                 else -> "PUBLIC"
             }
-            android.util.Log.d("PostRepository", "Creating post for user: $actualUserId, media: $mediaUrl, isImage: $isMediaImage, visibility: $normalizedVisibility, thumb: $thumb, dimensions: ${videoWidth}x${videoHeight}, ratio: $aspectRatio")
             
             val taggedUserIds = explicitMentions.map { it.id }.filter { it.isNotEmpty() }
             val authorDoc = try { db.collection("users").document(actualUserId).get().await() } catch (_: Exception) { null }
@@ -255,6 +255,9 @@ class PostRepository {
                 "hideShareCounts" to hideShareCounts,
                 "altText" to altText.trim().take(500)
             )
+            // The active account may have changed while an upload was in progress.
+            if (com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid != actualUserId) return false
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             db.collection("posts").document(postId).set(post).await()
             savedToFirestore = true
             // Send collaboration requests
@@ -374,8 +377,10 @@ class PostRepository {
 
             android.util.Log.d("PostRepository", "Post created successfully: $postId")
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            android.util.Log.e("PostRepository", "Failed to create post", e)
+            android.util.Log.w("PostRepository", "Post publish failed (${e.javaClass.simpleName})")
             savedToFirestore
         }
     }

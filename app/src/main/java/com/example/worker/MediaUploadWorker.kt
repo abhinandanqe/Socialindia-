@@ -31,7 +31,26 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Date
-import java.util.UUID
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
+internal fun ownsQueuedMedia(owner:String, signedIn:String?): Boolean =
+    owner.isNotBlank() && owner != "anonymous_user" && owner != "null" && owner == signedIn
+
+internal fun publicationId(stored:String, uploadId:String):String {
+    val id = stored.takeUnless { it.isBlank() || it == "null" } ?: uploadId
+    require(id.isNotBlank() && '/' !in id && id != "." && id != "..")
+    return id
+}
+
+private class UploadAccountChanged : Exception()
+
+private fun currentOwner(owner:String) = ownsQueuedMedia(owner,FirebaseAuth.getInstance().currentUser?.uid)
+
+private suspend fun checkUploadOwner(owner:String) {
+    currentCoroutineContext().ensureActive()
+    if (!currentOwner(owner)) throw UploadAccountChanged()
+}
 
 /**
  * Resumable WorkManager Worker running under FOREGROUND_SERVICE_TYPE_DATA_SYNC (Android 14+ compliant).
@@ -52,7 +71,7 @@ class MediaUploadWorker(
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val uploadId = inputData.getString(KEY_UPLOAD_ID).orEmpty()
-        if (uploadId.isBlank()) return@withContext Result.failure()
+        if (uploadId.isBlank() || '/' in uploadId) return@withContext Result.failure()
 
         val specFile = GlobalUploadManager.getSpecFile(applicationContext, uploadId)
         if (!specFile.exists()) {
@@ -62,6 +81,18 @@ class MediaUploadWorker(
         val specJson = runCatching { JSONObject(specFile.readText()) }.getOrNull()
             ?: return@withContext Result.failure()
 
+        // Bind retries to the original account before reading media or displaying any caption.
+        val resolvedUserId = specJson.optString("userId","")
+        fun pauseForOwner(): Result {
+            val valid = ownsQueuedMedia(resolvedUserId,resolvedUserId)
+            GlobalUploadManager.updateWorkerError(uploadId,null,"",false,
+                if (valid) "Upload paused. Return to the original account to retry."
+                else "Upload owner unavailable. Select the media again.", canRetry=valid)
+            return Result.failure()
+        }
+        if (!currentOwner(resolvedUserId)) return@withContext pauseForOwner()
+        val targetId = runCatching { publicationId(specJson.optString("postId",""),uploadId) }
+            .getOrNull() ?: return@withContext Result.failure()
         val isStory = specJson.optBoolean("isStory", false)
         val isVideo = specJson.optBoolean("isVideo", false)
         val caption = specJson.optString("caption", "")
@@ -84,6 +115,7 @@ class MediaUploadWorker(
         val thumbBitmap = decodeNotificationThumbnail(applicationContext, firstUri, isVideo)
 
         suspend fun updateProgress(pct: Int, stageText: String, status: UploadStatus = UploadStatus.UPLOADING) {
+            checkUploadOwner(resolvedUserId)
             setProgressAsync(workDataOf("progress" to pct, "statusText" to stageText))
             GlobalUploadManager.updateWorkerProgress(
                 uploadId = uploadId,
@@ -111,24 +143,15 @@ class MediaUploadWorker(
         try {
             updateProgress(5, "Preparing $mediaLabel...", UploadStatus.PREPARING)
 
-            val resolvedUserId = specJson.optString("userId", "")
-                .takeIf { it.isNotBlank() && it != "anonymous_user" }
-                ?: RepositoryManager.getCurrentUserId().takeIf { it.isNotBlank() && it != "anonymous_user" }
-                ?: FirebaseAuth.getInstance().currentUser?.uid?.takeIf { it.isNotBlank() && it != "anonymous_user" }
-                ?: ""
-
-            if (resolvedUserId.isBlank()) {
-                GlobalUploadManager.updateWorkerError(uploadId, firstUri, caption, isVideo, "Sign in required to publish", canRetry = false)
-                SocialIndiaNotificationManager.showUploadFailedNotification(applicationContext, notifId, uploadId, "Please log in first")
-                specFile.delete()
-                return@withContext Result.failure()
-            }
-
             if (isStory) {
-                val storyResult = executeStoryUpload(specJson, resolvedUserId, firstUri, isVideo) { pct, msg ->
+                val storyResult = executeStoryUpload(specJson, resolvedUserId, targetId, firstUri, isVideo) { pct, msg ->
                     updateProgress(pct, msg)
                 }
                 specFile.delete()
+                if (!currentOwner(resolvedUserId)) {
+                    GlobalUploadManager.dismissIfCurrent(uploadId)
+                    return@withContext Result.success(workDataOf("storyId" to storyResult))
+                }
                 GlobalUploadManager.updateWorkerSuccess(uploadId, firstUri, caption, isVideo)
                 SocialIndiaNotificationManager.showUploadCompletedNotification(
                     context = applicationContext,
@@ -169,7 +192,7 @@ class MediaUploadWorker(
                 updateProgress(lastPct, "Uploading ($lastPct%)...")
                 val uploadedMeta = RepositoryManager.mediaRepository.uploadMediaWithMeta(uri) { partPct ->
                     val combinedPct = (10f + (baseFrac + (partPct / 100f) / totalCount.toFloat()) * 70f).toInt().coerceIn(10, 82)
-                    if (combinedPct - lastPct >= 5) {
+                    if (combinedPct - lastPct >= 5 && currentOwner(resolvedUserId)) {
                         lastPct = combinedPct
                         GlobalUploadManager.updateWorkerProgress(
                             uploadId = uploadId,
@@ -199,6 +222,7 @@ class MediaUploadWorker(
             var posterFileId = ""
             val customCoverStr = specJson.optString("customCoverUri", "")
             if (customCoverStr.isNotBlank()) {
+                checkUploadOwner(resolvedUserId)
                 runCatching {
                     val coverMeta = RepositoryManager.mediaRepository.uploadMediaWithMeta(Uri.parse(customCoverStr))
                     generatedThumbnailUrl = coverMeta?.url
@@ -209,6 +233,7 @@ class MediaUploadWorker(
                 runCatching {
                     val thumbFile = MediaDimensionHelper.extractVideoThumbnail(applicationContext, mediaUris.first())
                     if (thumbFile != null && thumbFile.exists()) {
+                        checkUploadOwner(resolvedUserId)
                         val thumbMeta = RepositoryManager.mediaRepository.uploadMediaWithMeta(Uri.fromFile(thumbFile))
                         generatedThumbnailUrl = thumbMeta?.url
                         posterFileId = thumbMeta?.fileId.orEmpty()
@@ -275,7 +300,8 @@ class MediaUploadWorker(
                 }
             }
 
-            val generatedPostId = specJson.optString("postId", "").ifBlank { UUID.randomUUID().toString() }
+            checkUploadOwner(resolvedUserId)
+            val generatedPostId = targetId
             val createdOk = RepositoryManager.postRepository.createPost(
                 userId = resolvedUserId,
                 mediaUrl = mainMediaUrl,
@@ -338,7 +364,11 @@ class MediaUploadWorker(
             }
 
             specFile.delete()
-            val authorProfile = RepositoryManager.currentUserState.value
+            if (!currentOwner(resolvedUserId)) {
+                GlobalUploadManager.dismissIfCurrent(uploadId)
+                return@withContext Result.success(workDataOf("postId" to generatedPostId))
+            }
+            val authorProfile = RepositoryManager.currentUserState.value?.takeIf { it.id == resolvedUserId }
             val instantUser = User(
                 id = resolvedUserId,
                 username = authorProfile?.username?.takeIf { it.isNotBlank() } ?: "You",
@@ -398,10 +428,15 @@ class MediaUploadWorker(
             )
             Result.success(workDataOf("postId" to generatedPostId))
         } catch (ce: CancellationException) {
+            if (!currentOwner(resolvedUserId)) {
+                GlobalUploadManager.dismissIfCurrent(uploadId)
+                throw ce
+            }
             GlobalUploadManager.updateWorkerError(uploadId, firstUri, caption, isVideo, "Upload cancelled", canRetry = true)
             throw ce
         } catch (e: Exception) {
-            Log.e(TAG, "Worker upload attempt $runAttemptCount failed: ${e.message}", e)
+            if (e is UploadAccountChanged || !currentOwner(resolvedUserId)) return@withContext pauseForOwner()
+            Log.w(TAG, "Upload attempt $runAttemptCount failed (${e.javaClass.simpleName})")
             if (runAttemptCount < 2) {
                 GlobalUploadManager.updateWorkerProgress(
                     uploadId = uploadId,
@@ -419,14 +454,14 @@ class MediaUploadWorker(
                 thumbnailUri = firstUri,
                 caption = caption,
                 isVideo = isVideo,
-                errorMsg = e.localizedMessage ?: "Upload failed",
+                errorMsg = "Upload failed. Check your connection and try again.",
                 canRetry = true
             )
             SocialIndiaNotificationManager.showUploadFailedNotification(
                 context = applicationContext,
                 notificationId = notifId,
                 uploadId = uploadId,
-                errorReason = e.localizedMessage
+                errorReason = "Upload failed. Tap to retry."
             )
             Result.failure()
         }
@@ -435,11 +470,11 @@ class MediaUploadWorker(
     private suspend fun executeStoryUpload(
         specJson: JSONObject,
         currentUserId: String,
+        storyId: String,
         mediaUri: Uri?,
         isVideoStr: Boolean,
         onProgress: suspend (Int, String) -> Unit
     ): String {
-        val storyId = specJson.optString("postId", "").ifBlank { UUID.randomUUID().toString() }
         com.example.repository.StoryRingIndexManager.setUploading(currentUserId, true)
         try {
         val isExclusivePaid = specJson.optBoolean("isPaidPost", false) && specJson.optDouble("postUnlockPrice", 0.0) > 0.0
@@ -569,6 +604,7 @@ class MediaUploadWorker(
             "filterIntensity" to filterIntensity,
             "isFilterBaked" to effectiveBaked
         )
+        checkUploadOwner(currentUserId)
         FirebaseFirestore.getInstance().collection("stories").document(storyId).set(storyMap).await()
         com.example.repository.StoryRingIndexManager.publishOwnerStoryIndex(
             ownerId = currentUserId,

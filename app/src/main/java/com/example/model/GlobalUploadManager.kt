@@ -476,6 +476,11 @@ object GlobalUploadManager {
         )
     }
 
+    internal fun dismissIfCurrent(uploadId: String) {
+        val current = _currentUpload.value ?: return
+        if (current.id == uploadId) _currentUpload.compareAndSet(current, null)
+    }
+
     fun dismissUpload() {
         _currentUpload.value = null
     }

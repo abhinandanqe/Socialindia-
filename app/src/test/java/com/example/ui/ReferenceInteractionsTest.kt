@@ -99,4 +99,21 @@ class ReferenceInteractionsTest {
         state.reset()
         assertFalse(state.selecting)
     }
+
+    @Test fun queuedUploadCannotBeAdoptedByAnotherAccount() {
+        for (owner in listOf("", "anonymous_user","null"," ","u1")) {
+            assertFalse(com.example.worker.ownsQueuedMedia(owner,"u2"))
+            assertFalse(com.example.worker.ownsQueuedMedia(owner,null))
+        }
+        assertTrue(com.example.worker.ownsQueuedMedia("u1","u1"))
+        assertFalse(com.example.worker.ownsQueuedMedia("anonymous_user","anonymous_user"))
+    }
+
+    @Test fun restartKeepsExistingPublicationOrUsesStableUploadId() {
+        repeat(3) {
+            assertEquals("post-a",com.example.worker.publicationId("post-a","queue-a"))
+            assertEquals("queue-b",com.example.worker.publicationId("","queue-b"))
+        }
+        assertTrue(runCatching { com.example.worker.publicationId("foreign/path","queue") }.isFailure)
+    }
 }
