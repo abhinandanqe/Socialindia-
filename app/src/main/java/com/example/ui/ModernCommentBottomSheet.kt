@@ -1588,7 +1588,7 @@ private fun ModernCommentSheetContent(
                 focusRequester.requestFocus()
             },
             onCopy = {
-                clipboardManager.setText(AnnotatedString(targetComment.text))
+                runCatching { clipboardManager.setText(AnnotatedString(targetComment.text)) }
                 Toast.makeText(context, "Comment copied to clipboard", Toast.LENGTH_SHORT).show()
                 selectedCommentForOptions = null
             },

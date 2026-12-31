@@ -1350,14 +1350,15 @@ fun FlagshipChatWindow(
             }
         }
 
+        val compactChat by com.example.utils.ProSuiteStore.compactChat.collectAsState()
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = if (compactChat) 10.dp else 16.dp),
+            contentPadding = PaddingValues(vertical = if (compactChat) 10.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compactChat) 4.dp else 10.dp)
         ) {
             itemsIndexed(displayedMessages, key = { index, m -> m.id.ifBlank { "tmp_${m.timestamp}_$index" } }) { index, message ->
                 val isMine = message.senderId == currentUserId
@@ -1588,6 +1589,61 @@ fun FlagshipChatWindow(
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                }
+            }
+        }
+
+        // Smart Emoji Suggestion Pill + One-Tap Quick Replies Bar (v12.67.0 Pro Suite)
+        val smartEmojiHints = remember(messageText) {
+            com.example.utils.ProSuiteMath.suggestEmojisForText(messageText, 4)
+        }
+        val quickReplies by com.example.utils.ProSuiteStore.quickReplies.collectAsState()
+        AnimatedVisibility(visible = smartEmojiHints.isNotEmpty() || (messageText.isEmpty() && quickReplies.isNotEmpty())) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (smartEmojiHints.isNotEmpty()) {
+                    items(smartEmojiHints) { emoji ->
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                            modifier = Modifier.clickable {
+                                messageText = if (messageText.endsWith(" ")) "$messageText$emoji" else "$messageText $emoji"
+                            }
+                        ) {
+                            Text(
+                                text = emoji,
+                                fontSize = 18.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                } else {
+                    items(quickReplies.take(6)) { reply ->
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+                            border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                            modifier = Modifier.clickable {
+                                messageText = reply
+                            }
+                        ) {
+                            Text(
+                                text = "⚡ $reply",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

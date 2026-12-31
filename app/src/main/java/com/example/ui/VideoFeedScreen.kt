@@ -4296,14 +4296,18 @@ fun MoreOptionsBottomSheet(
                         }
                         onDismiss()
                     } }
-                    item { QuickActionItem(Icons.Default.Settings, "Settings") { Toast.makeText(context, "Video settings...", Toast.LENGTH_SHORT).show(); onDismiss() } }
+                    item { QuickActionItem(Icons.Default.Bolt, "Power Hub") {
+                        Toast.makeText(context, "Open Profile → ⚡ for Power Hub tools", Toast.LENGTH_SHORT).show()
+                        onDismiss()
+                    } }
                 } else {
                     item { QuickActionItem(Icons.Default.Reply, "Share") { onShareClick(); onDismiss() } }
                     item { QuickActionItem(Icons.Default.Link, "Copy Link") {
                         val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                        val clip = android.content.ClipData.newPlainText("Reel Link", "https://shorts.app/reel/${video.id}")
+                        val canonical = com.example.utils.SocialDeepLinkParser.canonicalReelUrl(video.id)
+                        val clip = android.content.ClipData.newPlainText("Reel Link", canonical)
                         clipboard?.setPrimaryClip(clip)
-                        Toast.makeText(context, "Link copied to clipboard", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Reel link copied!", Toast.LENGTH_SHORT).show()
                         onDismiss()
                     } }
                     item { QuickActionItem(Icons.Default.Download, "Save") {
@@ -4318,7 +4322,7 @@ fun MoreOptionsBottomSheet(
                         }
                         onDismiss()
                     } }
-                    item { QuickActionItem(Icons.Default.Repeat, "Remix") { Toast.makeText(context, "Opening Remix editor...", Toast.LENGTH_SHORT).show(); onDismiss() } }
+                    item { QuickActionItem(Icons.Default.Repeat, "Remix") { onShareClick(); onDismiss() } }
                 }
             }
 
@@ -4330,9 +4334,36 @@ fun MoreOptionsBottomSheet(
             LazyColumn(modifier = Modifier.fillMaxWidth()) {
                 if (isOwner) {
                     item { ListOptionItem(Icons.Default.Edit, "Edit", "Change caption, tags, or location") { showEditDialog = true } }
-                    item { ListOptionItem(Icons.Default.ChatBubbleOutline, "Turn Off Comments", "Disable comments for this video") { Toast.makeText(context, "Comment settings updated", Toast.LENGTH_SHORT).show(); onDismiss() } }
-                    item { ListOptionItem(Icons.Default.Repeat, "Turn Off Remixing", "Stop others from remixing this video") { Toast.makeText(context, "Remixing settings updated", Toast.LENGTH_SHORT).show(); onDismiss() } }
-                    item { ListOptionItem(Icons.Default.Archive, "Archive", "Hide video from your profile") { Toast.makeText(context, "Video archived", Toast.LENGTH_SHORT).show(); onDismiss() } }
+                    item { ListOptionItem(Icons.Default.ChatBubbleOutline, "Turn Off Comments", "Disable comments for this video") {
+                        scope.launch {
+                            runCatching {
+                                com.example.model.RepositoryManager.firestore.collection("videos").document(video.id)
+                                    .update("allowComments", false)
+                            }
+                            Toast.makeText(context, "Comments turned off for this video", Toast.LENGTH_SHORT).show()
+                        }
+                        onDismiss()
+                    } }
+                    item { ListOptionItem(Icons.Default.Repeat, "Turn Off Remixing", "Stop others from remixing this video") {
+                        scope.launch {
+                            runCatching {
+                                com.example.model.RepositoryManager.firestore.collection("videos").document(video.id)
+                                    .update("allowRemixing", false)
+                            }
+                            Toast.makeText(context, "Remixing disabled for this video", Toast.LENGTH_SHORT).show()
+                        }
+                        onDismiss()
+                    } }
+                    item { ListOptionItem(Icons.Default.Archive, "Archive", "Hide video from your profile") {
+                        scope.launch {
+                            runCatching {
+                                com.example.model.RepositoryManager.firestore.collection("videos").document(video.id)
+                                    .update("isArchived", true)
+                            }
+                            Toast.makeText(context, "Video archived", Toast.LENGTH_SHORT).show()
+                        }
+                        onDismiss()
+                    } }
                     item { 
                         ListOptionItem(Icons.Default.Delete, "Delete", "Permanently remove this video", iconColor = Color(0xFFFE2C55), textColor = Color(0xFFFE2C55)) { 
                             showDeleteDialog = true

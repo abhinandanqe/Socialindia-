@@ -55,9 +55,15 @@ class MyApplication : Application(), ImageLoaderFactory {
                     }
 
             if (!isMainThread && (isRecoverable || isOom)) {
+                try {
+                    com.example.utils.ProSuiteStore.recordCrash(thread.name, throwable, fatal = false)
+                } catch (_: Throwable) {}
                 // Ignore recoverable background thread exceptions & clear caches on OOM so app remains stable
                 return@setDefaultUncaughtExceptionHandler
             }
+            try {
+                com.example.utils.ProSuiteStore.recordCrash(thread.name, throwable, fatal = true)
+            } catch (_: Throwable) {}
             if (!com.example.crash.CrashHandler.launchCrashScreen(this, thread, throwable)) {
                 defaultHandler?.uncaughtException(thread, throwable)
             }
@@ -69,6 +75,7 @@ class MyApplication : Application(), ImageLoaderFactory {
             com.example.utils.ReelsPreferencesManager.init(this)
             com.example.utils.SoundManager.init(this)
             com.example.utils.NetworkMonitor.init(this)
+            com.example.utils.ProSuiteStore.init(this)
         } catch (e: Exception) {
             android.util.Log.e("MyApplication", "Utils init error", e)
         }

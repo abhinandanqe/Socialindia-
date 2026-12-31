@@ -142,6 +142,7 @@ fun ProfileScreen(
 
     val currentUserId = RepositoryManager.getCurrentUserId()
     var showReorderPostsDialog by remember { mutableStateOf(false) }
+    var showProHub by remember { mutableStateOf(false) }
     var localPostOrderVersion by remember { mutableIntStateOf(0) }
     val normalizedProfileUserId = profileUserId?.trim()?.takeIf { it.isNotEmpty() }
     val isCurrentUser = normalizedProfileUserId == null || normalizedProfileUserId == currentUserId
@@ -516,6 +517,9 @@ fun ProfileScreen(
                         IconButton(onClick = { showReorderPostsDialog = true }) {
                             Icon(Icons.Default.SwapVert, contentDescription = "Reorder posts on this device", tint = profilePrimaryText)
                         }
+                        IconButton(onClick = { showProHub = true }) {
+                            Icon(Icons.Default.Bolt, contentDescription = "Power Hub", tint = Color(0xFF0A84FF))
+                        }
                         IconButton(onClick = onNavigateToSettings) {
                             Icon(SocialGlyphs.menu, contentDescription = "Menu", tint = profilePrimaryText)
                         }
@@ -767,6 +771,12 @@ fun ProfileScreen(
                 com.example.utils.BlendAndPostOrderManager.applyLocalPostOrder(base, savedLocalOrder)
             }
 
+            if (showProHub) {
+                com.example.ui.components.ProHubBottomSheet(
+                    onDismiss = { showProHub = false },
+                    onOpenDeepLink = { route -> onNavigate(route) }
+                )
+            }
             if (showReorderPostsDialog && isCurrentUser) {
                 var draftIds by remember(allDisplayPosts) { mutableStateOf(allDisplayPosts.map { it.id }) }
                 val postById = remember(allDisplayPosts) { allDisplayPosts.associateBy { it.id } }
