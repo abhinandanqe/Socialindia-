@@ -140,8 +140,9 @@ object ProSuiteMath {
     }
 
     fun toTitleCase(raw: String): String {
-        return raw.split(Regex("(\\s+)")).joinToString("") { token ->
-            if (token.isBlank() || token.startsWith("#") || token.startsWith("@")) token
+        return Regex("\\S+").replace(raw) { match ->
+            val token = match.value
+            if (token.startsWith("#") || token.startsWith("@")) token
             else token.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
         }
     }

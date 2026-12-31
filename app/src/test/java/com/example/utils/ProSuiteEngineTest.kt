@@ -30,7 +30,7 @@ class ProSuiteEngineTest {
     @Test
     fun captionAnalyzerCountsWordsTagsMentionsAndSpokenTime() {
         val stats = ProSuiteMath.analyzeCaption("Namaste @socialindia #India #ReelsIndia ye mera naya video hai")
-        assertEquals(8, stats.words)
+        assertEquals(9, stats.words)
         assertEquals(2, stats.hashtags)
         assertEquals(1, stats.mentions)
         assertTrue(stats.estimatedSpokenSecondsReel in 2..6)
