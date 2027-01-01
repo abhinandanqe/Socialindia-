@@ -68,16 +68,16 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.68.0",
-    versionCode: 195,
-    fileSizeMb: 77.76,
+    versionName: "12.69.0",
+    versionCode: 196,
+    fileSizeMb: 77.84,
     releaseDate: "2027-01-01",
-    apkSha256: "1dead6106d587cac29dec995d17d029db6f072f581089c8b28439bdd83c71979",
-    apkName: "SocialIndia-v12.68.0-code195.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.68.0-c195-b166/SocialIndia-v12.68.0-code195.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.68.0-c195-b166",
+    apkSha256: "f6d9afb05e650ebe5d0a4042eb99a3491e2341aa83f7c51e78a3e0d13397e139",
+    apkName: "SocialIndia-v12.69.0-code196.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.69.0-c196-b167/SocialIndia-v12.69.0-code196.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.69.0-c196-b167",
     popupBannerUrl: "",
-    notes: "Social India v12.68.0 (Build 195)",
+    notes: "• Re-enabled Wallet, UPI Payments, Paid Gifts, Tipping, Live Gifts, Daily Rewards, Exclusive Content, Subscriptions & Verification (removed global 'Transactions paused' lock).\n• Added 20 new real tools in Commerce & Live Pro 20 (accessible from Power Hub & Wallet): UPI Payment Link Builder, Invoice Generator, TDS 194C/194J Calculator, Coin Bundle Comparator, 3-Way Collab Split, Live Cue Checklist, Tip Goal Thermometer, Auto-Mod Keyword Tester, FAQ Replies, Milestone Script, Reel Title A/B Tester, SEO Keyword Density, URL Slug Cleaner, Duplicate/@handle Sorter, Thread Splitter, FD/RD Calculator, Salary In-Hand Estimator, Fuel Split, Number-to-Indian-Words & Stopwatch.",
   }
 };
 
