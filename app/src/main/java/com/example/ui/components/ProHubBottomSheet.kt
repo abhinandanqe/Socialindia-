@@ -58,6 +58,11 @@ fun ProHubBottomSheet(
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTab by remember { mutableStateOf(ProHubTab.BOOST) }
+    var showUltimateLab by remember { mutableStateOf(false) }
+
+    if (showUltimateLab) {
+        Ultimate50LabSheet(onDismiss = { showUltimateLab = false })
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -92,11 +97,34 @@ fun ProHubBottomSheet(
                     }
                     Column {
                         Text("Power Hub", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                        Text("20+ Real Pro Tools • v12.67", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("70+ Real Pro Tools • v12.68", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Default.Close, contentDescription = "Close")
+                }
+            }
+
+            // Prominent 1-tap banner to launch the new 50-feature Ultimate Lab
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFF8B5CF6).copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.4f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clickable { showUltimateLab = true }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Open Ultimate 50 Lab", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = Color(0xFF7C3AED))
+                        Text("Video Scroll Shield • Finance • Design • Health • Dev", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color(0xFF7C3AED))
                 }
             }
 

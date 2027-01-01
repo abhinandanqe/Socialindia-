@@ -2873,7 +2873,9 @@ fun HomeVideoPostItem(
                                 com.example.utils.ExoPlayerUtils.createExoPlayer(context, isMusic = true)
                             } else if (retryAttempt > 0) {
                                 // Use software-decoder-preferred fallback when hardware codec failed/stalled on legacy videos
-                                com.example.utils.ExoPlayerUtils.createExoPlayer(context, isMusic = false, forceSoftwareDecoder = true)
+                                com.example.utils.ExoPlayerUtils.createExoPlayer(context, isMusic = false, forceSoftwareDecoder = true).also {
+                                    com.example.utils.ExoPlayerUtils.markSoftwareDecoderPlayer(it)
+                                }
                             } else {
                                 com.example.utils.ExoPlayerUtils.acquireRecycledPlayer(context)
                             }).apply {
@@ -2897,17 +2899,20 @@ fun HomeVideoPostItem(
                                 }
                                 com.example.utils.ExoPlayerUtils.bindItemListener(this, object : androidx.media3.common.Player.Listener {
                                     override fun onRenderedFirstFrame() {
+                                        if (exoPlayer !== this@apply) return
                                         hasRenderedFirstFrame = true
                                         isPlayerError = false
                                         isAutoRetrying = false
                                         autoRetryCount = 0
                                     }
                                     override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                                        if (exoPlayer !== this@apply) return
                                         if (videoSize.width > 0 && videoSize.height > 0) {
                                             detectedVideoRatio = videoSize.width.toFloat() / videoSize.height.toFloat()
                                         }
                                     }
                                     override fun onPlaybackStateChanged(state: Int) {
+                                        if (exoPlayer !== this@apply) return
                                         playerState = state
                                         if (state == androidx.media3.common.Player.STATE_READY) {
                                             isPlayerError = false
@@ -2927,11 +2932,13 @@ fun HomeVideoPostItem(
                                         }
                                     }
                                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                                        if (exoPlayer !== this@apply) return
                                         android.util.Log.w("HomeFeedScreen", "ExoPlayer error: ${error.errorCodeName}")
                                         if (com.example.utils.shouldInvalidateVideo(error.errorCode)) {
                                             com.example.utils.VideoCacheManager.evictFromCache(context, playUrl)
                                         }
                                         if (!isImage && com.example.utils.needsSoftwareVideo(error.errorCode) && retryAttempt == 0) {
+                                            com.example.utils.ExoPlayerUtils.markErroredPlayer(this@apply)
                                             isAutoRetrying = false
                                             isPlayerError = false
                                             retryAttempt++
@@ -2948,8 +2955,9 @@ fun HomeVideoPostItem(
                                                 prepare()
                                                 playWhenReady = playNow
                                                 return
-                                            } catch (_: Exception) {}
+                                            } catch (_: Throwable) {}
                                         }
+                                        if (!isImage) com.example.utils.ExoPlayerUtils.markErroredPlayer(this@apply)
                                         if (!isImage && autoRetryCount < 3) {
                                             autoRetryCount++
                                             isAutoRetrying = true
@@ -3034,26 +3042,26 @@ fun HomeVideoPostItem(
                 } else {
                     if (!isImage) {
                         exoPlayer?.let { p ->
-                            feedPositions?.store(video.id, positionKey, p.currentPosition, p.duration)
+                            feedPositions?.store(video.id, positionKey, com.example.utils.ExoPlayerUtils.safeGetPosition(p), com.example.utils.ExoPlayerUtils.safeGetDuration(p))
                         }
                     }
-                    exoPlayer?.pause()
+                    com.example.utils.ExoPlayerUtils.safePause(exoPlayer)
                     com.example.utils.ExoPlayerUtils.releaseToPool(exoPlayer)
                     exoPlayer = null
-                    musicOverlayPlayer?.pause()
+                    com.example.utils.ExoPlayerUtils.safePause(musicOverlayPlayer)
                     com.example.utils.ExoPlayerUtils.safeRelease(musicOverlayPlayer)
                     musicOverlayPlayer = null
                 }
             } else {
                 if (!isImage) {
                     exoPlayer?.let { p ->
-                        feedPositions?.store(video.id, positionKey, p.currentPosition, p.duration)
+                        feedPositions?.store(video.id, positionKey, com.example.utils.ExoPlayerUtils.safeGetPosition(p), com.example.utils.ExoPlayerUtils.safeGetDuration(p))
                     }
                 }
-                exoPlayer?.pause()
+                com.example.utils.ExoPlayerUtils.safePause(exoPlayer)
                 com.example.utils.ExoPlayerUtils.releaseToPool(exoPlayer)
                 exoPlayer = null
-                musicOverlayPlayer?.pause()
+                com.example.utils.ExoPlayerUtils.safePause(musicOverlayPlayer)
                 com.example.utils.ExoPlayerUtils.safeRelease(musicOverlayPlayer)
                 musicOverlayPlayer = null
             }
@@ -3062,17 +3070,17 @@ fun HomeVideoPostItem(
         DisposableEffect(lifecycleOwner, exoPlayer, musicOverlayPlayer) {
             val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
                 if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
-                    exoPlayer?.pause()
-                    musicOverlayPlayer?.pause()
+                    com.example.utils.ExoPlayerUtils.safePause(exoPlayer)
+                    com.example.utils.ExoPlayerUtils.safePause(musicOverlayPlayer)
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
 
-            val emergencyPause = {
-                exoPlayer?.pause()
-                exoPlayer?.volume = 0f
-                musicOverlayPlayer?.pause()
-                musicOverlayPlayer?.volume = 0f
+            val emergencyPause: () -> Unit = {
+                com.example.utils.ExoPlayerUtils.safePause(exoPlayer)
+                runCatching { exoPlayer?.volume = 0f }
+                com.example.utils.ExoPlayerUtils.safePause(musicOverlayPlayer)
+                runCatching { musicOverlayPlayer?.volume = 0f }
             }
             com.example.utils.GlobalMediaSessionManager.registerPauseCallback(emergencyPause)
 
@@ -3086,7 +3094,7 @@ fun HomeVideoPostItem(
             onDispose {
                 if (!isImage) {
                     exoPlayer?.let { p ->
-                        feedPositions?.store(video.id, positionKey, p.currentPosition, p.duration)
+                        feedPositions?.store(video.id, positionKey, com.example.utils.ExoPlayerUtils.safeGetPosition(p), com.example.utils.ExoPlayerUtils.safeGetDuration(p))
                     }
                 }
                 if (isImage) {

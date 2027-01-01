@@ -195,6 +195,7 @@ object MediaPreloadManager {
         if (activeVideoJobs.containsKey(resolved)) return
 
         val appCtx = context.applicationContext
+        if (runCatching { appCtx.cacheDir.usableSpace in 1L until (80L * 1024L * 1024L) }.getOrDefault(false)) return
         val lowRam = VideoCacheManager.isLowRam(appCtx) || NetworkMonitor.effectiveLiteMode.value
         val wifi = VideoCacheManager.isWifi(appCtx)
         val targetBytes = bytesToPrefetch ?: when {
@@ -210,6 +211,7 @@ object MediaPreloadManager {
             }
         }
 
+        val jobHolder = arrayOfNulls<Job>(1)
         val job = preloadScope.launch {
             try {
                 val cache = getSharedCache(appCtx) ?: return@launch
@@ -227,13 +229,16 @@ object MediaPreloadManager {
                 CacheWriter(cacheDataSource, dataSpec, null, null).cache()
             } catch (_: CancellationException) {
                 // Normal cancellation when user scrolls away quickly
-            } catch (e: Exception) {
-                android.util.Log.d("MediaPreloadManager", "Video head preload skipped ($resolved): ${e.message}")
+            } catch (e: Throwable) {
+                android.util.Log.d("MediaPreloadManager", "Video head preload skipped: ${e.javaClass.simpleName}")
             } finally {
-                activeVideoJobs.remove(resolved)
+                val current = jobHolder[0]
+                if (current != null) activeVideoJobs.remove(resolved, current)
+                else activeVideoJobs.remove(resolved)
             }
         }
-        activeVideoJobs[resolved] = job
+        jobHolder[0] = job
+        activeVideoJobs.put(resolved, job)?.cancel()
     }
 
     /**

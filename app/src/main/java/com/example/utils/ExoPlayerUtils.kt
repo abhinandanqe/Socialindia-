@@ -225,11 +225,21 @@ object ExoPlayerUtils {
             .setConstantBitrateSeekingAlwaysEnabled(false)
         val mediaSourceFactory = DefaultMediaSourceFactory(smartDataSourceFactory, extractorsFactory)
 
-        val constrained = DevicePerformanceManager.isConstrained(context)
+        val constrained = DevicePerformanceManager.isConstrained(context) || ultraSafeSingleDecoder || customBufferPreset == "eco"
+        val minBuf = when (customBufferPreset) {
+            "instant" -> if (constrained) 1200 else 1800
+            "eco" -> 1200
+            else -> DevicePerformanceManager.exoMinBufferMs(context)
+        }
+        val maxBuf = when (customBufferPreset) {
+            "instant" -> if (constrained) 4500 else 10_000
+            "eco" -> 3500
+            else -> DevicePerformanceManager.exoMaxBufferMs(context)
+        }
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                DevicePerformanceManager.exoMinBufferMs(context),
-                DevicePerformanceManager.exoMaxBufferMs(context),
+                minBuf,
+                maxBuf,
                 if (constrained) 220 else 250,
                 if (constrained) 450 else 500
             )
@@ -307,21 +317,108 @@ object ExoPlayerUtils {
         }
     }
 
-    // Warm ExoPlayer pool bounded adaptively by device RAM tier (1 on low-RAM, 2 on mid/high)
+    // Warm ExoPlayer pool bounded adaptively by device RAM tier (1 on low-RAM/Ultra-Safe, 2 on mid/high)
     private const val MAX_POOL_SIZE = 2
-    private val recycledPlayerPool = java.util.concurrent.ConcurrentLinkedQueue<ExoPlayer>()
-    private val poolSize = java.util.concurrent.atomic.AtomicInteger(0)
+    private val poolLock = Any()
+    private val recycledPlayerPool = ArrayDeque<ExoPlayer>()
     private val boundItemListeners = java.util.concurrent.ConcurrentHashMap<ExoPlayer, Player.Listener>()
     private val softwareDecoderPlayers = java.util.Collections.newSetFromMap(java.util.WeakHashMap<ExoPlayer, Boolean>())
+    private val erroredPlayers = java.util.Collections.newSetFromMap(java.util.WeakHashMap<ExoPlayer, Boolean>())
+    private val releasedPlayers = java.util.Collections.newSetFromMap(java.util.WeakHashMap<ExoPlayer, Boolean>())
+    private val activePlayers = java.util.Collections.newSetFromMap(java.util.WeakHashMap<ExoPlayer, Boolean>())
     private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
     @Volatile private var lastPoolLimit: Int = MAX_POOL_SIZE
+    @Volatile private var totalEvictedErrored: Int = 0
+    @Volatile private var ultraSafeSingleDecoder: Boolean = false
+    @Volatile private var customBufferPreset: String = "balanced" // "instant", "balanced", "eco"
+
+    data class CodecTelemetrySnapshot(
+        val activeCount: Int,
+        val idlePoolCount: Int,
+        val poolLimit: Int,
+        val softwareFallbackCount: Int,
+        val erroredEvictedCount: Int,
+        val ultraSafeMode: Boolean,
+        val bufferPreset: String
+    )
+
+    fun setUltraSafeSingleDecoder(enabled: Boolean) {
+        ultraSafeSingleDecoder = enabled
+        if (enabled) {
+            lastPoolLimit = 1
+            evictIdlePooledPlayers()
+        }
+    }
+
+    fun setCustomBufferPreset(preset: String) {
+        customBufferPreset = when (preset.lowercase()) {
+            "instant", "eco" -> preset.lowercase()
+            else -> "balanced"
+        }
+    }
+
+    fun getCodecTelemetry(): CodecTelemetrySnapshot = synchronized(poolLock) {
+        CodecTelemetrySnapshot(
+            activeCount = activePlayers.size,
+            idlePoolCount = recycledPlayerPool.size,
+            poolLimit = if (ultraSafeSingleDecoder) 1 else lastPoolLimit.coerceIn(1, MAX_POOL_SIZE),
+            softwareFallbackCount = softwareDecoderPlayers.size,
+            erroredEvictedCount = totalEvictedErrored,
+            ultraSafeMode = ultraSafeSingleDecoder,
+            bufferPreset = customBufferPreset
+        )
+    }
 
     fun markSoftwareDecoderPlayer(player: ExoPlayer) {
-        synchronized(softwareDecoderPlayers) { softwareDecoderPlayers.add(player) }
+        synchronized(poolLock) { softwareDecoderPlayers.add(player) }
+    }
+
+    fun markErroredPlayer(player: ExoPlayer?) {
+        if (player == null) return
+        synchronized(poolLock) { erroredPlayers.add(player) }
+    }
+
+    fun isPlayerReleased(player: Player?): Boolean {
+        if (player !is ExoPlayer) return player == null
+        return synchronized(poolLock) { releasedPlayers.contains(player) }
     }
 
     private fun isSoftwareDecoderPlayer(player: ExoPlayer): Boolean {
-        return synchronized(softwareDecoderPlayers) { softwareDecoderPlayers.contains(player) }
+        return synchronized(poolLock) { softwareDecoderPlayers.contains(player) }
+    }
+
+    private fun isErroredPlayer(player: ExoPlayer): Boolean {
+        return synchronized(poolLock) { erroredPlayers.contains(player) }
+    }
+
+    fun safePause(player: Player?) {
+        if (player == null || isPlayerReleased(player)) return
+        runCatching { player.pause() }
+    }
+
+    fun safeSetPlayWhenReady(player: Player?, play: Boolean) {
+        if (player == null || isPlayerReleased(player)) return
+        runCatching { player.playWhenReady = play }
+    }
+
+    fun safeSetSpeed(player: Player?, speed: Float) {
+        if (player == null || isPlayerReleased(player)) return
+        runCatching { player.setPlaybackSpeed(speed.coerceIn(0.25f, 3.0f)) }
+    }
+
+    fun safeSetRepeatMode(player: Player?, mode: Int) {
+        if (player == null || isPlayerReleased(player)) return
+        runCatching { player.repeatMode = mode }
+    }
+
+    fun safeGetPosition(player: Player?): Long {
+        if (player == null || isPlayerReleased(player)) return 0L
+        return runCatching { player.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
+    }
+
+    fun safeGetDuration(player: Player?): Long {
+        if (player == null || isPlayerReleased(player)) return 0L
+        return runCatching { player.duration.coerceAtLeast(0L) }.getOrDefault(0L)
     }
 
     fun bindItemListener(player: ExoPlayer, listener: Player.Listener) {
@@ -329,17 +426,21 @@ object ExoPlayerUtils {
             try { player.removeListener(old) } catch (_: Throwable) {}
         }
         boundItemListeners[player] = listener
-        player.addListener(listener)
+        runCatching { player.addListener(listener) }
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun acquireRecycledPlayer(context: Context, isMusic: Boolean = false): ExoPlayer {
         val appCtx = context.applicationContext
-        lastPoolLimit = DevicePerformanceManager.exoPlayerPoolSize(appCtx).coerceIn(1, MAX_POOL_SIZE)
+        val computedLimit = if (ultraSafeSingleDecoder) 1 else DevicePerformanceManager.exoPlayerPoolSize(appCtx).coerceIn(1, MAX_POOL_SIZE)
+        lastPoolLimit = computedLimit
         if (!isMusic) {
             while (true) {
-                val pooled = recycledPlayerPool.poll() ?: break
-                poolSize.decrementAndGet().coerceAtLeast(0).let { if (it == 0) poolSize.set(0) }
+                val pooled = synchronized(poolLock) { recycledPlayerPool.removeFirstOrNull() } ?: break
+                if (isPlayerReleased(pooled) || isErroredPlayer(pooled) || isSoftwareDecoderPlayer(pooled)) {
+                    safeRelease(pooled)
+                    continue
+                }
                 try {
                     boundItemListeners.remove(pooled)?.let { pooled.removeListener(it) }
                     pooled.stop()
@@ -348,15 +449,26 @@ object ExoPlayerUtils {
                     pooled.volume = 1.0f
                     pooled.setPlaybackSpeed(1.0f)
                     applyLiteModeConstraints(pooled)
+                    synchronized(poolLock) { activePlayers.add(pooled) }
                     return pooled
                 } catch (_: Throwable) {
+                    markErroredPlayer(pooled)
                     safeRelease(pooled)
                 }
             }
         }
-        return createExoPlayer(appCtx, isMusic).also {
-            it.volume = 1.0f
+        val created = try {
+            createExoPlayer(appCtx, isMusic)
+        } catch (_: Throwable) {
+            // Fallback to software decoder if hardware decoder slots are temporarily exhausted
+            createExoPlayer(appCtx, isMusic, forceSoftwareDecoder = true).also {
+                if (!isMusic) markSoftwareDecoderPlayer(it)
+            }
+        }
+        return created.also {
+            runCatching { it.volume = 1.0f }
             if (!isMusic) applyLiteModeConstraints(it)
+            synchronized(poolLock) { activePlayers.add(it) }
         }
     }
 
@@ -364,21 +476,35 @@ object ExoPlayerUtils {
         if (player == null) return
         val doRelease = Runnable {
             try {
-                boundItemListeners.remove(player)?.let { player.removeListener(it) }
-                player.playWhenReady = false
-                player.volume = 0f
-                player.stop()
-                player.clearMediaItems()
-                player.clearVideoSurface()
-                val limit = lastPoolLimit.coerceIn(1, MAX_POOL_SIZE)
-                if (!isSoftwareDecoderPlayer(player) && poolSize.incrementAndGet() <= limit) {
-                    recycledPlayerPool.offer(player)
-                    return@Runnable
+                if (isPlayerReleased(player)) return@Runnable
+                boundItemListeners.remove(player)?.let { runCatching { player.removeListener(it) } }
+                runCatching {
+                    player.playWhenReady = false
+                    player.volume = 0f
+                    player.stop()
+                    player.clearMediaItems()
+                    player.clearVideoSurface()
                 }
-                if (!isSoftwareDecoderPlayer(player)) {
-                    poolSize.decrementAndGet()
+                val canPool = synchronized(poolLock) {
+                    activePlayers.remove(player)
+                    val limit = if (ultraSafeSingleDecoder) 1 else lastPoolLimit.coerceIn(1, MAX_POOL_SIZE)
+                    val eligible = !releasedPlayers.contains(player) &&
+                        !erroredPlayers.contains(player) &&
+                        !softwareDecoderPlayers.contains(player) &&
+                        !recycledPlayerPool.contains(player) &&
+                        recycledPlayerPool.size < limit
+                    if (eligible) {
+                        recycledPlayerPool.addLast(player)
+                        true
+                    } else {
+                        if (erroredPlayers.contains(player)) totalEvictedErrored++
+                        false
+                    }
                 }
-            } catch (_: Throwable) {}
+                if (canPool) return@Runnable
+            } catch (_: Throwable) {
+                markErroredPlayer(player)
+            }
             safeRelease(player)
         }
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
@@ -390,16 +516,16 @@ object ExoPlayerUtils {
 
     fun safeReleaseDeferred(player: ExoPlayer?) {
         if (player == null) return
+        markErroredPlayer(player)
         mainHandler.post { safeRelease(player) }
     }
 
     fun evictIdlePooledPlayers() {
-        val toRelease = mutableListOf<ExoPlayer>()
-        while (true) {
-            val p = recycledPlayerPool.poll() ?: break
-            toRelease.add(p)
+        val toRelease = synchronized(poolLock) {
+            val copy = recycledPlayerPool.toList()
+            recycledPlayerPool.clear()
+            copy
         }
-        poolSize.set(0)
         if (toRelease.isEmpty()) return
         val releaseAll = Runnable {
             toRelease.forEach { p ->
@@ -744,15 +870,22 @@ object ExoPlayerUtils {
     }
 
     fun safeRelease(player: Player?) {
+        if (player == null) return
         try {
             if (player is ExoPlayer) {
-                boundItemListeners.remove(player)?.let { player.removeListener(it) }
+                val alreadyReleased = synchronized(poolLock) {
+                    activePlayers.remove(player)
+                    recycledPlayerPool.remove(player)
+                    !releasedPlayers.add(player)
+                }
+                if (alreadyReleased) return
+                boundItemListeners.remove(player)?.let { runCatching { player.removeListener(it) } }
             }
-            player?.stop()
-            player?.clearMediaItems()
-            player?.release()
-        } catch (e: Throwable) {
-            // Ignore release errors during shutdown
+            runCatching { player.stop() }
+            runCatching { player.clearMediaItems() }
+            runCatching { player.release() }
+        } catch (_: Throwable) {
+            // Ignore release errors during shutdown or decoder teardown
         }
     }
 

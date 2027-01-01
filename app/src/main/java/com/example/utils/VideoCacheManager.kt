@@ -21,8 +21,10 @@ import java.util.concurrent.TimeUnit
 
 @OptIn(UnstableApi::class)
 object VideoCacheManager {
+    @Volatile
     private var simpleCache: SimpleCache? = null
     private const val CACHE_SIZE = 500 * 1024 * 1024L // 500MB high-speed video cache
+    private const val MIN_FREE_DISK_BYTES = 80L * 1024L * 1024L
 
     /**
      * Generates a valid, playable 1-second 8kHz mono PCM WAV byte array as a last-resort offline fallback
@@ -364,19 +366,24 @@ object VideoCacheManager {
         if (simpleCache == null) {
             val appCtx = context.applicationContext
             try {
+                val usable = runCatching { appCtx.cacheDir.usableSpace }.getOrDefault(Long.MAX_VALUE)
+                if (usable in 1L until MIN_FREE_DISK_BYTES) {
+                    android.util.Log.w("VideoCacheManager", "Low storage (<80MB free); skipping SimpleCache init")
+                    return
+                }
                 // Purge legacy cache directories that may contain poisoned entries
                 prefetchScope.launch {
                     try {
                         File(appCtx.cacheDir, "video_cache").deleteRecursively()
                         File(appCtx.cacheDir, "video_cache_v2").deleteRecursively()
                         File(appCtx.cacheDir, "video_cache_v3").deleteRecursively()
-                    } catch (_: Exception) {}
+                    } catch (_: Throwable) {}
                 }
                 val cacheDir = File(appCtx.cacheDir, "video_cache_v4")
                 val evictor = LeastRecentlyUsedCacheEvictor(DevicePerformanceManager.videoDiskCacheBytes(appCtx))
                 val databaseProvider = StandaloneDatabaseProvider(appCtx)
                 simpleCache = SimpleCache(cacheDir, evictor, databaseProvider)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 android.util.Log.e("VideoCacheManager", "Failed to initialize cache", e)
             }
         }
@@ -437,7 +444,7 @@ object VideoCacheManager {
                 )
                 cache.removeResource(key)
             }
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     fun clearAllEntries(context: Context) {
@@ -449,19 +456,21 @@ object VideoCacheManager {
                 keys.forEach { key ->
                     try {
                         cache.removeResource(key)
-                    } catch (_: Exception) {}
+                    } catch (_: Throwable) {}
                 }
             }
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
         try {
             listOf("video_cache", "video_cache_v2", "video_cache_v3").forEach { oldName ->
                 val oldDir = File(context.cacheDir, oldName)
                 if (oldDir.exists()) oldDir.deleteRecursively()
             }
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     private val activePrefetches = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+
+    fun activePrefetchCount(): Int = activePrefetches.size
 
     fun isWifi(context: Context): Boolean {
         return try {
@@ -470,7 +479,7 @@ object VideoCacheManager {
             val caps = cm.getNetworkCapabilities(net) ?: return false
             caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
                     caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
-        } catch (e: Exception) {
+        } catch (_: Throwable) {
             false
         }
     }
@@ -486,13 +495,13 @@ object VideoCacheManager {
             val uri = Uri.parse(url)
             val key = androidx.media3.datasource.cache.CacheKeyFactory.DEFAULT.buildCacheKey(androidx.media3.datasource.DataSpec(uri))
             cache.getCachedBytes(key, 0, 256 * 1024) >= 128 * 1024L
-        } catch (e: Exception) {
+        } catch (_: Throwable) {
             false
         }
     }
 
     fun cancelPrefetches() {
-        activePrefetches.values.forEach { it.cancel() }
+        activePrefetches.values.forEach { runCatching { it.cancel() } }
         activePrefetches.clear()
     }
 
@@ -519,7 +528,12 @@ object VideoCacheManager {
             return
         }
 
-        init(context)
+        val appCtx = context.applicationContext
+        if (runCatching { appCtx.cacheDir.usableSpace in 1L until MIN_FREE_DISK_BYTES }.getOrDefault(false)) {
+            return
+        }
+
+        init(appCtx)
         val cache = simpleCache ?: return
 
         // Skip if already in cache or currently prefetching
@@ -527,7 +541,6 @@ object VideoCacheManager {
             return
         }
 
-        val appCtx = context.applicationContext
         val wifi = isWifi(appCtx)
         val lowRam = isLowRam(appCtx)
         val liteMode = NetworkMonitor.effectiveLiteMode.value
@@ -547,8 +560,8 @@ object VideoCacheManager {
             }
         }
 
-        lateinit var job: kotlinx.coroutines.Job
-        job = prefetchScope.launch {
+        val jobHolder = arrayOfNulls<kotlinx.coroutines.Job>(1)
+        val job = prefetchScope.launch {
             try {
                 val uri = Uri.parse(resolvedUrl)
                 val upstreamFactory = OkHttpDataSource.Factory(okHttpClient)
@@ -563,14 +576,17 @@ object VideoCacheManager {
                     null
                 )
                 cacheWriter.cache()
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (_: kotlinx.coroutines.CancellationException) {
                 // Expected when user scrolls past or backgrounded
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 android.util.Log.w("VideoCacheManager", "Prefetch aborted (${e.javaClass.simpleName})")
             } finally {
-                activePrefetches.remove(resolvedUrl, job)
+                val current = jobHolder[0]
+                if (current != null) activePrefetches.remove(resolvedUrl, current)
+                else activePrefetches.remove(resolvedUrl)
             }
         }
+        jobHolder[0] = job
         activePrefetches.put(resolvedUrl, job)?.cancel()
     }
 }

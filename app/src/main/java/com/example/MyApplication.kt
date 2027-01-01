@@ -76,6 +76,7 @@ class MyApplication : Application(), ImageLoaderFactory {
             com.example.utils.SoundManager.init(this)
             com.example.utils.NetworkMonitor.init(this)
             com.example.utils.ProSuiteStore.init(this)
+            com.example.utils.UltimateSuiteStore.init(this)
         } catch (e: Exception) {
             android.util.Log.e("MyApplication", "Utils init error", e)
         }

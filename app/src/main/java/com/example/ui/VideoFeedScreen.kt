@@ -678,7 +678,7 @@ fun VideoFeedScreen(
                         indication = null
                     ) { selectedVideoForComments = null }
             ) { page ->
-                if (page < videos.size) {
+                if (page in videos.indices) {
                     val video = videos[page]
                     val isVisible = pagerState.currentPage == page &&
                         !isBreakResting &&
@@ -1404,7 +1404,8 @@ fun VideoPlayerItem(
         exoPlayerState = androidx.media3.common.Player.STATE_IDLE
         hasRenderedFirstFrame = false
         if (old != null) {
-            runCatching { if (old.currentPosition > 0L) retryPosition = old.currentPosition }
+            val pos = com.example.utils.ExoPlayerUtils.safeGetPosition(old)
+            if (pos > 0L) retryPosition = pos
             if (isErrorCallback) {
                 com.example.utils.ExoPlayerUtils.safeReleaseDeferred(old)
             } else {
@@ -1440,11 +1441,11 @@ fun VideoPlayerItem(
     LaunchedEffect(reelAutoRetryCount, isReelAutoRetrying, effectiveReelMediaUrl, canPlay) {
         if (isReelAutoRetrying && reelAutoRetryCount in 1..3 && canPlay && !isImage) {
             val waiting = exoPlayer
-            val start = waiting?.currentPosition
+            val start = com.example.utils.ExoPlayerUtils.safeGetPosition(waiting)
             kotlinx.coroutines.delay(com.example.utils.VideoTranscoder.computeRetryBackoffMs(reelAutoRetryCount))
             isReelAutoRetrying = false
-            if (waiting != null && waiting === exoPlayer && hasRenderedFirstFrame &&
-                waiting.isPlaying && waiting.currentPosition != start) return@LaunchedEffect
+            if (waiting != null && waiting === exoPlayer && !com.example.utils.ExoPlayerUtils.isPlayerReleased(waiting) && hasRenderedFirstFrame &&
+                runCatching { waiting.isPlaying }.getOrDefault(false) && com.example.utils.ExoPlayerUtils.safeGetPosition(waiting) != start) return@LaunchedEffect
             releaseForRetry()
             reelRetryAttempt++
         }
@@ -1495,12 +1496,14 @@ fun VideoPlayerItem(
                             setPlaybackSpeed(speedToSet)
                             com.example.utils.ExoPlayerUtils.bindItemListener(this, object : androidx.media3.common.Player.Listener {
                                 override fun onRenderedFirstFrame() {
+                                    if (exoPlayer !== this@apply) return
                                     hasRenderedFirstFrame = true
                                     isPlayerErrorFallback = false
                                     isReelAutoRetrying = false
                                     reelAutoRetryCount = 0
                                 }
                                 override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                                    if (exoPlayer !== this@apply) return
                                     if (videoSize.width > 0 && videoSize.height > 0) {
                                         val rot = ((videoSize.unappliedRotationDegrees % 360) + 360) % 360
                                         val effW = if (rot == 90 || rot == 270) videoSize.height.toFloat() else videoSize.width.toFloat()
@@ -1514,6 +1517,7 @@ fun VideoPlayerItem(
                                     }
                                 }
                                 override fun onPlaybackStateChanged(state: Int) {
+                                    if (exoPlayer !== this@apply) return
                                     exoPlayerState = state
                                     if (state == androidx.media3.common.Player.STATE_READY) {
                                         isPlayerErrorFallback = false
@@ -1538,11 +1542,13 @@ fun VideoPlayerItem(
                                     }
                                 }
                                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                                    if (exoPlayer !== this@apply) return
                                     android.util.Log.w("VideoFeedScreen", "ExoPlayer error [${error.errorCodeName}]")
                                     if (com.example.utils.shouldInvalidateVideo(error.errorCode)) {
                                         com.example.utils.VideoCacheManager.evictFromCache(appCtx, playUrl)
                                     }
                                     if (com.example.utils.needsSoftwareVideo(error.errorCode) && reelRetryAttempt == 0) {
+                                        com.example.utils.ExoPlayerUtils.markErroredPlayer(this@apply)
                                         releaseForRetry(isErrorCallback = true)
                                         isReelAutoRetrying = false
                                         isPlayerErrorFallback = false
@@ -1560,8 +1566,9 @@ fun VideoPlayerItem(
                                             prepare()
                                             playWhenReady = playNow
                                             return
-                                        } catch (_: Exception) {}
+                                        } catch (_: Throwable) {}
                                     }
+                                    com.example.utils.ExoPlayerUtils.markErroredPlayer(this@apply)
                                     if (reelAutoRetryCount < 3) {
                                         reelAutoRetryCount++
                                         isReelAutoRetrying = true
@@ -1609,6 +1616,7 @@ fun VideoPlayerItem(
                         var audioRetryCount = 0
                         com.example.utils.ExoPlayerUtils.bindItemListener(this, object : androidx.media3.common.Player.Listener {
                             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                                if (audioPlayer !== this@apply) return
                                 android.util.Log.w("VideoFeedScreen", "Audio player error: ${error.errorCodeName}")
                                 if (audioRetryCount < 1) {
                                     audioRetryCount++
@@ -1620,7 +1628,7 @@ fun VideoPlayerItem(
                                         )
                                         prepare()
                                         playWhenReady = playNow
-                                    } catch (_: Exception) {}
+                                    } catch (_: Throwable) {}
                                 }
                             }
                         })
@@ -1659,8 +1667,8 @@ fun VideoPlayerItem(
     LaunchedEffect(canPlay, isMuted, exoPlayer, audioPlayer, hasReelMusic, exoPlayerState) {
         com.example.utils.ExoPlayerUtils.syncPlayerAudio(context, exoPlayer, audioPlayer,
             !isMuted && canPlay, hasReelMusic, isImage, canPlay)
-        exoPlayer?.playWhenReady = canPlay
-        audioPlayer?.playWhenReady = canPlay
+        com.example.utils.ExoPlayerUtils.safeSetPlayWhenReady(exoPlayer, canPlay)
+        com.example.utils.ExoPlayerUtils.safeSetPlayWhenReady(audioPlayer, canPlay)
     }
 
     DisposableEffect(video.id, effectiveReelMediaUrl, video.musicTrackUrl) {
@@ -1686,26 +1694,27 @@ fun VideoPlayerItem(
 
     LaunchedEffect(currentSpeed, isLongPress2x, exoPlayer, audioPlayer) {
         val speed = if (isLongPress2x) 2.0f else currentSpeed
-        exoPlayer?.setPlaybackSpeed(speed)
-        audioPlayer?.setPlaybackSpeed(speed)
+        com.example.utils.ExoPlayerUtils.safeSetSpeed(exoPlayer, speed)
+        com.example.utils.ExoPlayerUtils.safeSetSpeed(audioPlayer, speed)
     }
 
     LaunchedEffect(autoScrollEnabled, loopVideo, exoPlayer) {
-        exoPlayer?.repeatMode = if (autoScrollEnabled) {
+        val targetMode = if (autoScrollEnabled) {
             androidx.media3.common.Player.REPEAT_MODE_OFF
         } else if (loopVideo) {
             androidx.media3.common.Player.REPEAT_MODE_ALL
         } else {
             androidx.media3.common.Player.REPEAT_MODE_OFF
         }
+        com.example.utils.ExoPlayerUtils.safeSetRepeatMode(exoPlayer, targetMode)
     }
 
     DisposableEffect(lifecycleOwner, exoPlayer, audioPlayer) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
-                    exoPlayer?.pause()
-                    audioPlayer?.pause()
+                    com.example.utils.ExoPlayerUtils.safePause(exoPlayer)
+                    com.example.utils.ExoPlayerUtils.safePause(audioPlayer)
                 }
                 else -> {}
             }
@@ -1937,14 +1946,16 @@ fun VideoPlayerItem(
                             update = { playerView ->
                                 val binding = Triple(video.id, effectiveReelMediaUrl, reelRetryAttempt)
                                 if (playerView.player !== exoPlayer || playerView.tag != binding) {
-                                    if (playerView.tag != null && playerView.player === exoPlayer) playerView.player = null
-                                    playerView.tag = binding
-                                    playerView.player = exoPlayer
+                                    runCatching {
+                                        if (playerView.tag != null && playerView.player === exoPlayer) playerView.player = null
+                                        playerView.tag = binding
+                                        playerView.player = exoPlayer
+                                    }
                                     val attached = exoPlayer
-                                    if (attached != null && attached.playbackState == androidx.media3.common.Player.STATE_READY && !hasRenderedFirstFrame && attached.videoSize.width > 0) {
-                                        try {
-                                            attached.seekTo(attached.currentPosition.coerceAtLeast(0L))
-                                        } catch (_: Exception) {}
+                                    if (attached != null && !com.example.utils.ExoPlayerUtils.isPlayerReleased(attached) && attached.playbackState == androidx.media3.common.Player.STATE_READY && !hasRenderedFirstFrame && attached.videoSize.width > 0) {
+                                        runCatching {
+                                            attached.seekTo(com.example.utils.ExoPlayerUtils.safeGetPosition(attached))
+                                        }
                                     }
                                 }
                                 val targetResizeMode = if (effectiveFitMode == "zoom") {
@@ -1954,27 +1965,34 @@ fun VideoPlayerItem(
                                 }
                                 val layoutKey = "$effectiveFitMode|$hideOverlays|$manualRotationDegrees|$detectedAspectRatio"
                                 if (playerView.resizeMode != targetResizeMode || playerView.getTag(com.example.R.id.player_view) != layoutKey) {
-                                    playerView.resizeMode = targetResizeMode
+                                    runCatching { playerView.resizeMode = targetResizeMode }
                                     playerView.setTag(com.example.R.id.player_view, layoutKey)
-                                    // Ensure TextureView / AspectRatioFrameLayout recomputes exact aspect matrix on OEM decoders
                                     playerView.post {
-                                        try {
-                                            playerView.requestLayout()
-                                            playerView.videoSurfaceView?.requestLayout()
-                                            playerView.invalidate()
-                                        } catch (_: Exception) {}
+                                        if (playerView.isAttachedToWindow) {
+                                            try {
+                                                playerView.requestLayout()
+                                                playerView.videoSurfaceView?.requestLayout()
+                                                playerView.invalidate()
+                                            } catch (_: Throwable) {}
+                                        }
                                     }
                                 }
                                 if (!video.isFilterBaked) {
-                                    com.example.filters.InstagramFilterPipeline.applyVideoRenderFilter(
-                                        playerView = playerView,
-                                        filterId = video.filterId,
-                                        intensity = video.filterIntensity
-                                    )
+                                    runCatching {
+                                        com.example.filters.InstagramFilterPipeline.applyVideoRenderFilter(
+                                            playerView = playerView,
+                                            filterId = video.filterId,
+                                            intensity = video.filterIntensity
+                                        )
+                                    }
                                 }
                             },
                             onRelease = { playerView ->
-                                playerView.player = null
+                                runCatching {
+                                    playerView.removeCallbacks(null)
+                                    playerView.tag = null
+                                    playerView.player = null
+                                }
                             },
                             modifier = Modifier
                                 .fillMaxSize()
@@ -5726,10 +5744,14 @@ fun CreatorProfileOverlay(
                         }
                         
                         androidx.compose.runtime.LaunchedEffect(videoToPlay.videoUrl) {
-                            val playUrl = com.example.utils.MediaResolver.resolveVideoUrl(videoToPlay.videoUrl)
-                            videoPlayer.setMediaItem(androidx.media3.common.MediaItem.Builder().setUri(android.net.Uri.parse(playUrl)).build())
-                            videoPlayer.prepare()
-                            videoPlayer.playWhenReady = true
+                            val playUrl = com.example.utils.MediaResolver.resolveVideoUrl(videoToPlay.videoUrl).ifBlank { videoToPlay.videoUrl }
+                            if (playUrl.isNotBlank()) {
+                                runCatching {
+                                    videoPlayer.setMediaItem(androidx.media3.common.MediaItem.Builder().setUri(android.net.Uri.parse(playUrl)).build())
+                                    videoPlayer.prepare()
+                                    videoPlayer.playWhenReady = true
+                                }
+                            }
                         }
                         androidx.compose.runtime.DisposableEffect(videoPlayer) {
                             onDispose {
@@ -5742,15 +5764,18 @@ fun CreatorProfileOverlay(
                             enter = androidx.compose.animation.fadeIn(),
                             exit = androidx.compose.animation.fadeOut()
                         ) {
-                            AsyncImage(
-                                model = coil.request.ImageRequest.Builder(videoContext)
-                                    .data(videoToPlay.videoUrl)
-                                    
-.crossfade(true).build(),
-                                contentDescription = "Video Thumbnail",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            val posterUrl = remember(videoToPlay.videoUrl, videoToPlay.thumbnailUrl) {
+                                com.example.utils.MediaResolver.resolveVideoPosterUrl(videoToPlay.videoUrl, videoToPlay.thumbnailUrl)
+                                    .ifBlank { videoToPlay.thumbnailUrl }
+                            }
+                            if (posterUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = com.example.utils.ExoPlayerUtils.buildFastPosterRequest(videoContext, posterUrl),
+                                    contentDescription = "Video Thumbnail",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
                         
                         androidx.compose.ui.viewinterop.AndroidView(
