@@ -21,8 +21,8 @@
         <img src="./assets/icon-classic.svg" alt="Social India" class="si-apk-icon" />
         <div class="si-apk-hero-meta">
           <span class="si-update-pill-badge">OFFICIAL RELEASE</span>
-          <h1 id="siApkTitle">Social India v12.71.0</h1>
-          <p id="siApkMeta">Build 198 • 77.85 MB APK • Android 8.0+</p>
+          <h1 id="siApkTitle">Social India v12.72.0</h1>
+          <p id="siApkMeta">Build 199 • 77.85 MB APK • Android 8.0+</p>
         </div>
       </div>
 
@@ -35,16 +35,16 @@
       <div class="si-apk-notes-box">
         <div class="si-apk-notes-title">What's New in This Release</div>
         <ul id="siApkNotes">
-          <li>Deep PERMISSION_DENIED crash-fix sweep across Comments, Group Chat, Group Info, Drafts, Highlights &amp; Chat Read-Receipts (Home quick comment, Flagship comments, Group sends/admin/info/leave/delete, Archive highlight update, Upload draft save, markMessagesAsRead &amp; conversation fallback).</li>
-          <li>Added App Version &amp; active Screen route diagnostics to CrashHandler reports so any future crash pinpoints the exact build &amp; screen instantly.</li>
+          <li>Fixed Reels PERMISSION_DENIED crash (Screen: reels) caused by toggleVideoLike deleting/overwriting another user&#x27;s notification inside the transaction and ReelActionRail firing a duplicate unguarded onLike().</li>
+          <li>Guarded all remaining unguarded Reels &amp; Social mutation calls (Save, Follow/Unfollow, Repost, Remove Collaborator, Delete Trial Reel, reply notification fallback &amp; Follows/Profile/Notifications follow buttons) with clean rollback and error handling.</li>
         </ul>
       </div>
 
-      <a id="siApkBtn" href="https://github.com/abhinandanqe/Socialindia-/releases/download/v12.71.0-c198-b169/SocialIndia-v12.71.0-code198.apk" download="SocialIndia-v12.71.0-code198.apk" class="si-btn-primary si-btn-glow si-apk-cta">
-        ⬇ Download Android APK v12.71.0 (77.85 MB)
+      <a id="siApkBtn" href="https://github.com/abhinandanqe/Socialindia-/releases/download/v12.72.0-c199-b170/SocialIndia-v12.72.0-code199.apk" download="SocialIndia-v12.72.0-code199.apk" class="si-btn-primary si-btn-glow si-apk-cta">
+        ⬇ Download Android APK v12.72.0 (77.85 MB)
       </a>
 
-      <p id="siApkHash" class="si-apk-install-tip" style="overflow-wrap:anywhere">Build 198 · SHA-256 <code>fb22cdbbf0fca227dfb4d55ffc77c2bd0777ed46947414445ea6d2568531537d</code></p>
+      <p id="siApkHash" class="si-apk-install-tip" style="overflow-wrap:anywhere">Build 199 · SHA-256 <code>b30abba01432b695ef49cc0fbaac8c33c5c7ce2a3e389fd096bd82f6c43fd22f</code></p>
       <div class="si-apk-secondary-row">
         <a href="./" class="si-btn-secondary">Open Web App →</a>
         <a id="siApkReleasesLink" href="https://github.com/abhinandanqe/Socialindia-/releases" target="_blank" rel="noopener" class="si-btn-secondary">All Releases</a>

@@ -68,16 +68,16 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.71.0",
-    versionCode: 198,
+    versionName: "12.72.0",
+    versionCode: 199,
     fileSizeMb: 77.85,
     releaseDate: "2027-01-01",
-    apkSha256: "fb22cdbbf0fca227dfb4d55ffc77c2bd0777ed46947414445ea6d2568531537d",
-    apkName: "SocialIndia-v12.71.0-code198.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.71.0-c198-b169/SocialIndia-v12.71.0-code198.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.71.0-c198-b169",
+    apkSha256: "b30abba01432b695ef49cc0fbaac8c33c5c7ce2a3e389fd096bd82f6c43fd22f",
+    apkName: "SocialIndia-v12.72.0-code199.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.72.0-c199-b170/SocialIndia-v12.72.0-code199.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.72.0-c199-b170",
     popupBannerUrl: "",
-    notes: "• Deep PERMISSION_DENIED crash-fix sweep across Comments, Group Chat, Group Info, Drafts, Highlights & Chat Read-Receipts (Home quick comment, Flagship comments, Group sends/admin/info/leave/delete, Archive highlight update, Upload draft save, markMessagesAsRead & conversation fallback).\n• Added App Version & active Screen route diagnostics to CrashHandler reports so any future crash pinpoints the exact build & screen instantly.",
+    notes: "• Fixed Reels PERMISSION_DENIED crash (Screen: reels) caused by toggleVideoLike deleting/overwriting another user's notification inside the transaction and ReelActionRail firing a duplicate unguarded onLike().\n• Guarded all remaining unguarded Reels & Social mutation calls (Save, Follow/Unfollow, Repost, Remove Collaborator, Delete Trial Reel, reply notification fallback & Follows/Profile/Notifications follow buttons) with clean rollback and error handling.",
   }
 };
 
