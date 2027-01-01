@@ -4807,13 +4807,22 @@ fun HomeVideoPostItem(
                     quickCommentText = ""
                     com.example.utils.SoundManager.playClickSound()
                     coroutineScope.launch {
-                        RepositoryManager.socialRepository.addComment(
-                            videoId = video.id,
-                            userId = currentUid,
-                            content = cleanText
-                        )
-                        isSendingQuickComment = false
-                        android.widget.Toast.makeText(context, "Comment posted", android.widget.Toast.LENGTH_SHORT).show()
+                        try {
+                            RepositoryManager.socialRepository.addComment(
+                                videoId = video.id,
+                                userId = currentUid,
+                                content = cleanText
+                            )
+                            android.widget.Toast.makeText(context, "Comment posted", android.widget.Toast.LENGTH_SHORT).show()
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (e: Exception) {
+                            android.util.Log.w("HomeFeedScreen", "Quick comment failed: ${e.message}")
+                            quickCommentText = cleanText
+                            android.widget.Toast.makeText(context, "Could not post comment right now", android.widget.Toast.LENGTH_SHORT).show()
+                        } finally {
+                            isSendingQuickComment = false
+                        }
                     }
                 }
             }

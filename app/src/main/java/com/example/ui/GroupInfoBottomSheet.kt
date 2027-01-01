@@ -224,12 +224,20 @@ fun GroupInfoBottomSheet(
                                 SoundManager.playClickSound()
                                 onlyAdminsCanPost = newVal
                                 scope.launch {
-                                    GroupChatRepository.updateGroupPermissions(
-                                        groupId = group.id,
-                                        onlyAdminsCanPost = newVal,
-                                        onlyAdminsCanEditGroup = onlyAdminsCanEdit
-                                    )
-                                    Toast.makeText(context, "Permissions updated", Toast.LENGTH_SHORT).show()
+                                    try {
+                                        GroupChatRepository.updateGroupPermissions(
+                                            groupId = group.id,
+                                            onlyAdminsCanPost = newVal,
+                                            onlyAdminsCanEditGroup = onlyAdminsCanEdit
+                                        )
+                                        Toast.makeText(context, "Permissions updated", Toast.LENGTH_SHORT).show()
+                                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                                        throw ce
+                                    } catch (e: Exception) {
+                                        onlyAdminsCanPost = !newVal
+                                        android.util.Log.w("GroupInfo", "Permissions update failed: ${e.message}")
+                                        Toast.makeText(context, "Could not update permissions", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             }
                         )
@@ -252,12 +260,20 @@ fun GroupInfoBottomSheet(
                                 SoundManager.playClickSound()
                                 onlyAdminsCanEdit = newVal
                                 scope.launch {
-                                    GroupChatRepository.updateGroupPermissions(
-                                        groupId = group.id,
-                                        onlyAdminsCanPost = onlyAdminsCanPost,
-                                        onlyAdminsCanEditGroup = newVal
-                                    )
-                                    Toast.makeText(context, "Permissions updated", Toast.LENGTH_SHORT).show()
+                                    try {
+                                        GroupChatRepository.updateGroupPermissions(
+                                            groupId = group.id,
+                                            onlyAdminsCanPost = onlyAdminsCanPost,
+                                            onlyAdminsCanEditGroup = newVal
+                                        )
+                                        Toast.makeText(context, "Permissions updated", Toast.LENGTH_SHORT).show()
+                                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                                        throw ce
+                                    } catch (e: Exception) {
+                                        onlyAdminsCanEdit = !newVal
+                                        android.util.Log.w("GroupInfo", "Permissions update failed: ${e.message}")
+                                        Toast.makeText(context, "Could not update permissions", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             }
                         )
@@ -419,14 +435,21 @@ fun GroupInfoBottomSheet(
                         SoundManager.playClickSound()
                         if (newName.trim().isNotEmpty()) {
                             scope.launch {
-                                GroupChatRepository.updateGroupInfo(
-                                    groupId = group.id,
-                                    name = newName.trim(),
-                                    description = newDesc.trim(),
-                                    avatarUrl = group.avatarUrl
-                                )
-                                Toast.makeText(context, "Group info updated!", Toast.LENGTH_SHORT).show()
-                                showEditInfoDialog = false
+                                try {
+                                    GroupChatRepository.updateGroupInfo(
+                                        groupId = group.id,
+                                        name = newName.trim(),
+                                        description = newDesc.trim(),
+                                        avatarUrl = group.avatarUrl
+                                    )
+                                    Toast.makeText(context, "Group info updated!", Toast.LENGTH_SHORT).show()
+                                    showEditInfoDialog = false
+                                } catch (ce: kotlinx.coroutines.CancellationException) {
+                                    throw ce
+                                } catch (e: Exception) {
+                                    android.util.Log.w("GroupInfo", "updateGroupInfo failed: ${e.message}")
+                                    Toast.makeText(context, "Could not update group info", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                     }
@@ -495,13 +518,20 @@ fun GroupInfoBottomSheet(
                             SoundManager.playClickSound()
                             if (toAddIds.isNotEmpty()) {
                                 scope.launch {
-                                    GroupChatRepository.addMembers(
-                                        groupId = group.id,
-                                        newMemberIds = toAddIds.toList(),
-                                        actorName = currentUserName
-                                    )
-                                    Toast.makeText(context, "Added ${toAddIds.size} member(s)", Toast.LENGTH_SHORT).show()
-                                    showAddMemberDialog = false
+                                    try {
+                                        GroupChatRepository.addMembers(
+                                            groupId = group.id,
+                                            newMemberIds = toAddIds.toList(),
+                                            actorName = currentUserName
+                                        )
+                                        Toast.makeText(context, "Added ${toAddIds.size} member(s)", Toast.LENGTH_SHORT).show()
+                                        showAddMemberDialog = false
+                                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                                        throw ce
+                                    } catch (e: Exception) {
+                                        android.util.Log.w("GroupInfo", "addMembers failed: ${e.message}")
+                                        Toast.makeText(context, "Could not add members", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             }
                         },
@@ -530,15 +560,22 @@ fun GroupInfoBottomSheet(
                     onClick = {
                         SoundManager.playClickSound()
                         scope.launch {
-                            GroupChatRepository.leaveGroup(
-                                groupId = group.id,
-                                userId = currentUserId,
-                                userName = currentUserName
-                            )
-                            Toast.makeText(context, "You left the group", Toast.LENGTH_SHORT).show()
-                            showLeaveConfirmDialog = false
-                            onDismiss()
-                            onGroupLeftOrDeleted()
+                            try {
+                                GroupChatRepository.leaveGroup(
+                                    groupId = group.id,
+                                    userId = currentUserId,
+                                    userName = currentUserName
+                                )
+                                Toast.makeText(context, "You left the group", Toast.LENGTH_SHORT).show()
+                                showLeaveConfirmDialog = false
+                                onDismiss()
+                                onGroupLeftOrDeleted()
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (e: Exception) {
+                                android.util.Log.w("GroupInfo", "leaveGroup failed: ${e.message}")
+                                Toast.makeText(context, "Could not leave group right now", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
@@ -565,11 +602,18 @@ fun GroupInfoBottomSheet(
                     onClick = {
                         SoundManager.playClickSound()
                         scope.launch {
-                            GroupChatRepository.deleteGroup(group.id)
-                            Toast.makeText(context, "Group deleted", Toast.LENGTH_SHORT).show()
-                            showDeleteConfirmDialog = false
-                            onDismiss()
-                            onGroupLeftOrDeleted()
+                            try {
+                                GroupChatRepository.deleteGroup(group.id)
+                                Toast.makeText(context, "Group deleted", Toast.LENGTH_SHORT).show()
+                                showDeleteConfirmDialog = false
+                                onDismiss()
+                                onGroupLeftOrDeleted()
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (e: Exception) {
+                                android.util.Log.w("GroupInfo", "deleteGroup failed: ${e.message}")
+                                Toast.makeText(context, "Could not delete group right now", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)

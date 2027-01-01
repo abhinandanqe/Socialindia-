@@ -58,6 +58,7 @@ fun PremiumCommentBottomSheet(
         var replyingToComment by remember { mutableStateOf<Comment?>(null) }
         var sortMode by remember { mutableStateOf("Newest") } // "Newest", "Top Liked", "Oldest"
         val scope = rememberCoroutineScope()
+        val context = androidx.compose.ui.platform.LocalContext.current
         
         Column(modifier = Modifier.fillMaxSize()) {
             // Header
@@ -140,18 +141,28 @@ fun PremiumCommentBottomSheet(
             onCancelReply = { replyingToComment = null },
             onSend = {
                 if (commentText.isNotBlank()) {
-                    scope.launch {
-                        RepositoryManager.socialRepository.addComment(
-                            videoId = videoId,
-                            userId = currentUserId,
-                            content = commentText.trim(),
-                            gifUrl = null,
-                            parentCommentId = replyingToComment?.id,
-                            parentUsername = replyingToComment?.username
-                        )
-                    }
+                    val textToSend = commentText.trim()
+                    val parentComment = replyingToComment
                     commentText = ""
                     replyingToComment = null
+                    scope.launch {
+                        try {
+                            RepositoryManager.socialRepository.addComment(
+                                videoId = videoId,
+                                userId = currentUserId,
+                                content = textToSend,
+                                gifUrl = null,
+                                parentCommentId = parentComment?.id,
+                                parentUsername = parentComment?.username
+                            )
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (e: Exception) {
+                            android.util.Log.w("FlagshipComment", "Comment failed: ${e.message}")
+                            if (commentText.isBlank()) commentText = textToSend
+                            android.widget.Toast.makeText(context, "Could not post comment right now", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 }
             }
         )

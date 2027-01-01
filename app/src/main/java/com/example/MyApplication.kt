@@ -17,6 +17,8 @@ class MyApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         myAppInstance = this
+        com.example.crash.CrashHandler.appVersionLabel =
+            "${com.example.BuildConfig.VERSION_NAME} (Build ${com.example.BuildConfig.VERSION_CODE})"
 
         if (com.example.crash.CrashHandler.isCrashProcess(this)) {
             return

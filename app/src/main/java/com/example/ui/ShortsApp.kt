@@ -451,6 +451,13 @@ fun ShortsApp() {
     val switchKey by MultiAccountManager.switchCounter.collectAsStateWithLifecycle()
     key(switchKey) {
     val navController = rememberNavController()
+    DisposableEffect(navController) {
+        val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, dest, _ ->
+            com.example.crash.CrashHandler.activeScreenRoute = dest.route ?: "unknown"
+        }
+        navController.addOnDestinationChangedListener(listener)
+        onDispose { navController.removeOnDestinationChangedListener(listener) }
+    }
     var userAvatarUrl by remember { mutableStateOf("") }
     
     val activeSavedAccount by MultiAccountManager.activeAccount.collectAsStateWithLifecycle()

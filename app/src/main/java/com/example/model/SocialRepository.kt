@@ -2121,14 +2121,22 @@ class SocialRepository(context: Context) {
                 }
                 null
             }.await()
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Log.e("SocialRepository", "Error sending message to conversation", e)
-            messageRef.set(message).await()
-            val updateMap = mapOf(
-                "lastMessage" to text,
-                "lastMessageTimestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp()
-            )
-            conversationRef.set(updateMap, com.google.firebase.firestore.SetOptions.merge()).await()
+            try {
+                messageRef.set(message).await()
+                val updateMap = mapOf(
+                    "lastMessage" to text,
+                    "lastMessageTimestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                )
+                conversationRef.set(updateMap, com.google.firebase.firestore.SetOptions.merge()).await()
+            } catch (ce2: CancellationException) {
+                throw ce2
+            } catch (e2: Exception) {
+                Log.w("SocialRepository", "Fallback conversation send failed: ${e2.message}")
+            }
         }
     }
 
@@ -2275,28 +2283,39 @@ class SocialRepository(context: Context) {
     }
 
     suspend fun markMessagesAsRead(conversationId: String, userId: String) = withContext(Dispatchers.IO) {
-        val conversationRef = firestore.collection("conversations").document(conversationId)
-        
-        firestore.runTransaction { transaction ->
-            val docSnap = transaction.get(conversationRef)
-            val conversation = docSnap.toObject(Conversation::class.java)?.copy(id = docSnap.id)
-            if (conversation != null) {
-                val updatedUnreadMap = conversation.unreadCountMap.toMutableMap()
-                updatedUnreadMap[userId] = 0
-                transaction.update(conversationRef, "unreadCountMap", updatedUnreadMap)
+        if (conversationId.isBlank() || userId.isBlank()) return@withContext
+        try {
+            val conversationRef = firestore.collection("conversations").document(conversationId)
+
+            firestore.runTransaction { transaction ->
+                val docSnap = transaction.get(conversationRef)
+                val conversation = docSnap.toObject(Conversation::class.java)?.copy(id = docSnap.id)
+                if (conversation != null) {
+                    val updatedUnreadMap = conversation.unreadCountMap.toMutableMap()
+                    updatedUnreadMap[userId] = 0
+                    transaction.update(conversationRef, "unreadCountMap", updatedUnreadMap)
+                }
+                null
+            }.await()
+
+            // Mark individual messages as read (Optional optimization: only mark if unread > 0)
+            val unreadMessages = firestore.collection("conversations").document(conversationId)
+                .collection("messages")
+                .whereEqualTo("receiverId", userId)
+                .whereEqualTo("read", false)
+                .get().await()
+
+            for (doc in unreadMessages.documents) {
+                try {
+                    doc.reference.update("read", true).await()
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Exception) {}
             }
-            null
-        }.await()
-        
-        // Mark individual messages as read (Optional optimization: only mark if unread > 0)
-        val unreadMessages = firestore.collection("conversations").document(conversationId)
-            .collection("messages")
-            .whereEqualTo("receiverId", userId)
-            .whereEqualTo("read", false)
-            .get().await()
-            
-        for (doc in unreadMessages.documents) {
-            doc.reference.update("read", true).await()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w("SocialRepository", "markMessagesAsRead skipped: ${e.message}")
         }
     }
 

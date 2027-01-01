@@ -78,7 +78,9 @@ class CrashActivity : ComponentActivity() {
             threadName = intent.getStringExtra(CrashHandler.EXTRA_THREAD_NAME)
                 ?.takeIf { it.isNotBlank() } ?: "unknown",
             stackTrace = intent.getStringExtra(CrashHandler.EXTRA_STACK_TRACE)
-                ?.takeIf { it.isNotBlank() } ?: "No stack trace available."
+                ?.takeIf { it.isNotBlank() } ?: "No stack trace available.",
+            appVersion = intent.getStringExtra(CrashHandler.EXTRA_APP_VERSION).orEmpty(),
+            screenRoute = intent.getStringExtra(CrashHandler.EXTRA_SCREEN_ROUTE).orEmpty()
         )
 
         setContent {

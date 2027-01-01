@@ -218,7 +218,15 @@ fun GroupChatScreen(
                     replyToText = pending.replyToText,
                     timestamp = System.currentTimeMillis()
                 )
-                GroupChatRepository.sendGroupMessage(group.id, newMsg)
+                try {
+                    GroupChatRepository.sendGroupMessage(group.id, newMsg)
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    android.util.Log.w("GroupChat", "Media message send failed: ${e.message}")
+                    failedUploads.add(pending)
+                    Toast.makeText(context, "Could not send message. Tap to retry.", Toast.LENGTH_LONG).show()
+                }
             } else {
                 failedUploads.add(pending)
                 Toast.makeText(context, "Upload failed. Tap to retry.", Toast.LENGTH_LONG).show()
@@ -634,17 +642,24 @@ fun GroupChatScreen(
                                 val duration = if (voiceTimerSeconds == 0) 4 else voiceTimerSeconds
                                 isRecordingVoice = false
                                 scope.launch {
-                                    val voiceMsg = GroupMessage(
-                                        groupId = group.id,
-                                        senderId = currentUserId,
-                                        senderName = currentUserName,
-                                        senderAvatar = currentUserAvatar,
-                                        message = "Voice message (${duration}s)",
-                                        type = "voice",
-                                        voiceDurationSeconds = duration,
-                                        timestamp = System.currentTimeMillis()
-                                    )
-                                    GroupChatRepository.sendGroupMessage(group.id, voiceMsg)
+                                    try {
+                                        val voiceMsg = GroupMessage(
+                                            groupId = group.id,
+                                            senderId = currentUserId,
+                                            senderName = currentUserName,
+                                            senderAvatar = currentUserAvatar,
+                                            message = "Voice message (${duration}s)",
+                                            type = "voice",
+                                            voiceDurationSeconds = duration,
+                                            timestamp = System.currentTimeMillis()
+                                        )
+                                        GroupChatRepository.sendGroupMessage(group.id, voiceMsg)
+                                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                                        throw ce
+                                    } catch (e: Exception) {
+                                        android.util.Log.w("GroupChat", "Voice send failed: ${e.message}")
+                                        Toast.makeText(context, "Could not send voice message", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             },
                             shape = CircleShape
@@ -783,16 +798,23 @@ fun GroupChatScreen(
                                                     val text = inputText.trim()
                                                     inputText = ""
                                                     scope.launch {
-                                                        val announcementMsg = GroupMessage(
-                                                            groupId = group.id,
-                                                            senderId = currentUserId,
-                                                            senderName = currentUserName,
-                                                            senderAvatar = currentUserAvatar,
-                                                            message = text,
-                                                            type = "announcement",
-                                                            timestamp = System.currentTimeMillis()
-                                                        )
-                                                        GroupChatRepository.sendGroupMessage(group.id, announcementMsg)
+                                                        try {
+                                                            val announcementMsg = GroupMessage(
+                                                                groupId = group.id,
+                                                                senderId = currentUserId,
+                                                                senderName = currentUserName,
+                                                                senderAvatar = currentUserAvatar,
+                                                                message = text,
+                                                                type = "announcement",
+                                                                timestamp = System.currentTimeMillis()
+                                                            )
+                                                            GroupChatRepository.sendGroupMessage(group.id, announcementMsg)
+                                                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                                                            throw ce
+                                                        } catch (e: Exception) {
+                                                            android.util.Log.w("GroupChat", "Announcement send failed: ${e.message}")
+                                                            Toast.makeText(context, "Could not send announcement", Toast.LENGTH_SHORT).show()
+                                                        }
                                                     }
                                                 } else {
                                                     Toast.makeText(context, "Type text first then tap Announcement", Toast.LENGTH_SHORT).show()
@@ -846,18 +868,26 @@ fun GroupChatScreen(
                                         replyingToMessage = null
                                         inputText = ""
                                         scope.launch {
-                                            val newMsg = GroupMessage(
-                                                groupId = group.id,
-                                                senderId = currentUserId,
-                                                senderName = currentUserName,
-                                                senderAvatar = currentUserAvatar,
-                                                message = textToSend,
-                                                type = "text",
-                                                replyToId = rep?.id,
-                                                replyToText = rep?.message?.ifEmpty { rep.type },
-                                                timestamp = System.currentTimeMillis()
-                                            )
-                                            GroupChatRepository.sendGroupMessage(group.id, newMsg)
+                                            try {
+                                                val newMsg = GroupMessage(
+                                                    groupId = group.id,
+                                                    senderId = currentUserId,
+                                                    senderName = currentUserName,
+                                                    senderAvatar = currentUserAvatar,
+                                                    message = textToSend,
+                                                    type = "text",
+                                                    replyToId = rep?.id,
+                                                    replyToText = rep?.message?.ifEmpty { rep.type },
+                                                    timestamp = System.currentTimeMillis()
+                                                )
+                                                GroupChatRepository.sendGroupMessage(group.id, newMsg)
+                                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                                throw ce
+                                            } catch (e: Exception) {
+                                                android.util.Log.w("GroupChat", "Message send failed: ${e.message}")
+                                                if (inputText.isBlank()) inputText = textToSend
+                                                Toast.makeText(context, "Could not send message", Toast.LENGTH_SHORT).show()
+                                            }
                                         }
                                     }
                                 ) {
@@ -882,40 +912,54 @@ fun GroupChatScreen(
             onGifSelected = { gifItem ->
                 showGifPicker = false
                 scope.launch {
-                    val gifMsg = GroupMessage(
-                        groupId = group.id,
-                        senderId = currentUserId,
-                        senderName = currentUserName,
-                        senderAvatar = currentUserAvatar,
-                        message = "Shared a GIF",
-                        type = "gif",
-                        mediaUrl = gifItem.fullUrl,
-                        timestamp = System.currentTimeMillis()
-                    )
-                    GroupChatRepository.sendGroupMessage(group.id, gifMsg)
+                    try {
+                        val gifMsg = GroupMessage(
+                            groupId = group.id,
+                            senderId = currentUserId,
+                            senderName = currentUserName,
+                            senderAvatar = currentUserAvatar,
+                            message = "Shared a GIF",
+                            type = "gif",
+                            mediaUrl = gifItem.fullUrl,
+                            timestamp = System.currentTimeMillis()
+                        )
+                        GroupChatRepository.sendGroupMessage(group.id, gifMsg)
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        android.util.Log.w("GroupChat", "GIF send failed: ${e.message}")
+                        Toast.makeText(context, "Could not send GIF", Toast.LENGTH_SHORT).show()
+                    }
                 }
             },
             onStickerSelected = { stickerItem ->
                 showGifPicker = false
                 scope.launch {
-                    val stickerMsg = GroupMessage(
-                        groupId = group.id,
-                        senderId = currentUserId,
-                        senderName = currentUserName,
-                        senderAvatar = currentUserAvatar,
-                        message = stickerItem.name.ifEmpty { "Sticker" },
-                        type = "sticker",
-                        mediaUrl = stickerItem.mediaUrl.ifEmpty { stickerItem.thumbnailUrl },
-                        thumbnailUrl = stickerItem.thumbnailUrl,
-                        driveFileId = stickerItem.driveFileId,
-                        thumbnailDriveFileId = stickerItem.thumbnailDriveFileId,
-                        stickerId = stickerItem.stickerId,
-                        packId = stickerItem.packId,
-                        isAnimated = stickerItem.isAnimated,
-                        timestamp = System.currentTimeMillis()
-                    )
-                    GroupChatRepository.sendGroupMessage(group.id, stickerMsg)
-                    RepositoryManager.stickerRepository.recordStickerUsage(currentUserId, stickerItem)
+                    try {
+                        val stickerMsg = GroupMessage(
+                            groupId = group.id,
+                            senderId = currentUserId,
+                            senderName = currentUserName,
+                            senderAvatar = currentUserAvatar,
+                            message = stickerItem.name.ifEmpty { "Sticker" },
+                            type = "sticker",
+                            mediaUrl = stickerItem.mediaUrl.ifEmpty { stickerItem.thumbnailUrl },
+                            thumbnailUrl = stickerItem.thumbnailUrl,
+                            driveFileId = stickerItem.driveFileId,
+                            thumbnailDriveFileId = stickerItem.thumbnailDriveFileId,
+                            stickerId = stickerItem.stickerId,
+                            packId = stickerItem.packId,
+                            isAnimated = stickerItem.isAnimated,
+                            timestamp = System.currentTimeMillis()
+                        )
+                        GroupChatRepository.sendGroupMessage(group.id, stickerMsg)
+                        RepositoryManager.stickerRepository.recordStickerUsage(currentUserId, stickerItem)
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        android.util.Log.w("GroupChat", "Sticker send failed: ${e.message}")
+                        Toast.makeText(context, "Could not send sticker", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         )
@@ -928,17 +972,24 @@ fun GroupChatScreen(
             onDismiss = { showPollCreator = false },
             onPollCreated = { poll ->
                 scope.launch {
-                    val pollMsg = GroupMessage(
-                        groupId = group.id,
-                        senderId = currentUserId,
-                        senderName = currentUserName,
-                        senderAvatar = currentUserAvatar,
-                        message = poll.question,
-                        type = "poll",
-                        poll = poll,
-                        timestamp = System.currentTimeMillis()
-                    )
-                    GroupChatRepository.sendGroupMessage(group.id, pollMsg)
+                    try {
+                        val pollMsg = GroupMessage(
+                            groupId = group.id,
+                            senderId = currentUserId,
+                            senderName = currentUserName,
+                            senderAvatar = currentUserAvatar,
+                            message = poll.question,
+                            type = "poll",
+                            poll = poll,
+                            timestamp = System.currentTimeMillis()
+                        )
+                        GroupChatRepository.sendGroupMessage(group.id, pollMsg)
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        android.util.Log.w("GroupChat", "Poll send failed: ${e.message}")
+                        Toast.makeText(context, "Could not send poll", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         )
@@ -981,35 +1032,56 @@ fun GroupChatScreen(
             },
             onPromoteToAdmin = {
                 scope.launch {
-                    GroupChatRepository.promoteToAdmin(
-                        groupId = group.id,
-                        memberId = member.id,
-                        actorName = currentUserName,
-                        memberName = member.username
-                    )
-                    Toast.makeText(context, "${member.username} is now Admin", Toast.LENGTH_SHORT).show()
+                    try {
+                        GroupChatRepository.promoteToAdmin(
+                            groupId = group.id,
+                            memberId = member.id,
+                            actorName = currentUserName,
+                            memberName = member.username
+                        )
+                        Toast.makeText(context, "${member.username} is now Admin", Toast.LENGTH_SHORT).show()
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        android.util.Log.w("GroupChat", "Promote failed: ${e.message}")
+                        Toast.makeText(context, "Could not promote member", Toast.LENGTH_SHORT).show()
+                    }
                 }
             },
             onDemoteAdmin = {
                 scope.launch {
-                    GroupChatRepository.demoteAdmin(
-                        groupId = group.id,
-                        memberId = member.id,
-                        actorName = currentUserName,
-                        memberName = member.username
-                    )
-                    Toast.makeText(context, "Admin privileges removed", Toast.LENGTH_SHORT).show()
+                    try {
+                        GroupChatRepository.demoteAdmin(
+                            groupId = group.id,
+                            memberId = member.id,
+                            actorName = currentUserName,
+                            memberName = member.username
+                        )
+                        Toast.makeText(context, "Admin privileges removed", Toast.LENGTH_SHORT).show()
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        android.util.Log.w("GroupChat", "Demote failed: ${e.message}")
+                        Toast.makeText(context, "Could not demote admin", Toast.LENGTH_SHORT).show()
+                    }
                 }
             },
             onRemoveFromGroup = {
                 scope.launch {
-                    GroupChatRepository.removeMember(
-                        groupId = group.id,
-                        memberId = member.id,
-                        actorName = currentUserName,
-                        memberName = member.username
-                    )
-                    Toast.makeText(context, "Removed from group", Toast.LENGTH_SHORT).show()
+                    try {
+                        GroupChatRepository.removeMember(
+                            groupId = group.id,
+                            memberId = member.id,
+                            actorName = currentUserName,
+                            memberName = member.username
+                        )
+                        Toast.makeText(context, "Removed from group", Toast.LENGTH_SHORT).show()
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        android.util.Log.w("GroupChat", "Remove member failed: ${e.message}")
+                        Toast.makeText(context, "Could not remove member", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         )

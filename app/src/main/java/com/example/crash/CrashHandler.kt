@@ -23,6 +23,11 @@ object CrashHandler {
     const val EXTRA_METHOD_LOCATION = "extra_method_location"
     const val EXTRA_THREAD_NAME = "extra_thread_name"
     const val EXTRA_STACK_TRACE = "extra_stack_trace"
+    const val EXTRA_APP_VERSION = "extra_app_version"
+    const val EXTRA_SCREEN_ROUTE = "extra_screen_route"
+
+    @Volatile var appVersionLabel: String = ""
+    @Volatile var activeScreenRoute: String = "startup"
 
     private val handlingCrash = AtomicBoolean(false)
 
@@ -33,12 +38,20 @@ object CrashHandler {
         val lineNumber: Int,
         val methodLocation: String,
         val threadName: String,
-        val stackTrace: String
+        val stackTrace: String,
+        val appVersion: String = "",
+        val screenRoute: String = ""
     ) {
         fun fileAndLine(): String = if (lineNumber > 0) "$fileName:$lineNumber" else fileName
 
         fun toCopyableText(): String = buildString {
             appendLine("=== APP CRASH REPORT ===")
+            if (appVersion.isNotBlank()) {
+                appendLine("App Version: $appVersion")
+            }
+            if (screenRoute.isNotBlank()) {
+                appendLine("Screen: $screenRoute")
+            }
             appendLine("Exception: $exceptionName")
             appendLine("Message: $message")
             appendLine("Location: ${fileAndLine()}")
@@ -107,7 +120,9 @@ object CrashHandler {
             lineNumber = lineNumber,
             methodLocation = methodLocation,
             threadName = thread.name,
-            stackTrace = stackTrace
+            stackTrace = stackTrace,
+            appVersion = appVersionLabel,
+            screenRoute = activeScreenRoute
         )
     }
 
@@ -160,6 +175,8 @@ object CrashHandler {
                 putExtra(EXTRA_METHOD_LOCATION, info.methodLocation)
                 putExtra(EXTRA_THREAD_NAME, info.threadName)
                 putExtra(EXTRA_STACK_TRACE, info.stackTrace)
+                putExtra(EXTRA_APP_VERSION, info.appVersion)
+                putExtra(EXTRA_SCREEN_ROUTE, info.screenRoute)
             }
             context.startActivity(intent)
             Process.killProcess(Process.myPid())

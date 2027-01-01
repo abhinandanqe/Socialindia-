@@ -1883,20 +1883,27 @@ fun UploadScreen(
                             val currentUserId = com.example.model.RepositoryManager.getCurrentUserId()
                             if (currentUserId.isNotEmpty()) {
                                 coroutineScope.launch {
-                                    val firstUri = selectedMediaUris.firstOrNull()?.toString() ?: ""
-                                    val draft = com.example.model.ContentDraft(
-                                        userId = currentUserId,
-                                        type = if (captureMode == "Story") "story" else "post",
-                                        mediaUri = firstUri,
-                                        caption = description,
-                                        timestamp = System.currentTimeMillis()
-                                    )
-                                    com.example.model.RepositoryManager.socialRepository.saveContentDraft(draft)
-                                    android.widget.Toast.makeText(context, "Saved to Drafts! 📁", android.widget.Toast.LENGTH_SHORT).show()
-                                    com.example.utils.SoundManager.playClickSound()
-                                    selectedMediaUris = emptyList()
-                                    isReadyToPost = false
-                                    onNavigateToHome()
+                                    try {
+                                        val firstUri = selectedMediaUris.firstOrNull()?.toString() ?: ""
+                                        val draft = com.example.model.ContentDraft(
+                                            userId = currentUserId,
+                                            type = if (captureMode == "Story") "story" else "post",
+                                            mediaUri = firstUri,
+                                            caption = description,
+                                            timestamp = System.currentTimeMillis()
+                                        )
+                                        com.example.model.RepositoryManager.socialRepository.saveContentDraft(draft)
+                                        android.widget.Toast.makeText(context, "Saved to Drafts! 📁", android.widget.Toast.LENGTH_SHORT).show()
+                                        com.example.utils.SoundManager.playClickSound()
+                                        selectedMediaUris = emptyList()
+                                        isReadyToPost = false
+                                        onNavigateToHome()
+                                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                                        throw ce
+                                    } catch (e: Exception) {
+                                        android.util.Log.w("UploadScreen", "Save draft failed: ${e.message}")
+                                        android.widget.Toast.makeText(context, "Could not save draft right now. Please retry.", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             }
                         },

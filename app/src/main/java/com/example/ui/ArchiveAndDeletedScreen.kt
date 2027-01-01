@@ -410,15 +410,22 @@ fun ArchiveAndDeletedScreen(
             onDismiss = { storyForHighlight = null },
             onSelectExisting = { highlight ->
                 scope.launch {
-                    val updatedIds = (highlight.storyIds + target.story.id).distinct()
-                    RepositoryManager.postRepository.updateHighlight(
-                        highlightId = highlight.id,
-                        title = highlight.title,
-                        coverUrl = highlight.coverUrl.ifBlank { target.story.imageUrl },
-                        storyIds = updatedIds
-                    )
-                    Toast.makeText(context, "Added to \"${highlight.title}\" Highlight!", Toast.LENGTH_SHORT).show()
-                    storyForHighlight = null
+                    try {
+                        val updatedIds = (highlight.storyIds + target.story.id).distinct()
+                        RepositoryManager.postRepository.updateHighlight(
+                            highlightId = highlight.id,
+                            title = highlight.title,
+                            coverUrl = highlight.coverUrl.ifBlank { target.story.imageUrl },
+                            storyIds = updatedIds
+                        )
+                        Toast.makeText(context, "Added to \"${highlight.title}\" Highlight!", Toast.LENGTH_SHORT).show()
+                        storyForHighlight = null
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        android.util.Log.w("ArchiveScreen", "Highlight update failed: ${e.message}")
+                        Toast.makeText(context, "Could not update highlight. Please retry.", Toast.LENGTH_SHORT).show()
+                    }
                 }
             },
             onCreateNew = {

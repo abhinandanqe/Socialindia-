@@ -65,5 +65,23 @@ class FirestoreSafeExtensionsTest {
             }
         }
     }
+
+    @Test
+    fun `crashInfo copyable text includes appVersion and screenRoute diagnostics`() {
+        val info = com.example.crash.CrashHandler.CrashInfo(
+            exceptionName = "FirebaseFirestoreException",
+            message = "PERMISSION_DENIED",
+            fileName = "Status.java",
+            lineNumber = 541,
+            methodLocation = "io.grpc.Status.asException",
+            threadName = "main",
+            stackTrace = "trace",
+            appVersion = "12.71.0 (Build 198)",
+            screenRoute = "wallet"
+        )
+        val report = info.toCopyableText()
+        assertEquals(true, report.contains("App Version: 12.71.0 (Build 198)"))
+        assertEquals(true, report.contains("Screen: wallet"))
+    }
 }
 
