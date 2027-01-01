@@ -68,16 +68,16 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.69.0",
-    versionCode: 196,
-    fileSizeMb: 77.84,
+    versionName: "12.70.0",
+    versionCode: 197,
+    fileSizeMb: 77.85,
     releaseDate: "2027-01-01",
-    apkSha256: "f6d9afb05e650ebe5d0a4042eb99a3491e2341aa83f7c51e78a3e0d13397e139",
-    apkName: "SocialIndia-v12.69.0-code196.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.69.0-c196-b167/SocialIndia-v12.69.0-code196.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.69.0-c196-b167",
+    apkSha256: "6904bf8fbbe116b23d988e596c344978c6727971b73b2f5f41d920c8f4877029",
+    apkName: "SocialIndia-v12.70.0-code197.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.70.0-c197-b168/SocialIndia-v12.70.0-code197.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.70.0-c197-b168",
     popupBannerUrl: "",
-    notes: "• Re-enabled Wallet, UPI Payments, Paid Gifts, Tipping, Live Gifts, Daily Rewards, Exclusive Content, Subscriptions & Verification (removed global 'Transactions paused' lock).\n• Added 20 new real tools in Commerce & Live Pro 20 (accessible from Power Hub & Wallet): UPI Payment Link Builder, Invoice Generator, TDS 194C/194J Calculator, Coin Bundle Comparator, 3-Way Collab Split, Live Cue Checklist, Tip Goal Thermometer, Auto-Mod Keyword Tester, FAQ Replies, Milestone Script, Reel Title A/B Tester, SEO Keyword Density, URL Slug Cleaner, Duplicate/@handle Sorter, Thread Splitter, FD/RD Calculator, Salary In-Hand Estimator, Fuel Split, Number-to-Indian-Words & Stopwatch.",
+    notes: "• Fixed main-thread PERMISSION_DENIED crash in Wallet & Admin Payouts (replaced unsafe Compose rememberCoroutineScope.async calls with supervisorScope + per-query safeFirestoreOrNull error isolation).\n• Added live FirebaseAuth UID verification guard on Wallet queries, listeners & Save Payout Method so stale or signed-out UIDs never trigger uncaught PERMISSION_DENIED crashes.\n• All Wallet, UPI, Gifts, Rewards & Commerce & Live Pro 20 features stay active.",
   }
 };
 
