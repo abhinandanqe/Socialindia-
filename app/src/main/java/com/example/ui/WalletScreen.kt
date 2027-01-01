@@ -126,8 +126,13 @@ fun WalletScreen(
     var showWithdrawDialog by remember { mutableStateOf(false) }
     var showDepositDialog by remember { mutableStateOf(false) }
     var activeUpiDepositAmount by remember { mutableStateOf<Double?>(null) }
+    var showCommerce20Sheet by remember { mutableStateOf(false) }
     var selectedVideoDetail by remember { mutableStateOf<VideoEarningItem?>(null) }
     var selectedWalletTab by remember { mutableIntStateOf(0) } // 0: All History, 1: Per-Video Earnings
+
+    if (showCommerce20Sheet) {
+        com.example.ui.components.CreatorCommerce20Sheet(onDismiss = { showCommerce20Sheet = false })
+    }
 
     // Input States
     var withdrawAmountText by remember { mutableStateOf("") }
@@ -714,6 +719,13 @@ fun WalletScreen(
                                 softWrap = false
                             )
                         }
+                    }
+                    IconButton(onClick = { showCommerce20Sheet = true }) {
+                        Icon(
+                            Icons.Default.Build,
+                            contentDescription = "Commerce Pro Tools",
+                            tint = Color(0xFF10B981)
+                        )
                     }
                     IconButton(
                         onClick = {

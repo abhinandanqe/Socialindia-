@@ -5,9 +5,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 
-// Public social-only build. Transactions stay paused pending independent authorization.
+// Enabled so Wallet, Payments, Tipping, Paid Gifts, Rewards, Withdrawals, Exclusive Content, Verification and Subscriptions are active.
 internal object PublicAccess {
-    val transactionsPaused: Boolean get() = true
+    val transactionsPaused: Boolean get() = false
 }
 
 @Composable

@@ -59,9 +59,13 @@ fun ProHubBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTab by remember { mutableStateOf(ProHubTab.BOOST) }
     var showUltimateLab by remember { mutableStateOf(false) }
+    var showCommerce20 by remember { mutableStateOf(false) }
 
     if (showUltimateLab) {
         Ultimate50LabSheet(onDismiss = { showUltimateLab = false })
+    }
+    if (showCommerce20) {
+        CreatorCommerce20Sheet(onDismiss = { showCommerce20 = false })
     }
 
     ModalBottomSheet(
@@ -97,7 +101,7 @@ fun ProHubBottomSheet(
                     }
                     Column {
                         Text("Power Hub", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                        Text("70+ Real Pro Tools • v12.68", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("90+ Real Pro Tools • v12.69", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 IconButton(onClick = onDismiss) {
@@ -105,7 +109,30 @@ fun ProHubBottomSheet(
                 }
             }
 
-            // Prominent 1-tap banner to launch the new 50-feature Ultimate Lab
+            // Prominent 1-tap banner to launch the new 20-feature Commerce & Live Pro sheet
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFF10B981).copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.4f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clickable { showCommerce20 = true }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Open Commerce & Live Pro 20", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = Color(0xFF059669))
+                        Text("UPI Links • Invoice • TDS • Live Cues • SEO • India Utils", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.Default.Payments, contentDescription = null, tint = Color(0xFF059669))
+                }
+            }
+
+            // Prominent 1-tap banner to launch the 50-feature Ultimate Lab
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = Color(0xFF8B5CF6).copy(alpha = 0.14f),

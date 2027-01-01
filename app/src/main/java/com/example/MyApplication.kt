@@ -77,6 +77,7 @@ class MyApplication : Application(), ImageLoaderFactory {
             com.example.utils.NetworkMonitor.init(this)
             com.example.utils.ProSuiteStore.init(this)
             com.example.utils.UltimateSuiteStore.init(this)
+            com.example.utils.CreatorCommerce20Store.init(this)
         } catch (e: Exception) {
             android.util.Log.e("MyApplication", "Utils init error", e)
         }
