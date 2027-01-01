@@ -68,16 +68,16 @@ export const state = {
   handledDeepLink: false,
 
   apkInfo: {
-    versionName: "12.70.0",
-    versionCode: 197,
+    versionName: "12.71.0",
+    versionCode: 198,
     fileSizeMb: 77.85,
     releaseDate: "2027-01-01",
-    apkSha256: "6904bf8fbbe116b23d988e596c344978c6727971b73b2f5f41d920c8f4877029",
-    apkName: "SocialIndia-v12.70.0-code197.apk",
-    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.70.0-c197-b168/SocialIndia-v12.70.0-code197.apk",
-    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.70.0-c197-b168",
+    apkSha256: "fb22cdbbf0fca227dfb4d55ffc77c2bd0777ed46947414445ea6d2568531537d",
+    apkName: "SocialIndia-v12.71.0-code198.apk",
+    downloadUrl: "https://github.com/abhinandanqe/Socialindia-/releases/download/v12.71.0-c198-b169/SocialIndia-v12.71.0-code198.apk",
+    releasePageUrl: "https://github.com/abhinandanqe/Socialindia-/releases/tag/v12.71.0-c198-b169",
     popupBannerUrl: "",
-    notes: "• Fixed main-thread PERMISSION_DENIED crash in Wallet & Admin Payouts (replaced unsafe Compose rememberCoroutineScope.async calls with supervisorScope + per-query safeFirestoreOrNull error isolation).\n• Added live FirebaseAuth UID verification guard on Wallet queries, listeners & Save Payout Method so stale or signed-out UIDs never trigger uncaught PERMISSION_DENIED crashes.\n• All Wallet, UPI, Gifts, Rewards & Commerce & Live Pro 20 features stay active.",
+    notes: "• Deep PERMISSION_DENIED crash-fix sweep across Comments, Group Chat, Group Info, Drafts, Highlights & Chat Read-Receipts (Home quick comment, Flagship comments, Group sends/admin/info/leave/delete, Archive highlight update, Upload draft save, markMessagesAsRead & conversation fallback).\n• Added App Version & active Screen route diagnostics to CrashHandler reports so any future crash pinpoints the exact build & screen instantly.",
   }
 };
 
