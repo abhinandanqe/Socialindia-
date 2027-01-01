@@ -2433,8 +2433,14 @@ fun ProfileScreen(
                                             isFollowing = isFollowingCreator,
                                             onFollow = {
                                                 scope.launch {
-                                                    RepositoryManager.socialRepository.followUser(currentUserId, targetProfileUid)
-                                                    Toast.makeText(context, "Now following @${channel.creatorUsername}", Toast.LENGTH_SHORT).show()
+                                                    try {
+                                                        RepositoryManager.socialRepository.followUser(currentUserId, targetProfileUid)
+                                                        Toast.makeText(context, "Now following @${channel.creatorUsername}", Toast.LENGTH_SHORT).show()
+                                                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                                                        throw ce
+                                                    } catch (_: Exception) {
+                                                        Toast.makeText(context, "Couldn't follow creator. Try again.", Toast.LENGTH_SHORT).show()
+                                                    }
                                                 }
                                             },
                                             onJoin = {

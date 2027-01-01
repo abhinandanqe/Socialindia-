@@ -489,11 +489,15 @@ fun FlagshipNotificationItem(
                             Button(
                                 onClick = { 
                                     scope.launch {
-                                        if (isFollowing) {
-                                            com.example.model.RepositoryManager.socialRepository.unfollowUser(currentUserId, notification.userId)
-                                        } else {
-                                            com.example.model.RepositoryManager.socialRepository.followUser(currentUserId, notification.userId)
-                                        }
+                                        try {
+                                            if (isFollowing) {
+                                                com.example.model.RepositoryManager.socialRepository.unfollowUser(currentUserId, notification.userId)
+                                            } else {
+                                                com.example.model.RepositoryManager.socialRepository.followUser(currentUserId, notification.userId)
+                                            }
+                                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                                            throw ce
+                                        } catch (_: Exception) {}
                                     }
                                 },
                                 colors = ButtonDefaults.buttonColors(

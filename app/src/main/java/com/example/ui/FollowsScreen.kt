@@ -188,14 +188,20 @@ fun FollowsScreen(
                         onRemove = {
                             if (isCurrentUser) {
                                 scope.launch {
-                                    if (selectedTab == 0) {
-                                        // Remove user from following me
-                                        RepositoryManager.socialRepository.unfollowUser(followerId = u.id, followingId = currentUserId)
-                                        android.widget.Toast.makeText(context, "Removed @${u.username} from followers", android.widget.Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        // Unfollow user that I am following
-                                        RepositoryManager.socialRepository.unfollowUser(followerId = currentUserId, followingId = u.id)
-                                        android.widget.Toast.makeText(context, "Unfollowed @${u.username}", android.widget.Toast.LENGTH_SHORT).show()
+                                    try {
+                                        if (selectedTab == 0) {
+                                            // Remove user from following me
+                                            RepositoryManager.socialRepository.unfollowUser(followerId = u.id, followingId = currentUserId)
+                                            android.widget.Toast.makeText(context, "Removed @${u.username} from followers", android.widget.Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            // Unfollow user that I am following
+                                            RepositoryManager.socialRepository.unfollowUser(followerId = currentUserId, followingId = u.id)
+                                            android.widget.Toast.makeText(context, "Unfollowed @${u.username}", android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                                        throw ce
+                                    } catch (_: Exception) {
+                                        android.widget.Toast.makeText(context, "Couldn't update follow status. Try again.", android.widget.Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             }
@@ -274,10 +280,16 @@ fun FollowListItem(
                 Button(
                     onClick = {
                         scope.launch {
-                            if (isFollowing) {
-                                RepositoryManager.socialRepository.unfollowUser(currentUserId, user.id)
-                            } else {
-                                RepositoryManager.socialRepository.followUser(currentUserId, user.id)
+                            try {
+                                if (isFollowing) {
+                                    RepositoryManager.socialRepository.unfollowUser(currentUserId, user.id)
+                                } else {
+                                    RepositoryManager.socialRepository.followUser(currentUserId, user.id)
+                                }
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (_: Exception) {
+                                android.widget.Toast.makeText(context, "Couldn't update follow status. Try again.", android.widget.Toast.LENGTH_SHORT).show()
                             }
                         }
                     },

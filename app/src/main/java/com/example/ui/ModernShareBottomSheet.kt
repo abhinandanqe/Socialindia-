@@ -800,12 +800,18 @@ fun ModernShareBottomSheet(
                                     return@QuickActionCircularButton
                                 }
                                 scope.launch {
-                                    val success = com.example.repository.FlagshipFeaturesRepository.repost(currentUserId, payload.contentId)
-                                    Toast.makeText(
-                                        context,
-                                        if (success) "Reposted to your profile!" else "Removed repost",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                    try {
+                                        val success = com.example.repository.FlagshipFeaturesRepository.repost(currentUserId, payload.contentId)
+                                        Toast.makeText(
+                                            context,
+                                            if (success) "Reposted to your profile!" else "Removed repost",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                                        throw ce
+                                    } catch (_: Exception) {
+                                        Toast.makeText(context, "Couldn't update repost. Try again.", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                                 onDismiss()
                             }
@@ -818,12 +824,18 @@ fun ModernShareBottomSheet(
                             brush = Brush.linearGradient(listOf(Color(0xFF2B2D31), Color(0xFF2B2D31))),
                             onClick = {
                                 scope.launch {
-                                    val isSaved = com.example.repository.FlagshipFeaturesRepository.toggleSavePost(currentUserId, payload.contentId)
-                                    Toast.makeText(
-                                        context,
-                                        if (isSaved) "Saved to your collection!" else "Removed from saved",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                    try {
+                                        val isSaved = com.example.repository.FlagshipFeaturesRepository.toggleSavePost(currentUserId, payload.contentId)
+                                        Toast.makeText(
+                                            context,
+                                            if (isSaved) "Saved to your collection!" else "Removed from saved",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                                        throw ce
+                                    } catch (_: Exception) {
+                                        Toast.makeText(context, "Couldn't update saved item. Try again.", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                                 onDismiss()
                             }

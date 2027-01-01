@@ -468,8 +468,12 @@ class SocialRepository(context: Context) {
 
                     val nextFollowing = (followerDoc.getLong("followingCount") ?: 0L).coerceAtLeast(0L) + 1L
                     val nextFollowers = (followingDoc.getLong("followerCount") ?: 0L).coerceAtLeast(0L) + 1L
-                    transaction.set(followerRef, mapOf("followingCount" to nextFollowing), com.google.firebase.firestore.SetOptions.merge())
-                    transaction.set(followingRef, mapOf("followerCount" to nextFollowers), com.google.firebase.firestore.SetOptions.merge())
+                    if (followerDoc.exists()) {
+                        transaction.set(followerRef, mapOf("followingCount" to nextFollowing), com.google.firebase.firestore.SetOptions.merge())
+                    }
+                    if (followingDoc.exists()) {
+                        transaction.set(followingRef, mapOf("followerCount" to nextFollowers), com.google.firebase.firestore.SetOptions.merge())
+                    }
                 }
             }.await()
 
@@ -528,10 +532,12 @@ class SocialRepository(context: Context) {
         RepositoryManager.setFollowingCached(followingId, false)
 
         try {
-            // Remove follow notification
-            try {
-                firestore.collection("users").document(followingId).collection("notifications").document("follow_${followerId}_${followingId}").delete()
-            } catch (_: Exception) {}
+            // Remove follow notification only for own mailbox (firestore.rules restricts delete to owner)
+            if (followingId == followerId) {
+                try {
+                    firestore.collection("users").document(followingId).collection("notifications").document("follow_${followerId}_${followingId}").delete()
+                } catch (_: Exception) {}
+            }
 
             val followerSubDoc = firestore.collection("users").document(followingId).collection("followers").document(followerId)
             val followingSubDoc = firestore.collection("users").document(followerId).collection("following").document(followingId)
@@ -1466,8 +1472,14 @@ class SocialRepository(context: Context) {
                     )
                     try {
                         firestore.collection("users").document(parentAuthorId).collection("notifications").document(replyNotifId).set(replyNotifMap).await()
-                    } catch (e: Exception) {
-                        firestore.collection("notifications").document(replyNotifId).set(replyNotifMap).await()
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        try {
+                            firestore.collection("notifications").document(replyNotifId).set(replyNotifMap).await()
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {}
                     }
                 }
             } catch (e: Exception) {
@@ -1727,8 +1739,13 @@ class SocialRepository(context: Context) {
         val likeDocRef = postRef.collection("likes").document(userId)
         val userRef = firestore.collection("users").document(userId)
 
+        var likedResult = false
+        var notifPostOwnerId = ""
+        var notifPostThumb = ""
+        var notifUsername = ""
+        var notifAvatar = ""
         try {
-            firestore.runTransaction { transaction ->
+            likedResult = firestore.runTransaction { transaction ->
                 val likeDoc = transaction.get(likeDocRef)
                 val postDoc = transaction.get(postRef)
                 val userDoc = transaction.get(userRef)
@@ -1739,53 +1756,25 @@ class SocialRepository(context: Context) {
                     transaction.delete(likeDocRef)
                     if (postDoc.exists()) {
                         transaction.update(postRef, "likesCount", (currentLikes - 1L).coerceAtLeast(0L))
-                        val postOwnerId = postDoc.getString("userId") ?: ""
-                        if (postOwnerId.isNotEmpty()) {
-                            val notifRef = firestore.collection("users").document(postOwnerId).collection("notifications").document("like_${videoId}_${userId}")
-                            transaction.delete(notifRef)
-                        }
                     }
-                    RepositoryManager.setPostLikedCached(videoId, false)
                     false
                 } else {
                     transaction.set(likeDocRef, mapOf("timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp()))
                     if (postDoc.exists()) {
                         transaction.update(postRef, "likesCount", currentLikes + 1L)
-                    } else {
-                        transaction.set(postRef, mapOf("likesCount" to 1L), com.google.firebase.firestore.SetOptions.merge())
+                        notifPostOwnerId = postDoc.getString("userId") ?: ""
+                        notifPostThumb = postDoc.getString("videoUrl") ?: ""
                     }
-                    RepositoryManager.setPostLikedCached(videoId, true)
-
-                    // Create Like Notification safely within transaction writes
-                    val username = if (userDoc.exists()) userDoc.getString("username") ?: "user_${userId.take(5)}" else "user_${userId.take(5)}"
-                    val avatarUrl = if (userDoc.exists()) {
+                    notifUsername = if (userDoc.exists()) userDoc.getString("username") ?: "user_${userId.take(5)}" else "user_${userId.take(5)}"
+                    notifAvatar = if (userDoc.exists()) {
                         userDoc.getString("avatar_url") ?: userDoc.getString("profilePicUrl") ?: userDoc.getString("avatarUrl") ?: ""
                     } else {
                         ""
                     }
-                    
-                    val postOwnerId = if (postDoc.exists()) postDoc.getString("userId") ?: "" else ""
-                    if (postOwnerId.isNotEmpty() && postOwnerId != userId) {
-                        val notificationId = "like_${videoId}_${userId}"
-                        val notifRef = firestore.collection("users").document(postOwnerId).collection("notifications").document(notificationId)
-                        val notifMap = hashMapOf(
-                            "id" to notificationId,
-                            "recipientId" to postOwnerId,
-                            "type" to "like",
-                            "actorId" to userId,
-                            "actorUsername" to username,
-                            "actorAvatar" to avatarUrl,
-                            "content" to "liked your video",
-                            "postId" to videoId,
-                            "postThumbnail" to (postDoc.getString("videoUrl") ?: ""),
-                            "isRead" to false,
-                            "timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp()
-                        )
-                        transaction.set(notifRef, notifMap)
-                    }
                     true
                 }
             }.await()
+            RepositoryManager.setPostLikedCached(videoId, likedResult)
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
         } catch (e: Exception) {
@@ -1794,6 +1783,36 @@ class SocialRepository(context: Context) {
         } finally {
             com.example.security.InputGuard.endMutation(mutationKey)
         }
+
+        // Best-effort notification write outside the transaction: firestore.rules only permits
+        // non-owner create (not update/delete), so duplicate or restricted notifications must never break likes.
+        if (likedResult && notifPostOwnerId.isNotEmpty() && notifPostOwnerId != userId) {
+            try {
+                val notificationId = "like_${videoId}_${userId}"
+                val notifMap = hashMapOf(
+                    "id" to notificationId,
+                    "recipientId" to notifPostOwnerId,
+                    "type" to "like",
+                    "actorId" to userId,
+                    "actorUsername" to notifUsername,
+                    "actorAvatar" to notifAvatar,
+                    "content" to "liked your video",
+                    "postId" to videoId,
+                    "postThumbnail" to notifPostThumb,
+                    "isRead" to false,
+                    "timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                )
+                firestore.collection("users").document(notifPostOwnerId)
+                    .collection("notifications").document(notificationId)
+                    .set(notifMap)
+                    .await()
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.w("SocialRepository", "Skipped like notification write: ${e.message}")
+            }
+        }
+        return@withContext likedResult
     }
 
     fun isVideoLiked(videoId: String, userId: String): Flow<Boolean> = kotlinx.coroutines.flow.callbackFlow {

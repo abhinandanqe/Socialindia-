@@ -701,8 +701,17 @@ fun VideoFeedScreen(
                             showTopControls = isTopHeaderVisible && !showCommentsForPager,
                             hideOverlays = showCommentsForPager,
                             onLike = { 
-                                scope.launch {
-                                    com.example.model.RepositoryManager.socialRepository.toggleVideoLike(video.id, currentUserId)
+                                if (isRealUser && currentUserId.isNotEmpty()) {
+                                    scope.launch {
+                                        try {
+                                            val actualLiked = com.example.model.RepositoryManager.socialRepository.toggleVideoLike(video.id, currentUserId)
+                                            video.isLiked = actualLiked
+                                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                                            throw ce
+                                        } catch (_: Exception) {
+                                            Toast.makeText(context, "Couldn't update like. Try again.", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
                                 }
                             },
                             onAvatarClick = {
@@ -1124,23 +1133,30 @@ fun VideoFeedScreen(
             onDismiss = { selectedVideoForRepost = null },
             onConfirmRepost = { note ->
                 scope.launch {
-                    val success = RepositoryManager.socialRepository.repostContent(
-                        contentId = video.id,
-                        ownerUid = video.userId,
-                        contentType = "reel",
-                        note = note,
-                        currentUserId = currentUserId,
-                        currentUsername = currentUsername,
-                        currentUserAvatar = userAvatar
-                    )
-                    if (success) {
-                        video.isReposted = true
-                        video.repostsCount++
-                        android.widget.Toast.makeText(context, "Reposted successfully", android.widget.Toast.LENGTH_SHORT).show()
-                    } else {
+                    try {
+                        val success = RepositoryManager.socialRepository.repostContent(
+                            contentId = video.id,
+                            ownerUid = video.userId,
+                            contentType = "reel",
+                            note = note,
+                            currentUserId = currentUserId,
+                            currentUsername = currentUsername,
+                            currentUserAvatar = userAvatar
+                        )
+                        if (success) {
+                            video.isReposted = true
+                            video.repostsCount++
+                            android.widget.Toast.makeText(context, "Reposted successfully", android.widget.Toast.LENGTH_SHORT).show()
+                        } else {
+                            android.widget.Toast.makeText(context, "Couldn't repost. Try again.", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
                         android.widget.Toast.makeText(context, "Couldn't repost. Try again.", android.widget.Toast.LENGTH_SHORT).show()
+                    } finally {
+                        selectedVideoForRepost = null
                     }
-                    selectedVideoForRepost = null
                 }
             }
         )
@@ -3129,13 +3145,24 @@ fun FriendsFeedEmptyState(
                                 val myId = RepositoryManager.getCurrentUserId()
                                 if (myId.isNotEmpty()) {
                                     scope.launch {
-                                        if (isFollowed) {
-                                            followedUserIds.remove(user.id)
-                                            RepositoryManager.socialRepository.unfollowUser(myId, user.id)
-                                        } else {
-                                            followedUserIds.add(user.id)
-                                            RepositoryManager.socialRepository.followUser(myId, user.id)
-                                            viewModel.refreshVideos()
+                                        try {
+                                            if (isFollowed) {
+                                                followedUserIds.remove(user.id)
+                                                RepositoryManager.socialRepository.unfollowUser(myId, user.id)
+                                            } else {
+                                                followedUserIds.add(user.id)
+                                                RepositoryManager.socialRepository.followUser(myId, user.id)
+                                                viewModel.refreshVideos()
+                                            }
+                                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                                            throw ce
+                                        } catch (_: Exception) {
+                                            if (isFollowed) {
+                                                if (!followedUserIds.contains(user.id)) followedUserIds.add(user.id)
+                                            } else {
+                                                followedUserIds.remove(user.id)
+                                            }
+                                            Toast.makeText(context, "Couldn't update follow status. Try again.", Toast.LENGTH_SHORT).show()
                                         }
                                     }
                                 }
@@ -3829,10 +3856,14 @@ fun VideoOverlay(
                             try {
                                 val actualLiked = com.example.model.RepositoryManager.socialRepository.toggleVideoLike(video.id, currentUserId)
                                 isRealTimeLiked = actualLiked
-                                onLike()
+                                video.isLiked = actualLiked
+                                video.likesCount = realTimeLikesCount
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
                             } catch (_: Exception) {
                                 isRealTimeLiked = prevLiked
                                 realTimeLikesCount = prevCount
+                                Toast.makeText(context, "Couldn't update like. Try again.", Toast.LENGTH_SHORT).show()
                             } finally {
                                 isLikeWriteInFlight = false
                             }
@@ -3903,6 +3934,10 @@ fun VideoOverlay(
                                         Toast.makeText(context, "Couldn't repost. Try again.", Toast.LENGTH_SHORT).show()
                                     }
                                 }
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (_: Exception) {
+                                Toast.makeText(context, "Couldn't update repost. Try again.", Toast.LENGTH_SHORT).show()
                             } finally {
                                 isRepostWriteInFlight = false
                             }
@@ -3923,16 +3958,25 @@ fun VideoOverlay(
                         Toast.makeText(context, "Please login first to save videos!", Toast.LENGTH_SHORT).show()
                     } else {
                         val initialSaved = isSaved
+                        val prevSavesCount = realTimeSavesCount
                         isSaved = !initialSaved
-                        realTimeSavesCount = if (initialSaved) (realTimeSavesCount - 1).coerceAtLeast(0) else (realTimeSavesCount + 1)
-                        if (!initialSaved) {
-                            Toast.makeText(context, "Saved to your profile", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(context, "Removed from saved", Toast.LENGTH_SHORT).show()
-                        }
+                        realTimeSavesCount = if (initialSaved) (prevSavesCount - 1).coerceAtLeast(0) else (prevSavesCount + 1)
                         scope.launch {
-                            val result = com.example.model.RepositoryManager.socialRepository.toggleSave(currentUserId, video.id)
-                            isSaved = result
+                            try {
+                                val result = com.example.model.RepositoryManager.socialRepository.toggleSave(currentUserId, video.id)
+                                isSaved = result
+                                Toast.makeText(
+                                    context,
+                                    if (result) "Saved to your profile" else "Removed from saved",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (_: Exception) {
+                                isSaved = initialSaved
+                                realTimeSavesCount = prevSavesCount
+                                Toast.makeText(context, "Couldn't update saved item. Try again.", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                 },
@@ -3968,7 +4012,11 @@ fun VideoOverlay(
                     video.repostsCount = realTimeRepostsCount
                     if (currentUserId.isNotEmpty()) {
                         scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                            RepositoryManager.socialRepository.undoRepost(video.id, currentUserId)
+                            try {
+                                RepositoryManager.socialRepository.undoRepost(video.id, currentUserId)
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (_: Exception) {}
                         }
                     }
                 },
@@ -3990,7 +4038,11 @@ fun VideoOverlay(
                     localRepostNote = chosenNote
                     video.repostThought = chosenNote
                     scope.launch {
-                        RepositoryManager.socialRepository.updateRepostNote(video.id, currentUserId, chosenNote)
+                        try {
+                            RepositoryManager.socialRepository.updateRepostNote(video.id, currentUserId, chosenNote)
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {}
                     }
                 },
                 onSaveNote = { updatedNote ->
@@ -4066,11 +4118,20 @@ fun VideoOverlay(
             onShareClick = onShareClick,
             onSaveToggle = {
                 val initialSaved = isSaved
+                val prevSavesCount = realTimeSavesCount
                 isSaved = !initialSaved
-                realTimeSavesCount = if (initialSaved) (realTimeSavesCount - 1).coerceAtLeast(0) else (realTimeSavesCount + 1)
+                realTimeSavesCount = if (initialSaved) (prevSavesCount - 1).coerceAtLeast(0) else (prevSavesCount + 1)
                 scope.launch {
-                    val result = com.example.model.RepositoryManager.socialRepository.toggleSave(currentUserId, video.id)
-                    isSaved = result
+                    try {
+                        val result = com.example.model.RepositoryManager.socialRepository.toggleSave(currentUserId, video.id)
+                        isSaved = result
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        isSaved = initialSaved
+                        realTimeSavesCount = prevSavesCount
+                        Toast.makeText(context, "Couldn't update saved item. Try again.", Toast.LENGTH_SHORT).show()
+                    }
                 }
             },
             onNotInterested = {
@@ -4199,9 +4260,15 @@ fun VideoOverlay(
                                     OutlinedButton(
                                         onClick = {
                                             scope.launch {
-                                                com.example.model.RepositoryManager.postRepository.removeCollaborator(video.id, author.id)
-                                                showCollaboratorsDialog = false
-                                                Toast.makeText(context, "Collaborator removed", Toast.LENGTH_SHORT).show()
+                                                try {
+                                                    com.example.model.RepositoryManager.postRepository.removeCollaborator(video.id, author.id)
+                                                    showCollaboratorsDialog = false
+                                                    Toast.makeText(context, "Collaborator removed", Toast.LENGTH_SHORT).show()
+                                                } catch (ce: kotlinx.coroutines.CancellationException) {
+                                                    throw ce
+                                                } catch (_: Exception) {
+                                                    Toast.makeText(context, "Couldn't remove collaborator. Try again.", Toast.LENGTH_SHORT).show()
+                                                }
                                             }
                                         },
                                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF5252)),
@@ -4232,8 +4299,14 @@ fun VideoOverlay(
                 onDeleteTrial = {
                     showTrialReelSheet = false
                     scope.launch {
-                        com.example.repository.FlagshipFeaturesRepository.deleteTrialReel(video.id)
-                        Toast.makeText(context, "Trial Reel deleted", Toast.LENGTH_SHORT).show()
+                        try {
+                            com.example.repository.FlagshipFeaturesRepository.deleteTrialReel(video.id)
+                            Toast.makeText(context, "Trial Reel deleted", Toast.LENGTH_SHORT).show()
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {
+                            Toast.makeText(context, "Couldn't delete trial reel. Try again.", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
             )
@@ -5449,6 +5522,7 @@ fun CreatorProfileOverlay(
     val totalLikesCount = totalLikesCountState.value
 
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     Box(
         modifier = Modifier
@@ -5585,10 +5659,16 @@ fun CreatorProfileOverlay(
                                         com.example.utils.SoundManager.playClickSound()
                                         if (currentUserId.isNotEmpty() && user.id.isNotEmpty()) {
                                             scope.launch {
-                                                if (isFollowedRealtime) {
-                                                    com.example.model.RepositoryManager.socialRepository.unfollowUser(currentUserId, user.id)
-                                                } else {
-                                                    com.example.model.RepositoryManager.socialRepository.followUser(currentUserId, user.id)
+                                                try {
+                                                    if (isFollowedRealtime) {
+                                                        com.example.model.RepositoryManager.socialRepository.unfollowUser(currentUserId, user.id)
+                                                    } else {
+                                                        com.example.model.RepositoryManager.socialRepository.followUser(currentUserId, user.id)
+                                                    }
+                                                } catch (ce: kotlinx.coroutines.CancellationException) {
+                                                    throw ce
+                                                } catch (_: Exception) {
+                                                    android.widget.Toast.makeText(context, "Couldn't update follow status. Try again.", android.widget.Toast.LENGTH_SHORT).show()
                                                 }
                                             }
                                         }

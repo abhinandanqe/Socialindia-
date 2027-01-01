@@ -2248,23 +2248,30 @@ fun HomeFeedScreen(
             onDismiss = { selectedVideoForRepost = null },
             onConfirmRepost = { note ->
                 scope.launch {
-                    val success = RepositoryManager.socialRepository.repostContent(
-                        contentId = video.id,
-                        ownerUid = video.userId,
-                        contentType = "post",
-                        note = note,
-                        currentUserId = currentUserId,
-                        currentUsername = currentUsername,
-                        currentUserAvatar = userAvatar
-                    )
-                    if (success) {
-                        video.isReposted = true
-                        video.repostsCount++
-                        android.widget.Toast.makeText(context, "Reposted successfully", android.widget.Toast.LENGTH_SHORT).show()
-                    } else {
+                    try {
+                        val success = RepositoryManager.socialRepository.repostContent(
+                            contentId = video.id,
+                            ownerUid = video.userId,
+                            contentType = "post",
+                            note = note,
+                            currentUserId = currentUserId,
+                            currentUsername = currentUsername,
+                            currentUserAvatar = userAvatar
+                        )
+                        if (success) {
+                            video.isReposted = true
+                            video.repostsCount++
+                            android.widget.Toast.makeText(context, "Reposted successfully", android.widget.Toast.LENGTH_SHORT).show()
+                        } else {
+                            android.widget.Toast.makeText(context, "Couldn't repost. Try again.", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
                         android.widget.Toast.makeText(context, "Couldn't repost. Try again.", android.widget.Toast.LENGTH_SHORT).show()
+                    } finally {
+                        selectedVideoForRepost = null
                     }
-                    selectedVideoForRepost = null
                 }
             }
         )
@@ -4615,7 +4622,11 @@ fun HomeVideoPostItem(
                         localRepostNote = chosenNote
                         video.repostThought = chosenNote
                         coroutineScope.launch {
-                            RepositoryManager.socialRepository.updateRepostNote(video.id, effectiveHomeViewerUid, chosenNote)
+                            try {
+                                RepositoryManager.socialRepository.updateRepostNote(video.id, effectiveHomeViewerUid, chosenNote)
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (_: Exception) {}
                         }
                     },
                     onSaveNote = { updatedNote ->

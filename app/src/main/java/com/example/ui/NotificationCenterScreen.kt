@@ -488,11 +488,15 @@ private fun NotificationItemRow(
                     onClick = {
                         onFollowToggle()
                         scope.launch {
-                            if (isFollowing) {
-                                RepositoryManager.socialRepository.unfollowUser(currentUserId, notification.actorUid)
-                            } else {
-                                RepositoryManager.socialRepository.followUser(currentUserId, notification.actorUid)
-                            }
+                            try {
+                                if (isFollowing) {
+                                    RepositoryManager.socialRepository.unfollowUser(currentUserId, notification.actorUid)
+                                } else {
+                                    RepositoryManager.socialRepository.followUser(currentUserId, notification.actorUid)
+                                }
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (_: Exception) {}
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
