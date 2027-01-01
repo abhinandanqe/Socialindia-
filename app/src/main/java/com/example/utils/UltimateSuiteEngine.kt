@@ -437,14 +437,50 @@ object UltimateSuiteMath {
     // ─── 36–40. Developer, Security & Media Utilities ───
     fun formatJsonPretty(raw: String): Result<String> = runCatching {
         val trimmed = raw.trim()
-        if (trimmed.startsWith("[")) JSONArray(trimmed).toString(2)
-        else JSONObject(trimmed).toString(2)
+        require(trimmed.startsWith("{") || trimmed.startsWith("[")) { "JSON must start with '{' or '['" }
+        val sb = StringBuilder(trimmed.length + 32)
+        var indent = 0
+        var inString = false
+        var escape = false
+        for (ch in trimmed) {
+            if (escape) { sb.append(ch); escape = false; continue }
+            if (ch == '\\' && inString) { sb.append(ch); escape = true; continue }
+            if (ch == '"') { sb.append(ch); inString = !inString; continue }
+            if (inString) { sb.append(ch); continue }
+            when (ch) {
+                '{', '[' -> { sb.append(ch).append('\n'); indent++; repeat(indent) { sb.append("  ") } }
+                '}', ']' -> {
+                    indent = (indent - 1).also { require(it >= 0) { "Unbalanced closing '$ch'" } }
+                    sb.append('\n'); repeat(indent) { sb.append("  ") }; sb.append(ch)
+                }
+                ',' -> { sb.append(ch).append('\n'); repeat(indent) { sb.append("  ") } }
+                ':' -> sb.append(": ")
+                ' ', '\t', '\n', '\r' -> Unit
+                else -> sb.append(ch)
+            }
+        }
+        require(!inString && indent == 0) { "Incomplete JSON structure" }
+        sb.toString()
     }
 
     fun minifyJson(raw: String): Result<String> = runCatching {
         val trimmed = raw.trim()
-        if (trimmed.startsWith("[")) JSONArray(trimmed).toString()
-        else JSONObject(trimmed).toString()
+        require(trimmed.startsWith("{") || trimmed.startsWith("[")) { "JSON must start with '{' or '['" }
+        val sb = StringBuilder(trimmed.length)
+        var depth = 0
+        var inString = false
+        var escape = false
+        for (ch in trimmed) {
+            if (escape) { sb.append(ch); escape = false; continue }
+            if (ch == '\\' && inString) { sb.append(ch); escape = true; continue }
+            if (ch == '"') { sb.append(ch); inString = !inString; continue }
+            if (inString) { sb.append(ch); continue }
+            if (ch == '{' || ch == '[') depth++
+            if (ch == '}' || ch == ']') { depth--; require(depth >= 0) { "Unbalanced closing '$ch'" } }
+            if (!ch.isWhitespace()) sb.append(ch)
+        }
+        require(!inString && depth == 0) { "Incomplete JSON structure" }
+        sb.toString()
     }
 
     fun encodeBase64Safe(text: String): String =
