@@ -154,111 +154,157 @@ fun WalletScreen(
     val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
 
     val refreshWalletData: suspend () -> Unit = {
-        val effectiveUid = if (userId.isNotEmpty()) userId else RepositoryManager.getCurrentUserId()
+        val rawUid = if (userId.isNotEmpty()) userId else RepositoryManager.getCurrentUserId()
+        val liveAuthUid = runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+        val effectiveUid = com.example.utils.resolveVerifiedAuthUid(rawUid, liveAuthUid)
         if (effectiveUid.isNotEmpty()) {
             try {
                 availableBanks = IndianBanksData.fetchBanks()
             } catch (_: Exception) {}
 
             try {
-                val userDeferred = coroutineScope.async {
-                    RepositoryManager.firestore.collection("users").document(effectiveUid).get().await()
-                }
-                val withdrawalsDeferred = coroutineScope.async {
-                    RepositoryManager.firestore.collection("withdrawals")
-                        .whereEqualTo("userId", effectiveUid).get().await()
-                }
-                val depositsDeferred = coroutineScope.async {
-                    RepositoryManager.firestore.collection("deposit_requests")
-                        .whereEqualTo("userId", effectiveUid).get().await()
-                }
-                val rcvGiftsDeferred = coroutineScope.async {
-                    RepositoryManager.firestore.collection("gifts")
-                        .whereEqualTo("receiverId", effectiveUid).get().await()
-                }
-                val sentGiftsDeferred = coroutineScope.async {
-                    RepositoryManager.firestore.collection("gifts")
-                        .whereEqualTo("senderId", effectiveUid).get().await()
-                }
-                val convDeferred = coroutineScope.async {
-                    RepositoryManager.firestore.collection("wallet_conversions")
-                        .whereEqualTo("userId", effectiveUid).get().await()
-                }
-                val postsDeferred = coroutineScope.async {
-                    RepositoryManager.firestore.collection("posts")
-                        .whereEqualTo("userId", effectiveUid).get().await()
-                }
+                kotlinx.coroutines.supervisorScope {
+                    val userDeferred = async {
+                        com.example.utils.safeFirestoreOrNull(
+                            onError = { android.util.Log.w("WalletScreen", "users query failed: ${it.message}") }
+                        ) {
+                            RepositoryManager.firestore.collection("users").document(effectiveUid).get().await()
+                        }
+                    }
+                    val withdrawalsDeferred = async {
+                        com.example.utils.safeFirestoreOrNull(
+                            onError = { android.util.Log.w("WalletScreen", "withdrawals query failed: ${it.message}") }
+                        ) {
+                            RepositoryManager.firestore.collection("withdrawals")
+                                .whereEqualTo("userId", effectiveUid).get().await()
+                        }
+                    }
+                    val depositsDeferred = async {
+                        com.example.utils.safeFirestoreOrNull(
+                            onError = { android.util.Log.w("WalletScreen", "deposit_requests query failed: ${it.message}") }
+                        ) {
+                            RepositoryManager.firestore.collection("deposit_requests")
+                                .whereEqualTo("userId", effectiveUid).get().await()
+                        }
+                    }
+                    val rcvGiftsDeferred = async {
+                        com.example.utils.safeFirestoreOrNull(
+                            onError = { android.util.Log.w("WalletScreen", "gifts(received) query failed: ${it.message}") }
+                        ) {
+                            RepositoryManager.firestore.collection("gifts")
+                                .whereEqualTo("receiverId", effectiveUid).get().await()
+                        }
+                    }
+                    val sentGiftsDeferred = async {
+                        com.example.utils.safeFirestoreOrNull(
+                            onError = { android.util.Log.w("WalletScreen", "gifts(sent) query failed: ${it.message}") }
+                        ) {
+                            RepositoryManager.firestore.collection("gifts")
+                                .whereEqualTo("senderId", effectiveUid).get().await()
+                        }
+                    }
+                    val convDeferred = async {
+                        com.example.utils.safeFirestoreOrNull(
+                            onError = { android.util.Log.w("WalletScreen", "wallet_conversions query failed: ${it.message}") }
+                        ) {
+                            RepositoryManager.firestore.collection("wallet_conversions")
+                                .whereEqualTo("userId", effectiveUid).get().await()
+                        }
+                    }
+                    val postsDeferred = async {
+                        com.example.utils.safeFirestoreOrNull(
+                            onError = { android.util.Log.w("WalletScreen", "posts query failed: ${it.message}") }
+                        ) {
+                            RepositoryManager.firestore.collection("posts")
+                                .whereEqualTo("userId", effectiveUid).get().await()
+                        }
+                    }
+                    val exclusiveBuyerDeferred = async {
+                        com.example.utils.safeFirestoreOrNull(
+                            onError = { android.util.Log.w("WalletScreen", "exclusive_purchases(buyer) query failed: ${it.message}") }
+                        ) {
+                            RepositoryManager.firestore.collection("exclusive_purchases")
+                                .whereEqualTo("buyerId", effectiveUid).get().await()
+                        }
+                    }
+                    val exclusiveCreatorDeferred = async {
+                        com.example.utils.safeFirestoreOrNull(
+                            onError = { android.util.Log.w("WalletScreen", "exclusive_purchases(creator) query failed: ${it.message}") }
+                        ) {
+                            RepositoryManager.firestore.collection("exclusive_purchases")
+                                .whereEqualTo("creatorId", effectiveUid).get().await()
+                        }
+                    }
+                    val walletTxnsDeferred = async {
+                        com.example.utils.safeFirestoreOrNull(
+                            onError = { android.util.Log.w("WalletScreen", "wallet_transactions query failed: ${it.message}") }
+                        ) {
+                            RepositoryManager.firestore.collection("wallet_transactions")
+                                .whereEqualTo("userId", effectiveUid).get().await()
+                        }
+                    }
+                    val inHousePaymentsDeferred = async {
+                        com.example.utils.safeFirestoreOrNull(
+                            onError = { android.util.Log.w("WalletScreen", "payments query failed: ${it.message}") }
+                        ) {
+                            RepositoryManager.firestore.collection("payments")
+                                .whereEqualTo("userId", effectiveUid).get().await()
+                        }
+                    }
 
-                val exclusiveBuyerDeferred = coroutineScope.async {
-                    RepositoryManager.firestore.collection("exclusive_purchases")
-                        .whereEqualTo("buyerId", effectiveUid).get().await()
-                }
-                val exclusiveCreatorDeferred = coroutineScope.async {
-                    RepositoryManager.firestore.collection("exclusive_purchases")
-                        .whereEqualTo("creatorId", effectiveUid).get().await()
-                }
-                val walletTxnsDeferred = coroutineScope.async {
-                    RepositoryManager.firestore.collection("wallet_transactions")
-                        .whereEqualTo("userId", effectiveUid).get().await()
-                }
-                val inHousePaymentsDeferred = coroutineScope.async {
-                    RepositoryManager.firestore.collection("payments")
-                        .whereEqualTo("userId", effectiveUid).get().await()
-                }
+                    val walletSnap = com.example.repository.ExclusiveContentRepository.ensureWalletDocument(effectiveUid)
+                    val userDoc = userDeferred.await()
+                    if (userDoc != null && userDoc.exists()) {
+                        val uWallet = userDoc.getDouble("walletBalance") ?: (userDoc.getDouble("earnings") ?: 0.0)
+                        val uPend = userDoc.getDouble("pendingBalance") ?: 0.0
+                        val uCoins = userDoc.getLong("coins") ?: (userDoc.getDouble("coins")?.toLong())
+                        inrBalance = walletSnap.availableBalance.coerceAtLeast(0.0)
+                        pendingBalance = walletSnap.pendingBalance.coerceAtLeast(0.0)
+                        coinsBalance = walletSnap.coinsBalance.coerceAtLeast(0L)
+                        followerCount = userDoc.getLong("followerCount") ?: 0L
+                        isUserMonetized = userDoc.getBoolean("isMonetized") ?: false
+                        monetizationStatus = userDoc.getString("monetizationStatus") ?: if (isUserMonetized) "ACTIVE" else "NOT_ELIGIBLE"
+                        monetizationRequested = userDoc.getBoolean("monetizationRequested") ?: false
+                        currentUsername = userDoc.getString("username") ?: (userDoc.getString("name") ?: "")
+                        isWalletLocked = userDoc.getBoolean("walletLocked") ?: false
+                        walletLockReason = userDoc.getString("walletLockReason") ?: ""
+                        val savedBankName = userDoc.getString("bankName") ?: ""
+                        bankAccountNumber = userDoc.getString("bankAccountNumber") ?: ""
+                        bankIfscCode = userDoc.getString("bankIfscCode") ?: ""
+                        bankAccountHolder = userDoc.getString("bankAccountHolder") ?: ""
+                        creatorUpiId = userDoc.getString("upiId") ?: (userDoc.getString("creatorUpiId") ?: "")
 
-                val walletSnap = com.example.repository.ExclusiveContentRepository.ensureWalletDocument(effectiveUid)
-                val userDoc = userDeferred.await()
-                if (userDoc.exists()) {
-                    val uWallet = userDoc.getDouble("walletBalance") ?: (userDoc.getDouble("earnings") ?: 0.0)
-                    val uPend = userDoc.getDouble("pendingBalance") ?: 0.0
-                    val uCoins = userDoc.getLong("coins") ?: (userDoc.getDouble("coins")?.toLong())
-                    inrBalance = walletSnap.availableBalance.coerceAtLeast(0.0)
-                    pendingBalance = walletSnap.pendingBalance.coerceAtLeast(0.0)
-                    coinsBalance = walletSnap.coinsBalance.coerceAtLeast(0L)
-                    followerCount = userDoc.getLong("followerCount") ?: 0L
-                    isUserMonetized = userDoc.getBoolean("isMonetized") ?: false
-                    monetizationStatus = userDoc.getString("monetizationStatus") ?: if (isUserMonetized) "ACTIVE" else "NOT_ELIGIBLE"
-                    monetizationRequested = userDoc.getBoolean("monetizationRequested") ?: false
-                    currentUsername = userDoc.getString("username") ?: (userDoc.getString("name") ?: "")
-                    isWalletLocked = userDoc.getBoolean("walletLocked") ?: false
-                    walletLockReason = userDoc.getString("walletLockReason") ?: ""
-                    val savedBankName = userDoc.getString("bankName") ?: ""
-                    bankAccountNumber = userDoc.getString("bankAccountNumber") ?: ""
-                    bankIfscCode = userDoc.getString("bankIfscCode") ?: ""
-                    bankAccountHolder = userDoc.getString("bankAccountHolder") ?: ""
-                    creatorUpiId = userDoc.getString("upiId") ?: (userDoc.getString("creatorUpiId") ?: "")
+                        selectedBank = availableBanks.find {
+                            it.name.equals(savedBankName, ignoreCase = true) || it.code.equals(savedBankName, ignoreCase = true)
+                        } ?: if (savedBankName.isNotEmpty()) availableBanks.firstOrNull() else null
 
-                    selectedBank = availableBanks.find {
-                        it.name.equals(savedBankName, ignoreCase = true) || it.code.equals(savedBankName, ignoreCase = true)
-                    } ?: if (savedBankName.isNotEmpty()) availableBanks.firstOrNull() else null
+                        isBankLinked = bankAccountNumber.isNotEmpty() && selectedBank != null
+                        isUpiLinked = creatorUpiId.contains("@")
+                    }
 
-                    isBankLinked = bankAccountNumber.isNotEmpty() && selectedBank != null
-                    isUpiLinked = creatorUpiId.contains("@")
-                }
+                    val withdrawalsSnap = withdrawalsDeferred.await()
+                    val wList = withdrawalsSnap?.documents.orEmpty().map { doc ->
+                        val req = doc.toObject(WithdrawalRequest::class.java)
+                        val idVal = doc.id
+                        val ts = req?.timestamp ?: System.currentTimeMillis()
+                        val amt = req?.amount ?: 0.0
+                        val isUpi = req?.payoutMethod == "UPI" || (!req?.upiId.isNullOrBlank() && req?.accountNumber.isNullOrBlank())
+                        val utrSuffix = if (!req?.utrReference.isNullOrBlank()) " • UTR: ${req?.utrReference}" else ""
+                        UniversalTransaction(
+                            id = idVal,
+                            title = if (isUpi) "UPI Creator Payout" else "Bank Creator Payout",
+                            subtitle = if (isUpi) "UPI: ${req?.upiId}$utrSuffix" else "${req?.bankName ?: "Bank"} (A/C: ••••${(req?.accountNumber ?: "").takeLast(4)})$utrSuffix",
+                            amountText = "-₹${String.format(Locale.US, "%.2f", amt)}",
+                            formattedDate = dateFormatter.format(Date(ts)),
+                            isCredit = false,
+                            status = req?.status ?: "Pending",
+                            category = "WITHDRAWAL",
+                            timestamp = ts
+                        )
+                    }
 
-                val withdrawalsSnap = withdrawalsDeferred.await()
-                val wList = withdrawalsSnap.documents.map { doc ->
-                    val req = doc.toObject(WithdrawalRequest::class.java)
-                    val idVal = doc.id
-                    val ts = req?.timestamp ?: System.currentTimeMillis()
-                    val amt = req?.amount ?: 0.0
-                    val isUpi = req?.payoutMethod == "UPI" || (!req?.upiId.isNullOrBlank() && req?.accountNumber.isNullOrBlank())
-                    val utrSuffix = if (!req?.utrReference.isNullOrBlank()) " • UTR: ${req?.utrReference}" else ""
-                    UniversalTransaction(
-                        id = idVal,
-                        title = if (isUpi) "UPI Creator Payout" else "Bank Creator Payout",
-                        subtitle = if (isUpi) "UPI: ${req?.upiId}$utrSuffix" else "${req?.bankName ?: "Bank"} (A/C: ••••${(req?.accountNumber ?: "").takeLast(4)})$utrSuffix",
-                        amountText = "-₹${String.format(Locale.US, "%.2f", amt)}",
-                        formattedDate = dateFormatter.format(Date(ts)),
-                        isCredit = false,
-                        status = req?.status ?: "Pending",
-                        category = "WITHDRAWAL",
-                        timestamp = ts
-                    )
-                }
-
-                val depositsSnap = depositsDeferred.await()
-                val dList = depositsSnap.documents.map { doc ->
+                    val depositsSnap = depositsDeferred.await()
+                    val dList = depositsSnap?.documents.orEmpty().map { doc ->
                     val req = doc.toObject(DepositRequest::class.java)
                     val idVal = doc.id
                     val ts = req?.timestamp ?: System.currentTimeMillis()
@@ -278,7 +324,7 @@ fun WalletScreen(
                 }
 
                 val giftsSnap = rcvGiftsDeferred.await()
-                val gList = giftsSnap.documents.map { doc ->
+                val gList = giftsSnap?.documents.orEmpty().map { doc ->
                     val g = doc.toObject(com.example.model.GiftTransaction::class.java)
                     val idVal = doc.id
                     val ts = g?.timestamp ?: System.currentTimeMillis()
@@ -305,7 +351,7 @@ fun WalletScreen(
                 }
 
                 val sentGiftsSnap = sentGiftsDeferred.await()
-                val sgList = sentGiftsSnap.documents.map { doc ->
+                val sgList = sentGiftsSnap?.documents.orEmpty().map { doc ->
                     val g = doc.toObject(com.example.model.GiftTransaction::class.java)
                     val idVal = doc.id
                     val ts = g?.timestamp ?: System.currentTimeMillis()
@@ -323,7 +369,7 @@ fun WalletScreen(
                 }
 
                 val conversionsSnap = convDeferred.await()
-                val cList = conversionsSnap.documents.map { doc ->
+                val cList = conversionsSnap?.documents.orEmpty().map { doc ->
                     val type = doc.getString("type") ?: "COINS_TO_INR"
                     val inrAmt = doc.getDouble("inrAmount") ?: 0.0
                     val coinsAmt = doc.getLong("coinsAmount") ?: 0L
@@ -369,9 +415,9 @@ fun WalletScreen(
                 val exBuyerSnap = exclusiveBuyerDeferred.await()
                 val exCreatorSnap = exclusiveCreatorDeferred.await()
                 val walletTxnsSnap = walletTxnsDeferred.await()
-                val inHousePaymentsSnap = try { inHousePaymentsDeferred.await() } catch (_: Exception) { null }
+                val inHousePaymentsSnap = inHousePaymentsDeferred.await()
 
-                val exBuyerList = exBuyerSnap.documents.mapNotNull { doc ->
+                val exBuyerList = exBuyerSnap?.documents.orEmpty().mapNotNull { doc ->
                     val rec = try { doc.toObject(com.example.repository.ExclusivePurchaseRecord::class.java) } catch (_: Exception) { null }
                         ?: return@mapNotNull null
                     val friendlyStatus = when (rec.status.lowercase(Locale.ROOT)) {
@@ -433,7 +479,7 @@ fun WalletScreen(
                     )
                 } ?: emptyList()
 
-                val exCreatorList = exCreatorSnap.documents.mapNotNull { doc ->
+                val exCreatorList = exCreatorSnap?.documents.orEmpty().mapNotNull { doc ->
                     val rec = try { doc.toObject(com.example.repository.ExclusivePurchaseRecord::class.java) } catch (_: Exception) { null }
                         ?: return@mapNotNull null
                     UniversalTransaction(
@@ -449,7 +495,7 @@ fun WalletScreen(
                     )
                 }
 
-                val wTxnList = walletTxnsSnap.documents.mapNotNull { doc ->
+                val wTxnList = walletTxnsSnap?.documents.orEmpty().mapNotNull { doc ->
                     val ts = com.example.utils.coerceTimestampMillis(doc.get("timestamp")) ?: System.currentTimeMillis()
                     val amt = doc.getDouble("amount") ?: 0.0
                     val deltaCoinsVal = (doc.get("deltaCoins") as? Number)?.toLong() ?: 0L
@@ -508,7 +554,7 @@ fun WalletScreen(
 
                 if (canEarnFromVideos) {
                     val postsSnap = postsDeferred.await()
-                    val vList = postsSnap.documents.map { doc ->
+                    val vList = postsSnap?.documents.orEmpty().map { doc ->
                         val views = doc.getLong("views") ?: doc.getLong("viewsCount") ?: ((doc.getLong("likesCount") ?: 0L) * 3)
                         val likes = doc.getLong("likesCount") ?: 0L
                         val isReel = doc.getString("mediaType") == "reel" || (doc.getString("postUrl") ?: "").endsWith(".mp4")
@@ -532,6 +578,7 @@ fun WalletScreen(
                     postsDeferred.cancel()
                     videoEarningsList = emptyList()
                 }
+                } // end supervisorScope
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -542,14 +589,27 @@ fun WalletScreen(
 
     LaunchedEffect(userId) {
         isLoading = true
-        val effectiveUid = if (userId.isNotEmpty()) userId else RepositoryManager.getCurrentUserId()
-        com.example.repository.ExclusiveContentRepository.processExpiredExclusiveRequests(effectiveUid)
-        refreshWalletData()
-        isLoading = false
+        try {
+            val rawUid = if (userId.isNotEmpty()) userId else RepositoryManager.getCurrentUserId()
+            val liveAuthUid = runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+            val effectiveUid = com.example.utils.resolveVerifiedAuthUid(rawUid, liveAuthUid)
+            if (effectiveUid.isNotEmpty()) {
+                com.example.repository.ExclusiveContentRepository.processExpiredExclusiveRequests(effectiveUid)
+                refreshWalletData()
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("WalletScreen", "Initial wallet load error: ${e.message}")
+        } finally {
+            isLoading = false
+        }
     }
 
     DisposableEffect(userId) {
-        val effectiveUid = if (userId.isNotEmpty()) userId else RepositoryManager.getCurrentUserId()
+        val rawUid = if (userId.isNotEmpty()) userId else RepositoryManager.getCurrentUserId()
+        val liveAuthUid = runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+        val effectiveUid = com.example.utils.resolveVerifiedAuthUid(rawUid, liveAuthUid)
         var reg: com.google.firebase.firestore.ListenerRegistration? = null
         var walletReg: com.google.firebase.firestore.ListenerRegistration? = null
         var paymentsReg: com.google.firebase.firestore.ListenerRegistration? = null
@@ -1778,7 +1838,13 @@ fun WalletScreen(
                                 val hasValidBank = tempAccountNumber.isNotBlank() && tempIfsc.isNotBlank()
                                 if (hasValidUpi || hasValidBank) {
                                     coroutineScope.launch {
-                                        val effectiveUid = if (userId.isNotEmpty()) userId else RepositoryManager.getCurrentUserId()
+                                        val rawUid = if (userId.isNotEmpty()) userId else RepositoryManager.getCurrentUserId()
+                                        val liveAuthUid = runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+                                        val effectiveUid = com.example.utils.resolveVerifiedAuthUid(rawUid, liveAuthUid)
+                                        if (effectiveUid.isEmpty()) {
+                                            Toast.makeText(context, "Please sign in again to save payout details.", Toast.LENGTH_SHORT).show()
+                                            return@launch
+                                        }
                                         val updates = mutableMapOf<String, Any>(
                                             "upiId" to tempUpiId.trim(),
                                             "creatorUpiId" to tempUpiId.trim()
@@ -1790,22 +1856,29 @@ fun WalletScreen(
                                             updates["bankIfscCode"] = tempIfsc.trim()
                                             updates["bankAccountHolder"] = tempAccountHolder.trim()
                                         }
-                                        RepositoryManager.firestore.collection("users").document(effectiveUid).set(
-                                            updates,
-                                            SetOptions.merge()
-                                        ).await()
+                                        try {
+                                            RepositoryManager.firestore.collection("users").document(effectiveUid).set(
+                                                updates,
+                                                SetOptions.merge()
+                                            ).await()
 
-                                        creatorUpiId = tempUpiId.trim()
-                                        isUpiLinked = hasValidUpi
-                                        if (hasValidBank) {
-                                            selectedBank = tempSelectedBank
-                                            bankAccountNumber = tempAccountNumber.trim()
-                                            bankIfscCode = tempIfsc.trim()
-                                            bankAccountHolder = tempAccountHolder.trim()
-                                            isBankLinked = true
+                                            creatorUpiId = tempUpiId.trim()
+                                            isUpiLinked = hasValidUpi
+                                            if (hasValidBank) {
+                                                selectedBank = tempSelectedBank
+                                                bankAccountNumber = tempAccountNumber.trim()
+                                                bankIfscCode = tempIfsc.trim()
+                                                bankAccountHolder = tempAccountHolder.trim()
+                                                isBankLinked = true
+                                            }
+                                            Toast.makeText(context, "Creator payout details saved!", Toast.LENGTH_SHORT).show()
+                                            showBankSelectorDialog = false
+                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            android.util.Log.w("WalletScreen", "Save payout failed: ${e.message}")
+                                            Toast.makeText(context, "Could not save payout details. Please check login & retry.", Toast.LENGTH_LONG).show()
                                         }
-                                        Toast.makeText(context, "Creator payout details saved!", Toast.LENGTH_SHORT).show()
-                                        showBankSelectorDialog = false
                                     }
                                 } else {
                                     Toast.makeText(context, "Enter a valid UPI ID (with @) or Bank Account + IFSC", Toast.LENGTH_SHORT).show()

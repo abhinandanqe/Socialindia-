@@ -41,3 +41,33 @@ fun DocumentSnapshot.safeLong(field: String): Long? {
 fun DocumentSnapshot.safeLongOrDefault(field: String, defaultValue: Long = 0L): Long {
     return safeLong(field) ?: defaultValue
 }
+
+/**
+ * Resolves the authoritative UID for private Firestore queries/listeners.
+ * Always prefers the live FirebaseAuth UID so stale cached UIDs never trigger PERMISSION_DENIED,
+ * and returns empty when FirebaseAuth has no active session.
+ */
+fun resolveVerifiedAuthUid(cachedUid: String, firebaseAuthUid: String?): String {
+    val authUid = firebaseAuthUid?.trim().orEmpty()
+    return if (authUid.isNotEmpty() && authUid != "anonymous_user") authUid else ""
+}
+
+/**
+ * Runs a suspending Firestore operation inside a safe boundary so a single PERMISSION_DENIED
+ * or transient failure never crashes sibling supervisorScope coroutines or Compose's main thread.
+ * CancellationException is always rethrown to preserve structured concurrency.
+ */
+suspend fun <T> safeFirestoreOrNull(
+    onError: ((Throwable) -> Unit)? = null,
+    block: suspend () -> T
+): T? {
+    return try {
+        block()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        onError?.invoke(e)
+        null
+    }
+}
+

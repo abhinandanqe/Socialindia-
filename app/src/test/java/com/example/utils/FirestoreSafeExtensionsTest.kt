@@ -1,6 +1,10 @@
 package com.example.utils
 
 import com.google.firebase.Timestamp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.supervisorScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -22,4 +26,44 @@ class FirestoreSafeExtensionsTest {
         assertNull(coerceTimestampMillis(true))
         assertNull(coerceTimestampMillis(listOf(1, 2, 3)))
     }
+
+    @Test
+    fun `resolveVerifiedAuthUid prefers live FirebaseAuth UID and rejects signed-out or anonymous`() {
+        assertEquals("auth_uid_123", resolveVerifiedAuthUid("stale_cached_uid", "auth_uid_123"))
+        assertEquals("auth_uid_123", resolveVerifiedAuthUid("", " auth_uid_123 "))
+        assertEquals("", resolveVerifiedAuthUid("stale_cached_uid", null))
+        assertEquals("", resolveVerifiedAuthUid("stale_cached_uid", ""))
+        assertEquals("", resolveVerifiedAuthUid("cached", "anonymous_user"))
+    }
+
+    @Test
+    fun `safeFirestoreOrNull isolates PERMISSION_DENIED inside supervisorScope without failing siblings`() {
+        runBlocking {
+            val captured = mutableListOf<String>()
+            val (denied, ok) = supervisorScope {
+                val failing = async {
+                    safeFirestoreOrNull(onError = { captured.add(it.message.orEmpty()) }) {
+                        throw IllegalStateException("PERMISSION_DENIED: Missing or insufficient permissions.")
+                    }
+                }
+                val healthy = async {
+                    safeFirestoreOrNull { "wallet_loaded" }
+                }
+                failing.await() to healthy.await()
+            }
+            assertNull(denied)
+            assertEquals("wallet_loaded", ok)
+            assertEquals(1, captured.size)
+        }
+    }
+
+    @Test(expected = CancellationException::class)
+    fun `safeFirestoreOrNull rethrows CancellationException`() {
+        runBlocking {
+            safeFirestoreOrNull {
+                throw CancellationException("cancelled")
+            }
+        }
+    }
 }
+

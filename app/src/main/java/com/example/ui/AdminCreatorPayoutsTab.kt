@@ -97,19 +97,34 @@ fun AdminCreatorPayoutsTab() {
             isLoading = true
             try {
                 val db = FirebaseFirestore.getInstance()
-                val settingsDeferred = scope.async { MonetizationRepository.getMonetizationSettings() }
-                val usersDeferred = scope.async { db.collection("users").limit(100).get().await() }
-                val postsDeferred = scope.async { db.collection("posts").limit(400).get().await() }
-
-                val settings = settingsDeferred.await()
-                val usersSnap = usersDeferred.await()
-                val allPostsSnap = postsDeferred.await()
+                val (settings, usersSnap, allPostsSnap) = kotlinx.coroutines.supervisorScope {
+                    val settingsDeferred = async {
+                        com.example.utils.safeFirestoreOrNull(
+                            onError = { android.util.Log.w("AdminPayouts", "settings load skipped: ${it.message}") }
+                        ) { MonetizationRepository.getMonetizationSettings() }
+                    }
+                    val usersDeferred = async {
+                        com.example.utils.safeFirestoreOrNull(
+                            onError = { android.util.Log.w("AdminPayouts", "users load denied/failed: ${it.message}") }
+                        ) { db.collection("users").limit(100).get().await() }
+                    }
+                    val postsDeferred = async {
+                        com.example.utils.safeFirestoreOrNull(
+                            onError = { android.util.Log.w("AdminPayouts", "posts load denied/failed: ${it.message}") }
+                        ) { db.collection("posts").limit(400).get().await() }
+                    }
+                    Triple(
+                        settingsDeferred.await() ?: MonetizationSettings(),
+                        usersDeferred.await(),
+                        postsDeferred.await()
+                    )
+                }
 
                 // Fast in-memory group by userId (O(1) lookup instead of N sequential network calls)
-                val postsByUserId = allPostsSnap.documents.groupBy { (it.get("userId") as? String) ?: "" }
+                val postsByUserId = allPostsSnap?.documents.orEmpty().groupBy { (it.get("userId") as? String) ?: "" }
 
                 val list = mutableListOf<CreatorPayoutSummary>()
-                for (doc in usersSnap.documents) {
+                for (doc in usersSnap?.documents.orEmpty()) {
                     try {
                         val uid = doc.id
                         val username = (doc.get("username") as? String) ?: "User"
@@ -163,10 +178,13 @@ fun AdminCreatorPayoutsTab() {
                     } catch (_: Exception) {}
                 }
                 creatorSummaries = list.sortedByDescending { it.walletBalance + it.calculatedEarningsInr }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("AdminPayouts", "Error loading creators: ${e.message}")
+            } finally {
+                isLoading = false
             }
-            isLoading = false
         }
     }
 
